@@ -218,10 +218,10 @@ export function createPolicyChangeValidator({ listProjects, readWorkspace, proje
         if (typeof title !== 'string' || title.length > TITLE_MAX) return { ok: false, errors: [POLICY_ERRORS.title] };
         card.title = clip(title, TITLE_MAX).trim();
         card.delegateTo = null; card.change = false;
-        card.summary = `Set up a team policy on ${card.projectName} — on its own worca-policy branch`;
+        card.summary = `Set up a team policy on ${card.projectName}, on its own worca-policy branch`;
         card.effects = [
           'Creates the orphan branch worca-policy on origin, holding only .worca-policy/ with an empty policy',
-          'Nothing changes for anyone until fields are published — ask me to set them, or use the Team policy page',
+          'Nothing changes for anyone until fields are published; ask me to set them, or use the Team policy page',
           'Teammates\' Worca discovers the branch within the hour',
         ];
         return { ok: true, card };
@@ -282,8 +282,8 @@ export function createPolicyChangeValidator({ listProjects, readWorkspace, proje
       card.home = r.home; card.baseSha = r.sha || null; card.ops = n.ops; card.changes = changes; card.message = message || null;
       const one = changes.length === 1 ? changes[0] : null;
       card.summary = one
-        ? `Edit ${r.home}'s team policy — ${one.label}: ${(one.beforeValue ?? one.before) || 'unset'} → ${(one.afterValue ?? one.after) || 'unset'}`
-        : `Edit ${r.home}'s team policy — ${changes.length} changes`;
+        ? `Edit ${r.home}'s team policy (${one.label}: ${(one.beforeValue ?? one.before) || 'unset'} → ${(one.afterValue ?? one.after) || 'unset'})`
+        : `Edit ${r.home}'s team policy (${changes.length} changes)`;
       let followers = [];
       if (followersOf) { try { followers = (await followersOf(r.home)) || []; } catch { followers = []; } }
       const others = followers.filter((s) => s !== r.home);
@@ -360,7 +360,7 @@ export function policyEventPrompt({ cardId, state, card = {}, result = null }) {
 /** The user-row notice above the event turn. */
 export function policyNoticeText({ state, card = {}, result = null }) {
   const s = clip(card.summary, 120);
-  if (state === 'declined') return `Declined — ${s}`;
-  if (state === 'failed') return `Could not apply — ${s}: ${clip(result?.error || 'unknown error', 200)}`;
-  return `Applied — ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
+  if (state === 'declined') return `Declined: ${s}`;
+  if (state === 'failed') return `Could not apply (${s}): ${clip(result?.error || 'unknown error', 200)}`;
+  return `Applied: ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
 }

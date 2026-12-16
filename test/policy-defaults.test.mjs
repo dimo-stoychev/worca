@@ -4,10 +4,7 @@
 // hide built-ins, Ask Worca limits, and the guardrail-set / model catalogs (gp:<id>, policy rows).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { writeTeamPolicyPrefs, readRunConfig, setHumanInLoop, setActiveWorkflow, resolveStepModels, setStep, listModels, resolveModelEnv, catalogHasModel } from '../src/core/config.mjs';
@@ -15,11 +12,12 @@ import { setHideBuiltinModels, setAskMaxTurns } from '../src/core/settings.mjs';
 import { readGuardrailSet, listPolicyGuardrailSets, isPolicyGuardrailSetId } from '../src/core/guardrail-store.mjs';
 import { askLimits } from '../src/core/ask/limits.mjs';
 import { cachedPolicyFor, cachedPolicyHomes, teamDefault } from '../src/core/policy/cache.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome; const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-policy-defaults-'));
+  sandboxHome = tmpDir('worca-policy-defaults-');
   for (const k of ['HOME', 'USERPROFILE']) { prevEnv[k] = process.env[k]; process.env[k] = sandboxHome; }
 });
 after(async () => {
@@ -27,9 +25,9 @@ after(async () => {
   await rm(sandboxHome, { recursive: true, force: true });
 });
 
-const home = mkdtempSync(join(tmpdir(), 'worca-policy-home-'));
-const follower = mkdtempSync(join(tmpdir(), 'worca-policy-follower-'));
-const bare = mkdtempSync(join(tmpdir(), 'worca-policy-none-'));
+const home = tmpDir('worca-policy-home-');
+const follower = tmpDir('worca-policy-follower-');
+const bare = tmpDir('worca-policy-none-');
 
 const DOC = {
   schema: 1, fields: {

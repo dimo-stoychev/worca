@@ -3,9 +3,6 @@
 // when the run saw a policy, reason dropped under attribution:none, read from pipelines.policy_state.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { fakeHarness } from './helpers/metrics-git.mjs';
@@ -13,9 +10,10 @@ import { buildRunRecord, snapshotFromHarness, RECORD_FIELDS } from '../src/core/
 import { writePolicyState } from '../src/core/policy/state.mjs';
 import { parseRecordLine } from '../src/shared/team-metrics/aggregate.mjs';
 import { insertRunTags } from '../src/core/run-tags-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const proj = mkdtempSync(join(tmpdir(), 'worca-policy-record-'));
+const proj = tmpDir('worca-policy-record-');
 
 const snap = (policy) => ({
   status: 'done', runId: 'r1', startedAt: '2026-09-15T14:30:12Z', endedAt: '2026-09-15T14:40:58Z', totalActiveMs: 1, totalCostUsd: 1,

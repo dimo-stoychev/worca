@@ -6,14 +6,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { fakeOpencode } from './helpers/fake-opencode.mjs';
 import { parseOpencodeModels, opencodeModelIds } from '../src/core/engines/opencode.mjs';
 import { opencodeModelsForImport, importOpencodeModels } from '../src/core/bridge/provider-ops.mjs';
 import { addGlobalModel, listGlobalModels, removeGlobalModel } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const MODELS_TEXT = 'openrouter/z-ai/glm-5.3-prime\nopencode/beam-free\nNOT_A_MODEL\n\naifarm-msp/DeepSeek-V4-Flash-0731\n';
 const EXPECTED_IDS = ['openrouter/z-ai/glm-5.3-prime', 'opencode/beam-free', 'aifarm-msp/DeepSeek-V4-Flash-0731'];
@@ -24,8 +23,8 @@ const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, 
 const realFetch = globalThis.fetch;
 
 before(async () => {
-  homeDir = mkdtempSync(join(tmpdir(), 'worca-cc-ocm-home-'));
-  binDir = mkdtempSync(join(tmpdir(), 'worca-cc-ocm-bin-'));
+  homeDir = tmpDir('worca-cc-ocm-home-');
+  binDir = tmpDir('worca-cc-ocm-bin-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = homeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   configuredBin = fakeOpencode(binDir, 'x', { modelsText: MODELS_TEXT }).bin;
@@ -55,7 +54,7 @@ test('parseOpencodeModels: provider/model lines only, order kept, blanks and jun
 });
 
 test('opencodeModelIds: one `opencode models` per call, autoupdate silenced', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-ocm-'));
+  const dir = tmpDir('worca-ocm-');
   const fake = fakeOpencode(dir, 'x', { modelsText: MODELS_TEXT });
   process.env.WORCA_OPENCODE_BIN = fake.bin;
   try {

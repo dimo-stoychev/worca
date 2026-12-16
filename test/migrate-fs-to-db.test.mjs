@@ -1,9 +1,8 @@
 // test/migrate-fs-to-db.test.mjs
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readdirSync, chmodSync } from 'node:fs';
+import { rmSync, mkdirSync, writeFileSync, existsSync, readdirSync, chmodSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { DatabaseSync } from 'node:sqlite';
@@ -20,7 +19,7 @@ const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a
 // against the new home (mirrors db.test.mjs / the temp-home discipline).
 const homes = [];
 function freshHome() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-fsmig-'));
+  const dir = tmpDir('worca-cc-fsmig-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -49,7 +48,7 @@ after(() => {
 // so projectKey() resolves a stable git-based key and the dirs exist (config import
 // skips gone dirs); both are pushed to `homes` for cleanup.
 function tempGitRepo(label) {
-  const dir = mkdtempSync(join(tmpdir(), `worca-cc-fsmig-${label}-`));
+  const dir = tmpDir(`worca-cc-fsmig-${label}-`);
   homes.push(dir); // reuse the same cleanup list
   try { execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' }); } catch { /* projectKey degrades to realpath */ }
   return dir;
@@ -408,6 +407,7 @@ test('archives consumed JSON into backup-<ts>/ mirroring layout; leaves md/extra
 // Path helpers for the archive assertions (kept local to the test file). join is
 // already imported at the top; relative is aliased here to avoid shadowing it.
 import { relative as _relative } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 function relativeToHome(home, p) { return _relative(home, p); }
 function projectConfigPath(projectDir) { return join(projectDir, '.worca-cc', 'config.json'); }
 
@@ -595,12 +595,12 @@ test('a DB error mid-import rolls back ALL rows and leaves the legacy JSON untou
   }
 
   // Atomicity: the rollback discarded EVERY row the IMPORT transaction wrote. The
-  // one exception is the three workflow seeds (wf_presentation, wf_architecture_c4, wf_promo_video),
+  // one exception is the five workflow seeds (wf_presentation, wf_architecture_c4, wf_promo_video, wf_build_plan, wf_plans),
   // committed by migrate() above (their own tx), not the import — so `workflows`
-  // keeps exactly those three seed rows.
+  // keeps exactly those five seed rows.
   const counts = tableCounts(db);
   for (const [t, n] of Object.entries(counts)) {
-    const expected = t === 'workflows' ? 3 : 0;
+    const expected = t === 'workflows' ? 5 : 0;
     assert.equal(n, expected, `table ${t} has only pre-import rows after rollback`);
   }
 

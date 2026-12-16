@@ -2,23 +2,23 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { rm, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 let homeDir, srv, base, prevHome;
 const dirs = [];
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'wf-exp-api-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('wf-exp-api-'); dirs.push(d); return d; };
 const JSONH = { 'Content-Type': 'application/json' };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-xpapi-'));
+  homeDir = tmpDir('worca-cc-xpapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';

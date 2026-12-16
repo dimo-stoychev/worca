@@ -1,10 +1,26 @@
 # MCP servers
 
-Worca has its own MCP registry: servers installed **for worca only** — never written into your Claude
-Code config (`~/.claude.json`, `.mcp.json`) — that pipeline agents and Chat can call. It lives
+Worca has its own MCP registry: servers installed **for worca only**; never written into your Claude
+Code config (`~/.claude.json`, `.mcp.json`), that pipeline agents and Chat can call. It lives
 on the **Connectors** page (Advanced; its **Sets**, **Servers** and **Skills** views) and in four files
 under `~/.worca-cc/mcp/` ([storage.md](storage.md)). A set holds skills as well as servers: see
 [skills.md](skills.md).
+
+## The Connectors page
+
+The page opens on **Sets**. A list of your sets sits on the left, with **General** (marked **Built-in**) first
+and a **Find a set** box above it; team sets, when a team policy defines any, follow under **Team sets**.
+Each set shows how many servers and skills it holds and which projects use it. Click a set to see its servers
+and skills on the right, where you can **Duplicate** it, and **Rename** one of your own sets.
+
+Each server in a set is one row with a short status word instead of a sentence: `Needs token`, `Needs a value`,
+`Not tested`, `Token rejected`, `Test failed`, `Test again`, `Off` or `Problem`, or a tool count and test age
+once it works. The full sentence is on the word's tooltip and in the row's details. A server that still lacks
+a token has a **Set token** button next to **Test**.
+
+The **Servers** and **Skills** views are lists with a search box, filter chips and a **Source** menu. Servers
+have **All**, **In a set**, **Not in a set** and **Needs setup**; skills have **All**, **Imported**, **From
+plugins** and **Needs attention**. Each chip shows how many rows it matches.
 
 ## Catalog and sets
 
@@ -83,7 +99,7 @@ or the URL, environment variables or headers, and a description.
   argument can never be secret, because `ps` shows every process's arguments.
 - **Bearer token** (http/sse) adds a secret `token` field sent as `Authorization: Bearer …`.
 - The form checks as you type: no `${` or control characters in plain text, no literal that looks
-  like a token ("looks like a secret — make it a secret field"), `https:` (plain `http:` only for localhost).
+  like a token ("looks like a secret; make it a secret field"), `https:` (plain `http:` only for localhost).
 - Commands are absolute or found on `PATH`; relative paths are refused.
 - **Edit definition** keeps the name (to rename, add a new server and remove this one); changing the
   type or the fields keeps each set's values whose field still exists with the same secret flag.
@@ -100,7 +116,7 @@ and its state: `18 tools · tested 3d ago`, `stale` (something changed since the
 - Secrets show as set, with their age; **Replace** swaps one. Worca never shows a stored secret.
 - An **OAuth** token (from a provider's OAuth flow; worca runs none) is refreshed by hand: paste the
   new token with Replace. After 30 days its age turns amber.
-- **Test** starts the server exactly as a run would, lists its tools (2 minutes at most — a first
+- **Test** starts the server exactly as a run would, lists its tools (2 minutes at most, a first
   `npx` download fits, and warms the cache for runs) and stops it and
   everything it started. Saving a complete membership, applying a plugin update on the
   Marketplace page and editing a manual definition run Test in the background for the memberships that are
@@ -140,8 +156,8 @@ taken too it is skipped). In a pipeline, a deny rule on `mcp__linear__…` reach
   lets you switch memberships off for one run (schedules keep the choice); skipped memberships show
   their reason. Workspace scans and memory defragment runs get none. A workspace attaches no sets of its
   own: its Overview lists what its runs get, each row with the member project that brings it.
-- **Chat:** General plus the sets of every project in play — the chat's project or workspace (a
-  workspace brings its members) and **every project the chat has a worktree on** — and the Team set of
+- **Chat:** General plus the sets of every project in play; the chat's project or workspace (a
+  workspace brings its members) and **every project the chat has a worktree on**; and the Team set of
   each one's policy (a workspace's own policy, not its members'). The chat's model
   can open a worktree on any registered project without asking, and that project's servers and skills join
   from the next message; the chat says so. The composer's Sets button (a layers icon with the count; its
@@ -173,7 +189,7 @@ taken too it is skipped). In a pipeline, a deny rule on `mcp__linear__…` reach
 Values live only in `~/.worca-cc/mcp/secrets.json` (mode 0600) and reach processes as spawn
 environment; config files hold `${MCPSECRET_…}` references. Still:
 
-- a pipeline agent has Bash and can print its own environment — its transcript is redacted, but
+- a pipeline agent has Bash and can print its own environment; its transcript is redacted, but
   files it writes (artifacts, the diff, commits, PR text) are not;
 - in a pipeline, project, local and user-scope stdio servers, hooks and Claude Code plugins inherit
   the `claude` environment;
@@ -227,7 +243,7 @@ The chat reads the registry and prepares changes to Manual servers; it never wri
   while <rows> change: check them before applying`.
 - **A stale card fails.** An edit or remove card pins the definition it was made from. If the stored
   definition changed meanwhile (on the Settings page, say), Apply fails with
-  `<name> changed since this card was made — ask the chat again`.
+  `<name> changed since this card was made; ask the chat again`.
 - An isolated agent cannot apply a card; only a person's click can.
 
 When the user acts on a card, the chat gets one of:
@@ -251,7 +267,7 @@ project files come from the chat's pinned project, or each member of its pinned 
 | Cursor | `~/.cursor/mcp.json` | `.cursor/mcp.json` | `mcpServers` (transport in `type` or `transport`) |
 | VS Code | `mcp.json` in the user profile folder (`~/Library/Application Support/Code/User`, `%APPDATA%\Code\User`, `~/.config/Code/User`) | `.vscode/mcp.json` (comments allowed) | `servers` |
 | Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) | `.codex/config.toml` | `[mcp_servers.<name>]` |
-| Gemini CLI | `~/.gemini/settings.json` | `.gemini/settings.json` | `mcpServers` (`httpUrl` is HTTP, `url` is SSE) |
+| Antigravity (AGY) | `~/.gemini/config/mcp_config.json` | `.agents/mcp_config.json` | `mcpServers` (`url` is Streamable HTTP) |
 
 Each server shows its tool, source file, name, transport, and command and arguments or URL. It also shows
 whether worca already has it (the same name and the same command or URL), and why it cannot be imported, if it
@@ -261,7 +277,7 @@ one as an error that names the line, never the content.
 `propose_mcp_change` kind `import` takes up to 10 of those ids and returns one card (**Import**). A
 secret, which is a `${VAR}`, `${env:VAR}`, `${input:…}` or `$VAR` reference, a value under a
 secret-looking name, or a token-shaped value, becomes an empty secret field. Its value is never copied:
-the user pastes it, or picks an `MCP_` variable, on Connectors › MCP servers. A server with a secret in an
+the user pastes it, or picks an `MCP_` variable, on Connectors › Servers. A server with a secret in an
 argument or in its URL, `${…}` inside a longer value, or a transport worca lacks (`ws`) is not imported,
 and the card says why. Applying adds the definitions as Manual servers in no set.
 
@@ -275,14 +291,15 @@ you apply it. The chat lists at most 100 servers and says how many more there ar
 These file facts were not confirmed against each tool's documentation, so treat them as best effort: VS Code's
 user-profile `mcp.json` with root `servers`, Codex `bearer_token_env_var` and `env_http_headers`, and Codex
 reading a project `.codex/config.toml`. A wrong guess lists nothing for that file; it never fails. For the
-JSONC files (VS Code, Gemini CLI) the line and column of a parse error are approximate, because comments are
+JSONC files (VS Code, Antigravity) the line and column of a parse error are approximate, because comments are
 stripped before parsing.
 
 #### From the Servers view
 
-A person can do the same import without the chat. On Connectors › MCP servers, the Servers view has
-**Import from other tools**:
+A person can do the same import without the chat. On Connectors › Servers, **Import from other tools**
+opens a dialog:
 
+- **Into set** picks the set that takes the imported servers. It starts on **General**. Team sets are not offered.
 - The dialog lists what the files above hold, with the same masking, flags and per-file errors. It scans this
   machine's user-level files and, if you pick one, a registered project's files. On a container or hosted worca
   the user-level files are not read, and the dialog says so: pick a project to scan its files.
@@ -291,7 +308,8 @@ A person can do the same import without the chat. On Connectors › MCP servers,
   ticked.
 - **Review** shows the import card the chat would show: the definition rows, the empty secret fields, the
   variable notes, the skipped servers and the ones already in worca. Nothing is written yet.
-- **Import** adds the definitions as Manual servers in no set. Turn them on in a set to use them. They are
+- **Import** adds the definitions as Manual servers and puts them in the set you picked (**General** by default),
+  with no values yet; a server with a secret shows **Needs token** until you set it. They are
   written together: if another tab or the chat took one of the names meanwhile, none of them is added.
 - If the files or worca's servers changed since the review, Import answers that they changed and offers
   **Review again**. The import writes only what you reviewed.
@@ -304,5 +322,5 @@ from a caller that may be an agent is refused (`MCP_IMPORT_AGENT_BLOCKED`): a pe
 ## One registry per worca
 
 The registry is per `WORCA_HOME`. On a shared instance every signed-in person edits the same sets
-and replaces (never reads) the same secrets, and every person's runs and chats use them — see
+and replaces (never reads) the same secrets, and every person's runs and chats use them, see
 [remote-access.md](remote-access.md#limits).

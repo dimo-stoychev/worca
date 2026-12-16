@@ -1,4 +1,4 @@
-// ui/public/labels-settings.mjs — Settings › Labels & cost tags › Labels (slice s2): the labels in use, Rename, Delete.
+// ui/public/labels-settings.mjs — Settings › Tags › Free tags (slice s2): the labels in use, Rename, Delete.
 // Pure DOM: app.js passes the rows (GET /api/labels) and the two callbacks, which own the modals and the requests.
 import { labelHue } from '../../src/shared/run-labels.mjs';
 import { icon } from './icons.mjs';
@@ -13,7 +13,7 @@ export function renderLabelsSection(doc, labels, { onRename, onDelete } = {}) {
   if (!labels.length) {
     const p = doc.createElement('p');
     p.className = 'hint lbl-set-empty';
-    p.textContent = 'No labels yet. Add one from a run page or the Runs list.';
+    p.textContent = "No free tags yet. Add one from a run page's tag line or from the Runs list.";
     list.append(p);
     return list;
   }

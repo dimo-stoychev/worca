@@ -1,18 +1,17 @@
 // test/orchestrator-pause.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { ENGINES } from './helpers/engines.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 function gitDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-pause-'));
+  const dir = tmpDir('worca-cc-pause-');
   execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: dir });
   return dir;
 }

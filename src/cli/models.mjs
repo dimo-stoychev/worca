@@ -15,7 +15,7 @@ import {
 import { listModels } from '../core/config.mjs';
 import { isTranslatedApi, GEMINI_OPENAI_BASE_URL, QWEN_OPENAI_BASE_URL, QWEN_CN_OPENAI_BASE_URL } from '../core/model-env.mjs';
 
-export const MODELS_HELP = `worca models — the model catalog and its providers
+export const MODELS_HELP = `worca models: the model catalog and its providers
 
 Usage:
   worca models list                       Catalog with provider / bridge facts
@@ -178,7 +178,7 @@ export async function cmdModels(argv, { out, c, fail, sleep: wait = sleep }) {
       if (r.error) return fail(r.error);
       if (r.interval) interval = r.interval;
     }
-    return fail('the device code expired — run the command again');
+    return fail('the device code expired; run the command again');
   }
 
   if (verb === 'logout') {
@@ -209,7 +209,7 @@ export async function cmdModels(argv, { out, c, fail, sleep: wait = sleep }) {
     if (args.pick) ids = String(args.pick).split(',').map((x) => x.trim()).filter(Boolean);
     else if (args.all) ids = shown.filter((m) => m.importable).map((m) => m.id);
     else {
-      out(`${out0.serverLabel} at ${out0.baseUrl} (pass --all, or --pick id,id,…)${shown.length < out0.models.length ? ` — ${shown.length} of ${out0.models.length} match` : ''}:`);
+      out(`${out0.serverLabel} at ${out0.baseUrl} (pass --all, or --pick id,id,…)${shown.length < out0.models.length ? `: ${shown.length} of ${out0.models.length} match` : ''}:`);
       // One id column as wide as the longest shown id (OpenRouter's run past 34).
       const idWidth = Math.max(34, ...shown.map((m) => m.id.length));
       for (const m of shown) {
@@ -231,7 +231,7 @@ export async function cmdModels(argv, { out, c, fail, sleep: wait = sleep }) {
     if (provider !== 'copilot') return fail('only `worca models import copilot` and `worca models import openai` are supported');
     let list;
     try { list = await copilotModelsForImport(); } catch (err) {
-      return fail(err && err.code === 'NOT_SIGNED_IN' ? 'not signed in — run `worca models login copilot` first' : (err.message || String(err)));
+      return fail(err && err.code === 'NOT_SIGNED_IN' ? 'not signed in; run `worca models login copilot` first' : (err.message || String(err)));
     }
     const importable = list.filter((m) => !m.policyState || m.policyState === 'enabled');
     let ids;
@@ -255,7 +255,7 @@ export async function cmdModels(argv, { out, c, fail, sleep: wait = sleep }) {
     if (!provider) return fail('usage: worca models test <copilot|openai|anthropic|openrouter>');
     const r = await testProviderConnection(provider);
     if (r.ok) {
-      out(c('green', `✓ ${provider} reachable${r.models != null ? ` — ${r.models} models listed` : ''}`));
+      out(c('green', `✓ ${provider} reachable${r.models != null ? `: ${r.models} models listed` : ''}`));
       if (r.detail) out(`  key: ${r.detail}`);
       return 0;
     }
@@ -282,5 +282,5 @@ export async function cmdModels(argv, { out, c, fail, sleep: wait = sleep }) {
     return 0;
   }
 
-  return fail(`unknown models subcommand ${JSON.stringify(verb)} — see \`worca models help\``);
+  return fail(`unknown models subcommand ${JSON.stringify(verb)}; see \`worca models help\``);
 }

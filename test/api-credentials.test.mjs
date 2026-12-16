@@ -7,9 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { TEAM, AUD, CERTS_URL, makeAccessKey, signAccessJwt, certsFetch } from './helpers/access-jwt.mjs';
@@ -19,6 +17,7 @@ import { startBroker } from '../src/broker/main.mjs';
 import { seal, suffixOf } from '../src/broker/vault.mjs';
 import { resetBrokerClient } from '../src/core/broker-client.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -28,7 +27,7 @@ const key = makeAccessKey();
 const fakeCerts = certsFetch({ keys: [key] });
 const realFetch = globalThis.fetch;
 const VK = randomBytes(32);
-const projectDir = mkdtempSync(join(tmpdir(), 'worca-cred-proj-'));
+const projectDir = tmpDir('worca-cred-proj-');
 let srv; let port; let broker;
 
 before(async () => {

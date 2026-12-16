@@ -12,6 +12,7 @@ import { classifyLoops } from './loops.mjs';
 import { sessionsOf, consecutiveIssue } from './sessions.mjs';
 import { roleReviewOf, roleReviewIssues } from './role-review-step.mjs';
 import { lintShell } from '../shell-lint.mjs';
+import { MODEL_ENGINE_NAMES } from '../engine-switch.mjs';
 import { paramValueError, effectiveScriptParams, mockErrors, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, pythonMissingSentence, wirableParams, WIRABLE_PARAM_TYPES } from './script-meta.mjs';
 
 const ARITY_SET = new Set(['and', 'or', 'combine']);
@@ -23,7 +24,7 @@ const AWAIT_PORT_ID = 'await';
  *  would warn on the task node and an agent-only `awaitAll` would pass silently
  *  on a flow card. Unknown keys are PRESERVED and ignored, never stripped. */
 const KNOWN_CONFIG = {
-  agent: new Set(['model', 'effort', 'fanOut', 'askQuestions', 'awaitAll', 'subagentModel', 'subagentEffort',
+  agent: new Set(['model', 'effort', 'engine', 'fanOut', 'askQuestions', 'awaitAll', 'subagentModel', 'subagentEffort',
     'approve', 'maxQuestions', 'promptHints', 'roleReview', 'timeLimitMinutes', 'idleLimitMinutes', 'verdictOptional', 'session', 'extraInputs']),
   script: new Set(['params', 'ports', 'timeoutMs', 'awaitAll', 'mock', 'paramsPort']),
   task: new Set(['planStoreSeed']),
@@ -38,9 +39,16 @@ const KNOWN_WIRE_CONFIG = new Set(['maxCycles', 'onExhausted']);
  *  source for every writer that splits tunables from topology keys
  *  (workflows.mjs#setWorkflowNodeDefaults, ui/server.mjs template save). A
  *  strict subset of KNOWN_CONFIG.agent: awaitAll is TOPOLOGY, not a tunable. */
-export const AGENT_TUNABLES = ['model', 'effort', 'fanOut', 'askQuestions', 'subagentModel'];
+export const AGENT_TUNABLES = ['model', 'effort', 'fanOut', 'askQuestions', 'subagentModel', 'engine'];
 /** The per-node SCRIPT tunables (P2's per-project overlays); unused by v1 writers. */
 export const SCRIPT_TUNABLES = ['params', 'timeoutMs'];
+
+/** The one rule for an agent node's `timeLimitMinutes` / `idleLimitMinutes` (V23 and the workflow editor's
+ *  field): unset, or a finite number of minutes above 0 (no maximum). Returns the message, or null when valid. */
+export function nodeLimitError(value) {
+  if (value === undefined || (typeof value === 'number' && Number.isFinite(value) && value > 0)) return null;
+  return 'Enter minutes above 0, or leave it empty for no limit.';
+}
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;   // the same set canvas-ops' isStr refuses
@@ -89,34 +97,9 @@ export function formatIssue(issue) {
 function limitIssue(template, limits) {
   const n = Array.isArray(template?.nodes) ? template.nodes.length : 0;
   const w = Array.isArray(template?.wires) ? template.wires.length : 0;
-  if (n > limits.maxNodes) return { code: 'V1', message: `template has ${n} nodes — the limit is ${limits.maxNodes}` };
-  if (w > limits.maxWires) return { code: 'V1', message: `template has ${w} wires — the limit is ${limits.maxWires}` };
+  if (n > limits.maxNodes) return { code: 'V1', message: `template has ${n} nodes; the limit is ${limits.maxNodes}` };
+  if (w > limits.maxWires) return { code: 'V1', message: `template has ${w} wires; the limit is ${limits.maxWires}` };
   return null;
-}
-
-const APPROVE_KEYS = new Set(['kind', 'port', 'check', 'agreed', 'decisions', 'coverage']);
-const APPROVE_CHECKS = new Set(['criteria']);
-
-/** The optional `config.approve` keys: `check` (criteria), `agreed`/`coverage` (md inputs of the node, extra inputs
- *  included) and `decisions` (a json output). Port checks need the node's ports (`ports` null: skipped). */
-function approveKeyIssues(id, approve, ports) {
-  const out = [];
-  const unknown = Object.keys(approve).filter((k) => !APPROVE_KEYS.has(k));
-  if (unknown.length) out.push(`node '${id}' config.approve has unknown key(s): ${unknown.join(', ')}`);
-  if (approve.check !== undefined && !APPROVE_CHECKS.has(approve.check)) out.push(`node '${id}' config.approve.check must be 'criteria'`);
-  const has = (list, k, type) => (list || []).some((p) => p && p.id === k && p.type === type);
-  for (const k of ['agreed', 'coverage']) {
-    const v = approve[k];
-    if (v === undefined) continue;
-    if (typeof v !== 'string' || !v) out.push(`node '${id}' config.approve.${k} must name an md input`);
-    else if (ports && !has(ports.inputs, v, 'md')) out.push(`node '${id}' config.approve.${k} '${v}' is not an md input of this agent`);
-  }
-  const d = approve.decisions;
-  if (d !== undefined) {
-    if (typeof d !== 'string' || !d) out.push(`node '${id}' config.approve.decisions must name a json output`);
-    else if (ports && !has(ports.outputs, d, 'json')) out.push(`node '${id}' config.approve.decisions '${d}' is not a json output of this agent`);
-  }
-  return out;
 }
 
 /** Resolve every node's ports ONCE and derive the views the rules read. */
@@ -226,7 +209,7 @@ export const RULES = [
   { code: 'V3', level: 'E', check({ nodes }, add) {
     for (const n of nodes) {
       if (!KINDS.includes(n.kind)) {           // KINDS is a frozen ARRAY (P1 constants)
-        add(`node '${n.id}' has unknown kind ${JSON.stringify(n.kind)} — expected one of ${[...KINDS].join(', ')}`, { nodeId: n.id });
+        add(`node '${n.id}' has unknown kind ${JSON.stringify(n.kind)}; expected one of ${[...KINDS].join(', ')}`, { nodeId: n.id });
       } else if (KEYED_KINDS.includes(n.kind) && !n.key) add(`${n.kind} node '${n.id}' must declare a key`, { nodeId: n.id });
       else if (!KEYED_KINDS.includes(n.kind) && n.key !== undefined) {
         add(`node '${n.id}' of kind '${n.kind}' must not declare a key`, { nodeId: n.id });
@@ -239,12 +222,12 @@ export const RULES = [
       if (!KEYED_KINDS.includes(n.kind) || !n.key) continue;             // a missing key is V3's
       const p = portsFor(n.id);
       const what = n.kind;
-      if (!p.known) add(`unknown ${what} "${n.key}" — no such key in the registry`, { nodeId: n.id });
+      if (!p.known) add(`unknown ${what} "${n.key}"; no such key in the registry`, { nodeId: n.id });
       else if (!p.ported && p.meta?.configPortsMissing) {
-        add(`script "${n.key}" takes its ports per card — add them in the inspector`, { nodeId: n.id, incomplete: true });
+        add(`script "${n.key}" takes its ports per card; add them in the inspector`, { nodeId: n.id, incomplete: true });
       } else if (!p.ported && p.meta?.configPortsInvalid) {
-        add(`script "${n.key}" has invalid ports in its config — fix them in the inspector`, { nodeId: n.id });
-      } else if (!p.ported) add(`agent "${n.key}" has no v2 ports — port its sidecar to metaVersion 2`, { nodeId: n.id });
+        add(`script "${n.key}" has invalid ports in its config; fix them in the inspector`, { nodeId: n.id });
+      } else if (!p.ported) add(`agent "${n.key}" has no v2 ports; port its sidecar to metaVersion 2`, { nodeId: n.id });
       else if (p.meta?.placeable === false && !allowUnplaceable) {
         add(`${what} "${n.key}" declares placeable: false and cannot be a graph node`, { nodeId: n.id });
       } else if (p.meta?.runtime === 'python' && p.meta?.runtimeMissing) {
@@ -297,7 +280,7 @@ export const RULES = [
     }
     for (const [key, inbound] of byInput) {
       for (const w of inbound.slice(1)) {
-        add(`input '${key}' already has an inbound wire — every input accepts at most one (fan in through an or card)`,
+        add(`input '${key}' already has an inbound wire; every input accepts at most one (fan in through an or card)`,
           { nodeId: w?.to?.node, portId: w?.to?.port, wireId: w.id });
       }
     }
@@ -309,7 +292,7 @@ export const RULES = [
       const inPort = inputPort(w.to.node, w.to.port);
       if (inPort.type === 'any') continue;
       const sourceType = sourceTypeOf(ctx, nodeById.get(w.from.node), outputPort(w.from.node, w.from.port));
-      if (sourceType === null) continue;                               // unresolvable or card — V12 owns it
+      if (sourceType === null) continue;                               // unresolvable or card; V12 owns it
       if (sourceType !== inPort.type) {
         add(`wire '${w.id}' type mismatch: ${sourceType} -> ${inPort.type} `
           + `(${w.from.node}.${w.from.port} -> ${w.to.node}.${w.to.port})`, { wireId: w.id });
@@ -368,7 +351,7 @@ export const RULES = [
         });
       });
       if (!canStart) {
-        add(`deadlock: no node in cycle ${scc.join(', ')} can start — every member's required inputs come from inside the cycle`);
+        add(`deadlock: no node in cycle ${scc.join(', ')} can start; every member's required inputs come from inside the cycle`);
       }
     }
   } },
@@ -393,7 +376,7 @@ export const RULES = [
       if (!metaOf(n.id)) continue;
       for (const inp of inputsOf(n.id)) {
         if (!isWired(n.id, inp.id)) {
-          add(`${n.kind} node '${n.id}' has unwired input '${inp.id}' — every inK must be wired`,
+          add(`${n.kind} node '${n.id}' has unwired input '${inp.id}'; every inK must be wired`,
             { nodeId: n.id, portId: inp.id });
         }
       }
@@ -406,7 +389,7 @@ export const RULES = [
       }
       const distinct = [...new Set(typed.map((t) => t.type))];
       if (distinct.length < 2) continue;
-      add(`or node '${n.id}' has heterogeneous inbound types (${distinct.join(', ')}) — `
+      add(`or node '${n.id}' has heterogeneous inbound types (${distinct.join(', ')}); `
         + 'every wire into an or must carry the same payload type',
       { nodeId: n.id, wireIds: typed.map((t) => t.wireId) });
     }
@@ -443,7 +426,7 @@ export const RULES = [
       if (!metaOf(n.id)) continue;
       for (const inp of inputsOf(n.id)) {
         if (inp?.expands && inp.type !== 'json') {
-          add(`input '${n.id}.${inp.id}' declares expands but is '${inp.type}' — expands inputs must be json`,
+          add(`input '${n.id}.${inp.id}' declares expands but is '${inp.type}'; expands inputs must be json`,
             { nodeId: n.id, portId: inp.id });
         }
       }
@@ -477,7 +460,7 @@ export const RULES = [
       if (!KEYED_KINDS.includes(n.kind) || !n.config?.awaitAll || !metaOf(n.id)) continue;
       const wired = inputsOf(n.id).filter((inp) => !isLoopInput(n.id, inp.id) && isWired(n.id, inp.id));
       if (wired.length < 2) {
-        add(`node '${n.id}' sets awaitAll but has ${wired.length} wired non-loop input(s) — the barrier is a no-op`,
+        add(`node '${n.id}' sets awaitAll but has ${wired.length} wired non-loop input(s); the barrier is a no-op`,
           { nodeId: n.id });
       }
     }
@@ -486,16 +469,16 @@ export const RULES = [
   { code: 'V17', level: 'W', check({ nodes, wires, template, sessions }, add) {
     for (const n of nodes) {
       const known = KNOWN_CONFIG[n.kind];
-      if (!known) continue;                                            // unknown kind — V3's error
+      if (!known) continue;                                            // unknown kind; V3's error
       for (const key of Object.keys(n.config || {})) {
         if (known.has(key) || key === 'session') continue;   // V25 speaks for a session on a non-agent
-        add(`node '${n.id}' has unknown config key '${key}' for kind '${n.kind}' — preserved and ignored`, { nodeId: n.id });
+        add(`node '${n.id}' has unknown config key '${key}' for kind '${n.kind}'; preserved and ignored`, { nodeId: n.id });
       }
     }
     for (const w of wires) {
       for (const key of Object.keys(w.config || {})) {
         if (KNOWN_WIRE_CONFIG.has(key)) continue;
-        add(`wire '${w.id}' has unknown config key '${key}' — preserved and ignored`, { wireId: w.id });
+        add(`wire '${w.id}' has unknown config key '${key}'; preserved and ignored`, { wireId: w.id });
       }
     }
     // The sparse session settings map: unknown keys are preserved and ignored, like node config (spec §4).
@@ -504,7 +487,7 @@ export const RULES = [
       const raw = Object.hasOwn(map, s.sid) && isObject(map[s.sid]) ? map[s.sid] : {};
       for (const key of Object.keys(raw)) {
         if (SESSION_SETTING_KEYS.includes(key)) continue;
-        add(`session '${s.sid}' has unknown setting '${key}' — preserved and ignored`, { nodeId: s.members[0], sessionId: s.sid });
+        add(`session '${s.sid}' has unknown setting '${key}'; preserved and ignored`, { nodeId: s.members[0], sessionId: s.sid });
       }
     }
   } },
@@ -527,7 +510,7 @@ export const RULES = [
         paired += 1;
       }
       if (paired >= 2) {
-        add(`${n.kind} node '${n.id}' has ${paired} always-sourced payload inputs without awaitAll — `
+        add(`${n.kind} node '${n.id}' has ${paired} always-sourced payload inputs without awaitAll; `
           + 'it may double-fire on re-runs (enable Await-all or insert an AND card)', { nodeId: n.id });
       }
     }
@@ -590,7 +573,7 @@ export const RULES = [
       for (const [id, value] of Object.entries(values)) {
         const d = byId.get(id);
         if (!d) {
-          add(`script node '${n.id}' sets unknown param '${id}' — script "${n.key}" declares ${declared.length ? declared.map((x) => x.id).join(', ') : 'no params'}`, { nodeId: n.id });
+          add(`script node '${n.id}' sets unknown param '${id}'; script "${n.key}" declares ${declared.length ? declared.map((x) => x.id).join(', ') : 'no params'}`, { nodeId: n.id });
           continue;
         }
         const bad = paramValueError(d, value);
@@ -628,32 +611,22 @@ export const RULES = [
     }
   } },
 
-  // Shape it first (spec D2/D3): the node approval stop and the Clarify cap. `approve` must name an md OUTPUT of
-  // the node (the held file); maxQuestions is 1..8 (the protocol cap); promptHints is a string.
-  { code: 'V23', level: 'E', check({ nodes, metaOf, inputsOf, outputsOf }, add) {
+  // Agent config values: the Clarify cap (maxQuestions 1..8, the protocol cap), promptHints a string. An old saved
+  // workflow's `approve` (the removed plan approval stop) is a known key, accepted and ignored (S25).
+  { code: 'V23', level: 'E', check({ nodes }, add) {
     for (const n of nodes) {
       if (n.kind !== 'agent' || !isObject(n.config)) continue;
-      const { approve, maxQuestions, promptHints } = n.config;
-      if (approve !== undefined) {
-        if (!isObject(approve) || approve.kind !== 'plan' || typeof approve.port !== 'string' || !approve.port) {
-          add(`node '${n.id}' config.approve must be { kind: 'plan', port: '<output port>' }`, { nodeId: n.id });
-        } else if (metaOf(n.id) && !outputsOf(n.id).some((p) => p && p.id === approve.port && p.type === 'md')) {
-          add(`node '${n.id}' config.approve.port '${approve.port}' is not an md output of this agent`, { nodeId: n.id });
-        }
-        if (isObject(approve)) approveKeyIssues(n.id, approve, metaOf(n.id) ? { inputs: inputsOf(n.id), outputs: outputsOf(n.id) } : null).forEach((m) => add(m, { nodeId: n.id }));
-      }
+      const { maxQuestions, promptHints } = n.config;
       if (maxQuestions !== undefined && !(Number.isInteger(maxQuestions) && maxQuestions >= 1 && maxQuestions <= 8)) {
         add(`node '${n.id}' config.maxQuestions must be an integer from 1 to 8`, { nodeId: n.id });
       }
       if (promptHints !== undefined && typeof promptHints !== 'string') {
         add(`node '${n.id}' config.promptHints must be a string`, { nodeId: n.id });
       }
-      // E4 node limits (graph/executor.mjs nodeTimeLimits): minutes, above 0, at most a day.
+      // E4 node limits (graph/executor.mjs nodeTimeLimits): minutes above 0, set per node; unset means no limit.
       for (const k of ['timeLimitMinutes', 'idleLimitMinutes']) {
-        const v = n.config[k];
-        if (v !== undefined && !(typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1440)) {
-          add(`node '${n.id}' config.${k} must be a number of minutes above 0 and at most 1440`, { nodeId: n.id });
-        }
+        const err = nodeLimitError(n.config[k]);
+        if (err) add(`node '${n.id}' config.${k}: ${err}`, { nodeId: n.id });
       }
       if (n.config.verdictOptional !== undefined && typeof n.config.verdictOptional !== 'boolean') {
         add(`node '${n.id}' config.verdictOptional must be true or false`, { nodeId: n.id });
@@ -684,9 +657,9 @@ export const RULES = [
       if (typeof v !== 'string' || !SESSION_ID_RE.test(v)) {
         add(`node '${n.id}' config.session must be an id like 's_k3f9a2b1' (got ${JSON.stringify(v)})`, { nodeId: n.id, sessionId: null });
       } else if (n.kind === 'script') {
-        add(`script node '${n.id}' cannot join session '${v}' — only agent steps can run in a session`, { nodeId: n.id, sessionId: null });
+        add(`script node '${n.id}' cannot join session '${v}'; only agent steps can run in a session`, { nodeId: n.id, sessionId: null });
       } else if (n.kind !== 'agent' && KINDS.includes(n.kind)) {
-        add(`${n.kind} node '${n.id}' cannot join session '${v}' — flow cards ride along, they are never members`, { nodeId: n.id, sessionId: null });
+        add(`${n.kind} node '${n.id}' cannot join session '${v}'; flow cards ride along, they are never members`, { nodeId: n.id, sessionId: null });
       }
     }
   } },
@@ -694,7 +667,7 @@ export const RULES = [
   { code: 'V26', level: 'E', check({ sessions }, add) {
     for (const s of sessions) {
       if (s.members.length <= MAX_SESSION_MEMBERS) continue;
-      add(`session '${s.sid}' has ${s.members.length} steps — a session holds ${SESSION_MIN_MEMBERS} to ${MAX_SESSION_MEMBERS}`, { nodeId: s.members[0], sessionId: s.sid });
+      add(`session '${s.sid}' has ${s.members.length} steps; a session holds ${SESSION_MIN_MEMBERS} to ${MAX_SESSION_MEMBERS}`, { nodeId: s.members[0], sessionId: s.sid });
     }
   } },
 
@@ -702,7 +675,7 @@ export const RULES = [
   { code: 'V26', level: 'W', check({ sessions }, add) {
     for (const s of sessions) {
       if (s.members.length >= SESSION_MIN_MEMBERS) continue;
-      add(`session '${s.sid}' has one step ('${s.members[0]}') — it runs as its own session`, { nodeId: s.members[0], sessionId: s.sid });
+      add(`session '${s.sid}' has one step ('${s.members[0]}'); it runs as its own session`, { nodeId: s.members[0], sessionId: s.sid });
     }
   } },
 
@@ -712,8 +685,8 @@ export const RULES = [
       const i = consecutiveIssue(template, portsFn, s.members, { loops });
       if (!i) continue;
       add(i.kind === 'disconnected'
-        ? `session '${s.sid}' is not consecutive — '${i.a}' and '${i.b}' are not wired together inside it`
-        : `session '${s.sid}' is not consecutive — '${i.via}' runs between '${i.a}' and '${i.b}' but is outside the session`,
+        ? `session '${s.sid}' is not consecutive; '${i.a}' and '${i.b}' are not wired together inside it`
+        : `session '${s.sid}' is not consecutive; '${i.via}' runs between '${i.a}' and '${i.b}' but is outside the session`,
       { nodeId: s.members[0], sessionId: s.sid });
     }
   } },
@@ -739,7 +712,7 @@ export const RULES = [
         const w = wires.find((x) => x?.id === wid && nodeById.has(x?.from?.node) && nodeById.has(x?.to?.node));   // a duplicate id may be malformed (V6)
         const src = w ? nodeById.get(w.from.node) : null;
         if (!src || !members.has(w.to.node) || inC.has(src.id) || (src.kind !== 'agent' && src.kind !== 'script') || !reach.has(src.id)) continue;
-        add(`loop wire '${w.id}' runs '${src.id}' outside session '${s.sid}' — the session waits for it`, { nodeId: w.to.node, sessionId: s.sid });
+        add(`loop wire '${w.id}' runs '${src.id}' outside session '${s.sid}'; the session waits for it`, { nodeId: w.to.node, sessionId: s.sid });
       }
     }
   } },
@@ -751,7 +724,7 @@ export const RULES = [
       if (s.members.length < SESSION_MIN_MEMBERS) continue;
       for (const m of s.members) {
         const fans = inputsOf(m).some((p) => p?.expands === true && isWired(m, p.id)) || roleReviewOf(nodeById.get(m)?.config) !== null;
-        if (fans) add(`node '${m}' fans out ×N in session '${s.sid}' — its tasks run outside the session; fix rounds run inside`, { nodeId: m, sessionId: s.sid });
+        if (fans) add(`node '${m}' fans out ×N in session '${s.sid}'; its tasks run outside the session; fix rounds run inside`, { nodeId: m, sessionId: s.sid });
       }
     }
   } },
@@ -823,6 +796,16 @@ export const RULES = [
       for (const d of commands) if (typeof values[d.id] === 'string') count += countOf(values[d.id]);
       const issue = shellWarningIssue(n.id, count);
       if (issue) add(issue.message, { nodeId: n.id, count });
+    }
+  } },
+
+  // A pinned harness (config.engine beside config.model): the check that needs no catalog. The save checks that the
+  // model runs there (workflow-share.mjs nodeDefaultsError).
+  { code: 'V34', level: 'E', check({ nodes }, add) {
+    for (const n of nodes) {
+      if (n.kind !== 'agent' || !isObject(n.config) || n.config.engine === undefined) continue;
+      if (!MODEL_ENGINE_NAMES.includes(n.config.engine)) add(`node '${n.id}' config.engine must be one of ${MODEL_ENGINE_NAMES.join(', ')}`, { nodeId: n.id });
+      else if (!(typeof n.config.model === 'string' && n.config.model.trim())) add(`node '${n.id}' config.engine needs config.model beside it`, { nodeId: n.id });
     }
   } },
 ];

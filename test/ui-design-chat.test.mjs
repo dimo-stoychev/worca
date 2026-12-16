@@ -1107,3 +1107,19 @@ test('a playing sample stops when its card is answered, and when the dock is des
   next.dock.destroy();
   assert.equal(sample.paused, true, 'no sample outlives the dock');
 });
+
+// Several designs per chat: the mounted dock draws only its own design's cards.
+test('paintCard declines a round card of another design (returns false, draws nothing) and draws its own', async () => {
+  const { dock, doc } = await rigDock();
+  const round = (designId) => ({ kind: 'card', id: `card_${designId.slice(-4)}`, state: 'done',
+    card: { type: 'design-round', designId, round: 1, kind: 'first', baseVersion: 0, agents: 1, elapsedMs: 1, costUsd: 0, costKnown: true, summary: 's' } });
+  const other = doc.createElement('div');
+  assert.equal(dock.paintCard(other, round('d_00000000beef')), false);
+  assert.equal(other.children.length, 0, 'nothing drawn');
+  const own = doc.createElement('div');
+  assert.notEqual(dock.paintCard(own, round(DID)), false);
+  assert.equal(own.children.length, 1, 'its own round is drawn');
+  const legacy = doc.createElement('div');
+  assert.notEqual(dock.paintCard(legacy, { kind: 'card', id: 'card_0000a0a0', state: 'asking', card: { type: 'design-questions', heading: 'Pick', questions: [], summary: 'Pick' } }), false);
+  assert.equal(legacy.children.length, 1, 'a card naming no design is drawn as before');
+});

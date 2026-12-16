@@ -2,7 +2,8 @@
 // pair rule and the catalog degrade (src/core/memory-defrag-model.mjs, pure).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDefragModel, defragWorkflowView, checkStartPair } from '../src/core/memory-defrag-model.mjs';
+import { resolveDefragModel, defragWorkflowView, checkStartPair, defragDefaultModel } from '../src/core/memory-defrag-model.mjs';
+import { roleDefaultFor } from '../src/core/role-defaults.mjs';
 import { GRAPH_MEMORY_DEFRAG_WORKFLOW } from '../src/core/graph/builtin-workflows.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -72,4 +73,10 @@ test('checkStartPair: a POST /api/run pair is checked against the run\'s catalog
   assert.match(checkStartPair({ model: 'claude-haiku-4-5', effort: 'max' }, MODELS).error, /^claude-haiku-4-5 does not offer effort "max"$/);
   assert.deepEqual(checkStartPair({ model: 'gone-model', effort: 'max' }, null), { pair: { model: 'gone-model', effort: 'max' } },
     'no catalog (a ticket firing, checked when it was scheduled): verbatim');
+});
+
+test('defragDefaultModel() is Haiku 5.5: Worca\'s Quick jobs default, whatever the sign-in', () => {
+  assert.equal(defragDefaultModel(), 'claude-haiku-5-5');
+  assert.equal(defragDefaultModel(), roleDefaultFor('claude', 'quick').model, 'the defragmenter is a Quick jobs step');
+  assert.notEqual(defragDefaultModel(), roleDefaultFor('claude', 'everyday').model);
 });

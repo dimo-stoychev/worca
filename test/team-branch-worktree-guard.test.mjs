@@ -4,8 +4,7 @@
 // inside a linked worktree. None of these checkouts may run it (git-guard guardedWorktreeAdd).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, rmSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { git, makeOrigin, cloneAs, useGitSandbox } from './helpers/metrics-git.mjs';
@@ -14,9 +13,10 @@ import { enableTeamMetrics, ensureWorktree as ensureMetricsWorktree, worktreePat
 import { enableTeamPolicy, ensureWorktree as ensurePolicyWorktree, worktreePath as policyWorktreePath } from '../src/core/policy/sync.mjs';
 import { writeProjectSettings } from '../src/core/settings-cascade.mjs';
 import { teamMemorySettingChanged, TEAM_MEMORY_BRANCH, _testing as memoryTesting } from '../src/core/memory-team.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32' ? 'the planted filter is POSIX shell' : false;
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'worca-team-wt-guard-')));
+const root = realpathSync(tmpDir('worca-team-wt-guard-'));
 useGitSandbox(before, after);
 useTempHome(after);
 after(() => rmSync(root, { recursive: true, force: true }));

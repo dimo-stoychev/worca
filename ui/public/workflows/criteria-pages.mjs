@@ -2,7 +2,7 @@
 // (board 12) and its tabs and line in Compare (board 5); Check the checker (board 11 and P4-M3's states, Task 22); How reliable is
 // Worca's checking (board 13 and P4-M4's early states, Task 23). Pure DOM, text only.
 import { el, btn } from './test-ui.mjs';
-import { icon } from '../icons.mjs';
+import { icon, setRunButton } from '../icons.mjs';
 import { fmtUsd } from '../../../src/shared/workflow-tests/checks.mjs';
 import { plainText } from '../../../src/shared/workflow-tests/plain-text.mjs';
 import { TRUST_BADGE, trustLine, checkingRest, BY_EXAMPLE, BY_CRITERION, SEE_BY_CRITERION, NOT_CHECKED, CRITERIA_CHANGED_TEXT, CHECK_THEM, NOT_EVERY_TRY,
@@ -396,7 +396,7 @@ export function renderChecker(root, v, actions, { doc, exampleName, criterion = 
         ccActs(doc, back(), btn(doc, 'Pick a result you liked', () => actions.pickLiked(), 'btn btn-sm btn-primary')));
     } else {
       box.append(el(doc, 'p', 'wft-cc-say', (empty && empty.text) || ''),
-        ccActs(doc, back(), busyBtn(doc, 'Try your draft once now', () => actions.tryOnce(), 'btn btn-sm btn-primary')));
+        ccActs(doc, back(), setRunButton(busyBtn(doc, '', () => actions.tryOnce(), 'btn btn-sm btn-primary'), 'Try your draft once now')));
     }
     page.append(box);
     return;

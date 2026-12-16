@@ -5,8 +5,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';
 import { newDesign, useDesignEnv, waitUntil } from './helpers/design-fixture.mjs';
@@ -18,9 +17,10 @@ import { createDesignBuilds } from '../src/core/design/registry.mjs';
 import { registerDesignRoutes } from '../src/core/design/routes.mjs';
 import { makeSound } from '../src/core/design/sound.mjs';
 import { getDesign, updateDesign } from '../src/core/design/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const savedHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-const home = mkdtempSync(join(tmpdir(), 'worca-design-sound-routes-'));
+const home = tmpDir('worca-design-sound-routes-');
 process.env.HOME = home;
 process.env.USERPROFILE = home;
 

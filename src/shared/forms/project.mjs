@@ -28,7 +28,7 @@ const text = (v) => (isScalar(v) ? String(v) : '');
 /** A bound value as prose: text, or an object / a list as its JSON; '' for nothing. */
 const prose = (v) => text(v) || (v !== null && typeof v === 'object' ? JSON.stringify(v) : '');
 /** ` — <text>` when a row carries that property, else nothing. */
-const tail = (r, k) => (text(own(r, k)) === '' ? '' : ` — ${text(own(r, k))}`);
+const tail = (r, k) => (text(own(r, k)) === '' ? '' : `: ${text(own(r, k))}`);
 /** The id a row can be answered with — a text one (gate 1, C22); null for a row that has none. */
 const idOf = (r) => { const id = own(r, 'id'); return typeof id === 'string' && id !== '' ? id : null; };
 const rowLabel = (item, r) => [own(r, item.titleKey || 'title'), own(r, item.captionKey || 'caption'), own(r, 'name'), own(r, 'label'), own(r, 'id')]
@@ -177,7 +177,7 @@ function formBlocks(ask, values) {
     return f ? `${rel} (${f.mime}, ${size(f.bytes)})` : String(rel);
   };
   const fields = promptFields(ask);
-  const blocks = [{ key: 'title', item: -1, keep: true, lines: [`${ask.title}${ask.agent ? ` — ${ask.agent}` : ''}`, ''] }];
+  const blocks = [{ key: 'title', item: -1, keep: true, lines: [`${ask.title}${ask.agent ? ` (${ask.agent})` : ''}`, ''] }];
   let item = -1;
   const add = (keep, lines, field) => blocks.push({ key: `${item}.${blocks.length}`, item, field, keep, lines });
   const show = (...lines) => add(false, lines);
@@ -223,7 +223,7 @@ function formBlocks(ask, values) {
       }
     } else if (w === 'review-list') {
       // a reviewer on a text surface must see WHAT is being judged, not only its title
-      show(...rowsOf(eff.bind, data).map((r) => `${rowLine(eff, r)}${text(own(r, eff.bodyKey || 'body')) ? ` — ${oneLine(text(own(r, eff.bodyKey || 'body')))}` : ''}`));
+      show(...rowsOf(eff.bind, data).map((r) => `${rowLine(eff, r)}${text(own(r, eff.bodyKey || 'body')) ? `: ${oneLine(text(own(r, eff.bodyKey || 'body')))}` : ''}`));
     } else if (w === 'rank') {
       show(...rowsOf(eff.bind, data).map((r) => rowLine(eff, r)));
     }

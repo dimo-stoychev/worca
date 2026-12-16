@@ -8,12 +8,10 @@
 // not the legacy literal labels.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { listAllPipelines, writeStoreMeta, deleteStoreMeta } from '../src/core/artifacts.mjs';
 import { _resetForTests, prepare } from '../src/core/db.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // Seed a single-project pipeline under a throwaway dir; pin its store_meta name (so
 // the projectName assertion is deterministic). When `name` is null this is the
@@ -21,7 +19,7 @@ import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
 // to reproduce a pipeline whose project has no meta name (projectName then falls
 // back to the content-derived key in listAllPipelines). Returns { pid, key }.
 async function seed(name, title) {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-all-proj-'));
+  const proj = tmpDir('worca-cc-all-proj-');
   const { id: pid, key } = await seedPipeline(proj, {
     title, status: 'done', startedAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z',
   });
@@ -31,7 +29,7 @@ async function seed(name, title) {
 }
 
 test('listAllPipelines merges every store key, tags project, sorts newest-first', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-all-'));
+  const home = tmpDir('worca-cc-all-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();
@@ -52,7 +50,7 @@ test('listAllPipelines merges every store key, tags project, sorts newest-first'
 });
 
 test('listAllPipelines descends workspaces/ and tags the row with a composite key + target', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-allws-'));
+  const home = tmpDir('worca-cc-allws-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();
@@ -62,7 +60,7 @@ test('listAllPipelines descends workspaces/ and tags the row with a composite ke
     // workspace path (writes the ws store_meta + workspace superset). Pin the ws
     // store_meta so name + primary projectPaths[0] are deterministic.
     const wkey = 'wks-demo-9f3a1c20';
-    const primary = await mkdtemp(join(tmpdir(), 'worca-cc-all-wsprim-'));
+    const primary = tmpDir('worca-cc-all-wsprim-');
     const projects = [{ projectKey: 'm1-00000001', projectDir: '/abs/one', projectName: 'm1' }];
     const { id: w1 } = await seedWorkspacePipeline(primary, wkey, {
       title: 'WS run', status: 'done', workspaceName: 'Demo WS',
@@ -93,7 +91,7 @@ test('listAllPipelines limit: bounded rows, ordered by recency of update', async
   // Chat history asks for a handful of the newest runs, so the LIMIT lives in SQL
   // (no point building rows nobody reads). It must select the SAME top-n the callers
   // see after the mtime sort — hence the ORDER BY keys on COALESCE(updated_at, started_at).
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-all-limit-'));
+  const home = tmpDir('worca-cc-all-limit-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();
@@ -127,7 +125,7 @@ test('listAllPipelines orders equal-mtime rows deterministically by (projectKey,
   // with the SAME updatedAt makes mtime tie so only the tiebreaker decides. Keys are
   // content-derived now, so compute the EXPECTED order from the actual returned keys
   // (sorted) rather than hardcoding alpha<zeta.
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-all-det-'));
+  const home = tmpDir('worca-cc-all-det-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();

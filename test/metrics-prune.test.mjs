@@ -2,8 +2,7 @@
 // removeProject prunes the metrics worktree that belonged to the removed project (§5.10).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { git, makeOrigin, cloneAs, branchFiles, useGitSandbox } from './helpers/metrics-git.mjs';
@@ -14,10 +13,11 @@ import {
 import { acquireLock } from '../src/core/metrics/lock.mjs';
 import { readRunLedger } from '../src/core/metrics/ledger.mjs';
 import { makeRecord } from './fixtures/team-metrics/records.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32' ? 'pre-receive hooks / sh not portable to win32' : false;
 
-const root = mkdtempSync(join(tmpdir(), 'worca-metrics-prune-'));
+const root = tmpDir('worca-metrics-prune-');
 useGitSandbox(before, after);   // FIRST: pins HOME / USERPROFILE / GIT_CONFIG_GLOBAL (§5.12)
 useTempHome(after);
 after(() => rmSync(root, { recursive: true, force: true }));

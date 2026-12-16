@@ -191,7 +191,7 @@ export function githubReasonText(g) {
   if (g.message) text = `GitHub says: "${g.message}"${g.url ? ` (${g.url})` : ''}`;
   else if (g.url) text = `GitHub gave a link: ${g.url}`;
   if (g.sso && g.sso.required) {
-    const sso = `single sign-on authorization is required${g.sso.url ? ` — ${g.sso.url}` : ''}`;
+    const sso = `single sign-on authorization is required${g.sso.url ? `: ${g.sso.url}` : ''}`;
     text = text ? `${text}; ${sso}` : sso;
   }
   return text;
@@ -228,7 +228,7 @@ export async function startDeviceFlow({ fetch: f = globalThis.fetch, enterpriseH
   });
   if (!r.ok) {
     throw new Error(enterpriseHost
-      ? `GitHub device flow could not start on ${host} (${r.status}) — check the host, and that your enterprise allows the GitHub Copilot app`
+      ? `GitHub device flow could not start on ${host} (${r.status}); check the host, and that your enterprise allows the GitHub Copilot app`
       : `GitHub device flow could not start (${r.status})`);
   }
   const j = await r.json();
@@ -260,7 +260,7 @@ export async function pollDeviceFlow(deviceCode, { fetch: f = globalThis.fetch, 
   if (j.access_token) return { ok: true, token: j.access_token };
   if (j.error === 'authorization_pending') return { pending: true };
   if (j.error === 'slow_down') return { pending: true, interval: Number(j.interval) || 10 };
-  if (j.error === 'expired_token') return { error: 'the device code expired — start the sign-in again' };
+  if (j.error === 'expired_token') return { error: 'the device code expired; start the sign-in again' };
   if (j.error === 'access_denied') return { error: `the sign-in was denied on ${host}` };
   return { error: j.error_description || j.error || `GitHub answered ${r.status}` };
 }
@@ -329,7 +329,7 @@ export async function copilotToken(githubToken, { fetch: f = globalThis.fetch, n
     logRefusal({ log, now, githubToken, url, host, status: r.status, github });
     const reason = githubReasonText(github);
     throw Object.assign(
-      new Error(`GitHub rejected the stored token (${r.status}) — sign in again${reason ? ` (${reason})` : ''}`),
+      new Error(`GitHub rejected the stored token (${r.status}); sign in again${reason ? ` (${reason})` : ''}`),
       { code: 'AUTH', status: r.status, host, github },
     );
   }

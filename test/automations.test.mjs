@@ -3,13 +3,14 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { readServerSource } from '../src/core/read-server-source.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb } from '../src/core/db.mjs';
 import {
   validateRule, normalizeFilter, normalizeLimits, decide, isTrusted, limitDecision, verifyGithubSignature, webhookEvents,
   issueEvent, prEvent, subjectFor, buildTask, buildReview, foldReview, isApproval, planComment, createRule, updateRule, listRules,
-  claimEvent, getEvent, listEvents, recordDelivery, setAutoHandle, autoHandleState, pollTargets, createAutomationEngine, createAutomationRunner,
-  setCursor,
+  claimEvent, getEvent, listEvents, recordDelivery, hasTriggerLabel, labelGoAhead, setAutoHandle, autoHandleState, pollTargets, createAutomationEngine, createAutomationRunner,
+  setCursor, trustOf, hasUntrustedLabel, skipWords, automationsWasOn, graduateAutomations, getRule,
   AUTOMATION_MARKER, MISSED_GRACE_MS, DEFAULT_GUARDRAILS, MAX_QUEUED_PER_RULE,
 } from '../src/core/automations.mjs';
 import { WATCH_MARKER } from '../src/core/pr-watch.mjs';
@@ -21,7 +22,7 @@ const T0 = Date.parse('2026-10-22T10:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
 
 beforeEach(() => {
-  getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM automation_cursors; DELETE FROM automation_deliveries');
+  getDb().exec("DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM automation_cursors; DELETE FROM automation_deliveries; DELETE FROM store_meta WHERE key = 'automations-graduated'");
 });
 
 const issue = (n, over = {}) => ({
@@ -50,7 +51,8 @@ test('validateRule: events, actions per event, workflow for run, defaults', () =
 
 test('normalizeFilter / normalizeLimits keep good values and drop bad ones', () => {
   assert.deepEqual(normalizeFilter({ labels: 'bug, ui', allowLogins: ['@carol'], triggerLabel: '' }),
-    { labels: ['bug', 'ui'], excludeLabels: [], triggerLabel: '', allowLogins: ['carol'] });
+    { labels: ['bug', 'ui'], excludeLabels: [], triggerLabel: '', allowLogins: ['carol'], untrustedLabels: [] });
+  assert.deepEqual(normalizeFilter({ untrustedLabels: 'source: users, ' }).untrustedLabels, ['source: users']);
   assert.deepEqual(normalizeLimits({ dailyRuns: '3', maxCostUsd: -1, maxConcurrent: 99 }), { dailyRuns: 3, maxCostUsd: 5, maxConcurrent: 1 });
 });
 
@@ -71,6 +73,49 @@ test('decide: trusted authors act; outsiders wait for the trigger label; own, ol
   // A look again (a label added later) is not a backlog replay.
   assert.equal(decide(r, ev, { now: T0 + MISSED_GRACE_MS + 120_000, seen: true }).act, true);
   assert.equal(decide(r, { ...ev, state: 'closed' }, { now: T0 }).reason, 'closed');
+});
+
+test('decide: the trigger label added since the rule is the go-ahead for an issue from before it, or from while Worca was off', () => {
+  const r = { enabledAt: iso(T0), filter: normalizeFilter({ excludeLabels: ['wontfix'] }), action: 'run' };
+  const old = issueEvent(REPO, issue(1, { created_at: iso(T0 - 86_400_000), labels: [{ name: 'worca' }] }));
+  assert.equal(decide(r, old, { now: T0 + 60_000 }).reason, 'before-rule');
+  assert.deepEqual(decide(r, old, { now: T0 + 60_000, labelGo: true }), { act: true });
+  const missed = issueEvent(REPO, issue(2, { labels: [{ name: 'worca' }] }));
+  assert.equal(decide(r, missed, { now: T0 + MISSED_GRACE_MS + 120_000 }).reason, 'missed');
+  assert.equal(decide(r, missed, { now: T0 + MISSED_GRACE_MS + 120_000, labelGo: true }).act, true);
+  // The go-ahead lifts only the age checks: closed, Worca's own and a skip label still win.
+  assert.equal(decide(r, { ...old, state: 'closed' }, { now: T0, labelGo: true }).reason, 'closed');
+  assert.equal(decide(r, { ...old, body: AUTOMATION_MARKER }, { now: T0, labelGo: true }).reason, 'own');
+  assert.equal(decide(r, { ...old, labels: ['worca', 'wontfix'] }, { now: T0, labelGo: true }).reason, 'filtered');
+  // Which label, and when it counts.
+  assert.equal(hasTriggerLabel(old, r.filter), true);
+  assert.equal(hasTriggerLabel({ ...old, labels: ['Triage'] }, normalizeFilter({ triggerLabel: 'triage' })), true);
+  assert.equal(hasTriggerLabel({ ...old, labels: ['bug'] }, r.filter), false);
+  assert.equal(labelGoAhead(r, iso(T0 + 1000)), true);
+  assert.equal(labelGoAhead(r, iso(T0 - 1000)), false, 'a label already there when the rule was turned on is no decision');
+  assert.equal(labelGoAhead(r, null), false);
+});
+
+test('decide: an item with an untrusted label starts only with the trigger label, whoever opened it', () => {
+  const r = { enabledAt: iso(T0), filter: normalizeFilter({ untrustedLabels: ['source: users'], excludeLabels: ['wontfix'], allowLogins: ['carol'] }), action: 'run' };
+  const synced = issueEvent(REPO, issue(1, { labels: [{ name: 'Source: Users' }] }));
+  const d = decide(r, synced, { now: T0 + 120_000 });
+  assert.equal(d.reason, 'needs-label', 'a collaborator\'s issue with the label waits');
+  assert.equal(d.retry, true);
+  assert.equal(decide(r, { ...synced, author: 'carol', authorAssociation: 'NONE' }, { now: T0 + 120_000 }).reason, 'needs-label', 'the allow-list does not lift it');
+  assert.equal(trustOf(synced, r.filter), null);
+  assert.equal(hasUntrustedLabel(synced, r.filter), true);
+  const go = { ...synced, labels: ['source: users', 'worca'] };
+  assert.deepEqual(decide(r, go, { now: T0 + 120_000 }), { act: true });
+  assert.equal(trustOf(go, r.filter), 'label');
+  // A comment round is checked the same way: once the trigger label is gone, the label holds the item again.
+  assert.equal(decide(r, synced, { now: T0 + 120_000, seen: true, round: true }).reason, 'needs-label');
+  assert.equal(decide(r, go, { now: T0 + 120_000, seen: true, round: true }).act, true);
+  // A skip label still wins over the trigger label; without the untrusted label nothing changes.
+  assert.equal(decide(r, { ...go, labels: ['source: users', 'worca', 'wontfix'] }, { now: T0 + 120_000 }).reason, 'filtered');
+  assert.equal(decide(r, issueEvent(REPO, issue(2)), { now: T0 + 120_000 }).act, true);
+  assert.equal(hasUntrustedLabel(synced, normalizeFilter()), false);
+  assert.match(skipWords('needs-label'), /trigger label/);
 });
 
 test('decide: label filters, and a review rule skips drafts and Worca\'s own PRs', () => {
@@ -778,4 +823,168 @@ test('engine: the trigger label covers the head it was given for, not a later pu
   await h.engine.handleEvent(prEvent(REPO, outsider('bbb2222')));
   assert.equal(h.calls.start.length, 2);
   assert.equal(listEvents().find((e) => e.headSha === 'bbb2222').status, 'starting');
+});
+
+test('engine: the trigger label starts an issue from before the rule, once; a label from before the rule does not', async () => {
+  const h = harness();
+  const r = rule({ filter: { triggerLabel: 'triage', excludeLabels: ['no-triage'] } });
+  const asked = [];
+  let labelAt = null;
+  h.deps.host.labeledAt = async (a) => { asked.push(a); return { ok: true, at: labelAt }; };
+  const old = (over = {}) => issue(1, { created_at: iso(T0 - 86_400_000), updated_at: iso(h.clock.t), ...over });
+  // Unlabelled: skipped for its age, never logged, and the host is not asked about labels.
+  await h.engine.handleEvent(issueEvent(REPO, old()));
+  assert.equal(h.calls.start.length, 0);
+  assert.equal(listEvents().length, 0);
+  assert.equal(asked.length, 0);
+  // Labelled before the rule was turned on: still nothing.
+  labelAt = iso(T0 - 1000);
+  await h.engine.handleEvent(issueEvent(REPO, old({ labels: [{ name: 'triage' }] })));
+  assert.equal(h.calls.start.length, 0);
+  assert.equal(listEvents().length, 0);
+  assert.deepEqual(asked.map((a) => [a.number, a.label]), [[1, 'triage']]);
+  // A skip label wins over the go-ahead.
+  labelAt = iso(h.clock.t);
+  await h.engine.handleEvent(issueEvent(REPO, old({ labels: [{ name: 'triage' }, { name: 'no-triage' }] })));
+  assert.equal(h.calls.start.length, 0);
+  assert.equal(listEvents()[0].reason, 'filtered');
+  // Labelled since: one run, through the poll as for a new issue.
+  await h.engine.poll({ repo: REPO, projectKey: r.projectKey, projectDir: '/repo' });   // the first poll stores a cursor
+  h.clock.t += 60_000;
+  h.gh.items.push(old({ labels: [{ name: 'triage' }], updated_at: iso(h.clock.t) }));
+  labelAt = iso(h.clock.t);
+  await h.engine.poll({ repo: REPO, projectKey: r.projectKey, projectDir: '/repo' });
+  assert.equal(h.calls.start.length, 1);
+  assert.equal(listEvents()[0].status, 'starting');
+  // Later edits with the label still on never start it again.
+  h.clock.t += 60_000;
+  await h.engine.handleEvent(issueEvent(REPO, old({ labels: [{ name: 'triage' }] })));
+  h.finish(1);
+  await h.engine.tick();
+  await h.engine.handleEvent(issueEvent(REPO, old({ labels: [{ name: 'triage' }] })));
+  assert.equal(h.calls.start.length, 1);
+  assert.equal(listEvents().length, 1);
+});
+
+test('engine: an issue with an untrusted label waits, then starts once the trigger label is added', async () => {
+  const h = harness();
+  rule({ filter: { triggerLabel: 'triage', untrustedLabels: ['source: users'] } });
+  const synced = (labels) => issue(3, { labels: labels.map((name) => ({ name })) });
+  await h.engine.handleEvent(issueEvent(REPO, synced(['source: users'])));
+  assert.equal(listEvents()[0].reason, 'needs-label');
+  assert.equal(h.calls.start.length, 0);
+  h.gh.issues.set(3, synced(['source: users', 'triage']));
+  await h.engine.handleEvent(issueEvent(REPO, synced(['source: users', 'triage'])));
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 1, JSON.stringify(listEvents()));
+  await h.engine.handleEvent(issueEvent(REPO, synced(['source: users', 'triage'])));
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 1, 'once');
+});
+
+test('engine: an issue skipped as missed starts once the trigger label is added; a debounce counts from the label', async () => {
+  const h = harness();
+  rule({ options: { comments: true, debounceMinutes: 3 } });
+  const late = (over = {}) => issue(2, { created_at: iso(T0 + 60_000), ...over });
+  h.clock.t = T0 + MISSED_GRACE_MS + 120_000;
+  await h.engine.handleEvent(issueEvent(REPO, late()));
+  assert.equal(listEvents()[0].reason, 'missed');
+  h.deps.host.labeledAt = async () => ({ ok: true, at: iso(h.clock.t) });
+  await h.engine.handleEvent(issueEvent(REPO, late({ labels: [{ name: 'worca' }] })));
+  const ev = listEvents()[0];
+  assert.equal(ev.status, 'debouncing', JSON.stringify(ev));
+  assert.equal(ev.dueAt, iso(h.clock.t + 3 * 60_000), 'quiet is counted from the label, not the opening hours ago');
+  h.gh.issues.set(2, late({ labels: [{ name: 'worca' }] }));
+  h.clock.t += 3 * 60_000 + 1000;
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 1);
+});
+
+// ── the graduated gitAutomations flag: the one-time upgrade step ────────────────────────────────────────────
+const markerOf = () => { const r = getDb().prepare("SELECT data FROM store_meta WHERE key = 'automations-graduated'").get(); return r ? JSON.parse(r.data) : null; };
+const seedOpenEvents = (r) => ['debouncing', 'queued', 'starting', 'running', 'awaiting-approval', 'done'].map((status, i) => claimEvent(r, issueEvent(REPO, issue(10 + i)), { via: 'poll', status, now: T0 }).event);
+
+test('graduation: an off install (key absent, or stored false) keeps its rules and switches, turned off', () => {
+  for (const settings of [{}, { flags: { gitAutomations: false } }]) {
+    getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM store_meta WHERE key = \'automations-graduated\'');
+    const r = rule();
+    const w = rule({ workspaceId: 'ws1', projectKey: 'x', event: 'pr.opened', action: 'review' });
+    setAutoHandle({ projectKey: 'proj-2', projectDir: '/p2', repo: 'o/p2', key: 'propose', on: true, now: T0 });
+    seedOpenEvents(r);
+    const before = { rules: listRules().length, events: listEvents().length };
+    const out = graduateAutomations({ settings, env: '', now: T0 + 5 });
+    assert.deepEqual(out, { ran: true, wasOn: false, rulesOff: 3, eventsSettled: 5 });
+    assert.ok(listRules().every((x) => !x.enabled));
+    assert.equal(autoHandleState('proj-2').propose, false);
+    assert.equal(listRules().length, before.rules);
+    assert.equal(listEvents().length, before.events);
+    assert.equal(listEvents().filter((e) => e.status === 'skipped' && e.reason === 'rule-off').length, 5);
+    assert.equal(listEvents().filter((e) => e.status === 'done').length, 1);
+    assert.ok(getRule(w.id) && !getRule(w.id).enabled);
+    assert.deepEqual(markerOf(), { at: iso(T0 + 5), wasOn: false, rulesOff: 3, eventsSettled: 5 });
+  }
+});
+
+test('graduation: stored true or WORCA_FLAGS=gitAutomations leaves everything as it was; env "-" over stored true turns it off', () => {
+  const on = (settings, env) => { getDb().exec('DELETE FROM automation_rules; DELETE FROM store_meta'); rule(); return { out: graduateAutomations({ settings, env }), enabled: listRules()[0].enabled }; };
+  assert.deepEqual([on({ flags: { gitAutomations: true } }, '').out.wasOn, on({ flags: { gitAutomations: true } }, '').enabled], [true, true]);
+  assert.equal(on({}, 'gitAutomations').enabled, true);
+  assert.deepEqual(on({ flags: { gitAutomations: true } }, '-gitAutomations'), { out: { ran: true, wasOn: false, rulesOff: 1, eventsSettled: 0 }, enabled: false });
+  assert.equal(automationsWasOn({ flags: { gitAutomations: true } }, 'other'), true);
+  assert.equal(automationsWasOn({ flags: { gitAutomations: false } }, 'gitAutomations'), true);
+  assert.equal(automationsWasOn(undefined, ''), false);
+  getDb().exec('DELETE FROM store_meta'); getDb().exec('DELETE FROM automation_rules'); rule(); seedOpenEvents(listRules()[0]);
+  assert.equal(graduateAutomations({ settings: { flags: { gitAutomations: true } }, env: '' }).eventsSettled, 0);
+  assert.equal(listEvents({ status: 'running' }).length, 1);
+});
+
+test('graduation runs once: a second call is ran:false and a rule turned on in between stays on', () => {
+  const r = rule();
+  assert.equal(graduateAutomations({ settings: {}, env: '' }).rulesOff, 1);
+  updateRule(r.id, { enabled: true }, { now: T0 + 10_000 });
+  assert.deepEqual(graduateAutomations({ settings: {}, env: '' }), { ran: false });
+  assert.equal(listRules()[0].enabled, true);
+});
+
+test('graduation: no rules changes nothing but the marker; no store_meta is ran:false; a throwing write leaves rules on and no marker', () => {
+  assert.deepEqual(graduateAutomations({ settings: {}, env: '' }), { ran: true, wasOn: false, rulesOff: 0, eventsSettled: 0 });
+  assert.equal(markerOf().rulesOff, 0);
+  getDb().exec("DELETE FROM store_meta WHERE key = 'automations-graduated'");
+  const r = rule();
+  const db = getDb();
+  db.exec('ALTER TABLE automation_events RENAME TO automation_events_gone');
+  try { assert.throws(() => graduateAutomations({ settings: {}, env: '' })); }
+  finally { db.exec('ALTER TABLE automation_events_gone RENAME TO automation_events'); }
+  assert.equal(getRule(r.id).enabled, true);
+  assert.equal(markerOf(), null);
+  db.exec('ALTER TABLE store_meta RENAME TO store_meta_gone');
+  try { assert.deepEqual(graduateAutomations({ settings: {}, env: '' }), { ran: false }); }
+  finally { db.exec('ALTER TABLE store_meta_gone RENAME TO store_meta'); }
+});
+
+test('after graduation a tick polls no host; an approval of a formerly waiting event starts nothing; turning a rule on does not replay', async () => {
+  const h = harness();
+  const r = rule();
+  const [, , , , waiting] = seedOpenEvents(r);
+  graduateAutomations({ settings: {}, env: '', now: T0 });
+  let hostCalls = 0;
+  for (const k of Object.keys(h.deps.host)) { const f = h.deps.host[k]; h.deps.host[k] = (...a) => { hostCalls++; return f(...a); }; }
+  await h.engine.tick({ force: true });
+  assert.equal(hostCalls, 0);
+  assert.equal((await h.engine.approve(waiting.id)).code, 'NOT_WAITING');
+  assert.equal(h.calls.start.length, 0);
+  const on = updateRule(r.id, { enabled: true }, { now: T0 + 60_000 });
+  assert.equal(on.enabledAt, iso(T0 + 60_000));
+});
+
+test('server boot: graduateAutomations runs after migrateSecretVaultFlag, before listen and the runner; a failure holds the runner and both webhooks', () => {
+  const src = readServerSource(undefined, { routes: false });
+  const at = (needle, from = 0) => { const i = src.indexOf(needle, from); assert.ok(i >= 0, needle); return i; };
+  const vault = at('await migrateSecretVaultFlag();');
+  const grad = at('graduateAutomations({ settings: readSettings() })', vault);
+  assert.ok(at('automationsHeld = true;', grad) > grad);
+  const runner = at('if (!automationsHeld) automations.runner.start()', grad);
+  assert.ok(at('server.listen(PORT', grad) > grad && at('server.listen(PORT', grad) < runner);
+  assert.equal(src.split('if (automationsHeld) return notFound();').length - 1, 2);
+  assert.ok(!src.includes("flagEnabled('gitAutomations')"));
 });

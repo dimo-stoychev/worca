@@ -3,8 +3,7 @@
 // so a stale terminal row looks live and would keep its run "busy" (never evicted, never released).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm, mkdir, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, rm, mkdir, readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -12,11 +11,12 @@ import { seedPipeline } from './helpers/db-seed.mjs';
 import { getDb } from '../src/core/db.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 import { terminalPidFile } from '../src/core/terminal/paths.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-cc-termboot-');
 // settings.json lives under HOME: never the real one.
 const prevHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-const home = await mkdtemp(join(tmpdir(), 'worca-cc-termboot-home-'));
+const home = tmpDir('worca-cc-termboot-home-');
 Object.assign(process.env, { HOME: home, USERPROFILE: home });
 const created = [home];
 after(async () => {
@@ -33,7 +33,7 @@ before(async () => {
 
 const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 async function checkedOutRun(feature) {                     // as in test/checkout.test.mjs
-  const repo = await mkdtemp(join(tmpdir(), 'worca-cc-termboot-repo-'));
+  const repo = tmpDir('worca-cc-termboot-repo-');
   created.push(repo);
   git(repo, ['init', '-q', '-b', 'main']); git(repo, ['config', 'user.email', 't@t']); git(repo, ['config', 'user.name', 't']);
   await writeFile(join(repo, 'README.md'), '# hi\n');

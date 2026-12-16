@@ -3,8 +3,7 @@
 // and the switch taking it. Never a switch-on of its own.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useGitSandbox, makeOrigin, cloneAs, git } from './helpers/metrics-git.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -16,9 +15,10 @@ import {
   detectTeamMemory, teamMemoryAvailability, dismissTeamMemoryOffer, switchTeamMemoryOn, teamMemoryStatus, isTeamMemoryOn,
   TEAM_MEMORY_BRANCH, _testing,
 } from '../src/core/memory-team.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32' ? 'sh not portable to win32' : false;
-const root = mkdtempSync(join(tmpdir(), 'worca-team-avail-'));
+const root = tmpDir('worca-team-avail-');
 useGitSandbox(before, after);
 useTempHome(after);
 after(() => rmSync(root, { recursive: true, force: true }));

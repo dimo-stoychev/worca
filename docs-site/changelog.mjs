@@ -131,7 +131,7 @@ export function docShell(fragment, { entry, summary, prev, next }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(summary.title || `Worca — What's new in ${entry.version}`)}</title>
+<title>${esc(summary.title || `Worca: What's new in ${entry.version}`)}</title>
 <meta name="description" content="${attr(desc)}">
 <link rel="canonical" href="${url}">
 <link rel="icon" type="image/png" href="/worca-favicon.png">
@@ -213,9 +213,9 @@ export function fill(template, vars, raw = new Set()) {
   });
 }
 
-/** Older pages open their sub with "Since 1.3.0 — …"; the list shows the since beside it. */
+/** Older pages open their sub with "Since 1.3.0: …" (or an em dash); the list shows the since beside it. */
 function listSub(sub) {
-  const rest = sub.replace(/^Since \S+ — /, '');
+  const rest = sub.replace(/^Since \S+(?: —|:) /, '');
   return rest === sub ? sub : rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 

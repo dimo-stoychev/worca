@@ -2,8 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, existsSync, rmSync, chmodSync, statSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync, rmSync, chmodSync, statSync, readdirSync } from 'node:fs';
 import { join, dirname, posix } from 'node:path';
 import { repoOfSlug, lsRemoteHttps, readBranchFile, createOrphanBranch, commitFiles, syncSnapshot, _testing as branchTesting } from '../src/core/git-free/team-branch.mjs';
 import { ARCHIVE_LIMITS } from '../src/core/git-free/archive.mjs';
@@ -11,6 +10,7 @@ import { _testing as ghTesting } from '../src/core/git-free/github.mjs';
 import { fakeGithub } from './helpers/fake-github.mjs';
 import { BITBUCKET_NEEDS_GIT } from '../src/core/git-available.mjs';
 import { withEnv } from './helpers/with-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const NO_CREDS = { GH_TOKEN: undefined, GITHUB_TOKEN: undefined, WORCA_GH_READ_TOKEN: undefined, WORCA_GH_WRITE_TOKEN: undefined,
   WORCA_GH_APP_ID: undefined, WORCA_GH_APP_KEY_FILE: undefined, WORCA_GH_APP_KEY_B64: undefined };
@@ -72,7 +72,7 @@ test('syncSnapshot: a full download first, then only what changed; keep() decide
   gh.repo('acme/snap', { files: { a: '1' } });
   gh.commit('acme/snap', { branch: 'worca-metrics', orphan: true, files: { 'README.md': 'r\n', [`${R}/09/a.jsonl`]: 'A\n', 'junk/x': 'j',
     ...(POSIX ? { [`${R}/09/l.jsonl`]: { link: '/etc/hosts' } } : {}) } });
-  const dir = join(mkdtempSync(join(tmpdir(), 'worca-gf-snap-')), 'acme~snap');
+  const dir = join(tmpDir('worca-gf-snap-'), 'acme~snap');
   const keep = (p) => p === 'README.md' || p.startsWith('.worca-metrics/');
   const s1 = await syncSnapshot('acme/snap', 'worca-metrics', dir, { keep });
   assert.deepEqual([s1.ok, s1.changed], [true, true]);
@@ -95,7 +95,7 @@ test('syncSnapshot: a full download first, then only what changed; keep() decide
 test('syncSnapshot incrementally removes a deleted file and never writes an unkept one', async () => {
   const { bare } = gh.repo('acme/incr', { files: { a: '1' } });
   gh.commit('acme/incr', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A\n', [`${R}/09/b.jsonl`]: 'B\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-incr-'));
+  const root = tmpDir('worca-gf-incr-');
   try {
     const dir = join(root, 'acme~incr');
     const keep = (p) => p.startsWith('.worca-metrics/');
@@ -119,7 +119,7 @@ test('syncSnapshot incrementally removes a deleted file and never writes an unke
 test('syncSnapshot: past 20 changed files one archive replaces the per-file reads; a replace that fails leaves no commit record', async () => {
   gh.repo('acme/many', { files: { a: '1' } });
   gh.commit('acme/many', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-snap-'));
+  const root = tmpDir('worca-gf-snap-');
   const dir = join(root, 'acme~many');
   try {
     const keep = (p) => p.startsWith('.worca-metrics/');
@@ -173,7 +173,7 @@ test('syncSnapshot: a repository named <x>.sha keeps its own commit record besid
     gh.repo(slug, { files: { a: '1' } });
     gh.commit(slug, { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/${f}.jsonl`]: `${f}\n` } });
   }
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-ns-'));
+  const root = tmpDir('worca-gf-ns-');
   try {
     const keep = (p) => p.startsWith('.worca-metrics/');
     const round = async () => [await syncSnapshot('acme/b', 'worca-metrics', join(root, 'acme~b'), { keep }), await syncSnapshot('acme/b.sha', 'worca-metrics', join(root, 'acme~b.sha'), { keep })]
@@ -189,7 +189,7 @@ test('syncSnapshot: a repository named <x>.sha keeps its own commit record besid
 test('syncSnapshot: a local error applying an update (a kept folder that became a file) is repaired by one full download', async () => {
   gh.repo('acme/dirfile', { files: { a: '1' } });
   gh.commit('acme/dirfile', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A\n', '.worca-metrics/x/k.json': '{}' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-df-'));
+  const root = tmpDir('worca-gf-df-');
   try {
     const dir = join(root, 'acme~dirfile');
     const keep = (p) => p.startsWith('.worca-metrics/');
@@ -212,7 +212,7 @@ const tree = (d) => readdirSync(d, { recursive: true }).map(String).filter((p) =
 test('syncSnapshot: a record that is a symlink is never written, though GitHub\'s contents API answers the file it names', { skip: !POSIX }, async () => {
   gh.repo('acme/ghlink', { files: { a: '1' } });
   gh.commit('acme/ghlink', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A\n', [`${R}/09/b.jsonl`]: 'B\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-ln-'));
+  const root = tmpDir('worca-gf-ln-');
   // GitHub follows a link whose target is in the repository: the target's answer, under the target's own path.
   ghTesting.setFetch(async (url, init) => {
     const u = new URL(url);
@@ -241,7 +241,7 @@ test('syncSnapshot: a branch force-pushed from an older base (GitHub\'s three-do
   gh.repo('acme/div', { files: { a: '1' } });
   const base = gh.commit('acme/div', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A\n' } });
   gh.commit('acme/div', { branch: 'worca-metrics', files: { [`${R}/09/bad.jsonl`]: 'BAD\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-div-'));
+  const root = tmpDir('worca-gf-div-');
   // GitHub compares merge-base(A, B)...B (the fake diffs A..B): the files of the rewrite only, with the real status.
   ghTesting.setFetch(async (url, init) => {
     const m = /\/compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(new URL(url).pathname);
@@ -266,7 +266,7 @@ test('syncSnapshot: a branch force-pushed from an older base (GitHub\'s three-do
 test('syncSnapshot: a renamed record loses its old path; ref, compare and one contents read', async () => {
   gh.repo('acme/ren', { files: { a: '1' } });
   gh.commit('acme/ren', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A-unique-content-long-enough\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-ren-'));
+  const root = tmpDir('worca-gf-ren-');
   try {
     const dir = join(root, 'acme~ren');
     const keep = (p) => p.startsWith('.worca-metrics/');
@@ -282,7 +282,7 @@ test('syncSnapshot: a renamed record loses its old path; ref, compare and one co
 test('syncSnapshot: a compare of 300 files is downloaded whole, though only one of them is kept', async () => {
   gh.repo('acme/cap300', { files: { a: '1' } });
   gh.commit('acme/cap300', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-cap-'));
+  const root = tmpDir('worca-gf-cap-');
   // One commit of 300 files, 299 of them outside .worca-metrics/ (listed in the answer, as GitHub lists them).
   ghTesting.setFetch(async (url, init) => {
     if (!/\/compare\//.test(new URL(url).pathname)) return gh.fetch(url, init);
@@ -305,7 +305,7 @@ test('syncSnapshot: a compare of 300 files is downloaded whole, though only one 
 test('syncSnapshot: an unsafe file name in a compare answer writes nothing outside the snapshot', async () => {
   gh.repo('acme/esc', { files: { a: '1' } });
   gh.commit('acme/esc', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-esc-'));
+  const root = tmpDir('worca-gf-esc-');
   const bad = '.worca-metrics/../../esc.jsonl';
   ghTesting.setFetch(async (url, init) => {
     const u = new URL(url);
@@ -327,7 +327,7 @@ test('syncSnapshot: an unsafe file name in a compare answer writes nothing outsi
 test('syncSnapshot: GitHub failing during an update is reported, never answered by a full download', async () => {
   gh.repo('acme/ghfail', { files: { a: '1' } });
   gh.commit('acme/ghfail', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-ghf-'));
+  const root = tmpDir('worca-gf-ghf-');
   try {
     const dir = join(root, 'acme~ghfail');
     const keep = (p) => p.startsWith('.worca-metrics/');
@@ -343,7 +343,7 @@ test('syncSnapshot: GitHub failing during an update is reported, never answered 
 test('syncSnapshot: GitHub failing half-way through an update leaves the copy at its commit; a later commit restoring files reads right', async () => {
   gh.repo('acme/half', { files: { a: '1' } });
   gh.commit('acme/half', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A0\n', [`${R}/09/d.jsonl`]: 'D0\n', [`${R}/09/z.jsonl`]: 'Z0\n' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-half-'));
+  const root = tmpDir('worca-gf-half-');
   try {
     const dir = join(root, 'acme~half');
     const keep = (p) => p.startsWith('.worca-metrics/');
@@ -366,7 +366,7 @@ test('syncSnapshot: GitHub failing half-way through an update leaves the copy at
 test('syncSnapshot: an update applied half-way (a local error, then GitHub failing the full download) keeps no commit record', async () => {
   gh.repo('acme/halfapply', { files: { a: '1' } });
   gh.commit('acme/halfapply', { branch: 'worca-metrics', orphan: true, files: { [`${R}/09/a.jsonl`]: 'A0\n', '.worca-metrics/x/k.json': '{}' } });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-halfap-'));
+  const root = tmpDir('worca-gf-halfap-');
   try {
     const dir = join(root, 'acme~halfapply');
     const keep = (p) => p.startsWith('.worca-metrics/');
@@ -389,7 +389,7 @@ test('syncSnapshot: a full download has no entry cap (a branch keeps one file pe
   const runs = {};
   for (let i = 0; i < 6; i++) runs[`${R}/09/r${i}.jsonl`] = `${i}\n`;
   gh.commit('acme/runs', { branch: 'worca-metrics', orphan: true, files: runs });
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-cap-'));
+  const root = tmpDir('worca-gf-cap-');
   // The shared caps lowered (3 entries, 64 bytes) stand in for ARCHIVE_LIMITS' 200 000 entries and 1 GiB.
   branchTesting.setArchiveLimits({ ...ARCHIVE_LIMITS, entries: 3, extractBytes: 64 });
   try {

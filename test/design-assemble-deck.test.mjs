@@ -4,14 +4,14 @@
 // Text checks on a doc that inlines the kit go through `parse`: deck-stage.js's own comments hold the stage markup.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, symlinkSync, copyFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, symlinkSync, copyFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { assembleDesign, lintDesign, BRIDGE_MARKER } from '../src/core/design/assemble.mjs';
 import { classifyRef } from '../src/core/design/html-scan.mjs';
 import { stageDesignKit } from '../src/core/design/kit.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const DECK_KIT = fileURLToPath(new URL('../assets/deck-kit/', import.meta.url));
 const KIT_SCRIPTS = ['deck-stage.js', 'deck-pipeline.js', 'deck-enhance.js'];
@@ -24,7 +24,7 @@ const BASE = { 'shell.html': SHELL, 'tokens.css': ':root{--a:1}', 'global.js': '
   'sections/s1/index.html': '<section data-section="s1" data-label="One"><h1>One</h1></section>', 'sections/s1/style.css': '[data-section="s1"] h1{top:0}',
   'sections/s2/index.html': '<section data-section="s2" data-label="Two"><h1>Two</h1></section>', 'sections/s2/style.css': '[data-section="s2"] h1{top:0}' };
 const dirs = []; after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-function seed(files) { const d = mkdtempSync(join(tmpdir(), 'ddeck-')); dirs.push(d); const work = join(d, 'work'); mkdirSync(work); for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); } return work; }
+function seed(files) { const d = tmpDir('ddeck-'); dirs.push(d); const work = join(d, 'work'); mkdirSync(work); for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); } return work; }
 async function world(files = BASE, kind = 'pitch') { const work = seed(files); await stageDesignKit({ kind, workDir: work }); return work; }
 /** BASE with `shell`, and the three deck kit scripts copied in by hand, for rows that must stay sync. */
 function stagedSync(shell) { const work = seed({ ...BASE, 'shell.html': shell }); mkdirSync(join(work, '.kit')); for (const name of KIT_SCRIPTS) copyFileSync(join(DECK_KIT, name), join(work, '.kit', name)); return work; }

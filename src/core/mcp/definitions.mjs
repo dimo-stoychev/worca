@@ -152,7 +152,7 @@ export function validateMcpDefinition(raw, { name, source }) {
       else def.args = raw.args.map((a, i) => {
         const v = slot(a, `args[${i}]`);
         if (typeof v === 'string' && v.startsWith('./') && !plugin) err(`args[${i}]: ./ paths are only for plugin servers`);
-        if (isRef(v) && byKey[v.field].secret) err(`args[${i}]: secret field ${v.field} cannot be an argument (every local user can read arguments) — pass it through env`);
+        if (isRef(v) && byKey[v.field].secret) err(`args[${i}]: secret field ${v.field} cannot be an argument (every local user can read arguments); pass it through env`);
         return v;
       });
     }
@@ -204,7 +204,7 @@ function checkUrl(parts, byKey, err) {
     let q = null;
     try { q = new URL(probe, 'https://base.invalid'); } catch { /* reported below */ }
     if (q && (literal(q.password) || [...q.searchParams].some(([k, v]) => QUERY_SECRET_RE.test(k) && literal(v)))) {
-      err('url: looks like a secret — make it a secret field');
+      err('url: looks like a secret; make it a secret field');
     }
   }
   if (refs.length && probe.startsWith(refs[0].ph)) {
@@ -279,7 +279,7 @@ export function mcpLiteralFindings(def) {
   for (const p of Array.isArray(def.url) ? def.url : [def.url]) slotText('url', p);
   for (const f of def.fields ?? []) check(`field ${f.key} default`, f.default);
   check('description', def.description);
-  return [...places].map((p) => `${p}: looks like a secret — make it a secret field`);
+  return [...places].map((p) => `${p}: looks like a secret; make it a secret field`);
 }
 
 /** A non-secret value typed into a set (§4.3; also policy `values`): null when fine, else why not. */
@@ -289,7 +289,7 @@ export function screenNonSecretValue(value) {
   if (bad) return bad;
   if (value.endsWith('$')) return 'may not end with $';
   if (value.startsWith('{')) return 'may not start with {';
-  return secretInText(value, 'https://base.invalid') ? 'looks like a secret — make this field secret' : null;
+  return secretInText(value, 'https://base.invalid') ? 'looks like a secret; make this field secret' : null;
 }
 
 /** JSON with object keys sorted recursively (arrays keep their order): stable hashing input. */

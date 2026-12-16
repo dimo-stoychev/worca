@@ -18,7 +18,7 @@
   .side-toggle{display:none;}
 }
 @media (max-width:760px){
-  .rd-ov-state .limit-resume{flex-basis:100%;width:100%}
+  .rov-need .limit-resume{flex-basis:100%;width:100%}
   .mbar-menu{position:relative;display:flex;flex:0 0 auto;}
   .mbar-menu svg{width:22px;height:22px;}
   .mbar-menu .nav-rollup{position:absolute;top:6px;right:6px;margin:0;border:2px solid var(--panel);}

@@ -6,15 +6,15 @@
 // managed by hand here).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { readPluginsLock, writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { writePluginConfig } from '../src/core/plugin-config.mjs';
 import { modelSecretsSchema } from '../src/core/plugin-models.mjs';
 import { askCatalog, validateModelEffort } from '../src/core/ask/models.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PLUGIN = 'example-models';
 let homeDir, worcaHomeDir;
@@ -46,8 +46,8 @@ const MANIFEST = {
 };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-askpm-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-askpm-whome-'));
+  homeDir = tmpDir('worca-askpm-home-');
+  worcaHomeDir = tmpDir('worca-askpm-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir;
   process.env.WORCA_HOME = worcaHomeDir;            // must precede installFixture: pluginCurrentDir() resolves under it
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1'; // catalog guard: HOME is sandboxed above

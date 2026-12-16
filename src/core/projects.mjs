@@ -39,7 +39,7 @@ export function worcaHome() {
     // WORCA_TEST_ALLOW_HOME_FALLBACK opts out for tests that exercise the
     // settings/home fallback tiers and sandbox HOME/USERPROFILE themselves.
     throw new Error(
-      'worcaHome(): WORCA_HOME is unset under the node:test runner — ' +
+      'worcaHome(): WORCA_HOME is unset under the node:test runner; ' +
       'tests must never touch the real ~/.worca-cc (use test/helpers/temp-home.mjs#useTempHome)'
     );
   }

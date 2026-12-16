@@ -5,6 +5,8 @@
 
 export const TOAST_MAX = 3;
 export const TOAST_AUTO_MS = 5000;
+export const TOAST_ALERT_MS = 10000;
+export const TOAST_ALERT_ACTION_MS = 20000;
 export const BUTTON_DONE_MS = 2000;
 const TONES = new Set(['ok', 'err', 'warn', 'info']);
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -70,6 +72,7 @@ function dismiss(t) {
   const held = t.contains(doc.activeElement);
   const back = t._fbReturn;
   t.remove();
+  scheduleToastPlacement(doc);
   if (!held) return;
   const target = back && back.isConnected && typeof back.focus === 'function' ? back
     : mainEl(doc) || doc.querySelector('a[href], button, input, [tabindex]');
@@ -102,24 +105,28 @@ function armAutoClose(t, ms) {
 }
 
 /**
- * Raise a toast. ok/info close after 5 s (paused while hovered or focused); err/warn stay
- * until dismissed. `action` = { label, run } (Undo | Open | Retry | Details). A toast with
- * the same `key` replaces the older one. Never moves focus. Returns { el, close }.
+ * Raise a toast. ok/info close after 5 s, err/warn after 10 s (20 s with an action); hover or
+ * focus pauses the timer, and an explicit `timeout` wins (0 = stays). `action` = { label, run }
+ * (Undo | Open | Retry | Details). A toast with the same `key` replaces the older one.
+ * `subject` names what it is about (projectSubject, chatSubject): dismissSubject removes it
+ * with that thing. Never moves focus. Returns { el, close }.
  */
-export function notify({ tone = 'info', title = '', detail = '', action = null, key = null, timeout } = {}, { doc = globalThis.document } = {}) {
+export function notify({ tone = 'info', title = '', detail = '', action = null, key = null, timeout, subject } = {}, { doc = globalThis.document } = {}) {
   const t0 = TONES.has(tone) ? tone : 'info';
   const r = toastRegion(doc);
   if (key) for (const old of toastsIn(r)) if (old.dataset.key === key) dismiss(old);
 
   const t = el(doc, 'div', `toast ${t0}`);
   if (key) t.dataset.key = key;
+  if (typeof subject === 'string' && subject) t.dataset.subject = subject;
   t.setAttribute('role', t0 === 'err' ? 'alert' : 'status');
   const ti = el(doc, 'span', 'ti');
   ti.append(feedbackIcon(doc, t0));
   const body = el(doc, 'div', 'tb');
   body.append(el(doc, 'div', 'tt', String(title)));
   if (detail) body.append(el(doc, 'div', 'td', String(detail)));
-  if (action && action.label && typeof action.run === 'function') {
+  const hasAction = !!(action && action.label && typeof action.run === 'function');
+  if (hasAction) {
     const b = el(doc, 'button', 'btn btn-sm toast-act', action.label);
     b.type = 'button';
     b.addEventListener('click', () => { dismiss(t); action.run(); });
@@ -141,9 +148,126 @@ export function notify({ tone = 'info', title = '', detail = '', action = null, 
   for (let list = toastsIn(r); list.length > TOAST_MAX; list = toastsIn(r)) {
     dismiss(list.slice(0, -1).find((n) => !n.classList.contains('err') && !n.classList.contains('warn')) || list[0]);
   }
-  const ms = timeout !== undefined ? timeout : (t0 === 'err' || t0 === 'warn' ? 0 : TOAST_AUTO_MS);
+  const alertMs = hasAction ? TOAST_ALERT_ACTION_MS : TOAST_ALERT_MS;
+  const ms = timeout !== undefined ? timeout : (t0 === 'err' || t0 === 'warn' ? alertMs : TOAST_AUTO_MS);
   if (ms > 0) armAutoClose(t, ms);
+  scheduleToastPlacement(doc);
   return { el: t, close: () => dismiss(t) };
+}
+
+export const projectSubject = (key) => `project:${key}`;
+export const chatSubject = (id) => `chat:${id}`;
+
+/** Remove every toast about something that is gone. `match` is one subject, a list of them, or a
+ *  predicate over a subject; a toast without a subject never matches. Returns how many it removed. */
+export function dismissSubject(match, { doc = globalThis.document } = {}) {
+  if (!match) return 0;
+  const hit = typeof match === 'function' ? match
+    : Array.isArray(match) ? (s) => match.includes(s) : (s) => s === match;
+  const gone = toastsIn(toastRegion(doc)).filter((t) => t.dataset.subject && hit(t.dataset.subject));
+  gone.forEach(dismiss);
+  return gone.length;
+}
+
+// ---------------------------------------------------------------- toast placement
+// The stack rests at the bottom (the CSS `bottom` / `right` of each context). While it would cover a
+// primary action row, it lifts clear: one geometric rule keyed on .btn-primary, the same on every page.
+
+/** How far to lift the resting `stack` rect so that it covers none of `rows` (rects). 0 = it stays. */
+export function toastLift(stack, rows, { gap = 12, minTop = 8 } = {}) {
+  const inColumn = rows.filter((r) => r.left < stack.right && r.right > stack.left);
+  const covered = (lift) => inColumn.filter((r) => stack.bottom - lift + gap > r.top && stack.top - lift - gap < r.bottom).length;
+  const onScreen = (lift) => stack.top - lift >= minTop;
+  const lifts = [0, ...inColumn.map((r) => stack.bottom - r.top + gap).filter((l) => l > 0).sort((a, b) => a - b)];
+  const clear = lifts.find((l) => onScreen(l) && !covered(l));
+  if (clear !== undefined) return clear;
+  // No room to clear them all: of the lifts that keep the stack on screen, the one covering fewest.
+  return lifts.filter((l) => l === 0 || onScreen(l)).reduce((best, l) => (covered(l) < covered(best) ? l : best), 0);
+}
+
+const ROW_CONTROLS = 'button, .btn, .btn-primary, a';
+const shown = (n) => n.getClientRects().length > 0;
+
+// One band per parent of a visible primary button: as wide as the parent, as tall as its line of
+// controls, so a button in a form or a card body never counts the whole box.
+function primaryRows(doc, region) {
+  const height = doc.defaultView.innerHeight;
+  const parents = new Set();
+  for (const b of doc.querySelectorAll('.btn-primary')) {
+    if (region.contains(b) || !shown(b)) continue;
+    const r = b.getBoundingClientRect();
+    if (r.bottom > 0 && r.top < height) parents.add(b.parentElement);
+  }
+  return [...parents].map((p) => {
+    const { left, right } = p.getBoundingClientRect();
+    const line = [...p.children].filter((c) => c.matches(ROW_CONTROLS) && shown(c)).map((c) => c.getBoundingClientRect());
+    return { left, right, top: Math.min(...line.map((r) => r.top)), bottom: Math.max(...line.map((r) => r.bottom)) };
+  });
+}
+
+/** Apply the placement rule now; returns the lift written to `--toast-lift`. */
+export function placeToasts(doc = globalThis.document) {
+  const region = doc.getElementById('toasts');
+  if (!region || !doc.defaultView) return 0;
+  let lift = 0;
+  if (toastsIn(region).length) {
+    // The resting box from the layout offsets: they ignore the transform, so a lift still in
+    // transition never feeds back into the next one.
+    const { offsetLeft: left, offsetTop: top, offsetWidth, offsetHeight } = region;
+    lift = toastLift({ left, top, right: left + offsetWidth, bottom: top + offsetHeight }, primaryRows(doc, region));
+  }
+  const value = lift ? `${lift}px` : '';
+  if (region.style.getPropertyValue('--toast-lift') !== value) {
+    if (value) region.style.setProperty('--toast-lift', value); else region.style.removeProperty('--toast-lift');
+  }
+  return lift;
+}
+
+const watched = new WeakMap();   // document -> { stop() } while its region holds toasts
+
+// Re-place on anything that can move a row, at most once per frame.
+function watchPlacement(doc, win) {
+  let pending = false;
+  let stopped = false;
+  const run = () => {
+    pending = false;
+    if (!stopped && doc.defaultView) placeToasts(doc);
+  };
+  const request = () => {
+    if (pending) return;
+    pending = true;
+    if (win.requestAnimationFrame) win.requestAnimationFrame(run);
+    else setTimeout(run, 16)?.unref?.();
+  };
+  const changed = () => scheduleToastPlacement(doc);
+  const seen = win.MutationObserver ? new win.MutationObserver(changed) : null;
+  seen?.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'open'] });
+  win.addEventListener('resize', changed);
+  doc.addEventListener('scroll', changed, { capture: true, passive: true });
+  return {
+    request,
+    stop() {
+      stopped = true;
+      seen?.disconnect();
+      win.removeEventListener('resize', changed);
+      doc.removeEventListener('scroll', changed, { capture: true });
+    },
+  };
+}
+
+function scheduleToastPlacement(doc) {
+  const win = doc.defaultView;
+  const region = doc.getElementById('toasts');
+  if (!win || !region) return;
+  let watch = watched.get(doc);
+  if (!toastsIn(region).length) {
+    watch?.stop();
+    watched.delete(doc);
+    placeToasts(doc);                       // empty: the lift goes with the last toast
+    return;
+  }
+  if (!watch) watched.set(doc, watch = watchPlacement(doc, win));
+  watch.request();
 }
 
 /** Polite screen-reader line in the toast region (button "Saved" states). */

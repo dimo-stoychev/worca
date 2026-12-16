@@ -3,18 +3,18 @@
 // Boot = test/ask-api-threads.test.mjs (temp home BEFORE the dynamic import).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 let homeDir, srv, base, mod, prevHome;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-chathist-'));
+  homeDir = tmpDir('worca-cc-chathist-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';

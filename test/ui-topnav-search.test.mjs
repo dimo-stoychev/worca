@@ -333,8 +333,8 @@ test('each row goes to its place; every activation closes the popover and clears
       assert.deepEqual(calls.workflow, ['wf_9']);
       assert.deepEqual(calls.navigate, []);
     } },
-    { name: 'a series → #schedules/repeating', run: () => assert.deepEqual(pick('sweep', 'nightly sweep').navigate, ['#schedules/repeating']) },
-    { name: 'a one-off → #schedules/once', run: () => assert.deepEqual(pick('once', 'nightly once').navigate, ['#schedules/once']) },
+    { name: 'a series → #schedules/s:<id>', run: () => assert.deepEqual(pick('sweep', 'nightly sweep').navigate, ['#schedules/s:s1']) },
+    { name: 'a one-off → #schedules/t:<id>', run: () => assert.deepEqual(pick('once', 'nightly once').navigate, ['#schedules/t:t1']) },
     { name: 'Ask in Chat with text → onAsk(the query, trimmed)', run: () => assert.deepEqual(pick('  why did it fail ', 'Ask in Chat').ask, ['why did it fail']) },
     { name: 'Ask in Chat with nothing typed → onAsk("")', run: () => assert.deepEqual(pick('', 'Ask in Chat').ask, ['']) },
   ]);
@@ -508,7 +508,7 @@ test('a label row: tag icon, Enter calls onLabel with the word and never navigat
   const { calls, $, type, key, options } = setup({ sources: { ...SOURCES, labels: ['hotfix'] } });
   $('tsearch-input').focus();
   type('label:hotfix');
-  const row = options().find((o) => o.querySelector('.tsearch-title').textContent === 'Runs labelled hotfix');
+  const row = options().find((o) => o.querySelector('.tsearch-title').textContent === 'Runs tagged hotfix');
   assert.ok(row && row.querySelector('svg.tsearch-ic path'), 'the row has the tag icon');
   assert.equal(options()[0], row, 'the only match, so it is active');
   key($('tsearch-input'), 'Enter');

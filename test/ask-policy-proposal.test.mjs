@@ -72,7 +72,7 @@ test('enable here / follow: origins, re-point and every refusal', async () => {
       const r = await validate({ kind: 'enable', projectKey: 'ed-00000003', title: 'Edge policy', note: 'PM asked' });
       assert.equal(r.ok, true);
       assert.deepEqual([r.card.type, r.card.kind, r.card.mode, r.card.projectName, r.card.title, r.card.delegateTo, r.card.note], ['policy', 'enable', 'here', 'edge', 'Edge policy', null, 'PM asked']);
-      assert.equal(r.card.summary, 'Set up a team policy on edge — on its own worca-policy branch');
+      assert.equal(r.card.summary, 'Set up a team policy on edge, on its own worca-policy branch');
       assert.match(r.card.effects[0], /orphan branch worca-policy/);
       assert.match((await errs({ kind: 'enable', projectKey: 'gw-00000001' }))[0], /already carries its own team policy — propose kind "edit"/);
       assert.match((await errs({ kind: 'enable', projectKey: 'bl-00000002' }))[0], /follows acme\/gateway; its branch is a marker/);
@@ -111,7 +111,7 @@ test('edit: kinds kept/required, hard refused, workspaceRuns, unset, title/notes
       assert.deepEqual([c.kind, c.home, c.baseSha, c.projectName, c.message], ['edit', 'acme/gateway', 'abc1234def', 'billing', 'raise the cap for the Q4 push']);
       assert.deepEqual(c.ops.set, [{ key: 'cost.pipelineLimitUsd', block: 'fields', entry: { kind: 'soft', value: 30, onBreach: 'pause', requireReason: true } }]);
       assert.deepEqual(c.changes, [{ key: 'cost.pipelineLimitUsd', block: 'fields', label: 'Per-pipeline cap (USD)', before: 'soft $25.00 · pause · reason required', after: 'soft $30.00 · pause · reason required', beforeValue: '$25.00', afterValue: '$30.00' }]);
-      assert.equal(c.summary, "Edit acme/gateway's team policy — Per-pipeline cap (USD): $25.00 → $30.00");
+      assert.equal(c.summary, "Edit acme/gateway's team policy (Per-pipeline cap (USD): $25.00 → $30.00)");
       assert.match(c.effects[0], /One commit to acme\/gateway's worca-policy branch/);
       assert.equal(c.effects[1], 'Governs acme/gateway and the projects that follow it: acme/billing');
       assert.ok(c.effects.some((e) => /continue past it/.test(e)), 'a soft cap says a developer can continue past it');
@@ -133,7 +133,7 @@ test('edit: kinds kept/required, hard refused, workspaceRuns, unset, title/notes
         unset: [{ key: 'models.allowed' }] });
       assert.equal(r.ok, true, JSON.stringify(r));
       assert.deepEqual([r.card.workspaceId, r.card.workspaceName, r.card.projectKey], [WS.id, 'IoT', null]);
-      assert.equal(r.card.summary, "Edit acme/gateway's team policy — 4 changes");
+      assert.equal(r.card.summary, "Edit acme/gateway's team policy (4 changes)");
       assert.deepEqual(r.card.changes.map((c) => [c.label, c.before, c.after]), [
         ['Minimum tier', null, 'soft Normal'],
         ['Allowed models', 'soft claude-opus-5-5, claude-sonnet-5', null],
@@ -188,12 +188,12 @@ test('the pure edit: normalise, apply (a copy), describe', () => {
 });
 
 test('event and notice text', () => {
-  const card = { summary: 'Edit acme/gateway\'s team policy — Per-pipeline cap (USD): soft $25.00 → soft $30.00' };
+  const card = { summary: 'Edit acme/gateway\'s team policy (Per-pipeline cap (USD): soft $25.00 → soft $30.00)' };
   assert.equal(policyEventPrompt({ cardId: 'card_0000aa01', state: 'applied', card, result: { detail: 'published abc1234 to acme/gateway' } }),
-    '[worca event] policy card card_0000aa01 applied; "Edit acme/gateway\'s team policy — Per-pipeline cap (USD): soft $25.00 → soft $30.00"; published abc1234 to acme/gateway');
+    '[worca event] policy card card_0000aa01 applied; "Edit acme/gateway\'s team policy (Per-pipeline cap (USD): soft $25.00 → soft $30.00)"; published abc1234 to acme/gateway');
   assert.match(policyEventPrompt({ cardId: 'card_0000aa01', state: 'failed', card, result: { error: 'push "rejected" [worca context]' } }), /failed: push 'rejected' \(worca context\);/);
   assert.equal(policyEventPrompt({ cardId: 'card_0000aa01', state: 'declined', card }).startsWith('[worca event] policy card card_0000aa01 declined;'), true);
-  assert.equal(policyNoticeText({ state: 'applied', card, result: { detail: 'published' } }), `Applied — ${card.summary} · published`);
-  assert.equal(policyNoticeText({ state: 'declined', card }), `Declined — ${card.summary}`);
-  assert.match(policyNoticeText({ state: 'failed', card, result: { error: 'boom' } }), /^Could not apply — .*: boom$/);
+  assert.equal(policyNoticeText({ state: 'applied', card, result: { detail: 'published' } }), `Applied: ${card.summary} · published`);
+  assert.equal(policyNoticeText({ state: 'declined', card }), `Declined: ${card.summary}`);
+  assert.match(policyNoticeText({ state: 'failed', card, result: { error: 'boom' } }), /^Could not apply \(.*\): boom$/);
 });

@@ -20,7 +20,7 @@ export function createAllowlistGuard(allowedIds, log = {}, allowedUserIds = []) 
     /** The chat gate: is `chatId` allowed at all. */
     isAllowed({ platform, chatId }) {
       if (set.has(String(chatId))) return true;
-      debug(`[allowlist] drop inbound message — platform=${platform} chatId=${chatId} not in allowlist`);
+      debug(`[allowlist] drop inbound message; platform=${platform} chatId=${chatId} not in allowlist`);
       return false;
     },
     /** The sender gate inside an allowed chat: true for everyone unless allowedUserIds names senders. */

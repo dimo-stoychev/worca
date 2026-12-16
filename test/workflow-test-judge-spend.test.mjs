@@ -1,16 +1,15 @@
 // test/workflow-test-judge-spend.test.mjs — D92: Part 4's model calls count in the spending limit, never in Statistics or "Saved".
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests, prepare } from '../src/core/db.mjs';
 import { recordTestJudgeCost, testJudgeWindowedSpendUsd, totalWindowSpendUsd, budgetStatus } from '../src/core/cost-budget.mjs';
 import { budgetWindowSavings } from '../src/core/stats.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wftjspend-'));
+  const dir = tmpDir('worca-cc-wftjspend-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
 });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });

@@ -3,11 +3,11 @@
 // Technique: test/claude-runner-session.test.mjs:38-49 (canned fake bin).
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { createTurnReducer } from '../src/core/ask/events.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 
@@ -36,7 +36,7 @@ async function fakeBin(dir, { stdout = '', stderr = '', code = 0 } = {}) {
 }
 
 test('bogus --resume: the runner rejects with the stderr text; the reducer shows no model call happened', POSIX_SHIM, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-ask-resume-'));
+  const dir = tmpDir('worca-ask-resume-');
   const bin = await fakeBin(dir, { stdout: STDOUT, stderr: STDERR, code: 1 });
   const frames = [];
   const reducer = createTurnReducer({ onFrame: (f) => frames.push(f) });
@@ -59,7 +59,7 @@ test('bogus --resume: the runner rejects with the stderr text; the reducer shows
 });
 
 test('a healthy run through the same fake-bin path resolves and the reducer sees the assistant', POSIX_SHIM, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-ask-resume-'));
+  const dir = tmpDir('worca-ask-resume-');
   const ok = [
     JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-1', tools: ['Task'], mcp_servers: [] }),
     JSON.stringify({ type: 'assistant', message: { id: 'msg_1', content: [{ type: 'text', text: 'hi back' }], usage: { input_tokens: 1, output_tokens: 2 } }, parent_tool_use_id: null }),
@@ -73,4 +73,13 @@ test('a healthy run through the same fake-bin path resolves and the reducer sees
   assert.equal(s.sawAssistant, true);
   assert.equal(s.text, 'hi back');
   assert.equal(s.sessionId, 'sess-1');
+});
+
+test('a claude binary that is not there: the network class (a run pauses), plus the reason in words for a chat', async () => {
+  const dir = tmpDir('ask-no-claude-');
+  const missing = join(dir, 'claude');
+  const err = await runClaude({ bin: missing, prompt: 'hi', model: 'claude-sonnet-5' }).catch((e) => e);
+  assert.ok(err instanceof Error);
+  assert.equal(err.errorClass, 'network');
+  assert.equal(err.notInstalled, `Claude Code is not installed: ${missing} was not found. Install it, or set WORCA_CLAUDE_BIN to its path.`);
 });

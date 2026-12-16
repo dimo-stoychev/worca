@@ -5,9 +5,8 @@
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { startFakeUpstream } from './helpers/fake-upstream-proxy.mjs';
@@ -16,6 +15,7 @@ import { INTERNAL_KEY } from '../src/core/settings-errors.mjs';
 import { ntHash } from '../src/core/ntlm.mjs';
 import { startLiveEgress, isWorcaProxy } from '../src/core/egress-policy.mjs';
 import { readSettings, setNetworkProxy } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -73,7 +73,7 @@ async function withAgent(fn) {
 }
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-proxy-home-'));
+  sandboxHome = tmpDir('worca-cc-proxy-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_MOCK', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME', ...PROXY_ENV]) prevEnv[k] = process.env[k];
   for (const k of PROXY_ENV) delete process.env[k];
   delete process.env.WORCA_AGENT_USER; delete process.env.WORCA_AGENT_HOME;
@@ -452,7 +452,7 @@ test('an agent caller cannot run Auto-detect: it fetches a PAC file and starts p
   } finally { testing.setSystemProxyDetect(null); }
 });
 
-test('secretVault on: an unusable vault answers 503 VAULT_UNREACHABLE and the file keeps its old record', async () => {
+test('vault on: an unusable vault answers 503 VAULT_UNREACHABLE and the file keeps its old record', async () => {
   const { readFileSync, rmSync, mkdirSync } = await import('node:fs');
   const { writeFakeState, createFakeOsStore } = await import('./helpers/os-store-fake.mjs');
   const { createVault, vaultFile } = await import('../src/core/secrets/vault.mjs');
@@ -461,11 +461,13 @@ test('secretVault on: an unusable vault answers 503 VAULT_UNREACHABLE and the fi
   const before = readFileSync(loginFile());
   // A vault exists (written under another key) and this process's OS store is locked: the login cannot be vaulted.
   await createVault({ home: worcaHome(), store: createFakeOsStore() }).put({ store: 'settings', field: 'providers.openai.apiKey', value: 'x' });
-  const dir = await mkdtemp(join(tmpdir(), 'worca-api-proxy-vault-'));
+  const dir = tmpDir('worca-api-proxy-vault-');
   mkdirSync(join(dir, 'fake'), { recursive: true });
   writeFakeState(join(dir, 'fake', 'state.json'), { state: 'locked' });
   const keep = { WORCA_FLAGS: process.env.WORCA_FLAGS, WORCA_TEST_OS_STORE: process.env.WORCA_TEST_OS_STORE };
-  Object.assign(process.env, { WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: join(dir, 'fake', 'state.json') });
+  delete process.env.WORCA_FLAGS;
+  Object.assign(process.env, { WORCA_TEST_OS_STORE: join(dir, 'fake', 'state.json') });
+  (await import('../src/core/secrets/settings-vault.mjs'))._resetSettingsVaultForTests();
   try {
     const r = await call('POST', '/api/proxy/login', { domain: 'ACME', user: 'jdoe', password: 'Other!' });
     assert.equal(r.status, 503, r.text);

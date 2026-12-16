@@ -59,6 +59,36 @@ export function editRunTags(pipelineId, input, { actor = null, now = new Date() 
   return { tags, before, changed };
 }
 
+/** One key changed, read and written inside one transaction: `set: 'key:value'` replaces that key's value, `remove: 'key'`
+ *  drops it (a bare key too). Other keys, grandfathered bare ones included, are kept. At most one event; a no-op writes nothing. */
+export function changeRunTag(pipelineId, { set, remove } = {}, { actor = null, now = new Date() } = {}) {
+  let setTag = null;
+  if (set !== undefined) {
+    const r = parseTag(set, { strict: true });
+    if (r.error) throw Object.assign(new Error(r.error), { code: 'BAD_TAGS' });
+    setTag = r.tag;
+  }
+  const dropKey = remove !== undefined ? parseTag(String(remove)).tag?.key ?? String(remove).trim().toLowerCase() : null;
+  let before = [];
+  let tags = [];
+  let changed = false;
+  tx(() => {
+    before = readRunTags(pipelineId);
+    const drop = setTag ? setTag.key : dropKey;
+    const next = before.filter((t) => parseTag(t).tag?.key !== drop);
+    if (setTag) next.push(formatTag(setTag));
+    const out = normaliseTags(next, { strict: true, keep: before });
+    if (out.errors.length) throw Object.assign(new Error(out.errors.join('; ')), { code: 'BAD_TAGS' });
+    tags = out.tags;
+    if (same(before, tags)) return;
+    writeRows(pipelineId, tags);
+    getDb().prepare('INSERT INTO run_tag_events (pipeline_id, ts, actor, before_tags, after_tags) VALUES (?, ?, ?, ?, ?)')
+      .run(pipelineId, now.toISOString(), actor, JSON.stringify(before), JSON.stringify(tags));
+    changed = true;
+  });
+  return { tags, before, changed };
+}
+
 export function readTagEvents(pipelineId) {
   return getDb().prepare('SELECT ts, actor, before_tags, after_tags FROM run_tag_events WHERE pipeline_id = ? ORDER BY id')
     .all(pipelineId)

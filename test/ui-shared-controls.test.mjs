@@ -141,12 +141,14 @@ test('on/off rule: every checkbox in index.html is a switch or an allowed picker
 // report-run `confirm-checkbox`, actions-view `act-cb`, widgets-input's multi-choice list). `ask-markdown.mjs`
 // only sanitises rendered task lists and emits no checkbox, so it has no entry.
 const JS_CHECKBOX_OK = [
-  ['runs-list.mjs', 'runs-check', 'picks runs'], ['label-picker.mjs', 'lp-check', 'picks labels'], ['mcp-run-picker.mjs', 'const box = (checked, keys, kind)', 'picks MCP sets'],
+  ['runs-list.mjs', 'runs-check', 'picks runs'], ['label-picker.mjs', 'lp-check', 'picks labels'], ['tag-picker.mjs', 'lp-check', 'ticks keys and values in the Runs tag filter'], ['mcp-run-picker.mjs', 'const box = (checked, keys, kind)', 'picks MCP sets'],
   ['models-view.mjs', 'mv-effort-cb', 'picks efforts'], ['models-view.mjs', 'mvx-model-cb', 'picks models'], ['bridge-view.mjs', 'mvi-cb', 'picks items'], ['bridge-view.mjs', 'mvi-all', 'picks: select every importable model'],
   ['bridge-view.mjs', 'mvi-chip', 'opt-in filters next to the list'], ['bridge-view.mjs', 'mv-conn-cap-cb', 'opt-out next to a field'],
   ['night-mode-form.mjs', 'offBox', 'No away hours opt-out'], ['night-mode-form.mjs', 'night-never', 'Never opt-out'],
   ['team-policy-view.mjs', 'tp-null', 'No cap opt-out'], ['team-policy-view.mjs', 'tp-cat-effort', 'picks efforts'],
-  ['schedule-sheet.mjs', 'sched-between', 'Only between opt-in'], ['report-run.mjs', 'input.dataset.optin', 'consent rows: what the report may include'],
+  ['report-run.mjs', 'input.dataset.optin', 'consent rows: what the report may include'],
+  ['scheduled-runs/schedule-dialog.mjs', 'sx-ns-between', 'Only between opt-in'],
+  ['scheduled-runs/schedule-dialog.mjs', 'sx-ns-branch', 'opt-in next to the run list: start on the branch that run leaves (board 7)'],
   ['actions-view.mjs', 'act-cb', 'picks projects in the checkout table'], ['actions-config-view.mjs', 'ac-builtin', 'picks built-ins'],
   ['script-bench-view.mjs', 'expect:fired', 'picks expectations'], ['ask/widgets-input.mjs', "multi ? 'checkbox'", 'a question\'s multi-choice list'], ['app.js', 'folder-pick', 'picks folders'],
   ['app.js', 'wiz-proj-cb', 'picks projects'], ['app.js', 'wiz-import-cb', 'picks imports'], ['app.js', 'wd-add-row', 'picks rows'],
@@ -166,6 +168,8 @@ const JS_CHECKBOX_OK = [
   ['design/export-dialog.mjs', 'dsx-replace', 'consent: replace the listed files'],
   ['requirements-attach/picker.mjs', 'attach-pick-', 'picks the features to attach to a run or a chat'],
   ['mcp-server-import.mjs', 'mcp-imp-pick', 'picks servers to import'],
+  ['new-run/plan-pane.mjs', 'plan-file-opt', 'picks the attached files that go with the plan'],
+  ['setup-assistant/step-models.mjs', 'sg-pick-cb', 'picks models to import'],
 ].map(([file, token, reason]) => ({ file: `ui/public/${file}`, token, reason }));
 function checkboxEmitters(files) {
   const out = [];
@@ -446,19 +450,18 @@ test('fields: the workflow name is the 32px field, the Library search the 28px o
 
 test('headings: section titles and sub-heads use the shared classes, with no size of their own', () => {
   const emit = (p, cls, shared) => assert.match(code(read(p)), new RegExp(`['"\`][^'"\`]*${cls}[^'"\`]*${shared}|${shared}[^'"\`]*${cls}`), `${p} ${cls}`);
-  emit('ui/public/chat/home.mjs', 'chat-home-promos-h', 'section-title');
   emit('ui/public/chat/home-presets.mjs', 'chat-home-presets-h', 'section-title');
   emit('ui/public/workflows/library.mjs', 'wfl-title', 'section-title');
   emit('ui/public/extension-settings-view.mjs', 'xi-head', 'subsection-title');
   assert.match(code(read('ui/public/night-mode-form.mjs')), /'h3', 'subsection-title'/);
-  for (const s of ['.chat-home-promos-h', '.chat-home-presets-h', '.wfl-title', '.xi-head', '.away-basic h3']) {
+  for (const s of ['.chat-home-presets-h', '.wfl-title', '.xi-head', '.away-basic h3']) {
     assert.deepEqual(decls(bodyOf(s), 'font(?:-size|-weight)?'), [], s);
   }
 });
 
-const PAGE_CARDS = ['.chart-card', '.sched-feed', '.tp-ov-card', '.rd-sheet', '.hd-ov-card', '.pd-ov-card', '.hd-cl-card', '.run-task', '.run-setup',
+const PAGE_CARDS = ['.chart-card', '.tp-ov-card', '.rd-sheet', '.hd-ov-card', '.pd-ov-card', '.hd-cl-card', '.run-task', '.run-setup',
   '.tp-editor .card.tp-group-card', '.tp-editor details.card', '.tm-empty .card', '.mv-providers', '.settings-card'];
-const TILES = ['.stat-tile', '.chat-run-tile'];
+const TILES = ['.stat-tile'];
 test('cards: every page card pads --pad-card, every tile --pad-tile', () => {
   for (const s of PAGE_CARDS) assert.match(bodyOf(s), /padding:var\(--pad-card\)/, s);
   for (const s of TILES) assert.match(bodyOf(s), /padding:var\(--pad-tile\)/, s);
@@ -504,4 +507,31 @@ test('the theme proof requires every shared-control check', () => {
     assert.ok(proof.includes(`'${w}'`), `${w} is in the required list`);
   }
   assert.match(read('test/fixtures/theme-kitchen-sink.html'), /class="sw-input"[^>]*disabled/);
+});
+
+test('openMenu: a pick and Escape focus the anchor by default, and `returnFocus` when one is given and connected', async () => {
+  const { openMenu, toggleMenu, closeMenus } = await import('../ui/public/workflows/menu.mjs');
+  const { window } = new JSDOM('<!doctype html><body><button id="a">Role</button><textarea id="field"></textarea></body>');
+  const doc = window.document;
+  const anchor = doc.getElementById('a');
+  const field = doc.getElementById('field');
+  const picked = [];
+  const items = [{ label: 'QA', checked: false, onSelect: () => picked.push(doc.activeElement) }];
+  const esc = (m) => m.el.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  const run = (extra) => {
+    let m = openMenu({ doc, anchor, items, ...extra });
+    m.el.querySelector('.wfv-menu-item').click();
+    const afterPick = doc.activeElement;
+    m = toggleMenu({ doc, anchor, items, ...extra });
+    esc(m);
+    assert.equal(m.el.isConnected, false);
+    assert.equal(anchor.getAttribute('aria-expanded'), 'false');
+    return [afterPick, doc.activeElement];
+  };
+  assert.deepEqual(run({}).map((e) => e.id), ['a', 'a'], 'default: the anchor');
+  assert.deepEqual(run({ returnFocus: field }).map((e) => e.id), ['field', 'field']);
+  assert.equal(picked.at(-1), field, 'focus has moved before onSelect runs');
+  assert.deepEqual(run({ returnFocus: doc.createElement('textarea') }).map((e) => e.id), ['a', 'a'], 'a detached target: the anchor');
+  assert.deepEqual(run({ returnFocus: null }).map((e) => e.id), ['a', 'a']);
+  closeMenus();
 });

@@ -65,11 +65,11 @@ export async function stopPausedRun(pipelineId, { by = 'local', projectDirFor, a
   if (!saved) throw new StopPausedError('NOT_FOUND', 'pipeline not found', 404);
   const { row } = saved;
   if (row.status === 'interrupted') {
-    throw new StopPausedError('INTERRUPTED', 'pipeline is interrupted — it stays resumable; only a paused run can be stopped');
+    throw new StopPausedError('INTERRUPTED', 'pipeline is interrupted; it stays resumable; only a paused run can be stopped');
   }
   if (row.status !== 'paused') throw new StopPausedError('NOT_PAUSED', `pipeline is "${row.status}", not paused`);
   if (row.archived_at) throw new StopPausedError('ARCHIVED', 'pipeline is archived');
-  if (!saved.resumePoint) throw new StopPausedError('NO_RESUME_POINT', 'pipeline has no resume point — archive it instead');
+  if (!saved.resumePoint) throw new StopPausedError('NO_RESUME_POINT', 'pipeline has no resume point; archive it instead');
   const { projectDir, workspace } = await targetOf(row, projectDirFor);
   let orch;
   try {
@@ -90,7 +90,7 @@ export async function stopPausedRun(pipelineId, { by = 'local', projectDirFor, a
     return { ok: true, pipelineId, status: res.status };
   } catch (err) {
     if (err?.code === 'NOT_PAUSED') {
-      throw new StopPausedError('NOT_PAUSED', 'pipeline is no longer paused — it was resumed or stopped meanwhile');
+      throw new StopPausedError('NOT_PAUSED', 'pipeline is no longer paused; it was resumed or stopped meanwhile');
     }
     throw err;
   }

@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { rolesForRound, roleBriefBlock, houseBriefBlock, roleItems, openBlocking,
   currentPass, roleSummaries, reviewedLine, liveRoleRows, worstText, countsText, attachRoleReviews }
-  from '../src/shared/shape/role-review.mjs';
+  from '../src/shared/review/role-review.mjs';
+// Slice 7: a namespace read, so a missing new export fails only its own test, not the whole file.
+import * as roleReviewModule from '../src/shared/review/role-review.mjs';
 import { findingsMarkdown, refinerVerdict, roleRecord } from '../src/shared/graph/role-review-step.mjs';
 import { applyDispositions } from '../src/shared/review/findings.mjs';
-import { perspectiveByKey } from '../src/shared/shape/perspectives.mjs';
+import { perspectiveByKey } from '../src/shared/review/perspectives.mjs';
 
 /** One reviewer's record by perspective key, through the engine's roleRecord. */
 const rec = (key, round, verdict, ids) => roleRecord({ key, label: perspectiveByKey(key)?.label || key }, round, verdict, ids);
@@ -252,12 +254,83 @@ test('attachRoleReviews: a plan ask gets the plan pass, a gate its node\'s pass;
 
 // Small runs B3: a stored picked list keeps Compliance in every reader; roles() stays as at the checkpoint.
 test('PERSPECTIVE_ROLE_CHECKLIST keeps a stored Compliance; rolesForRound reviews it in round 1; roles() is unchanged', async () => {
-  const { PERSPECTIVE_ROLE_CHECKLIST } = await import('../src/shared/shape/role-review.mjs');
-  const { PERSPECTIVES } = await import('../src/shared/shape/perspectives.mjs');
+  const { PERSPECTIVE_ROLE_CHECKLIST } = await import('../src/shared/review/role-review.mjs');
+  const { PERSPECTIVES } = await import('../src/shared/review/perspectives.mjs');
   assert.deepEqual(PERSPECTIVE_ROLE_CHECKLIST.normalizePicked(['product', 'ux', 'compliance']), ['product', 'ux', 'compliance']);
   assert.deepEqual(rolesForRound(['product', 'ux', 'compliance'], 1).map((r) => r.key), ['product', 'ux', 'compliance']);
   assert.deepEqual(PERSPECTIVE_ROLE_CHECKLIST.roles(), PERSPECTIVES.map(({ key, label }) => ({ key, label })));
   assert.equal(PERSPECTIVE_ROLE_CHECKLIST.roles().some((r) => r.key === 'compliance'), false);
   assert.deepEqual(PERSPECTIVE_ROLE_CHECKLIST.pickedRole('compliance'), { key: 'compliance', label: 'Compliance' });
   assert.equal(PERSPECTIVE_ROLE_CHECKLIST.pickedRole('nope'), null);
+});
+
+// Shaper small runs slice 7 (R-arch-7): the fix count has one source, read by the Refine line and the run's description.
+test('s7 fixingFacts: the open blocking findings of the last round while a fix runs, and the roles that raised them', () => {
+  const { fixingFacts } = roleReviewModule;
+  assert.equal(typeof fixingFacts, 'function', 'role-review.mjs exports fixingFacts');
+  // The Plan refine: the plan roles' round landed, n_refine is active; a skipped role is not counted.
+  const landed = { pass: 1, round: 1, roles: [
+    rec('ux', 1, { issues: [{ severity: 'major', title: 'a', fix: 'f' }, { severity: 'critical', title: 'b', fix: 'f' }] }, []),
+    rec('architect', 1, { issues: [{ severity: 'major', title: 'c', fix: 'f' }, { severity: 'minor', title: 'd', fix: 'f' }] }, []),
+    rec('product', 1, { issues: [] }, []),
+    { key: 'qa', label: 'QA', skipped: true, findings: [{ severity: 'major', status: 'open' }], checklist: [] },
+  ] };
+  const refining = liveRun({ rounds: [landed], active: [{ nodeId: 'refine', executionId: 'refine:1' }] });
+  const plan = fixingFacts(refining, { stage: 'plan' });
+  assert.equal(plan.count, 3);
+  assert.deepEqual([...new Set(plan.by)], ['UX', 'Architect']);
+  assert.equal(liveRoleRows(refining, { stage: 'plan' }).refine, 'Fixing 3 findings from UX and Architect', 'the same count');
+  // The Review fix: the code roles' round, n_impl active again.
+  const fix = { status: 'running', progressFacts: { roleReview: { nodeId: 'n_review', round: 1 } }, roleReviews: { rounds: [CODE_ROUND] },
+    active: [{ nodeId: 'n_impl', executionId: 'n_impl:2' }], steps: [] };
+  assert.deepEqual(fixingFacts(fix, { stage: 'review' }), { count: 1, by: ['Correctness'] });
+});
+
+test('s7 fixingFacts is null while a role still reviews, without a round, and for a finished run', () => {
+  const { fixingFacts } = roleReviewModule;
+  assert.equal(typeof fixingFacts, 'function', 'role-review.mjs exports fixingFacts');
+  const reviewing = liveRun({ steps: [slice(1, 'product', 'start'), slice(1, 'architect', 'done')] });
+  assert.equal(fixingFacts(reviewing, { stage: 'plan' }), null);
+  assert.equal(fixingFacts(liveRun({ active: [{ nodeId: 'refine', executionId: 'refine:1' }] }), { stage: 'plan' }), null, 'no round record');
+  const fix = { status: 'running', progressFacts: { roleReview: { nodeId: 'n_review', round: 1 } }, roleReviews: { rounds: [CODE_ROUND] },
+    active: [{ nodeId: 'n_impl', executionId: 'n_impl:2' }], steps: [] };
+  assert.equal(fixingFacts({ ...fix, status: 'done' }, { stage: 'review' }), null);
+  assert.equal(fixingFacts(fix, { stage: 'build' }), null, 'a stage without role rows');
+  assert.equal(fixingFacts({ status: 'running' }, { stage: 'plan' }), null, 'no role review fact');
+});
+
+test('s7 a run paused on the fix step keeps today\'s result: the record\'s rows and no Refine line', () => {
+  const paused = { status: 'paused', progressFacts: { roleReview: { nodeId: 'n_review', round: 1 } }, roleReviews: { rounds: [CODE_ROUND] },
+    active: [], steps: [{ executionId: 'n_impl:2', nodeId: 'n_impl', status: 'paused' }] };
+  assert.deepEqual(liveRoleRows(paused, { stage: 'review' }), { rows: [
+    { key: 'correctness', label: 'Correctness', state: '1 major', live: false },
+    { key: 'security', label: 'Security', state: 'no findings', live: false },
+    { key: 'fit', label: 'Project fit', state: '1 minor', live: false },
+  ], refine: '' });
+});
+
+// Slice 12 (D12): the coverage role (key `requirements`) reads "Story criteria" where it is drawn; the stored label stays.
+const COVER_ROUND = { pass: 1, round: 1, node: 'n_review', target: 'diff', plan: 'p', roles: [
+  codeRec('correctness', 'Correctness', []),
+  codeRec('requirements', 'Requirements', [{ severity: 'major', title: 'R-po-1 · not covered by the diff', fix: 'cover it' }]),
+] };
+
+test('s12 roleSummaries {criteria}: the coverage role reads "Story criteria", the record keeps "Requirements"; the default is today\'s', () => {
+  const rr = { rounds: [COVER_ROUND] };
+  const stored = JSON.stringify(rr);
+  assert.deepEqual(roleSummaries(rr, { node: 'n_review', labels: { requirements: 'Story criteria' } }).map((r) => [r.key, r.label, r.text]),
+    [['correctness', 'Correctness', 'Correctness · no findings'], ['requirements', 'Story criteria', 'Story criteria · 1 open']]);
+  assert.deepEqual(roleSummaries(rr, { node: 'n_review' }).map((r) => [r.label, r.text]),
+    [['Correctness', 'Correctness · no findings'], ['Requirements', 'Requirements · 1 open']]);
+  assert.equal(roleSummaries(rr, { node: 'n_review' })[1].label, 'Requirements');
+  assert.equal(JSON.stringify(rr), stored, 'the stored role label is untouched');
+});
+
+test('s12 liveRoleRows {criteria}: the landed code round names the coverage role "Story criteria"; the default is today\'s', () => {
+  const landed = { status: 'running', progressFacts: { roleReview: { nodeId: 'n_review', round: 1 } },
+    roleReviews: { rounds: [COVER_ROUND] }, active: [], steps: [] };
+  assert.deepEqual(liveRoleRows(landed, { stage: 'review', labels: { requirements: 'Story criteria' } }).rows.map((x) => [x.key, x.label, x.state]),
+    [['correctness', 'Correctness', 'no findings'], ['requirements', 'Story criteria', '1 major']]);
+  assert.deepEqual(liveRoleRows(landed, { stage: 'review' }).rows.map((x) => x.label), ['Correctness', 'Requirements']);
+  assert.equal(COVER_ROUND.roles[1].label, 'Requirements');
 });

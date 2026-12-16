@@ -1,8 +1,7 @@
 // test/house-brief.test.mjs — the deterministic house brief (slice 2): sources, word budget, pins, hash gate.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { memoryRoot, projectScope, writeMemory } from '../src/core/memory-store.mjs';
@@ -12,6 +11,7 @@ import {
   ensureHouseBrief, renderHouseBrief, isKnownBugMemory, endpointLines, tokenLines, planLine, claudeMdLines,
   componentLine, cardTypeNames, workflowLines, normalisePins, writeHouseBriefPins, HOUSE_BRIEF_WORD_BUDGET, HOUSE_BRIEF_FILE,
 } from '../src/core/house-brief.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let n = 0;
@@ -21,7 +21,7 @@ const memo = (name, description, extra = '') => `---\nname: ${name}\ndescription
 
 async function fixture() {
   const key = KEY();
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-house-brief-'));
+  const dir = tmpDir('worca-cc-house-brief-');
   put(dir, 'CLAUDE.md', '# Rules\n\nUse 4px corners on controls.\n```\nnpm test\n```\n<!-- worca-cc:context:begin p1 -->\nRun-only text\n<!-- worca-cc:context:end -->\n');
   put(dir, 'ui/public/style.css', '/* tokens */\n:root{\n  --r-sm:4px;\n  --ink:light-dark(#111,#eee);\n}\n:root[data-theme="dark"]{color-scheme:dark;}\n');
   put(dir, 'ui/public/shape/check-row.mjs', "// ui/public/shape/check-row.mjs — the shape check row: chips per check. More text.\nregisterChatCard('receipt', build);\n");
@@ -108,7 +108,7 @@ test('an unchanged source hash does not rebuild', async () => {
 
 test('no sources: an empty brief, stored, no throw', async () => {
   const key = KEY();
-  const b = await ensureHouseBrief({ projectKey: key, projectDir: mkdtempSync(join(tmpdir(), 'worca-cc-house-brief-empty-')) });
+  const b = await ensureHouseBrief({ projectKey: key, projectDir: tmpDir('worca-cc-house-brief-empty-') });
   assert.equal(b.brief, '');
   assert.equal(b.words, 0);
   assert.deepEqual(b.sources, []);

@@ -50,7 +50,7 @@ export function domainError(raw) {
   const r = parsePattern(raw);
   if (r.pattern) return null;
   return r.error === 'shared'
-    ? `"${raw}" covers a domain where anyone can host a site — list the exact host instead (e.g. name.${String(raw).trim().replace(/^\*\./, '')})`
+    ? `"${raw}" covers a domain where anyone can host a site; list the exact host instead (e.g. name.${String(raw).trim().replace(/^\*\./, '')})`
     : `"${raw}" is not a host name or *.host pattern`;
 }
 

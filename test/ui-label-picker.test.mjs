@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { openLabelPicker, labelChip, closeLabelPickerFor } from '../ui/public/label-picker.mjs';
+import { openLabelPicker, labelChip, closeLabelPickerFor, openPickerShell, labelRow } from '../ui/public/label-picker.mjs';
 
 const USED = [{ label: 'spike', count: 4 }, { label: 'hotfix', count: 2 }];
 function open(opts = {}) {
@@ -78,7 +78,7 @@ test('filter mode never offers create; Esc closes; the chip dot carries the word
   const f = open({ allowCreate: false });
   f.type('release');
   assert.equal(f.p.el.querySelector('.lp-create'), null);
-  assert.equal(f.p.el.querySelector('.lp-empty').textContent, 'No labels match.');
+  assert.equal(f.p.el.querySelector('.lp-empty').textContent, 'No tags match.');
   f.p.el.dispatchEvent(new f.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(f.doc.querySelector('.label-picker'), null);
   const c = labelChip(f.doc, 'needs demo');
@@ -100,4 +100,32 @@ test('one picker at a time; the opening button toggles it; a press on its icon i
   assert.equal(doc.querySelectorAll('.label-picker').length, 1, 'a press on the anchor\'s icon keeps it open');
   assert.equal(closeLabelPickerFor(doc, a), true);
   assert.equal(doc.querySelector('.label-picker'), null);
+});
+
+test('openPickerShell: one popover per document; closeLabelPickerFor closes a tag picker; toggle closes on the anchor press', () => {
+  const { window } = new JSDOM('<!doctype html><button id="a" aria-haspopup="dialog">T</button><p id="p">x</p>');
+  const doc = window.document;
+  const a = doc.getElementById('a');
+  const s1 = openPickerShell({ doc, anchor: a, title: 'Tags', className: 'tag-picker', toggle: true, focusBackOnOutside: true });
+  assert.equal(a.getAttribute('aria-expanded'), 'true');
+  const s2 = openPickerShell({ doc, anchor: a, title: 'Tags' });
+  assert.equal(doc.querySelectorAll('.label-picker').length, 1, 'opening another closes the first');
+  assert.ok(!s1.el.isConnected);
+  assert.equal(closeLabelPickerFor(doc, a), true);
+  assert.ok(!s2.el.isConnected);
+  const s3 = openPickerShell({ doc, anchor: a, title: 'Tags', toggle: true, focusBackOnOutside: true });
+  a.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+  assert.ok(!s3.el.isConnected, 'a press on the anchor closes it');
+  assert.equal(a.getAttribute('aria-expanded'), 'false');
+  const s4 = openPickerShell({ doc, anchor: a, title: 'Tags', focusBackOnOutside: true });
+  doc.getElementById('p').dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+  assert.ok(!s4.el.isConnected);
+  assert.equal(doc.activeElement, a, 'an outside press on a plain target returns focus');
+});
+
+test('labelRow: counts are optional', () => {
+  const { window } = new JSDOM('<!doctype html>');
+  const doc = window.document;
+  assert.ok(labelRow(doc, 'hot', 'none', { onToggle() {} }).querySelector('.runs-count'));
+  assert.equal(labelRow(doc, 'hot', 'all', { onToggle() {}, counts: false }).querySelector('.runs-count'), null);
 });

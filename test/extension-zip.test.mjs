@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { zipDirectory } from '../tools/zip.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 function unzip(buf) {
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
@@ -22,7 +23,7 @@ function unzip(buf) {
   return out;
 }
 test('zipDirectory round-trips and is byte-for-byte reproducible', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'wx-zip-'));
+  const dir = tmpDir('wx-zip-');
   mkdirSync(join(dir, 'icons'));
   writeFileSync(join(dir, 'manifest.json'), '{"a":1}');
   writeFileSync(join(dir, 'icons', 'x.txt'), 'é'.repeat(1000));

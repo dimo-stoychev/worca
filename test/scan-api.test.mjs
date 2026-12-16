@@ -9,9 +9,8 @@
 // Mock-driven (WORCA_MOCK=1), chdir-sandboxed, temp WORCA_HOME.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
@@ -20,6 +19,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { workspaceKey, addWorkspaceMembers } from '../src/core/workspaces.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -30,14 +30,14 @@ const JSONH = { 'Content-Type': 'application/json' };
 const created = [];
 
 before(async () => {
-  cwdSandbox = mkdtempSync(join(tmpdir(), 'worca-cc-scanapi-cwd-'));
+  cwdSandbox = tmpDir('worca-cc-scanapi-cwd-');
   const g = (a) => spawnSync('git', a, { cwd: cwdSandbox });
   g(['init', '-q', '-b', 'main']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
   writeFileSync(join(cwdSandbox, 'README.md'), '# sandbox\n');
   g(['add', '-A']); g(['commit', '-qm', 'init']);
   process.chdir(cwdSandbox);
 
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-scanapi-'));
+  homeDir = tmpDir('worca-cc-scanapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -74,7 +74,7 @@ async function freshRepo() {
   return dir;
 }
 async function freshDir() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-scanapi-plain-'));
+  const dir = tmpDir('worca-cc-scanapi-plain-');
   created.push(dir);
   return dir;
 }

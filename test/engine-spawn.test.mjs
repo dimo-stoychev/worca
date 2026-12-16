@@ -1,7 +1,7 @@
 // test/engine-spawn.test.mjs — the engine-agnostic spawn supervisor
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { writeFileSync, chmodSync, rmSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { superviseSpawn, buildSpawnEnv, composeSpawnEnv, agentHome } from '../src/core/engines/spawn.mjs';
@@ -10,7 +10,7 @@ import { withEnv } from './helpers/with-env.mjs';
 
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-spawn-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-spawn-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 function script(body) {
@@ -213,6 +213,7 @@ test('composeSpawnEnv: no E2B credential reaches a local agent, scrub on or off,
 // ── the Claude adapter on top of the supervisor ───────────────────────────────
 import { runClaudeProcess } from '../src/core/engines/claude.mjs';
 import { readdirSync } from 'node:fs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('a staged invocation removes its temp dir when the spawn fails', async () => {
   const before = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith('worca-claude-')));

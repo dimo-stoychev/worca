@@ -188,10 +188,10 @@ const WHY = {
   'unsafe-text': 'a value would form "${" or a plain-text secret (a token, a URL password, a secret-named query parameter) with the text around it',
   'invalid-url': 'its URL is not https (or loopback http), a secret sits outside its path or query or is not URL-safe (letters, digits, . _ ~ -), or it holds a password or a secret-named query parameter in plain text',
   'command-not-found': 'command not found on PATH',
-  'win-shim-unsupported': 'PowerShell scripts are not supported — use the package\'s node entry point',
+  'win-shim-unsupported': 'PowerShell scripts are not supported; use the package\'s node entry point',
   'win-cmd-metachar': 'an argument holds a character cmd.exe would interpret (& | < > ^ % " !)',
   'name-taken': 'its name and the name with _w are both taken by other MCP servers',
-  untested: 'not tested — run Test so its tool names can be checked for this model',
+  untested: 'not tested; run Test so its tool names can be checked for this model',
   'env-collision': 'its secret env name collides with another copy\'s',
   cap: 'over the MCP server limit for one spawn',
   'engine-remote': "a remote server, and this chat's engine attaches local (stdio) servers only",
@@ -298,7 +298,7 @@ export function resolveMcpServers({
     }
   }
   const outEnv = Object.assign({}, ...started.map((s) => s.mat.env));
-  if (mcpTimeoutMs != null && started.length) {
+  if (mcpTimeoutMs != null) {   // worca's own MCP server needs the limit too, whether or not a copy started
     const mine = env.MCP_TIMEOUT;
     outEnv.MCP_TIMEOUT = /^\d+$/.test(mine ?? '') && Number(mine) >= 1000 ? mine : String(mcpTimeoutMs);
   }

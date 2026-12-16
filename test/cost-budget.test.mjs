@@ -1,9 +1,7 @@
 // test/cost-budget.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import {
@@ -14,6 +12,7 @@ import {
 import { setTotalCostLimitUsd, setPipelineCostLimitUsd, setCostLimitResetPeriod }
   from '../src/core/settings.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after); // DB sandbox (WORCA_HOME)
 
@@ -23,7 +22,7 @@ useTempHome(after); // DB sandbox (WORCA_HOME)
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cost-'));
+  sandboxHome = tmpDir('worca-cost-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;
@@ -210,7 +209,7 @@ test('allTimeTotals: a mock run adds nothing to the human hours; a real one does
   const base = allTimeTotals().humanHours;
   const db = getDb();
   const add = async (setup) => {
-    const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-hours-')), { title: 'h', status: 'done', startedAt: '2026-06-01T00:00:00Z' });
+    const { id } = await seedPipeline(tmpDir('worca-hours-'), { title: 'h', status: 'done', startedAt: '2026-06-01T00:00:00Z' });
     db.prepare('UPDATE pipelines SET human_hours = 3, run_setup = ? WHERE id = ?').run(setup, id);
   };
   await add(JSON.stringify({ workflowId: 'wf_auto', mock: true }));

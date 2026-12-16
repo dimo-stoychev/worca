@@ -8,9 +8,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SHIM_DIR = resolve('test/helpers/no-real-claude');
 const SHIM = join(SHIM_DIR, 'claude');
@@ -19,7 +19,7 @@ const POSIX = { skip: process.platform === 'win32' ? 'the guard is a POSIX sh sc
 const UNDER_NPM_TEST = { skip: process.env.npm_lifecycle_event === 'test' ? false : 'only meaningful under `npm test`' };
 
 function withLog(fn) {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-guard-'));
+  const dir = tmpDir('worca-cc-guard-');
   const log = join(dir, 'spawns.log');
   try { return fn(log, { ...process.env, WORCA_NO_REAL_CLAUDE_LOG: log }); }
   finally { rmSync(dir, { recursive: true, force: true }); }

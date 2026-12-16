@@ -224,3 +224,118 @@ test('in the chat (docs/design.md): a chat with a design is a plain chat in ever
     process.env.WORCA_FLAGS = 'design';
   }
 });
+
+// Several designs per chat: a message's design payload may name any design of the chat.
+async function twoDesignChat(title) {
+  const d = await designThread(title);
+  const { createDesign } = await import('../src/core/design/store.mjs');
+  const { attachDesignToThread } = await import('../src/core/design/chat-thread.mjs');
+  const { setActiveDesign } = await import('../src/core/ask/store.mjs');
+  const other = createDesign({ kind: 'web', title: `${title} two` }, { by: 'local' });
+  attachDesignToThread(other.id, d.threadId);
+  setActiveDesign(d.threadId, d.design.id);   // the first is active; the other is the one the tab shows
+  return { d, other };
+}
+test('a payload naming another chat\'s design is refused 400 and changes nothing', async () => {
+  const { d } = await twoDesignChat('Foreign payload');
+  const foreign = await designThread('Elsewhere');
+  const { getThread } = await import('../src/core/ask/store.mjs');
+  const frames = [];
+  const ws = await openWs((f) => frames.push(f));
+  try {
+    const r = await call('POST', `/api/ask/threads/${d.threadId}/messages`, { text: 'MOCK_DESIGN_CHAT hi', ...MODEL, design: { designId: foreign.design.id, pins: [] } });
+    assert.deepEqual([r.status, r.body.error], [400, 'design.designId does not match this chat']);
+    assert.equal(getThread(d.threadId).activeDesignId, d.design.id, 'no pick written');
+    await new Promise((res) => setTimeout(res, 100));
+    assert.deepEqual(frames.filter((f) => f.type === 'design-attached' && f.threadId === d.threadId), [], 'no frame');
+  } finally { ws.close(); }
+});
+test('a payload naming the chat\'s other design makes it active before the turn, and the turn\'s block shows it', async () => {
+  const { d, other } = await twoDesignChat('Other payload');
+  const { getThread } = await import('../src/core/ask/store.mjs');
+  const frames = [];
+  const ws = await openWs((f) => frames.push(f));
+  try {
+    const pin = { id: 'hero', path: 'main > h1', tag: 'h1', text: 'Ship', html: '<h1>Ship</h1>' };
+    const r = await call('POST', `/api/ask/threads/${d.threadId}/messages`, { text: 'MOCK_DESIGN_CHAT hi', ...MODEL, design: { designId: other.id, pins: [pin] } });
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    assert.equal(getThread(d.threadId).activeDesignId, other.id);
+    assert.match(mod._testing.askJobs.get(d.threadId).turn.prompt, new RegExp(`\\[design chat\\]\\ndesign: ${other.id} `));
+    const snap = await replyOf(d.threadId);
+    assert.equal(snap.thread.designId, other.id);
+    assert.deepEqual([snap.thread.composer.designId, snap.thread.composer.pins.length], [other.id, 1]);
+    assert.match(snap.messages.at(-1).text, /^\[mock\] design status=empty pins=1$/, 'the pins ride the design they were made on');
+    await waitFor(() => frames.find((f) => f.type === 'design-attached' && f.threadId === d.threadId && f.designId === other.id));
+  } finally { ws.close(); }
+});
+// Another tab switches (or deletes) a design of the chat while the route awaits (the model check, the credential gate):
+// a job whose status getter runs `fn` once, at the route's first check, after the route read the active design.
+const duringAwaits = (threadId, fn) => {
+  let ran = false;
+  const job = { turn: null, messageId: null, get status() { if (!ran) { ran = true; fn(); } return 'done'; } };
+  mod._testing.askJobs.set(threadId, job);
+  return () => { if (mod._testing.askJobs.get(threadId) === job) mod._testing.askJobs.delete(threadId); };
+};
+const switchDuringAwaits = async (threadId, designId) => {
+  const { setActiveDesign } = await import('../src/core/ask/store.mjs');
+  return duringAwaits(threadId, () => setActiveDesign(threadId, designId));
+};
+test('a payload naming the design the sender shows wins over a switch made during the route\'s awaits', async () => {
+  const { d, other } = await twoDesignChat('Mid switch');
+  const { getThread } = await import('../src/core/ask/store.mjs');
+  const frames = [];
+  const ws = await openWs((f) => frames.push(f));
+  const undo = await switchDuringAwaits(d.threadId, other.id);
+  try {
+    const r = await call('POST', `/api/ask/threads/${d.threadId}/messages`, { text: 'MOCK_DESIGN_CHAT hi', ...MODEL, design: { designId: d.design.id, pins: [] } });
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    assert.equal(getThread(d.threadId).activeDesignId, d.design.id, 'the sender\'s design is active again');
+    assert.match(mod._testing.askJobs.get(d.threadId).turn.prompt, new RegExp(`\\[design chat\\]\\ndesign: ${d.design.id} `));
+    await waitFor(() => frames.find((f) => f.type === 'design-attached' && f.threadId === d.threadId && f.designId === d.design.id));
+  } finally { undo(); ws.close(); }
+  await replyOf(d.threadId);
+});
+
+test('a message with no design payload runs on the design active when it starts, a switch during the awaits included', async () => {
+  const { d, other } = await twoDesignChat('Mid switch bare');
+  const { getThread } = await import('../src/core/ask/store.mjs');
+  const undo = await switchDuringAwaits(d.threadId, other.id);
+  try {
+    const r = await call('POST', `/api/ask/threads/${d.threadId}/messages`, { text: 'MOCK_DESIGN_CHAT hi', ...MODEL });
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    assert.equal(getThread(d.threadId).activeDesignId, other.id, 'the other tab\'s pick stays');
+    assert.match(mod._testing.askJobs.get(d.threadId).turn.prompt, new RegExp(`\\[design chat\\]\\ndesign: ${other.id} `));
+  } finally { undo(); }
+  await replyOf(d.threadId);
+});
+
+test('a payload naming a design deleted during the route\'s awaits switches nothing', async () => {
+  const { d, other } = await twoDesignChat('Mid delete');
+  const { getThread } = await import('../src/core/ask/store.mjs');
+  const { deleteDesign } = await import('../src/core/design/store.mjs');
+  const frames = [];
+  const ws = await openWs((f) => frames.push(f));
+  const undo = duringAwaits(d.threadId, () => deleteDesign(other.id));
+  try {
+    const r = await call('POST', `/api/ask/threads/${d.threadId}/messages`, { text: 'MOCK_DESIGN_CHAT hi', ...MODEL, design: { designId: other.id, pins: [] } });
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    assert.equal(getThread(d.threadId).activeDesignId, d.design.id, 'the pick stays on a design of the chat');
+    await new Promise((res) => setTimeout(res, 100));
+    assert.equal(frames.some((f) => f.type === 'design-attached' && f.threadId === d.threadId), false, 'no switch frame');
+  } finally { undo(); ws.close(); }
+  await replyOf(d.threadId);
+});
+
+test('a payload of the other design refused 409 because a turn is in flight leaves the pick', async () => {
+  const { d, other } = await twoDesignChat('Late other');
+  const { getThread } = await import('../src/core/ask/store.mjs');
+  // A job that reads as done at the route's first check and running after: another tab's turn started during the awaits.
+  let reads = 0;
+  const job = { turn: null, messageId: null, get status() { reads += 1; return reads === 1 ? 'done' : 'running'; } };
+  mod._testing.askJobs.set(d.threadId, job);
+  try {
+    const r = await call('POST', `/api/ask/threads/${d.threadId}/messages`, { text: 'MOCK_DESIGN_CHAT hi', ...MODEL, design: { designId: other.id, pins: [] } });
+    assert.deepEqual(r, { status: 409, body: { error: 'turn in flight' } });
+  } finally { if (mod._testing.askJobs.get(d.threadId) === job) mod._testing.askJobs.delete(d.threadId); }
+  assert.equal(getThread(d.threadId).activeDesignId, d.design.id, 'the pick stays');
+});

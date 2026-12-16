@@ -4,14 +4,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { put } from './helpers/mcp-store-fixtures.mjs';
 import { writeMcpPlugin } from './helpers/mcp-plugin-fixture.mjs';
 import { linkPlugin } from '../src/core/plugin-store.mjs';
 import { readMcpStore, setTeamSkillState } from '../src/core/mcp/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -92,7 +92,7 @@ test('/api/sets bodies never set consent, hash, bases or seeded (the /api/mcp gu
   assert.deepEqual((await call('GET', '/Api/Sets/Servers')).body, (await call('GET', '/api/mcp/servers')).body, 'a noun in any letter case');
 });
 
-const pluginsDir = mkdtempSync(join(tmpdir(), 'worca-api-sets-'));
+const pluginsDir = tmpDir('worca-api-sets-');
 after(() => rmSync(pluginsDir, { recursive: true, force: true }));
 const LINT = 'skill:plugin:acme-tools/lint';
 const skillUrl = (set, id) => `/api/sets/${set}/skills/${enc(id)}`;

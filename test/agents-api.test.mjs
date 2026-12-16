@@ -1,11 +1,10 @@
 // test/agents-api.test.mjs — /api/agents CRUD route surface.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -13,7 +12,7 @@ let srv, base, homeDir, prevHome;
 const JSONH = { 'Content-Type': 'application/json' };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-agentsapi-'));
+  homeDir = tmpDir('worca-cc-agentsapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   const mod = await import('../ui/server.mjs');

@@ -4,17 +4,16 @@
 // tab / card id, its mode and its Labs gate to ui/public/index.html, so a moved or re-gated card fails there.
 import { flagByKey } from '../../src/shared/flags/registry.mjs';
 import { levelRank, LEVEL_INFO } from './ui-level.mjs';
-import { CHAT_SOURCE_BRANCH_SETTING } from '../../src/shared/chat-source-branch.mjs';
 
 const tab = (id, title, o = {}) => ({ id, title, min: 'simple', flag: '', alts: [], ...o });
 const card = (tabId, id, title, o = {}) => ({ tab: tabId, id, title, min: 'simple', flag: '', alts: [], ...o });
 
 export const TABS = Object.freeze([
   tab('general', 'General', { alts: ['preferences', 'options', 'configuration', 'config'] }),
-  tab('tags', 'Labels & cost tags', { alts: ['labels', 'tags', 'cost centres', 'tagging'] }),
+  tab('tags', 'Tags', { alts: ['labels', 'label', 'cost tags', 'cost tag', 'tags', 'keys', 'cost centres', 'tagging'] }),
   tab('presets', 'Presets', { min: 'advanced', alts: ['run presets', 'templates', 'saved setups'] }),
   tab('runs', 'Runs', { alts: ['pipeline', 'run options'] }),
-  tab('automations', 'Automations', { min: 'advanced', flag: 'gitAutomations', alts: ['git events', 'auto-handle', 'triggers', 'issues', 'webhook'] }),
+  tab('automations', 'Automations', { min: 'advanced', alts: ['git events', 'auto-handle', 'triggers', 'issues', 'webhook'] }),
   tab('experimental', 'Labs', { alts: ['experimental', 'beta', 'feature flags', 'flags', 'early access', 'features'] }),
   tab('ask', 'Chat', { min: 'advanced', alts: ['ask', 'assistant', 'conversation'] }),
   tab('guardrails', 'Guardrails', { min: 'advanced', alts: ['guardrail', 'permissions', 'safety', 'rules', 'allow', 'deny', 'sets'] }),
@@ -32,17 +31,16 @@ export const CARDS = Object.freeze([
   card('general', 'getting-started-card', 'Getting started', { alts: ['tour', 'onboarding', 'guide', 'tutorial', 'welcome'] }),
   card('general', 'about-card', 'About', { alts: ['version', 'update', 'licence', 'license'] }),
   card('general', 'security-card', 'Security', { min: 'advanced', alts: ['security', 'sandbox', 'sandboxed', 'broker', 'agent users', 'allow-list', 'hardened box', 'box image', 'posture'] }),
-  card('general', 'secret-vault-card', 'Secret vault', { flag: 'secretVault', alts: ['vault', 'secrets', 'keychain', 'credential manager', 'secret service', 'encryption', 'keys'] }),
-  card('tags', 'tag-dims-settings-card', 'Cost tags', { alts: ['cost dimensions', 'tags', 'tagging'] }),
-  card('tags', 'labels-settings-card', 'Labels', { flag: 'runLabels', alts: ['label', 'tags', 'categories'] }),
+  card('general', 'secret-vault-card', 'Secret vault', { alts: ['vault', 'secrets', 'keychain', 'credential manager', 'secret service', 'encryption', 'keys'] }),
+  card('tags', 'tag-dims-settings-card', 'Keys', { alts: ['cost tags', 'cost dimensions', 'dimensions', 'keys', 'tags', 'tagging'] }),
+  card('tags', 'labels-settings-card', 'Free tags', { flag: 'runLabels', alts: ['labels', 'label', 'free tags', 'tags', 'categories'] }),
   card('runs', 'budget-settings-card', 'Budget & cost limits', { alts: ['budget', 'cost', 'spend', 'money', 'limit', 'cap', 'price'] }),
   card('runs', 'night-settings-card', 'Away mode', { min: 'advanced', alts: ['night', 'overnight', 'unattended', 'away', 'autopilot'] }),
   card('runs', 'smart-naming-settings-card', 'Smart run naming', { alts: ['title', 'branch name', 'naming', 'rename'] }),
-  card('runs', 'chat-runs-settings-card', CHAT_SOURCE_BRANCH_SETTING, { alts: ['source branch', 'base branch', 'chat run', 'branch'] }),
   card('runs', 'sync-settings-card', 'Sync before run', { min: 'advanced', alts: ['git', 'pull', 'fetch', 'up to date', 'rebase'] }),
   card('runs', 'schedule-settings-card', 'Scheduled runs', { min: 'advanced', alts: ['schedule', 'cron', 'timer', 'recurring', 'repeat'] }),
-  card('runs', 'network-proxy-settings-card', 'Network proxy', { alts: ['proxy', 'corporate proxy', 'ntlm', 'firewall', 'network'] }),
-  card('runs', 'network-wait-settings-card', 'Wait for the network', { min: 'advanced', alts: ['offline', 'internet', 'connection', 'retry', 'wifi'] }),
+  card('general', 'network-proxy-settings-card', 'Network proxy', { alts: ['proxy', 'corporate proxy', 'ntlm', 'firewall', 'network'] }),
+  card('general', 'network-wait-settings-card', 'Wait for the network', { min: 'advanced', alts: ['offline', 'internet', 'connection', 'retry', 'wifi'] }),
   card('runs', 'run-limits-settings-card', 'Machine load', { min: 'advanced', alts: ['queue', 'concurrent', 'parallel', 'cpu', 'workers', 'retention', 'prune', 'disk', 'cleanup'] }),
   card('runs', 'actions-settings-card', 'Actions', { min: 'advanced', alts: ['ci', 'checks', 'github actions'] }),
   card('runs', 'pr-settings-card', 'Pull requests', { alts: ['pr', 'merge', 'github', 'review', 'draft'] }),

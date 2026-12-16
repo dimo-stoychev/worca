@@ -7,19 +7,19 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { probePython } from '../src/core/graph/python-probe.mjs';
 import { SCRIPT_TEMPLATES } from '../ui/public/scripts-view.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const HARNESS = fileURLToPath(new URL('../src/core/graph/worca_script.py', import.meta.url));
 const probe = await probePython();
 const skip = probe.ok ? false : `no python on this host: ${probe.reason}`;
 
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 
 /** Spawn the harness over `source` with `envelope` on stdin. Windows: PYTHONUTF8 +

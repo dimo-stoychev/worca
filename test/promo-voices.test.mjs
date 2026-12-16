@@ -5,9 +5,8 @@
 // real node harness). The API key must never reach a file, a log line or the frame.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import promoVoices, { rankVoices } from '../scripts/promo-voices.mjs';
@@ -18,9 +17,10 @@ import { loadScriptRegistry, DEFAULT_SCRIPTS_DIR } from '../src/core/script-regi
 import { runScriptExecution } from '../src/core/graph/script-runner.mjs';
 import { effectiveScriptParams } from '../src/shared/graph/script-meta.mjs';
 import { KEY, assertNoKey, stubFetch, apiFor, writeSetup, fakeMp3 } from './helpers/promo-fixtures.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 
 const NARRATED = { audio: 'Narrated (ElevenLabs)', voiceGender: 'Female', apiKey: '[secret]', music: true };

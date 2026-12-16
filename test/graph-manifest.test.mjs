@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraphManifest, manifestPortsFn, manifestTemplate } from '../src/shared/graph/manifest.mjs';
+import { buildGraphManifest, manifestPortsFn, manifestTemplate, manifestEngines, manifestWithoutEngines } from '../src/shared/graph/manifest.mjs';
 import { validateGraph } from '../src/shared/graph/validate.mjs';
+import { normalizeAgentMeta } from '../src/shared/graph/agent-meta.mjs';
+import { imageDataUrl } from '../src/shared/graph/agent-icon.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 const AGENTS = {
@@ -38,6 +40,15 @@ test('agent progressStage stamps onto the manifest cell; other cells never carry
   assert.equal(m.graph.nodes.find((n) => n.id === 'n_plan').progressStage, 'plan');
   assert.equal('progressStage' in m.graph.nodes.find((n) => n.id === 'n_rev'), false, 'an agent without it stays bare');
   assert.equal('progressStage' in m.graph.nodes.find((n) => n.id === 'n_task'), false);
+});
+
+test('an agent cell carries writesProject: false only when its sidecar says so', () => {
+  const m = buildGraphManifest(TPL, { ...AGENTS, planner: { ...AGENTS.planner, writesProject: false }, reviewer: { ...AGENTS.reviewer, writesProject: true } });
+  assert.equal(m.graph.nodes.find((n) => n.id === 'n_plan').writesProject, false);
+  assert.equal('writesProject' in m.graph.nodes.find((n) => n.id === 'n_rev'), false, 'true leaves the cell as today');
+  assert.equal('writesProject' in m.graph.nodes.find((n) => n.id === 'n_task'), false);
+  assert.deepEqual(build(), buildGraphManifest(TPL, AGENTS), 'today\'s agents: the same manifest');
+  assert.equal(JSON.stringify(build()).includes('writesProject'), false);
 });
 
 test('manifest head and node cells', () => {
@@ -290,4 +301,69 @@ test('an agent cell carries modelSource when the resolver set it (null included)
   assert.equal('modelSource' in bare, false);
   assert.equal(JSON.stringify(build({ overlays: { nodes: { n_plan: { modelSource: undefined } } } })), JSON.stringify(build({ overlays: { nodes: { n_plan: {} } } })),
     'a pre-change cell is byte-equal');
+});
+
+test('a cell carries engine only off the default harness; role entries keep their own', () => {
+  const m = build({ engine: 'claude', overlays: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', roles: { security: { model: 'claude-opus-5-5', engine: 'claude', source: 'run' } } }, n_rev: { model: 'claude-opus-5-5', engine: 'claude' } } } });
+  const cell = (id) => m.graph.nodes.find((n) => n.id === id);
+  assert.equal(cell('n_plan').engine, 'codex');
+  assert.equal('engine' in cell('n_rev'), false);
+  assert.deepEqual(cell('n_plan').roles.security, { model: 'claude-opus-5-5', engine: 'claude', source: 'run' });
+  const onCodex = build({ engine: 'codex', overlays: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex' } } } });
+  assert.equal('engine' in onCodex.graph.nodes.find((n) => n.id === 'n_plan'), false, 'the default harness is never written');
+});
+
+test('manifestEngines lists every pinned harness; manifestWithoutEngines is a copy with none', () => {
+  const m = build({ engine: 'claude', overlays: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', roles: { qa: { model: 'claude-haiku-4-5', engine: 'cursor', source: 'run' } } } } } });
+  assert.deepEqual(manifestEngines(m), ['codex', 'cursor']);
+  const bare = manifestWithoutEngines(m);
+  assert.deepEqual(manifestEngines(bare), []);
+  assert.deepEqual(manifestEngines(m), ['codex', 'cursor'], 'the input is not changed');
+  assert.deepEqual(bare.graph.nodes.find((n) => n.id === 'n_plan').roles.qa, { model: 'claude-haiku-4-5', source: 'run' });
+  assert.deepEqual(manifestEngines(null), []);
+});
+
+// ── iconImage: an uploaded image icon rides the sidecar, the manifest cell and the ports fn ──
+const PNG_1X1 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+const IMG = imageDataUrl('image/png', PNG_1X1);
+const planCell = (planner) => buildGraphManifest(TPL, { ...AGENTS, planner: { ...AGENTS.planner, ...planner } })
+  .graph.nodes.find((n) => n.id === 'n_plan');
+const SIDECAR = { metaVersion: 2, key: 'iconic', runnerType: 'producer', inputs: [],
+  outputs: [{ id: 'out', type: 'md', filename: 'out.md' }] };
+
+test('a valid iconImage lands on the agent cell and in manifestPortsFn', () => {
+  const m = buildGraphManifest(TPL, { ...AGENTS, planner: { ...AGENTS.planner, icon: '', iconImage: IMG } });
+  assert.equal(m.graph.nodes.find((n) => n.id === 'n_plan').iconImage, IMG);
+  assert.equal(manifestPortsFn(m)({ id: 'n_plan' }).iconImage, IMG);
+});
+
+test('an invalid iconImage never reaches the cell', () => {
+  for (const bad of ['javascript:alert(1)', 'http://x/y.png', 'data:text/html;base64,PGI+', `${IMG}${'A'.repeat(200000)}`, 42, null, '']) {
+    assert.equal('iconImage' in planCell({ iconImage: bad }), false, String(bad).slice(0, 30));
+  }
+});
+
+test('a cell without an image icon has no iconImage key at all (byte-equal to before)', () => {
+  assert.equal('iconImage' in planCell({}), false);
+  assert.equal('iconImage' in manifestPortsFn(build())({ id: 'n_plan' }), false);
+  assert.equal('iconImage' in planCell({ iconImage: undefined }), false);
+});
+
+test('normalizeAgentMeta keeps a valid iconImage, drops a bad one with a warning, never an error', () => {
+  const ok = normalizeAgentMeta({ ...SIDECAR, iconImage: IMG });
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.meta.iconImage, IMG);
+
+  const warnings = [];
+  const bad = normalizeAgentMeta({ ...SIDECAR, iconImage: 'javascript:alert(1)' }, { warn: (m) => warnings.push(m) });
+  assert.deepEqual(bad.errors, [], 'a sidecar is never skipped for a bad image');
+  assert.equal('iconImage' in bad.meta, false);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /iconImage/);
+});
+
+test('a sidecar without iconImage normalizes byte-identically', () => {
+  const plain = normalizeAgentMeta(SIDECAR).meta;
+  assert.equal('iconImage' in plain, false);
+  assert.equal(JSON.stringify(normalizeAgentMeta({ ...SIDECAR, iconImage: undefined }).meta), JSON.stringify(plain));
 });

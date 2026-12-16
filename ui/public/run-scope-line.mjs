@@ -1,10 +1,6 @@
-// ui/public/run-scope-line.mjs — E9 on the run page: every path the run's agents touched outside their checkout,
-// folded into ONE quiet line under the banners ("3 steps touched 4 files outside the checkout · Details"). Details
-// opens an inline list grouped by step. Muted, not a banner: a path in another run's folder or another session's
-// scratch (the data channel E9 exists for) turns the one line amber. Expected paths never reach it (exec-manifest.mjs).
-import { scopeSummaryText } from './graph/run-decor.mjs';
-
-let seq = 0;
+// ui/public/run-scope-line.mjs — E9 on the run page: every path the run's agents touched outside their checkout, as the
+// list the row that needs you opens under Details (run-needs.mjs), grouped by step; a path in another run's folder or
+// another session's scratch (the data channel E9 exists for) is marked. Expected paths never reach it (exec-manifest.mjs).
 
 function el(doc, tag, cls, text) {
   const e = doc.createElement(tag);
@@ -13,8 +9,9 @@ function el(doc, tag, cls, text) {
   return e;
 }
 
-function fillDetails(doc, details, scope) {
-  details.replaceChildren();
+/** The scope's Details list, grouped by step, with its closing note (the row that needs you shows it too). */
+export function scopeDetails(doc, scope) {
+  const details = doc.createDocumentFragment();
   for (const g of scope.groups) {
     const step = el(doc, 'div', 'run-scope-step');
     step.appendChild(el(doc, 'div', 'run-scope-step-name', g.label));
@@ -33,36 +30,5 @@ function fillDetails(doc, details, scope) {
   }
   details.appendChild(el(doc, 'p', 'run-scope-note',
     'Each step\'s full list, with the paths it was expected to touch, is in executions.ndjson in the run\'s pipeline folder.'));
-}
-
-/**
- * Paint `scope` (decor.scope: `{steps, files, cross, groups}` or null) as the host's one `.run-scope` line, after its
- * banners. Idempotent; an open Details list stays open across repaints; null removes the line.
- */
-export function paintRunScope(host, scope, { doc = host?.ownerDocument } = {}) {
-  if (!host) return;
-  let line = host.querySelector(':scope > .run-scope');
-  if (!scope || !Array.isArray(scope.groups) || !scope.groups.length) { if (line) line.remove(); return; }
-  if (!line) {
-    line = el(doc, 'div', 'run-scope');
-    line.setAttribute('role', 'status');
-    const sum = el(doc, 'span', 'run-scope-sum');
-    const btn = el(doc, 'button', 'run-scope-toggle', 'Details');
-    btn.type = 'button';
-    btn.setAttribute('aria-expanded', 'false');
-    const details = el(doc, 'div', 'run-scope-details');
-    details.id = `run-scope-details-${++seq}`;
-    details.hidden = true;
-    btn.setAttribute('aria-controls', details.id);
-    btn.addEventListener('click', () => {
-      details.hidden = !details.hidden;
-      btn.setAttribute('aria-expanded', String(!details.hidden));
-    });
-    line.append(sum, doc.createTextNode(' · '), btn, details);
-    host.appendChild(line);
-  }
-  line.classList.toggle('run-scope-cross', scope.cross === true);
-  line.querySelector('.run-scope-sum').textContent = scopeSummaryText(scope)
-    + (scope.cross === true ? ', some in another run or session' : '');
-  fillDetails(doc, line.querySelector('.run-scope-details'), scope);
+  return details;
 }

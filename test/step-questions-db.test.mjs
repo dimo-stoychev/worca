@@ -1,17 +1,16 @@
 // test/step-questions-db.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { writeStepQuestions, readStepQuestions, readPipelineExtras } from '../src/core/artifacts.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
-async function tmpProject() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-sq-')); dirs.push(d); return d; }
+async function tmpProject() { const d = tmpDir('worca-cc-sq-'); dirs.push(d); return d; }
 after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 
 const QS = { questions: [{ id: 'q1', question: 'Pick?', options: ['A', 'B'], allowFreeText: true }] };

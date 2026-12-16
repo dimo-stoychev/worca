@@ -1,14 +1,14 @@
 // test/overview-agent.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { normalizeOverview, generateOverview } from '../src/core/overview-agent.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { persistResults, persistDiffPatch } from '../src/core/results.mjs';
 import { buildClaudeArgs } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('normalizeOverview coerces bad input to a safe shape', () => {
   assert.deepEqual(normalizeOverview(null), { narrative: '', diffFindings: [], diffCheckTruncated: false });
@@ -27,7 +27,7 @@ test('normalizeOverview coerces bad input to a safe shape', () => {
 });
 
 test('generateOverview runs agent once, caches result', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-ov-'));
+  const home = tmpDir('worca-cc-ov-');
   const prev = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
   const { id, dir, key } = await seedPipeline(join(home, 'proj'));
@@ -55,7 +55,7 @@ test('generateOverview runs agent once, caches result', async () => {
 // dir, needs no tools and no MCP server. This guard exists so that exclusion cannot
 // decay into an accidental one when Phase 3's fields are threaded everywhere else.
 test('generateOverview stays excluded from run context: no tools, no --mcp-config in argv', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-ov-excl-'));
+  const home = tmpDir('worca-cc-ov-excl-');
   const prev = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
   const { id, dir, key } = await seedPipeline(join(home, 'proj'));
@@ -86,4 +86,33 @@ test('generateOverview stays excluded from run context: no tools, no --mcp-confi
   _resetForTests();
   if (prev === undefined) delete process.env.WORCA_HOME; else process.env.WORCA_HOME = prev;
   await rm(home, { recursive: true, force: true });
+});
+
+test('the overview follows the Quick role with the project\'s team roles; a workspace row reads none', async () => {
+  const { modelForJob } = await import('../src/core/model-roles.mjs');
+  const { seedWorkspacePipeline } = await import('./helpers/db-seed.mjs');
+  const home = tmpDir('worca-cc-ov-team-');
+  const prev = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
+  _resetForTests();
+  try {
+    const { id, dir, key } = await seedPipeline(join(home, 'proj'));
+    await mkdir(dir, { recursive: true });
+    const seen = []; const teamDirs = [];
+    const teamRoles = async (engine, d) => { teamDirs.push(d); return { roles: { claude: { quick: { model: 'claude-sonnet-4-6', effort: 'high' } } } }; };
+    const fake = async (o) => { seen.push(o); return { text: '{"narrative":"x","diffFindings":[],"diffCheckTruncated":false}' }; };
+    const pickModel = (job, ctx) => modelForJob(job, { ...ctx, teamRoles, claudeAuth: 'signed-in' });
+    await generateOverview(key, id, { force: true, runClaudeImpl: fake, pickModel });
+    assert.deepEqual([seen[0].model, seen[0].effort], ['claude-sonnet-4-6', 'high']);
+    assert.equal(teamDirs.length, 1);
+
+    const ws = await seedWorkspacePipeline(join(home, 'proj'), 'wk1');
+    await mkdir(ws.dir, { recursive: true });
+    await generateOverview('workspaces/wk1', ws.id, { force: true, runClaudeImpl: fake, pickModel });
+    assert.equal(teamDirs.length, 1, 'a workspace row reads no team roles');
+    assert.deepEqual([seen[1].model, seen[1].effort], ['claude-haiku-5-5', 'low'], 'Worca\'s Quick default at the table\'s low effort');
+  } finally {
+    _resetForTests();
+    if (prev === undefined) delete process.env.WORCA_HOME; else process.env.WORCA_HOME = prev;
+    await rm(home, { recursive: true, force: true });
+  }
 });

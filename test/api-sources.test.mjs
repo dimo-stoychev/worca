@@ -7,7 +7,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -15,6 +15,7 @@ import { getDb } from '../src/core/db.mjs';
 import { linkPlugin } from '../src/core/plugin-store.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // Outer isolation that outlives the per-suite before/after (api-workflows
 // pattern): /api/run finishes ASYNC in-process, so a late store write must
@@ -61,7 +62,7 @@ const CONNECTOR = `export default function createTaskSource(ctx) {
 `;
 
 async function writeFixturePlugin() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-pluglink-'));
+  const dir = tmpDir('worca-cc-pluglink-');
   await writeFile(join(dir, 'worca-cc-plugin.json'), JSON.stringify(MANIFEST, null, 2));
   await mkdir(join(dir, 'connector'), { recursive: true });
   await writeFile(join(dir, 'connector', 'index.mjs'), CONNECTOR);
@@ -98,7 +99,7 @@ async function rmWithRetry(dir, { attempts = 12, stepMs = 25 } = {}) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-srcapi-'));
+  homeDir = tmpDir('worca-cc-srcapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -206,7 +207,7 @@ test('multiProfile source without a profile is rejected at submit, not mid-run',
 });
 
 test('POST /api/run with a plugin source stamps pipelines.source_type/source_ref', async () => {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-srcrun-'));
+  const projectDir = tmpDir('worca-cc-srcrun-');
   const r = await post('/api/run', {
     projectDir, mock: true,
     source: { type: 'plugin', plugin: 'local-src', sourceId: 'main', taskId: 't1' },
@@ -229,7 +230,7 @@ test('POST /api/run with a plugin source stamps pipelines.source_type/source_ref
 });
 
 test('legacy POST /api/run { prompt } is byte-identical: 200 + runId, default source columns, same 400', async () => {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-legacyrun-'));
+  const projectDir = tmpDir('worca-cc-legacyrun-');
   const r = await post('/api/run', { projectDir, prompt: 'legacy demo task', mock: true });
   assert.equal(r.status, 200);
   assert.match((await r.json()).runId, /[0-9a-f-]{8,}/);
@@ -241,7 +242,7 @@ test('legacy POST /api/run { prompt } is byte-identical: 200 + runId, default so
   assert.equal(row.source_ref, null);
   await rmWithRetry(projectDir);
   // UI Markdown provenance (spec §10): a promptMarkdown-only body stamps 'markdown'.
-  const mdProj = await mkdtemp(join(tmpdir(), 'worca-cc-mdrun-'));
+  const mdProj = tmpDir('worca-cc-mdrun-');
   const mdRun = await post('/api/run', { projectDir: mdProj, promptMarkdown: '# md brief task', mock: true });
   assert.equal(mdRun.status, 200);
   const mdRow = await waitFor(
@@ -260,7 +261,7 @@ test('legacy POST /api/run { prompt } is byte-identical: 200 + runId, default so
 test('MAJ-9: a markdown source naming an unreadable promptFile 400s (nothing launched); a readable one runs', async () => {
   await checkRows([
     { name: 'MAJ-9: a markdown source naming an unreadable promptFile 400s instead of running empty', run: async () => {
-      const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-badfile-'));
+      const projectDir = tmpDir('worca-cc-badfile-');
       const before = getDb().prepare('SELECT COUNT(*) n FROM pipelines').get().n;
       const r = await post('/api/run', {
         projectDir, mock: true, source: { type: 'markdown', promptFile: 'nope/missing.md' },
@@ -274,7 +275,7 @@ test('MAJ-9: a markdown source naming an unreadable promptFile 400s (nothing lau
       await rmWithRetry(projectDir);
     } },
     { name: 'MAJ-9: a markdown source whose promptFile IS readable still runs', run: async () => {
-      const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-goodfile-'));
+      const projectDir = tmpDir('worca-cc-goodfile-');
       await writeFile(join(projectDir, 'brief.md'), '# file-sourced task\n');
       const r = await post('/api/run', {
         projectDir, mock: true, source: { type: 'markdown', promptFile: 'brief.md' },
@@ -350,7 +351,7 @@ test('POST /api/pipelines/:id/report-result: 404 unknown id; mock write-back ret
   assert.equal((await post('/api/pipelines/deadbeef/report-result', {})).status, 404);
   // Seed a TERMINAL plugin-sourced row directly (deterministic — no dependence
   // on live-run timing/gates), then retry: WORCA_MOCK cans reportResult.
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-wb-'));
+  const projectDir = tmpDir('worca-cc-wb-');
   const { id } = await seedPipeline(projectDir, { title: 'wb', status: 'done' });
   getDb().prepare('UPDATE pipelines SET source_type = ?, source_ref = ? WHERE id = ?').run(
     'plugin',

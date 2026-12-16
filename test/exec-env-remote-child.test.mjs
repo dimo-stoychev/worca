@@ -4,8 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { writeFileSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createFakeE2b } from '../src/core/exec-env/e2b-fake.mjs';
 import { E2bExecEnv } from '../src/core/exec-env/e2b-env.mjs';
@@ -15,6 +14,7 @@ import { scratchDirs, fixture, makeEnvOpts, git } from './helpers/e2b-fixture.mj
 import { worcaHome } from '../src/core/projects.mjs';
 import { cursorReplyLines } from './helpers/fake-cursor.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'e2b mode is POSIX-only' : false };
 const { tmp, cleanup } = scratchDirs(); after(cleanup);
@@ -214,7 +214,7 @@ test('a long prompt is staged: the system prompt file exists at its mirrored pat
 test('a remote runClaude on an engine the sandbox does not run is refused, with and without mock', async () => {
   const execEnv = { remote: true, sandboxId: 'x', title: 'E2B' };
   // An object, not a bare RegExp: assert.rejects tests a RegExp against String(err) ("Error: …"), where ^ never matches.
-  const gate = { message: /^E2B execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Gemini CLI runs locally only for now\. Pick Local, or switch the engine\.$/ };
+  const gate = { message: /^E2B execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Antigravity \(AGY\) runs locally only for now\. Pick Local, or switch the engine\.$/ };
   await assert.rejects(runClaude({ engine: 'gemini', execEnv }), gate);
   await assert.rejects(runClaude({ engine: 'gemini', execEnv, mock: true }), gate);
 });
@@ -295,7 +295,7 @@ test('codex runs in the sandbox: the template CLI, the relay provider with a dum
 
 test('codex without a server key is refused, even with a ChatGPT sign-in (auth.json) on this machine: none goes into a sandbox', POSIX, () =>
   withEnv({ ...HOSTILE, OPENAI_API_KEY: undefined, CODEX_API_KEY: undefined }, async () => {
-    const hostHome = mkdtempSync(join(tmpdir(), 'worca-codex-home-')); writeFileSync(join(hostHome, 'auth.json'), '{"tokens":{"refresh_token":"rt-host"}}');
+    const hostHome = tmpDir('worca-codex-home-'); writeFileSync(join(hostHome, 'auth.json'), '{"tokens":{"refresh_token":"rt-host"}}');
     let ran = false;
     const { f, env } = await started({ env: { CODEX_HOME: hostHome } }, { onCommand: (cmd) => { if (cmd.startsWith("'codex'")) ran = true; return null; } });
     await assert.rejects(runClaude({ engine: 'codex', cwd: f.repo, prompt: 'hello', execEnv: env, bin: '/nonexistent/codex' }),
@@ -477,6 +477,7 @@ test('the CLI probe runs once per sandbox and engine, never for claude, again af
     assert.equal((await runClaude({ cwd: f.repo, prompt: 'x', execEnv: env })).text, 'done');
     assert.deepEqual(probes, ['codex'], 'probed before the first codex spawn only');
     // A reconnected env (a resumed run) probes again: the template is the sandbox's, and the answer lives with the env.
+    await env.park(60_000);                                              // the run paused: a resume reconnects to a held env
     const back = await E2bExecEnv.reconnect(env.resumeRecord(), makeEnvOpts(tmp, sdk, f, { env: server, scratchDir: env.scratchDir }));
     assert.equal((await codex(back)).text, 'done');
     assert.deepEqual(probes, ['codex', 'codex']);

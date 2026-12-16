@@ -1,4 +1,4 @@
-# E2B prototype — result
+# E2B prototype: result
 
 Run on 2026-10-18 against the self-hosted E2B (API `http://127.0.0.1:3000`, sandbox traffic
 `http://127.0.0.1:3002`, through an SSH tunnel), template `worca-agent`, SDK `e2b` 2.56.0,

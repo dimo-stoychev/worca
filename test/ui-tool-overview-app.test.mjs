@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { NO_PREVIEW } from '../ui/public/artifacts/stage.mjs';
-import { TID, until, PDF_TEXT, realOverview, boot, runsOverview } from './helpers/tool-overview-boot.mjs';
+import { PK, TID, until, PDF_TEXT, realOverview, boot, runsOverview } from './helpers/tool-overview-boot.mjs';
 
 test('in the real app: the chat head strip starts with Overview; it opens the Overview and fetches the chat\'s overview once', async () => {
   const a = await boot();
@@ -54,13 +54,15 @@ test('in the real app: a new chat\'s head meter keeps the popover; the side colu
   assert.equal(a.doc.querySelector('.tool-panel [data-tov-section]'), null, 'no Overview');
 });
 
-test('in the real app: a run row routes to the run page; an artifact opens a Files tab labelled Chat copy (twice: one tab)', async () => {
+test('in the real app: a run row opens the run\'s page; an artifact opens a Files tab labelled Chat copy (twice: one tab)', async () => {
   const a = await boot();
   await a.openOverview();
   assert.ok(await until(() => a.rowsOf('artifacts').length === 3));
   a.sec('runs').querySelector('.tov-row').click();
-  await a.settle(6);
-  assert.match(a.window.location.hash, /^#(history\/app-0000aaaa\/aaaa0001|running\/r-1)/, a.window.location.hash);
+  await a.settle(12);
+  assert.equal(a.window.location.hash, `#history/${PK}/aaaa0001`, 'openRun: the run cards\' opener, on the Runs page (C14)');
+  assert.ok(a.model().tabs.every((t) => t.kind !== 'run'), 'no Run tab');
+  assert.ok(await until(() => a.calls.some((c) => c.url.split('?')[0].endsWith('/api/history/app-0000aaaa/aaaa0001'))), 'the ref names the project: the saved run loads before History lists it');
   a.go(`chat/${TID}`);
   await a.settle(12);
   await a.openOverview();
@@ -102,8 +104,16 @@ test('in the real app: Overview › Runs nests auto-fix runs under their run (ow
   m.querySelector('.tov-head').click();
   assert.equal(m.querySelector('.tov-box').hidden, false);
   [...m.querySelectorAll('.tov-row')].find((r) => r.textContent.includes('Named one')).click();
-  await a.settle(6);
-  assert.match(a.window.location.hash, /^#history\/app-0000aaaa\/dddd0002/, a.window.location.hash);
+  await a.settle(12);
+  assert.equal(a.window.location.hash, `#history/${PK}/dddd0002`, 'a Mentioned row: its page');
+  a.go(`chat/${TID}`);
+  await a.settle(12);
+  await a.openOverview();
+  assert.ok(await until(() => a.rowsOf('runs').length === 5), JSON.stringify(a.rowsOf('runs')));
+  [...a.sec('runs').querySelectorAll('.tov-row')].find((r) => r.textContent.includes('Auto-fix 2')).click();
+  await a.settle(12);
+  assert.equal(a.window.location.hash, `#history/${PK}/f1000003`, 'a fix sub-row: the fix run\'s page');
+  assert.ok(a.model().tabs.every((t) => t.kind !== 'run'), 'no Run tab');
 });
 
 test('in the real app: the Overview\'s shown PDF opens its chat copy in a Files tab and renders it (no NO_PREVIEW); a never-shown out PDF renders from the tool route', async () => {

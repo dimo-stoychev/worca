@@ -7,7 +7,6 @@ export const PR_CREATED = 'PR created';
 export const CREATE_PR_FAILED = 'Could not create PR';
 export const CREATING_PR = 'Creating…';
 export const TRY_IT_FIRST = 'Try it first';
-
 /** The Create PR dialog's title and confirm: "Create PR" for one, "Create 3 PRs" for several. */
 export function createPrLabel(n = 1) {
   return n > 1 ? `Create ${n} PRs` : CREATE_PR_LABEL;

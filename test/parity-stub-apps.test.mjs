@@ -2,13 +2,13 @@
 // server (startTarget) whose launcher routes must record and open nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { APP_BINS, isAppLaunch, fakeChild, pinClock, appLines } from '../tools/parity/stub-apps.mjs';
 import { startTarget, canaryBin } from '../tools/parity/launch.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -57,7 +57,7 @@ test('appLines turns the stub log into one net line per launch', () => {
 });
 
 test('canaryBin: an app program run by name opens nothing and leaves a line', { skip: process.platform === 'win32' }, () => {
-  const d = mkdtempSync(join(tmpdir(), 'canary-')); const log = join(d, 'canary.log');
+  const d = tmpDir('canary-'); const log = join(d, 'canary.log');
   const bin = canaryBin(join(d, 'bin'));
   execFileSync('open', ['-a', 'Terminal', '/x'], { env: { PATH: `${bin}:/usr/bin:/bin`, WORCA_APP_CANARY: log } });
   assert.match(readFileSync(log, 'utf8'), /open -a Terminal \/x/);

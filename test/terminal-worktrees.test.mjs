@@ -2,16 +2,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { openBranchWorktree, removeBranchWorktree, releaseBranchWorktree, enforceBranchWorktreeCap, sweepBranchWorktrees, branchCheckoutName } from '../src/core/terminal/worktrees.mjs';
 import { listBranchWorktrees, insertBranchWorktree, deleteBranchWorktree } from '../src/core/terminal/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const git = (cwd, ...a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
-const repo = realpathSync(mkdtempSync(join(tmpdir(), 'term-wt-')));
+const repo = realpathSync(tmpDir('term-wt-'));
 after(() => rmSync(repo, { recursive: true, force: true }));
 git(repo, 'init', '-q', '-b', 'main'); git(repo, 'config', 'user.email', 't@t'); git(repo, 'config', 'user.name', 't');
 writeFileSync(join(repo, 'a.txt'), 'a\n'); git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'init');

@@ -3,8 +3,7 @@
 // preflight and the spawn path.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync, writeFileSync, realpathSync, existsSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync, realpathSync, existsSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   buildOpencodeArgs, createOpencodeNormalizer, classifyOpencodeError, opencodeSessionOf, OPENCODE_SESSION_PREFIX,
@@ -16,6 +15,7 @@ import { EVENT_TYPES, isNormalized } from '../src/core/engines/events.mjs';
 import { CAPABILITY_KEYS } from '../src/core/engines/capabilities.mjs';
 import { fakeOpencode, opencodeReplyLines } from './helpers/fake-opencode.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const FIX = new URL('./fixtures/opencode/', import.meta.url);
 const text = (name) => readFileSync(new URL(name, FIX), 'utf8');
@@ -23,7 +23,7 @@ const frames = (name) => text(name).split('\n').filter(Boolean).map((l) => JSON.
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 useTempHome(after);
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-opencode-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-opencode-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const replay = (name, opts) => { const n = createOpencodeNormalizer(opts); return { events: frames(name).flatMap((f) => n.push(f)), final: n.finish() }; };
 
@@ -34,10 +34,10 @@ test('argv: run, json events, auto-approve, no external plugins, error logs on s
 });
 
 test('argv on OpenCode 2: a private server, no --pure and no --print-logs, the variant rides the model', () => {
-  assert.deepEqual(buildOpencodeArgs({ major: 2 }), ['run', '--format', 'json', '--auto', '--standalone']);
+  assert.deepEqual(buildOpencodeArgs({ major: 2 }), ['run', '--format', 'json', '--auto', '--standalone', '--thinking']);
   assert.deepEqual(buildOpencodeArgs({ agent: 'worca-node', model: 'anthropic/claude-sonnet-4-5', effort: 'high', sessionId: 'ses_1', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '--agent', 'worca-node', '-m', 'anthropic/claude-sonnet-4-5#high', '-s', 'ses_1']);
-  assert.deepEqual(buildOpencodeArgs({ model: 'deepseek/deepseek-v4.1', major: 2 }), ['run', '--format', 'json', '--auto', '--standalone', '-m', 'deepseek/deepseek-v4.1']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '--agent', 'worca-node', '-m', 'anthropic/claude-sonnet-4-5#high', '-s', 'ses_1']);
+  assert.deepEqual(buildOpencodeArgs({ model: 'deepseek/deepseek-v4.1', major: 2 }), ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'deepseek/deepseek-v4.1']);
 });
 
 test('argv on OpenCode 2: an effort replaces a variant the model id already names; without one the id keeps its own', () => {
@@ -82,14 +82,14 @@ test('argv: OpenCode Zen free models (`opencode/*`) take no variant — an effor
   // OpenCode 2.3.1+ refuses a variant these models do not offer (`Variant unavailable for opencode/big-pickle: low`);
   // 1.x ignored it. Both must drop the effort entirely so the model runs at its default.
   assert.deepEqual(buildOpencodeArgs({ model: 'opencode/big-pickle', effort: 'low', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '-m', 'opencode/big-pickle']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'opencode/big-pickle']);
   assert.deepEqual(buildOpencodeArgs({ agent: 'worca-node', model: 'opencode/big-pickle', effort: 'high', sessionId: 'ses_1', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '--agent', 'worca-node', '-m', 'opencode/big-pickle', '-s', 'ses_1']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '--agent', 'worca-node', '-m', 'opencode/big-pickle', '-s', 'ses_1']);
   assert.deepEqual(buildOpencodeArgs({ model: 'opencode/big-pickle', effort: 'low' }),
     ['run', '--format', 'json', '--auto', '--pure', '--print-logs', '--log-level', 'ERROR', '-m', 'opencode/big-pickle']);
   // A model of another provider keeps its variant.
   assert.deepEqual(buildOpencodeArgs({ model: 'openrouter/x/free', effort: 'low', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '-m', 'openrouter/x/free#low']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'openrouter/x/free#low']);
 });
 
 test('chat lockdown gate: 1.19.4+ (1.x) and 2.3.2+ (2.x) pass; older and unknown refuse', async () => {
@@ -317,12 +317,17 @@ async function withEnv(vars, fn) {
 const OPT_IN = 'WORCA_OPENCODE_ALLOW_DEFAULT_MODEL';
 const NO_CREDENTIALS = '└  0 credentials\n└  0 environment variables';
 
-test('preflight: missing binary refuses; no credentials refuses unless every spawn names a model or the user opted in; credentials pass', POSIX, async () => {
+test('preflight: missing binary refuses; no credentials warns (only Zen\'s free models run); credentials pass', POSIX, async () => {
   await withEnv({ [OPT_IN]: undefined }, async () => {
     assert.match((await opencodePreflight({ bin: join(tmp(), 'nope') })).refusal, /WORCA_OPENCODE_BIN/);
+    assert.equal((await opencodePreflight({ bin: join(tmp(), 'nope') })).cause, 'missing');
     const none = fakeOpencode(tmp(), 'x', { providersText: NO_CREDENTIALS }).bin;
-    assert.match((await opencodePreflight({ bin: none })).refusal, /no provider credentials.*OpenCode Zen.*WORCA_OPENCODE_ALLOW_DEFAULT_MODEL=1/);
+    // The readiness check knows no model: a run naming a Zen model (opencode/…) starts, so the harness is ready.
+    const readiness = await opencodePreflight({ bin: none });
+    assert.equal(readiness.refusal, undefined, 'readiness: no refusal');
+    assert.match(readiness.warning, /no provider credentials.*OpenCode Zen.*opencode auth login/);
     assert.match((await opencodePreflight({ bin: none, defaultModel: false })).warning, /no provider credentials/, 'a model chosen for every spawn');
+    assert.match((await opencodePreflight({ bin: none, defaultModel: true })).refusal, /names no model/, 'a spawn without a model still refuses');
     assert.deepEqual(await opencodePreflight({ bin: fakeOpencode(tmp(), 'x').bin }), {});
     assert.match((await opencodePreflight({ bin: fakeOpencode(tmp(), 'x', { providersText: '???' }).bin })).warning, /could not tell/);
   });
@@ -348,7 +353,7 @@ test('preflight: the credential check sees the env the agent gets — a key scru
   chmodSync(bin, 0o755);
   await withEnv({ [OPT_IN]: undefined, ANTHROPIC_API_KEY: 'worca-only' }, async () => {
     assert.deepEqual(await opencodePreflight({ bin }), {}, 'no scrub: the agent gets the key too');
-    assert.match((await opencodePreflight({ bin, envScrub: true })).refusal, /no provider credentials in the agent's environment/);
+    assert.match((await opencodePreflight({ bin, envScrub: true })).warning, /no provider credentials in the agent's environment/);
     assert.deepEqual(await opencodePreflight({ bin, envScrub: true, envAllowlist: ['ANTHROPIC_API_KEY'] }), {});
   });
 });
@@ -363,13 +368,14 @@ test('spawn: no model refuses before anything starts, unless the user opted in',
   await withEnv({ [OPT_IN]: '1' }, async () => assert.equal((await runOpencodeProcess({ cwd: tmp(), bin: fake.bin, prompt: 'x' })).text, 'done'));
 });
 
-test('preflight: 1.x reads providers list, 2.x reads auth list; both pass with credentials and warn/refuse without', POSIX, async () => {
+test('preflight: 1.x reads providers list, 2.x reads auth list; both pass with credentials and warn without', POSIX, async () => {
   // 1.x: the providers list decides.
   for (const version of ['1.19.3', '0.0.0-dev-202610130450']) assert.deepEqual(await opencodePreflight({ bin: fakeOpencode(tmp(), 'x', { version }).bin }), {}, version);
   // 2.x: auth list --standalone --format json decides; an unparseable document warns.
   assert.deepEqual(await opencodePreflight({ bin: fakeOpencode(tmp(), 'x', { version: '2.3.2', authText: '[{"id":"a","connections":[{"type":"env","name":"ANTHROPIC_API_KEY"}]}]' }).bin }), {});
   const noCreds = await opencodePreflight({ bin: fakeOpencode(tmp(), 'x', { version: '2.3.2', authText: '[]' }).bin });
-  assert.match(noCreds.refusal, /no provider credentials.*OpenCode Zen/, 'no opt-in: refusal');
+  assert.match(noCreds.warning, /no provider credentials.*OpenCode Zen/, 'no opt-in: still only a warning');
+  assert.equal(noCreds.refusal, undefined);
   assert.match((await opencodePreflight({ bin: fakeOpencode(tmp(), 'x', { version: '2.3.2', authText: '[]' }).bin, defaultModel: false })).warning, /no provider credentials/);
   assert.match((await opencodePreflight({ bin: fakeOpencode(tmp(), 'x', { version: '2.3.2', authText: 'garbled' }).bin })).warning, /could not tell/);
 });
@@ -666,9 +672,9 @@ test('a variant a model does not offer is retried without it once (OpenCode 2.3.
 
 test('argv: a Zen model id that names its own #variant spawns without it on 2.x', () => {
   assert.deepEqual(buildOpencodeArgs({ model: 'opencode/big-pickle#low', effort: 'high', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '-m', 'opencode/big-pickle']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'opencode/big-pickle']);
   assert.deepEqual(buildOpencodeArgs({ model: 'opencode/big-pickle#low', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '-m', 'opencode/big-pickle']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'opencode/big-pickle']);
 });
 
 /** A 2.3.2 fake behind a wrapper that logs every model spawn and refuses the ones `refuses` matches. */
@@ -745,4 +751,13 @@ test('a reply with a cost and no usage still books the cost', () => {
   const n = createOpencodeNormalizer();
   for (const l of opencodeReplyLines('hi', 'ses_x', { cost: 0.5, tokens: {} })) n.push(l);
   assert.equal(n.finish().costUsd, 0.5);
+});
+
+test('normalizer (OpenCode 2, --thinking): a reasoning line is a thinking event; an empty one is dropped', () => {
+  const n = createOpencodeNormalizer();
+  const evs = n.push({ type: 'reasoning', sessionID: 'ses_1', part: { id: 'prt_1', sessionID: 'ses_1', messageID: 'msg_1', type: 'reasoning', text: 'Check a.txt.' } });
+  assert.deepEqual(evs.map((e) => e.type), ['session', 'thinking']);
+  assert.deepEqual(evs[1], { type: 'thinking', text: 'Check a.txt.', parentId: null, messageId: 'msg_1' });
+  assert.deepEqual(n.push({ type: 'reasoning', sessionID: 'ses_1', part: { type: 'reasoning', text: '' } }), []);
+  assert.equal(n.finish().text, '', 'reasoning is never the answer');
 });

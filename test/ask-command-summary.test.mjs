@@ -5,6 +5,7 @@ import { resolveNamingModel } from '../src/core/naming.mjs';
 
 const TOKEN = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';   // ghp_ + 36 characters
 const HAIKU = async () => ({ model: 'claude-haiku-5-5', effort: 'low' });
+const CLI_DECIDES_PICK = async () => resolveNamingModel({ model: null, effort: undefined, source: 'cli-decides', stale: null, refusal: null }, []);
 const spy = (text = 'Listing the files') => {
   const calls = [];
   return { calls, run: async (o) => { calls.push(o); return { text }; } };
@@ -60,15 +61,17 @@ test('no ready model: null, and the model is never called', async () => {
   assert.equal(sm.size(), 0, 'a miss is not cached');
 });
 
-test('unset: the job runs on the cheapest ready Claude model (resolveNamingModel over Opus, Haiku and Sonnet)', async () => {
+test('unset: the job runs on the Quick role\'s Worca default (resolveNamingModel over the Command summaries job pick)', async () => {
   const CLAUDE = { kind: 'signin', engine: 'claude' };
   const row = (id, extra = {}) => ({ id, label: id, efforts: ['low', 'medium', 'high'], engine: 'claude', connection: CLAUDE, harnesses: ['claude'], ...extra });
   const rows = [row('claude-opus-5-5'), row('claude-haiku-5-5', { efforts: ['minimal', 'low'] }), row('claude-sonnet-5-5')];
+  const { resolveJobModel } = await import('../src/core/model-roles.mjs');
   const s = spy();
-  const sm = createCommandSummariser({ pickModel: async () => resolveNamingModel({ model: null, effort: null }, rows, () => null), run: s.run });
+  const pick = resolveJobModel('commandSummary', { engine: 'claude', roles: {}, owners: () => ['claude'], claudeAuth: 'signed-in', own: null });
+  const sm = createCommandSummariser({ pickModel: async () => resolveNamingModel(pick, rows, () => null), run: s.run });
   await sm.summarise('npm test');
-  assert.equal(s.calls[0].model, 'claude-haiku-5-5', 'the cheapest, not the first row');
-  assert.equal(s.calls[0].effort, 'minimal', 'at its lowest listed effort');
+  assert.equal(s.calls[0].model, 'claude-haiku-5-5');
+  assert.equal(s.calls[0].effort, 'low', 'the table\'s low effort, offered by the model');
 });
 
 test('a refusal, a question, an empty reply and a spawn failure are null and not cached', async () => {
@@ -130,4 +133,11 @@ test('commandSummariesWanted: true only with the flag on, the switch not off, no
     assert.equal(commandSummariesWanted({ ...ON, [k]: v }), false, `${k}=${v}`);
   }
   assert.equal(commandSummariesWanted(), false);
+});
+
+test('"Let Claude Code decide": the summary runs with no model flag, at the helper effort', async () => {
+  const s = spy();
+  const sm = createCommandSummariser({ pickModel: CLI_DECIDES_PICK, run: s.run });
+  assert.equal(await sm.summarise('ls -la /tmp'), 'Listing the files');
+  assert.deepEqual(s.calls.map((o) => [o.model, o.effort]), [[undefined, 'low']]);
 });

@@ -20,8 +20,7 @@
 // goes red first.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -30,13 +29,14 @@ import { MOCK_WRITER_ROLES, MOCK_ROLE_CLARIFY, MOCK_ROLE_DECOMPOSER, runClaude, 
 import { renderMemoryBlock } from '../src/core/memory-store.mjs';
 import { flowPorts } from '../src/shared/graph/ports.mjs';
 import { AWAIT_PORT } from '../src/shared/graph/constants.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const AGENTS_DIR = join(REPO, 'agents');
 
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
 
 // ── 1. structural audit: the switch, the export, the builtin sidecars ────────
@@ -71,17 +71,18 @@ test('the 14 builtins pin roles the switch handles', () => {
     const meta = JSON.parse(readFileSync(join(AGENTS_DIR, file), 'utf8'));
     pinned[meta.key] = meta.mockRole ?? null;
   }
-  assert.equal(Object.keys(pinned).length, 37, 'the 37 builtin sidecars');
+  assert.equal(Object.keys(pinned).length, 36, 'the 36 builtin sidecars');
   for (const [key, role] of Object.entries(pinned)) {
     assert.notEqual(role, null, `${key} pins an explicit mockRole`);
     assert.ok(MOCK_WRITER_ROLES.has(role), `${key} -> ${role} is a handled writer role`);
   }
   // Nothing in the switch is orphaned either: what the builtins do not claim is
   // now only agent-gen (the presentation sidecars pin generic-producer/-verifier
-  // and the two new deck roles, and architect pins c4-architect, so those are all claimed), and code-review, which
-  // a diff-target role slice reaches through ROLE_REVIEW_TARGETS (src/shared/graph/role-review-step.mjs).
+  // and the two new deck roles, and architect pins c4-architect, so those are all claimed), and code-review and
+  // requirements-review, which a role slice reaches through ROLE_REVIEW_TARGETS (src/shared/graph/role-review-step.mjs;
+  // the old Shaper's requirements reviewer agent left in 08-12a).
   const unclaimed = [...MOCK_WRITER_ROLES].filter((r) => !Object.values(pinned).includes(r));
-  assert.deepEqual(unclaimed.sort(), ['agent-gen', 'code-review'],
+  assert.deepEqual(unclaimed.sort(), ['agent-gen', 'code-review', 'requirements-review'],
     'the switch carries no case the chain can never reach');
 });
 
@@ -101,7 +102,7 @@ test('memoryDirsFromPrompt: reads the scope dirs out of a REAL memory pointer bl
 });
 
 test('memory-defrag mock: merges the first two files of the FIRST scope dir named by the system prompt and writes the report', async () => {
-  const mount = mkdtempSync(join(tmpdir(), 'worca-mock-mem-'));
+  const mount = tmpDir('worca-mock-mem-');
   const out = join(mount, 'defrag-report.md');
   const dir = join(mount, 'global');
   mkdirSync(dir, { recursive: true });
@@ -126,7 +127,7 @@ test('memory-defrag mock: merges the first two files of the FIRST scope dir name
 
 test('memory-defrag mock: the "nothing to merge" boundary is ONE file — two files still merge; a dir named *.md is never read', async () => {
   const defrag = async (files) => {
-    const mount = mkdtempSync(join(tmpdir(), 'worca-mock-mem1-'));
+    const mount = tmpDir('worca-mock-mem1-');
     const out = join(mount, 'defrag-report.md');
     const dir = join(mount, 'global');
     mkdirSync(dir, { recursive: true });
@@ -295,5 +296,5 @@ test('a verifier whose mock writes no verdict fails the node; verdictOptional ke
   });
   assert.equal(r.result, 'done');
   assert.equal(r.state.endReached, true, 'the CLEAN side still fires — v1 parity, by opt-in');
-  assert.deepEqual(r.state.warnings, ['verdict file missing: n_sil silent-verdict-c1.json — treated as clean']);
+  assert.deepEqual(r.state.warnings, ['verdict file missing: n_sil silent-verdict-c1.json; treated as clean']);
 });

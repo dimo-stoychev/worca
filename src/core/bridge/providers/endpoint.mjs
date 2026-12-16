@@ -274,7 +274,7 @@ function warningsFor(server, models, props) {
     w.push(`${SERVERS[server]} bills every call: imported models carry no price, so their cost shows as not verified until you set one on each.`);
   }
   if ((server === 'openai-compatible' || server === 'qwen') && models.every((m) => !m.servedContext)) {
-    w.push('This endpoint does not report context windows — set each model\'s prompt limit by hand after importing.');
+    w.push('This endpoint does not report context windows. Set each model\'s prompt limit by hand after importing.');
   }
   const small = models.filter((m) => m.kind !== 'embedding' && m.servedContext && m.servedContext < MIN_PIPELINE_WINDOW);
   if (small.length) w.push(`${small.length === 1 ? 'One model serves' : `${small.length} models serve`} less than ${MIN_PIPELINE_WINDOW} tokens — a pipeline thrashes the CLI's auto-compact below that.`);
@@ -304,7 +304,7 @@ export async function listEndpointModels(baseUrl, { apiKey = '', fetch: f = glob
     // A hosted API: probing it for llama.cpp / Ollama / LM Studio would cost three requests for
     // three 404s. Its own /models is the whole answer.
     const list = await json(f, `${base}/models`, opt);
-    if (!list) throw new Error(`no OpenAI-compatible model list at ${base}/models — is the base URL right?`);
+    if (!list) throw new Error(`no OpenAI-compatible model list at ${base}/models. Is the base URL right?`);
     models = openRouterModels(list);
     models.sort((a, b) => (Number(b.kind === 'llm') - Number(a.kind === 'llm')) || a.id.localeCompare(b.id));
     return { server: 'openrouter', serverLabel: SERVERS.openrouter, baseUrl: base, models, warnings: warningsFor('openrouter', models, null) };
@@ -317,7 +317,7 @@ export async function listEndpointModels(baseUrl, { apiKey = '', fetch: f = glob
     models = geminiModels(native);
     if (!models.length) {
       const list = await json(f, `${base}/models`, opt);
-      if (!list) throw new Error(`no model list at ${base}/models — check the base URL and the API key (an AI Studio key)`);
+      if (!list) throw new Error(`no model list at ${base}/models. Check the base URL and the API key (an AI Studio key)`);
       models = openAiModels(list).map((m) => ({ ...m, id: m.id.replace(/^models\//, ''), name: m.id.replace(/^models\//, ''), detail: null }));
     }
     models.sort((a, b) => (Number(b.kind === 'llm') - Number(a.kind === 'llm')) || a.id.localeCompare(b.id));
@@ -325,7 +325,7 @@ export async function listEndpointModels(baseUrl, { apiKey = '', fetch: f = glob
   }
   if (isQwenBaseUrl(realBaseUrl || base)) {
     const list = await json(f, `${base}/models`, opt);
-    if (!list) throw new Error(`no model list at ${base}/models — check the base URL (international or mainland China) and the API key`);
+    if (!list) throw new Error(`no model list at ${base}/models. Check the base URL (international or mainland China) and the API key`);
     models = openAiModels(list).map((m) => ({ ...m, detail: null }));
     models.sort((a, b) => a.id.localeCompare(b.id));
     return { server: 'qwen', serverLabel: SERVERS.qwen, baseUrl: base, models, warnings: warningsFor('qwen', models, null) };
@@ -358,7 +358,7 @@ export async function listEndpointModels(baseUrl, { apiKey = '', fetch: f = glob
   }
   if (!models.length) {
     const list = await json(f, `${base}/models`, opt);
-    if (!list) throw new Error(`no OpenAI-compatible model list at ${base}/models — is the server running, and is the base URL right?`);
+    if (!list) throw new Error(`no OpenAI-compatible model list at ${base}/models. Is the server running, and is the base URL right?`);
     models = openAiModels(list);
     if (models.some((m) => m.servedContext)) server = 'vllm';
   }
@@ -413,9 +413,9 @@ export function catalogEntryForEndpointModel(m, { server = 'openai-compatible', 
 
 /** Whether a discovered model can carry a pipeline at all (the sheet greys the rest). */
 export function importableModel(m) {
-  if (!m || m.kind === 'embedding') return { ok: false, why: 'an embedding model — not a chat model' };
-  if (m.kind === 'other') return { ok: false, why: 'does not reply in text — not a chat model' };
-  if (m.toolCalls === false) return { ok: false, why: 'no tool calls — a pipeline agent cannot run without them' };
+  if (!m || m.kind === 'embedding') return { ok: false, why: 'an embedding model, not a chat model' };
+  if (m.kind === 'other') return { ok: false, why: 'does not reply in text, so not a chat model' };
+  if (m.toolCalls === false) return { ok: false, why: 'no tool calls, and a pipeline agent cannot run without them' };
   return { ok: true };
 }
 

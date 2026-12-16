@@ -6,12 +6,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -32,7 +31,7 @@ const events = (pid) => getDb().prepare('SELECT text, actor FROM pipeline_events
 const eventWith = (pid, re) => events(pid).find((e) => re.test(e.text));
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-attrib-audit-'));
+  homeDir = tmpDir('worca-cc-attrib-audit-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -179,3 +178,28 @@ test('Ask frames reach only the thread owner on a shared sign-in; others and the
   ada.ws.close(); grace.ws.close();
   await new Promise((r) => mod.server.close(r));
 });
+
+// ── pipeline_events.meta: since 08-11 the audit writers store no record beside the line (the old Shaper's D7 is gone);
+// since 08-12a a fresh home has no meta column at all, and a meta option is still ignored ──
+const metaRows = (pid) => getDb().prepare('SELECT text, actor FROM pipeline_events WHERE pipeline_id = ? ORDER BY id').all(pid).map((r) => ({ ...r }));
+const RECORD = { v: 1, kind: 'decision', by: 'you', source: 'stop', run: 2, qid: 'gate-1' };
+async function auditRig() {
+  const { seedPipeline } = await import('./helpers/db-seed.mjs');
+  const { appendAudit, appendAuditById } = await import('../src/core/artifacts.mjs');
+  const { id, dir } = await seedPipeline(gitDir('attrib-audit-meta'), { title: 'meta' });
+  const written = (text) => metaRows(id).find((r) => r.text === text);
+  return { id, dir, appendAudit, appendAuditById, written };
+}
+
+test('every row is written without a meta record, one passed or not; a fresh home has no meta column', async () => {
+  const { id, dir, appendAudit, appendAuditById, written } = await auditRig();
+  await appendAudit(dir, 'Paused by ann.', { actor: 'ann', meta: RECORD });
+  appendAuditById(id, 'Paused.');
+  for (const [i, meta] of [null, undefined, 'text', 7, ['a'], RECORD].entries()) appendAuditById(id, `Line ${i}`, { meta });
+  assert.equal(metaRows(id).filter((r) => r.text.startsWith('Line ')).length, 6, 'every line is written');
+  assert.equal(written('Paused by ann.').actor, 'ann', 'the actor is still stored');
+  assert.deepEqual(written('Paused.'), { text: 'Paused.', actor: null });
+  const cols = getDb().prepare('PRAGMA table_info(pipeline_events)').all().map((c) => c.name);
+  assert.equal(cols.includes('meta'), false, 'no meta column on a fresh home (08-12a)');
+});
+

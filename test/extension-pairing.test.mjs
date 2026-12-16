@@ -1,18 +1,18 @@
 // test/extension-pairing.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   extensionOrigin, extensionRouteKind, decideExtensionRequest, createExtensionPairing,
   TOKEN_PREFIX, PAIR_TTL_MS, PAIR_MAX_PENDING,
 } from '../src/core/extension-pairing.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CHROME = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
 const FIREFOX = 'moz-extension://2f1c9a4e-0d4b-4bb3-9a55-6a1f0c3e7d21';
 const store = (t = { v: 1_000_000 }) => {
-  const dir = mkdtempSync(join(tmpdir(), 'wx-pair-'));
+  const dir = tmpDir('wx-pair-');
   const file = join(dir, 'extension-pairings.json');
   return { file, t, p: createExtensionPairing({ file: () => file, now: () => t.v }) };
 };

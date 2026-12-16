@@ -1,16 +1,16 @@
 // test/settings-keep-awake.test.mjs — the keepAwake setting (docs/keep-awake.md), graduated from the keepAwake flag.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepAwakeEnabled, setKeepAwake, assertKeepAwakeInput, migrateLegacyKeepAwakeFlag, migrateKeepAwakeFlag,
   settingsFile, readSettings, SETTINGS_POST_KEYS } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-keepawake-'));
+  home = tmpDir('worca-keepawake-');
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = home; }
   mkdirSync(join(home, '.worca-cc'), { recursive: true });
 });

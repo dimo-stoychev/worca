@@ -2,7 +2,7 @@
 import { icon } from '../icons.mjs';
 
 const UNAVAILABLE = 'Requirements unavailable';
-const REMOVE_SUFFIX = ' — remove to send/run';
+const REMOVE_SUFFIX = ': remove to send/run';
 const STATUS_LINES = Object.freeze({
   archived: `Archived${REMOVE_SUFFIX}`,
   missing: `Deleted${REMOVE_SUFFIX}`,

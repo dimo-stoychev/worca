@@ -16,7 +16,7 @@ function fakeXterm() {
   let onKeys = null;
   const made = {};
   class Terminal {
-    constructor(o) { this.options = { ...o }; this.cols = 80; this.rows = 24; made.options = this.options; }
+    constructor(o) { this.options = { ...o }; this.cols = 80; this.rows = 24; made.options = this.options; made.count = (made.count || 0) + 1; }
     loadAddon() {} open(el) { made.openedIn = el; } focus() { made.focus = (made.focus || 0) + 1; } dispose() {}
     write(d, cb) { writes.push(d); made.log?.push(`write:${d}`); if (cb) { if (made.held) made.held.push(cb); else cb(); } } reset() { writes.length = 0; }
     resize(c, r) { this.cols = c; this.rows = r; made.log?.push(`resize:${c}x${r}`); }
@@ -283,7 +283,7 @@ test('an exited shell is not replaced on its own: a dim line, then Enter (only) 
   const tab = await show(runTab({ sessionId: 't-1' }));
   tool.onFrame({ type: 'term-status', snapshot: { ...SNAP, status: 'exited', exitCode: 0 } });
   await tick();
-  assert.match(xt.writes.join(''), /\x1b\[2m\[shell exited with code 0\. Press Enter for a new one\]/);
+  assert.match(xt.writes.join(''), /\x1b\[90m\[shell exited with code 0\. Press Enter for a new one\]/);
   hide();
   await show(tab);
   assert.equal(posts(calls).length, 0, 'no respawn');
@@ -744,4 +744,137 @@ test('a run lookup that answers after its tab was hidden never lands on the next
   await tick();
   assert.equal(doc.querySelector('.term-folder'), null, 'r1\'s folder is not shown on the project tab');
   assert.doesNotMatch(doc.querySelector('.term-context').textContent, /still running/);
+});
+
+// ── theme and font (#1837): the terminal follows the page's theme and waits for its font before it measures a cell ──
+const THEME_KEYS = ['background', 'foreground', 'cursor', 'cursorAccent', 'selectionBackground', 'selectionInactiveBackground',
+  'scrollbarSliderBackground', 'scrollbarSliderHoverBackground', 'scrollbarSliderActiveBackground'];
+const ANSI_NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'].flatMap((c) => [c, `bright${c[0].toUpperCase()}${c.slice(1)}`]);
+/** jsdom resolves no var(): each probe answers the token it asks for, plus the paint number so a repaint shows. */
+const tokenEcho = (paint) => (win) => {
+  const real = win.getComputedStyle.bind(win);
+  win.getComputedStyle = (el) => {
+    const v = el.style?.getPropertyValue?.('color') || '';
+    return v.startsWith('var(') ? { color: `${v.slice(4, -1)}#${paint.n}` } : real(el);
+  };
+};
+
+test('themeNow gives xterm every surface colour and the 16 ANSI names, each from its --term-* token', async () => {
+  const paint = { n: 1 };
+  const { show, runTab, xt } = makeTool({ ctx: RUN_CTX, routes: attachedRoutes(), beforeCreate: tokenEcho(paint) });
+  await show(runTab({ sessionId: 't-1' }));
+  const t = xt.made.options.theme;
+  for (const k of [...THEME_KEYS, ...ANSI_NAMES]) assert.ok(t[k], `${k} is set`);
+  assert.deepEqual(
+    [t.background, t.foreground, t.cursor, t.cursorAccent, t.selectionBackground, t.selectionInactiveBackground,
+      t.scrollbarSliderBackground, t.scrollbarSliderHoverBackground, t.scrollbarSliderActiveBackground],
+    ['--term-bg', '--term-fg', '--term-cursor', '--term-cursor-text', '--term-selection', '--term-selection',
+      '--term-scroll', '--term-scroll-hover', '--term-scroll-hover'].map((s) => `${s}#1`));
+  assert.equal(t.brightBlack, '--term-ansi-bright-black#1');
+});
+
+test('xterm opens with the design\'s options', async () => {
+  const { show, runTab, xt } = makeTool({ ctx: RUN_CTX, routes: attachedRoutes() });
+  await show(runTab({ sessionId: 't-1' }));
+  const o = xt.made.options;
+  for (const [k, v] of Object.entries({ fontSize: 12, lineHeight: 1.1, letterSpacing: 0, cursorStyle: 'block', cursorInactiveStyle: 'outline',
+    cursorBlink: true, minimumContrastRatio: 4.5, drawBoldTextInBrightColors: true, scrollback: 5000 })) assert.equal(o[k], v, k);
+});
+
+test('a theme change repaints a terminal that is open, and one that is not drawn yet or was destroyed is left alone', async () => {
+  const paint = { n: 1 };
+  const { tool, show, runTab, doc, xt } = makeTool({ ctx: RUN_CTX, routes: attachedRoutes(), beforeCreate: tokenEcho(paint) });
+  doc.dispatchEvent(new doc.defaultView.CustomEvent('worca:theme', { detail: { mode: 'dark' } }));   // no terminal yet: nothing throws
+  await show(runTab({ sessionId: 't-1' }));
+  assert.equal(xt.made.options.theme.background, '--term-bg#1');
+  paint.n = 2;
+  doc.dispatchEvent(new doc.defaultView.CustomEvent('worca:theme', { detail: { mode: 'dark' } }));
+  assert.equal(xt.made.options.theme.background, '--term-bg#2');
+  assert.equal(xt.made.options.theme.red, '--term-ansi-red#2');
+  tool.destroy();
+  paint.n = 3;
+  doc.dispatchEvent(new doc.defaultView.CustomEvent('worca:theme', { detail: { mode: 'light' } }));
+  assert.equal(xt.made.options.theme.background, '--term-bg#2', 'a destroyed tool paints nothing');
+});
+
+test('the font is awaited before xterm opens, and a late font.ready re-fits', async () => {
+  let loaded; let ready;
+  const fonts = { load: (spec) => { fonts.asked = spec; return new Promise((r) => { loaded = r; }); }, ready: new Promise((r) => { ready = r; }) };
+  const { show, runTab, xt, doc } = makeTool({ ctx: RUN_CTX, routes: attachedRoutes(), beforeCreate: (win) => { win.document.fonts = fonts; } });
+  xt.made.log = [];
+  const shown = show(runTab({ sessionId: 't-1' }));
+  await tick(12);
+  assert.equal(fonts.asked, '12px "JetBrains Mono"');
+  assert.equal(xt.made.openedIn, undefined, 'xterm does not open while the font is loading');
+  loaded([]);
+  await shown;
+  assert.equal(xt.made.openedIn, doc.querySelector('.term-host'));
+  const fitsBefore = xt.made.log.filter((l) => l === 'fit').length;
+  ready();
+  await tick();
+  assert.equal(xt.made.log.filter((l) => l === 'fit').length, fitsBefore + 1, 'fonts.ready fits again');
+});
+
+test('a late font.ready makes xterm measure its cell again before it re-fits (xterm only measures on a fontFamily change)', async () => {
+  let ready;
+  const fonts = { load: () => Promise.resolve([]), ready: new Promise((r) => { ready = r; }) };
+  const { show, runTab, xt } = makeTool({ ctx: RUN_CTX, routes: attachedRoutes(), beforeCreate: (win) => { win.document.fonts = fonts; } });
+  await show(runTab({ sessionId: 't-1' }));
+  const o = xt.made.options;
+  let family = o.fontFamily;
+  const log = [];
+  xt.made.log = log;
+  Object.defineProperty(o, 'fontFamily', { get: () => family, set: (v) => { family = v; log.push(`family:${v}`); }, configurable: true });
+  const before = family;
+  ready();
+  await tick();
+  assert.deepEqual(log, ['family:', `family:${before}`, 'fit'], 'the family is rewritten (a change event), then the grid is fitted');
+});
+
+test('a font request that never settles does not keep the terminal closed', async () => {
+  const fonts = { load: () => new Promise(() => {}), ready: new Promise(() => {}) };
+  const { show, runTab, xt } = makeTool({ ctx: RUN_CTX, routes: attachedRoutes(), beforeCreate: (win) => {
+    win.document.fonts = fonts;
+    const real = win.setTimeout.bind(win);
+    win.setTimeout = (fn, ms, ...a) => real(fn, ms === 2000 ? 0 : ms, ...a);   // the font wait, without waiting 2 s
+  } });
+  await show(runTab({ sessionId: 't-1' }));
+  assert.ok(xt.made.openedIn, 'xterm opened after the wait ran out');
+});
+
+test('two callers waiting on the font build one terminal', async () => {
+  let loaded; let asked = 0;
+  const gate = new Promise((r) => { loaded = r; });
+  const fonts = { load: () => { asked++; return gate; }, ready: new Promise(() => {}) };
+  const { show, runTab, xt } = makeTool({ ctx: RUN_CTX, routes: attachedRoutes(), beforeCreate: (win) => { win.document.fonts = fonts; } });
+  const a = show(runTab({ sessionId: 't-1' }));         // attaches: waits for the font
+  await tick(12);
+  const b = show(runTab({ sessionId: 't-gone' }));      // a shell that is gone: the dim line also needs the terminal
+  await tick(12);
+  assert.equal(asked, 2, 'both callers are waiting on the font');
+  loaded([]);
+  await Promise.all([a, b]);
+  assert.equal(xt.made.count, 1, 'one Terminal');
+});
+
+test('a font that fails to load, or no document.fonts at all, still opens the terminal', async () => {
+  const bad = makeTool({ ctx: RUN_CTX, routes: attachedRoutes(), beforeCreate: (win) => { win.document.fonts = { load: () => Promise.reject(new Error('net')), ready: Promise.resolve() }; } });
+  await bad.show(bad.runTab({ sessionId: 't-1' }));
+  assert.ok(bad.xt.made.openedIn);
+  const none = makeTool({ ctx: RUN_CTX, routes: attachedRoutes() });
+  assert.equal(none.doc.fonts, undefined);
+  await none.show(none.runTab({ sessionId: 't-1' }));
+  assert.ok(none.xt.made.openedIn);
+});
+
+test('a tool destroyed while the font loads builds no terminal', async () => {
+  let loaded;
+  const fonts = { load: () => new Promise((r) => { loaded = r; }), ready: new Promise(() => {}) };
+  const { tool, show, runTab, xt } = makeTool({ ctx: RUN_CTX, routes: attachedRoutes(), beforeCreate: (win) => { win.document.fonts = fonts; } });
+  const shown = show(runTab({ sessionId: 't-1' }));
+  await tick(12);
+  tool.destroy();
+  loaded([]);
+  await shown;
+  assert.equal(xt.made.count, undefined, 'no Terminal after destroy');
 });

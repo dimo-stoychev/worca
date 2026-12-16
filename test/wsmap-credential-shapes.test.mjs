@@ -10,8 +10,7 @@
 // fragment, never before Ruby's `#{…}`. Every new rule stays linear on 1 MiB adversarial input.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -27,6 +26,7 @@ import httpClients from '../src/core/workspace-map/detectors/http-clients.mjs';
 // Read through the namespace: before cutQuery exists the file still loads and each case fails on its own.
 import * as keys from '../src/shared/workspace-map/keys.mjs';
 import { loadBudget } from './helpers/load-budget.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const { normKey } = keys;
 
@@ -338,7 +338,7 @@ test('no artifact of extract → catalog → briefs → join → finalize holds 
   const usage = { version: 1, members: Object.fromEntries(Object.keys(catalog.members).map((k) => [k, { status: 'investigated',
     uses: (catalog.candidates[k] || []).map(({ entry, file, line, match }) => ({ entry, file, line, match })), rejected: [], other: [] }])) };
   const map = await joinMap({ catalog, usage });
-  const pipelineDir = await mkdtemp(join(tmpdir(), 'worca-cc-wscreds-run-'));
+  const pipelineDir = tmpDir('worca-cc-wscreds-run-');
   after(() => rm(pipelineDir, { recursive: true, force: true }));
   await writeFile(join(pipelineDir, WORKSPACE_MAP_FILE), JSON.stringify(map));
   const projectPaths = members.map((m) => m.dir);
@@ -480,7 +480,7 @@ test('a cited URL over 200 characters with an e-mail / Azure-style user and a `#
   const usage = { version: 1, members: Object.fromEntries(Object.keys(catalog.members).map((k) => [k, { status: 'investigated',
     uses: (catalog.candidates[k] || []).map(({ entry, file, line, match }) => ({ entry, file, line, match })), rejected: [], other: [] }])) };
   const map = await joinMap({ catalog, usage });
-  const pipelineDir = await mkdtemp(join(tmpdir(), 'worca-cc-wslong-run-'));
+  const pipelineDir = tmpDir('worca-cc-wslong-run-');
   after(() => rm(pipelineDir, { recursive: true, force: true }));
   await writeFile(join(pipelineDir, WORKSPACE_MAP_FILE), JSON.stringify(map));
   const projectPaths = members.map((m) => m.dir);

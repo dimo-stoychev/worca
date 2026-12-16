@@ -39,7 +39,7 @@ export function spawnHelperDoctorLine(status) {
   const bad = status.filter((s) => !s.executable);
   if (!bad.length) return `node-pty spawn-helper: ok (${status.map((s) => s.path).join(', ')})`;
   const quoted = bad.map((s) => `'${s.path.replace(/'/g, `'\\''`)}'`).join(' ');
-  return `node-pty spawn-helper: NOT executable — fix with: chmod +x ${quoted}`;
+  return `node-pty spawn-helper: NOT executable; fix with: chmod +x ${quoted}`;
 }
 
 /**

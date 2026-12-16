@@ -4,7 +4,7 @@
 // served only as a real file inside work/.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, rename } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, rm, symlink, rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,12 +15,13 @@ import { NO_PROJECT_KEY, noProjectWorkDir } from '../src/core/store.mjs';
 import { createPipeline, newPipelineId, listRunArtifacts, runRootSweepLookups, findPipelineRowById, resolveIndexedArtifactForRow } from '../src/core/artifacts.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 import { assembleRunContext } from '../src/core/run-context.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-np-sweep-db-');   // the real-lookup row below writes a pipelines row
 
 const ID = 'abcd1234';
 async function noProjectRoot(extra = {}) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-np-sweep-'));
+  const home = tmpDir('worca-np-sweep-');
   const root = join(home, 'runs', ID);
   await mkdir(join(root, 'work'), { recursive: true });
   await writeFile(join(root, 'work', 'a.md'), 'x');
@@ -61,7 +62,7 @@ test('an already harvested work/ is not harvested again', async () => {
 });
 
 test('a skill the agent edited inside work/ is rescued from work/, never from repos/<key> (S71)', async () => {
-  const src = await mkdtemp(join(tmpdir(), 'worca-np-sweep-skill-'));
+  const src = tmpDir('worca-np-sweep-skill-');
   await writeFile(join(src, 'SKILL.md'), 'v1');
   const { home, root } = await noProjectRoot({ injectedPaths: { [NO_PROJECT_KEY]: [{ path: '.claude/skills/demo', kind: 'skill', source: src }] } });
   await mkdir(join(root, 'work', '.claude', 'skills', 'demo'), { recursive: true });
@@ -94,7 +95,7 @@ test('the real lookup: harvestWorkOf moves work/, indexes work/<rel> rows and st
 });
 
 test('run.json is agent-writable: an injected path never reaches past its checkout (a .., the checkout itself, a linked parent)', async () => {
-  const base = await mkdtemp(join(tmpdir(), 'worca-np-sweep-esc-'));
+  const base = tmpDir('worca-np-sweep-esc-');
   const work = join(base, 'runs', ID, 'work');
   await mkdir(join(work, '.claude', 'skills', 'demo'), { recursive: true });
   await writeFile(join(work, '.claude', 'skills', 'demo', 'SKILL.md'), 'mounted');
@@ -139,7 +140,7 @@ test('run.json is agent-writable: an injected path never reaches past its checko
 });
 
 test('a resume never prunes a stale skill record past its checkout on run.json\'s word (P3-D19)', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-np-sweep-prune-'));
+  const home = tmpDir('worca-np-sweep-prune-');
   await mkdir(join(home, 'user'), { recursive: true });
   await mkdir(join(home, 'victim'), { recursive: true });
   await writeFile(join(home, 'victim', 'precious.txt'), 'keep');
@@ -162,7 +163,7 @@ test('a resume never prunes a stale skill record past its checkout on run.json\'
 });
 
 test('a resume\'s skill mount never removes an agent\'s own skill in work/, nor anything through a swapped .claude (P3-D19)', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-np-sweep-mount-'));
+  const home = tmpDir('worca-np-sweep-mount-');
   const projectsRoot = join(home, 'projects');
   await mkdir(join(projectsRoot, '.claude', 'skills', 'rootskill'), { recursive: true });
   await writeFile(join(projectsRoot, '.claude', 'skills', 'rootskill', 'SKILL.md'), '---\nname: rootskill\n---\n');

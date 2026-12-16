@@ -129,6 +129,26 @@ test('subscribe receives each new snapshot until unsubscribed', () => {
   assert.deepEqual(seen, [[1, 2], [2]]);
 });
 
+test('replace loads another set: items de-duplicated and capped, the scope filled in, subscribers told, storage written', () => {
+  const storage = fakeStorage();
+  const s = createAttachStore({ storage, key: KEY });
+  s.add(items(1, 2));
+  const seen = [];
+  s.subscribe((snap) => seen.push(snap.items.map((i) => i.seq)));
+  const incoming = [{ seq: 3, title: 'a' }, { seq: 3, title: 'dup' }, { seq: 'x' }, null, ...items(4, 20)];
+  s.replace({ items: incoming, scope: { pinned: true, projectKey: 'p' } });
+  const want = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  assert.deepEqual(s.get().items.map((i) => i.seq), want);
+  assert.equal(s.get().items[0].title, 'a');
+  assert.notEqual(s.get().items[0], incoming[0]);
+  assert.deepEqual(s.get().scope, { pinned: true, projectKey: 'p', workspaceId: null, label: '' });
+  assert.deepEqual(seen, [want]);
+  assert.deepEqual(createAttachStore({ storage, key: KEY }).get(), s.get(), 'written to its storage');
+  s.replace({ items: [], scope: undefined });
+  assert.deepEqual(s.get(), { items: [], scope: { pinned: false, projectKey: null, workspaceId: null, label: '' } });
+  assert.deepEqual(seen.at(-1), []);
+});
+
 test('a refused add does not notify subscribers', () => {
   const s = createAttachStore({ storage: fakeStorage(), key: KEY });
   s.add(items(1, 10));

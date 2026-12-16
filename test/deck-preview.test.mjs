@@ -5,9 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkSpec, contrast, esc, formData, LIMITS, previewPages } from '../assets/deck-preview/preview-html.mjs';
@@ -15,6 +14,7 @@ import { chromeCandidates, findChrome, screenshot, screenshotArgs } from '../ass
 import { checkAskData } from '../src/shared/forms/answer.mjs';
 import { prepareFormAsk } from '../src/core/ask-forms.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const run = promisify(execFile);
 const CLI = fileURLToPath(new URL('../assets/deck-preview/render-preview.mjs', import.meta.url));
@@ -246,7 +246,7 @@ test('screenshotArgs is the audit recipe, without a fresh --user-data-dir (it ha
 });
 
 test('screenshot judges success by the fresh PNG, not by the exit', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'deck-preview-shot-'));
+  const dir = tmpDir('deck-preview-shot-');
   try {
     const pngPath = join(dir, 'a.png');
     const opts = { htmlPath: join(dir, 'a.html'), pngPath, width: 10, height: 10 };
@@ -264,7 +264,7 @@ test('screenshot judges success by the fresh PNG, not by the exit', async () => 
 });
 
 async function pipelineWithSpec(s = SPEC) {
-  const pdir = await mkdtemp(join(tmpdir(), 'deck-preview-run-'));
+  const pdir = tmpDir('deck-preview-run-');
   await mkdir(join(pdir, 'preview'));
   await writeFile(join(pdir, 'preview', 'system.json'), JSON.stringify(s));
   return pdir;
@@ -316,7 +316,7 @@ test('CLI with a failing and a working (fake) Chrome: tables-only fallback, then
     } },
     { name: 'CLI with a (fake) Chrome: run-relative PNG paths that pass gate 2 as image/png', run: async () => {
       const pdir = await pipelineWithSpec();
-      const cwd = await mkdtemp(join(tmpdir(), 'deck-preview-cwd-'));
+      const cwd = tmpDir('deck-preview-cwd-');
       try {
         const fake = join(pdir, 'fake-chrome.sh');
         // writes a PNG signature to the --screenshot= target, like Chrome would

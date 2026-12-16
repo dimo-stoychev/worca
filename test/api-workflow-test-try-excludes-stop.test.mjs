@@ -7,11 +7,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, prevHome, prevEnv, srv, runs, _testing, artifacts, real, key;
@@ -27,7 +27,7 @@ const SETTINGS = `${JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: '
 const SETUP = 'node -e "const f=require(\'fs\');f.mkdirSync(\'setup-out\',{recursive:true});f.writeFileSync(\'setup-out/z.txt\',\'z\')"';
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftpexcl-'));
+  homeDir = tmpDir('worca-cc-wftpexcl-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };

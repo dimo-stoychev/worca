@@ -7,16 +7,17 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile, writeFile } from 'node:fs/promises';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { _resetCopilotCache } from '../src/core/bridge/providers/copilot.mjs';
-import { settingsFile } from '../src/core/settings.mjs';
+import { settingsFile, updateProvider } from '../src/core/settings.mjs';
 import { testProviderConnection } from '../src/core/bridge/provider-ops.mjs';
 import { formatModelLine, formatProviders, modelsArgs, cmdModels } from '../src/cli/models.mjs';
 import { openRouterConfig } from '../src/core/settings.mjs';
 import { openRouterAccount } from '../src/core/bridge/provider-ops.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, homeDir, worcaHomeDir;
 const prevEnv = {
@@ -59,8 +60,8 @@ const post = (path, body) => jfetch(path, { method: 'POST', headers: { 'Content-
 const patch = (path, body) => jfetch(path, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apiprov-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apiprov-whome-'));
+  homeDir = tmpDir('worca-cc-apiprov-home-');
+  worcaHomeDir = tmpDir('worca-cc-apiprov-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = worcaHomeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   _resetForTests();
@@ -272,6 +273,47 @@ test('changing the host while signed in signs out (state connected:false) in one
   assert.equal(r.body.copilot.githubHost, 'other.ghe.com');
 });
 
+test('a Copilot write that signs out carries the account agreed to: another account or host is a 409 that writes nothing', async () => {
+  const signIn = async (copilot) => {
+    const j = JSON.parse(await readFile(settingsFile(), 'utf8'));
+    j.providers = { ...(j.providers || {}), copilot };
+    await writeFile(settingsFile(), JSON.stringify(j));
+  };
+  const BOB = { githubToken: 'gho_test', login: 'bob' };
+  const agreed = { host: 'github.com', login: 'bob' };
+  const move = { accountType: 'ghe-com', enterpriseHost: 'acme.ghe.com' };
+  const logout = (agreedSignOut) => post('/api/providers/copilot/logout', { agreedSignOut });
+  await signIn(BOB);
+  const raw = await readFile(settingsFile(), 'utf8');
+  for (const other of [null, { host: 'github.com', login: 'alice' }, { host: 'other.ghe.com', login: 'bob' }]) {
+    for (const r of [await copilotPatch({ ...move, agreedSignOut: other }), await logout(other)]) {
+      assert.deepEqual([r.status, r.body.code], [409, 'COPILOT_SIGN_IN_CHANGED'], JSON.stringify(other));
+    }
+  }
+  assert.equal(await readFile(settingsFile(), 'utf8'), raw);
+  // A write that signs nobody out needs no account.
+  const cap = await copilotPatch({ maxConcurrent: 5, agreedSignOut: null });
+  assert.deepEqual([cap.status, cap.body.copilot.connected], [200, true]);
+  // Another writer commits while this write is under way: the check is made where it is written.
+  const write = updateProvider('copilot', move, { agreedSignOut: agreed });
+  const moved = JSON.parse(readFileSync(settingsFile(), 'utf8'));
+  moved.providers.copilot.login = 'carol';
+  writeFileSync(settingsFile(), JSON.stringify(moved));
+  await assert.rejects(write, { code: 'COPILOT_SIGN_IN_CHANGED' });
+  assert.equal((await jfetch('/api/providers')).body.copilot.githubHost, 'github.com');
+  // The named account is signed out; once signed out there is nothing left to guard.
+  await signIn(BOB);
+  const ok = await copilotPatch({ ...move, agreedSignOut: agreed });
+  assert.deepEqual([ok.status, ok.body.copilot.connected, ok.body.copilot.githubHost], [200, false, 'acme.ghe.com']);
+  assert.equal((await copilotPatch({ accountType: 'individual', agreedSignOut: null })).status, 200);
+  assert.equal((await logout(agreed)).status, 200);
+  await signIn(BOB);
+  assert.equal((await logout(agreed)).body.copilot.connected, false);
+  // A hand-edited login is compared as GET /api/providers reports it (trimmed).
+  await signIn({ ...BOB, login: ' bob ' });
+  assert.equal((await logout(agreed)).status, 200);
+});
+
 test('PATCH validation: ghe-com without a host, a host with a path or port, a host without ghe-com are 400 with the message; nothing stored', async () => {
   assert.equal((await copilotPatch({ accountType: 'individual' })).status, 200);
   const raw = await readFile(settingsFile(), 'utf8');
@@ -350,7 +392,7 @@ test('a stored token that later gets 401 still says to sign in again', async () 
   _resetCopilotCache();
   const warn = console.warn; console.warn = () => {};
   try {
-    assert.deepEqual(await testProviderConnection('copilot', { fetch: github }), { ok: false, message: 'GitHub rejected the stored token (401) — sign in again' });
+    assert.deepEqual(await testProviderConnection('copilot', { fetch: github }), { ok: false, message: 'GitHub rejected the stored token (401); sign in again' });
   } finally { console.warn = warn; }
   assert.equal((await post('/api/providers/copilot/logout')).status, 200);
 });
@@ -622,7 +664,7 @@ test('OpenRouter row: Test with a typed key goes to openrouter.ai with that key;
   let none;
   const none0 = await withOpenRouterStub(['sk-local'], async () => { none = await post('/api/providers/openrouter/test', {}); });
   assert.equal(none.body.ok, false);
-  assert.match(none.body.message, /^no API key configured — OpenRouter/);
+  assert.match(none.body.message, /^no API key configured; OpenRouter/);
   assert.deepEqual(none0, []);
 });
 

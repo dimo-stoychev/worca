@@ -277,7 +277,7 @@ On the split tree (`ui/public/parts.json` exists), `node tools/split-by-feature.
 - **A movable route left in `ui/server.mjs`.** Between the parts-aware static mount (`servePublic`) and the SPA fallback,
   the rules that moved routes at the split (`tools/split-by-feature/routes.mjs`) still apply. A route they would move, and
   whose key is not in `tools/split-by-feature/pinned.json`, fails with
-  `route GET /api/x (ui/server.mjs:N) belongs in ui/routes/FEATURE/ — run npm run split:catch-up -- BRANCH`.
+  `route GET /api/x (ui/server.mjs:N) belongs in ui/routes/FEATURE/; run npm run split:catch-up -- BRANCH`.
 - **A route above the static mount.** The top of `ui/server.mjs` is for central sign-in and guards only: any
   `app.get|post|put|patch|delete|all` call before `servePublic` whose method and path are not in
   `tools/split-by-feature/central-routes.json` (today's ingress, body-limit, git guard and `/vendor` routes, each with
@@ -285,7 +285,7 @@ On the split tree (`ui/public/parts.json` exists), `node tools/split-by-feature.
   rule is the same for people and AI agents: move the code, never add an exception.
 - **Express 4 path syntax.** On Express 5, a route path in `ui/server.mjs` or `ui/routes/**` written for Express 4 (a bare
   `*`, `:p?`, `:p(re)` or a reserved character) fails with
-  `route GET /api/x/* (ui/routes/FEATURE/AREA.mjs:N) uses Express 4 path syntax: … — dev is on Express 5` and its Express 5
+  `route GET /api/x/* (ui/routes/FEATURE/AREA.mjs:N) uses Express 4 path syntax: …; dev is on Express 5` and its Express 5
   spelling (see Express 4 branches after Express 5).
 - **A kept monolith.** `ui/public/style.css` or `ui/public/index.html` next to `ui/public/parts.json`, typically a
   modify/delete conflict resolved by keeping the PR's copy, is not served: the app builds `/style.css` and the page from

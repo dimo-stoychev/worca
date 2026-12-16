@@ -4,7 +4,7 @@
 // meters their `usage` per route and the harness books that, keeping the sandbox's cost as a cross-check only.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -18,12 +18,13 @@ import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { addGlobalModel } from '../src/core/settings.mjs';
 import { scratchDirs, fixture, makeEnvOpts } from './helpers/e2b-fixture.mjs';
 import { startFakeUpstream } from './helpers/fake-model-upstream.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'e2b mode is POSIX-only' : false, timeout: 60_000 };
 const KEY = 'sk-ant-relay-cost-0123456789abcdef';
 useTempHome(after, 'worca-relay-cost-home-');
 // Settings live under $HOME/.worca-cc: the priced model below must never reach the developer's real file.
-const userHome = mkdtempSync(join(tmpdir(), 'worca-relay-cost-user-'));
+const userHome = tmpDir('worca-relay-cost-user-');
 const saved = {};
 const KEYS = ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK', 'ORCH_MOCK', 'WORCA_BROKER_URL'];
 let up;

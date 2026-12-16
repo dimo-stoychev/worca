@@ -8,13 +8,13 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { UI_HEALTH_NAME, probeUi, waitForUiState } from '../src/core/ui-instance.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
@@ -23,7 +23,7 @@ useTempHome(after);
 
 const created = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-cli-ui-'));
+  const dir = tmpDir('worca-cc-cli-ui-');
   created.push(dir);
   return dir;
 }
@@ -136,7 +136,7 @@ test('ui start against another program: three-line conflict on stderr, exit 1', 
 
     r = await run(['ui', 'stop', '--port', String(port)], { home });
     assert.equal(r.code, 1);
-    assert.match(r.stderr, /not a Worca UI — nothing to stop/);
+    assert.match(r.stderr, /not a Worca UI; nothing to stop/);
     r = await run(['ui', 'status', '--port', String(port)], { home });
     assert.equal(r.code, 1);
     assert.match(r.stdout, /in use by another program/);

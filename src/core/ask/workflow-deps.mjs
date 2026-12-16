@@ -22,7 +22,7 @@ import { openRepoLook, openWorkspaceRepoLook } from '../auto/repo-look.mjs';
 import { buildProposal, remapTunables } from '../auto/proposal.mjs';
 import { resolveAutoModel } from '../auto/model.mjs';
 import { ASK_LIMITS } from './limits.mjs';
-import { utilityModelFor } from '../settings-cascade.mjs';
+import { modelForJob, JobModelRefusal } from '../model-roles.mjs';
 import { runsOn } from '../../shared/connections.mjs';
 import { lockedChatEngine } from '../model-env.mjs';
 import { chatDescriptor } from '../engines/chat.mjs';
@@ -217,6 +217,15 @@ export function defaultWorkflowDeps({ threadId = null, signal = null, classify =
         if (mode === 'task') {
           const cwd = join(worcaHome(), 'tmp', 'ask');           // the ask scratch dir — never the user's checkout (spec §4.5)
           await mkdir(cwd, { recursive: true });
+          // The classifier job (model-jobs.mjs `classifier`) on the chat's engine: its slot, its role (the project's team
+          // roles too), the chat's model, Worca's default. Read before the look is borrowed: a refusal borrows nothing.
+          const pick = await modelForJob('classifier', { engine: chatEngine || 'claude',
+            scope: ws ? { workspace: true } : project?.path ? { projectDir: project.path } : null, runModel: chatModel || null });
+          const classifierModel = chatEngine ? (pick.model || undefined) : resolveAutoModel(models, { pick });
+          if (!classifierModel && pick.refusal && !mockEnabled({})) throw new JobModelRefusal(pick.refusal);
+          // The pick's effort travels with its model only (not with WORCA_AUTO_MODEL).
+          const classifierEffort = (classifierModel ? String(classifierModel).toLowerCase() === String(pick.model || '').toLowerCase()
+            : pick.source === 'cli-decides') ? pick.effort : undefined;
           // D6 amendment: the classifier may Read/Grep/Glob a throwaway detached checkout of the
           // project's HEAD to SIZE the change. Mock never spawns, so it never borrows one; a project
           // without git (or a failed `git worktree add`) classifies text-only, exactly as before.
@@ -227,8 +236,9 @@ export function defaultWorkflowDeps({ threadId = null, signal = null, classify =
             : await openRepoLook(project.path, cwd, { signal: signal || bundleSignal });
           const input = {
             taskText: String(task).slice(0, ASK_LIMITS.workflowTaskMaxChars), extras: [], fingerprint, models, registry, domain: 'coding',
-            humanInLoop: true, feedback: [], priorShape: null, model: chatEngine ? (utilityModelFor(chatEngine, 'classifier').model || chatModel) : resolveAutoModel(models),
-            ...(chatEngine ? { engine: chatEngine, askLockdown: true, rates: chatModelRates(chatDescriptor(chatEngine), utilityModelFor(chatEngine, 'classifier').model || chatModel) } : {}),
+            humanInLoop: true, feedback: [], priorShape: null, model: classifierModel,
+            ...(classifierEffort ? { effort: classifierEffort } : {}),
+            ...(chatEngine ? { engine: chatEngine, askLockdown: true, rates: chatModelRates(chatDescriptor(chatEngine), pick.model) } : {}),
             cwd: look ? look.cwd : cwd, repoLook: !!look,
             mock: mockEnabled({}), signal: signal || bundleSignal,
             ...(ws ? { workspace: {

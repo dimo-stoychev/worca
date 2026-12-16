@@ -4,9 +4,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, realpath } from 'node:fs/promises';
+import { rm, realpath } from 'node:fs/promises';
 import { existsSync, realpathSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
@@ -17,6 +16,7 @@ import { branchCheckoutName } from '../src/core/terminal/worktrees.mjs';
 import { branchWorktreeRoot } from '../src/core/terminal/paths.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ENV_KEYS = ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_TERMINAL_PTY', 'SHELL', 'WORCA_FLAGS'];
 const prev = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -74,7 +74,7 @@ const openRunTerminal = async () => {
 const closeSession = async (id) => (await fetch(`${base}/api/terminal/sessions/${id}`, { method: 'DELETE' })).json();
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-home-'));
+  homeDir = tmpDir('worca-cc-apiterm-home-');
   Object.assign(process.env, { WORCA_HOME: homeDir, HOME: homeDir, USERPROFILE: homeDir, WORCA_TERMINAL_PTY: '0', SHELL: '/bin/bash', WORCA_FLAGS: 'toolPanel' });
   _resetForTests();
   const { addProject } = await import('../src/core/projects.mjs');
@@ -87,11 +87,11 @@ before(async () => {
   spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'src'], { cwd: repo });
   await addProject({ name: basename(repo), path: repo });
   key = projectKey(repo);
-  wt = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-wt-')));
+  wt = await realpath(tmpDir('worca-cc-apiterm-wt-'));
   created.push(wt);
   seedPipelineRow({ id: 'run-live', projectKey: key, status: 'paused', branch: { feature: 'worca/f', worktreeDir: wt } });
   seedPipelineRow({ id: 'run-done', projectKey: key, status: 'done', branch: { feature: 'worca/g' } });
-  wt2 = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-wt-')));
+  wt2 = await realpath(tmpDir('worca-cc-apiterm-wt-'));
   created.push(wt2);
   const askStore = await import('../src/core/ask/store.mjs');
   chatId = askStore.createThread({ title: 'tools chat' }).id;
@@ -299,7 +299,7 @@ test('chat scope: another signed-in person\'s chat is 404 SCOPE_GONE (the tool r
 test('GET /api/tools/changes: a folder that is not a git repository is 409 NOT_A_REPO', async () => {
   const { addProject } = await import('../src/core/projects.mjs');
   const { projectKey } = await import('../src/core/store.mjs');
-  const plain = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-apitools-plain-')));
+  const plain = await realpath(tmpDir('worca-cc-apitools-plain-'));
   created.push(plain);
   writeFileSync(join(plain, 'x.txt'), 'x\n');
   await addProject({ name: basename(plain), path: plain });
@@ -309,7 +309,7 @@ test('GET /api/tools/changes: a folder that is not a git repository is 409 NOT_A
 });
 
 test('bulk archive closes the run\'s shells', async () => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-wt-')));
+  const dir = await realpath(tmpDir('worca-cc-apiterm-wt-'));
   created.push(dir);
   seedPipelineRow({ id: 'run-bulk', projectKey: key, status: 'interrupted', branch: { feature: 'worca/b', worktreeDir: dir } });   // bulk Archive takes ended or interrupted runs
   const s = await post(`/api/runs/run-bulk/terminal?projectKey=${encodeURIComponent(key)}`, { cols: 80, rows: 20 });
@@ -323,7 +323,7 @@ test('bulk archive closes the run\'s shells', async () => {
 });
 
 test('the retention sweep closes the shells of the runs it archives (dev #1067 archives there too)', async () => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-wt-')));
+  const dir = await realpath(tmpDir('worca-cc-apiterm-wt-'));
   created.push(dir);
   seedPipelineRow({ id: 'run-old', projectKey: key, status: 'interrupted', branch: { feature: 'worca/old-gone', worktreeDir: dir } });
   const s = await post(`/api/runs/run-old/terminal?projectKey=${encodeURIComponent(key)}`, { cols: 80, rows: 20 });

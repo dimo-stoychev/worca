@@ -5,9 +5,7 @@
 // updated_at (the stats layer uses updated_at as the terminal-write proxy).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { getDb } from '../src/core/db.mjs';
@@ -15,12 +13,13 @@ import { persistPrState, readPrState, enrichPipelinesPr, writeStoreMeta } from '
 import { archivePipeline } from '../src/core/pipeline-delete.mjs';
 import { _testing as gitInfo } from '../src/core/git-info.mjs';
 import { setWatch, updateWatch } from '../src/core/pr-watch.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 // A throwaway repo dir: only its projectKey + the store_meta `path` matter, every
 // git/gh call goes through the stubbed runner below.
-const repo = mkdtempSync(join(tmpdir(), 'worca-cc-prp-repo-'));
+const repo = tmpDir('worca-cc-prp-repo-');
 after(() => {
   gitInfo.reset();
   rmSync(repo, { recursive: true, force: true });
@@ -156,7 +155,7 @@ test('enrichPipelinesPr stores the CI verdict read through the real findPrForBra
     if (cmd === 'gh' && args[0] === '--version') return Promise.resolve({ ok: true, stdout: 'gh 2.x', stderr: '', code: 0 });
     if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'view' && args[2] === URL9) {
       const body = args[4] === 'number,state,url,isDraft,mergeable' ? { number: 909, state: 'OPEN', url: URL9, isDraft: false, mergeable: 'MERGEABLE' }
-        : { state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'MERGEABLE',
+        : { number: 909, url: URL9, state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'MERGEABLE',
           statusCheckRollup: [...Array(3)].map(() => check('FAILURE')).concat([...Array(9)].map(() => check('SUCCESS'))) };
       return Promise.resolve({ ok: true, stdout: JSON.stringify(body), stderr: '', code: 0 });
     }

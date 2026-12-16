@@ -7,8 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { truncateSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { BRIDGE_MARKER, STANDALONE_MAX_FILE_BYTES } from '../src/core/design/assemble.mjs';
@@ -17,6 +16,7 @@ import { previewGrants } from '../src/core/design/preview-grants.mjs';
 import { createDesign } from '../src/core/design/store.mjs';
 import { TEAM, AUD, CERTS_URL, makeAccessKey, signAccessJwt, certsFetch } from './helpers/access-jwt.mjs';
 import { writeDesignWork } from './helpers/design-preview-fixture.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PUBLIC = 'worca-01.example.com';
 const accessKey = makeAccessKey();
@@ -54,7 +54,7 @@ function call(method, path, headers = {}) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-dprev-remote-'));
+  homeDir = tmpDir('worca-dprev-remote-');
   process.env.WORCA_HOME = homeDir;
   process.env.HOME = homeDir;
   process.env.USERPROFILE = homeDir;

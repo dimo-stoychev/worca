@@ -1,8 +1,7 @@
 // test/ask-workflow-deps.test.mjs — the propose_workflow dependency bundle: the REAL P1 pipeline offline.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -15,6 +14,7 @@ import {
   defaultWorkflowDeps, revalidateWorkflowProposal, proposalSummary, applyTunables, workflowEventPrompt, workflowNoticeText,
 } from '../src/core/ask/workflow-deps.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 process.env.WORCA_MOCK = '1';                      // classifyTask takes its mock arm: deterministic, no spawn
@@ -22,7 +22,7 @@ after(() => { delete process.env.WORCA_MOCK; });
 
 // ≥ 80 chars, no heading, none of recipes.mjs WEB_RE's words ⇒ the `prompt` recipe ⇒ isomorphic to the built-in Default.
 const PLAIN_TASK = 'Refactor the auth module so that sessions expire after thirty minutes and refresh tokens rotate on every use.';
-const project = async (name) => (await addProject({ name, path: mkdtempSync(join(tmpdir(), 'worca-wfdeps-')) })).find((p) => p.name === name);
+const project = async (name) => (await addProject({ name, path: tmpDir('worca-wfdeps-') })).find((p) => p.name === name);
 
 test('propose (task mode): unknown project throws; a known one runs fingerprint → mock classifier → assembler → matcher; a plain prompt is the built-in Default\'s twin', async () => {
   await checkRows([

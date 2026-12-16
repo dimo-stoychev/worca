@@ -1,17 +1,22 @@
 // test/api-clone-project.test.mjs — POST /api/projects/clone (a job: 202, then clone-changed) and
 // `worca add --clone`. Offline: refusals answer at once, and a clone of an unresolvable
 // .invalid host fails fast and leaves nothing behind. The successful path is unit-tested
-// in clone-project.test.mjs and verified against GitHub on a deployment.
+// in clone-project.test.mjs and verified against GitHub on a deployment; here a git
+// `insteadOf` rewrite to a local repository stands in for the host where the end of a job matters.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { rm, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { gitDir } from './helpers/git-dir.mjs';
+import { writeFile } from 'node:fs/promises';
+import { resolveSetting } from '../src/core/settings-cascade.mjs';
+import { SOURCE_BRANCH_TEXT } from '../src/shared/chat-source-branch.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const CLI = resolve(fileURLToPath(import.meta.url), '..', '..', 'src', 'cli', 'worca-cc.mjs');
@@ -20,8 +25,8 @@ let homeDir, rootDir, prevHome, prevRoot, srv, base;
 const post = (b) => fetch(`${base}/api/projects/clone`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-clone-home-'));
-  rootDir = await mkdtemp(join(tmpdir(), 'worca-cc-clone-root-'));
+  homeDir = tmpDir('worca-cc-clone-home-');
+  rootDir = tmpDir('worca-cc-clone-root-');
   prevHome = process.env.WORCA_HOME;
   prevRoot = process.env.WORCA_PROJECTS_ROOT;
   process.env.WORCA_HOME = homeDir;
@@ -81,6 +86,47 @@ test('a clone runs as a job: 202, then GET shows it end, and a failure leaves no
   assert.equal(j.code, 'failed');
   assert.equal(existsSync(join(rootDir, 'nothing')), false);
   assert.equal((await fetch(`${base}/api/projects/clone/cln_00000000`)).status, 404);
+});
+
+const finished = async (jobId) => {
+  let j;
+  for (let i = 0; i < 200; i++) {
+    j = (await (await fetch(`${base}/api/projects/clone/${jobId}`)).json()).job;
+    if (j.state !== 'running') break;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  return j;
+};
+
+test('a clone with a bad chatSourceBranch is 400 before any job starts', async () => {
+  const r = await post({ url: 'https://git.worca-test.invalid/acme/never', chatSourceBranch: 'x' });
+  assert.equal(r.status, 400);
+  assert.deepEqual(await r.json(), { error: SOURCE_BRANCH_TEXT.invalid, code: 'INVALID_SETTING' });
+  assert.equal(existsSync(join(rootDir, 'never')), false);
+});
+
+test('a clone with chatSourceBranch "fixed" stores both ids once the job registers the project', async () => {
+  const source = gitDir('clone-source');
+  const hostDir = tmpDir('worca-cc-clone-host-');
+  const bare = spawnSync('git', ['clone', '-q', '--bare', source, join(hostDir, 'stored.git')], { encoding: 'utf8' });
+  assert.equal(bare.status, 0, bare.stderr);
+  const gitconfig = join(hostDir, 'gitconfig');
+  await writeFile(gitconfig, `[url "${pathToFileURL(hostDir).href}/"]\n\tinsteadOf = https://git.worca-test.invalid/acme/\n`);
+  const prevGlobal = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = gitconfig;
+  try {
+    const r = await post({ url: 'https://git.worca-test.invalid/acme/stored', chatSourceBranch: 'fixed', chatSourceBranchFixed: 'release/x' });
+    assert.equal(r.status, 202, await r.clone().text());
+    const j = await finished((await r.json()).jobId);
+    assert.equal(j.state, 'done', j.error);
+    const got = resolveSetting('chat.sourceBranch', { projectDir: j.project.path });
+    assert.deepEqual({ value: got.value, source: got.source }, { value: 'fixed', source: 'project' });
+    assert.equal(resolveSetting('chat.sourceBranchFixed', { projectDir: j.project.path }).value, 'release/x');
+  } finally {
+    if (prevGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = prevGlobal;
+    await rm(source, { recursive: true, force: true, maxRetries: 3 });
+    await rm(hostDir, { recursive: true, force: true, maxRetries: 3 });
+  }
 });
 
 test('worca add --clone: the same path from the CLI, with flag checks', () => {

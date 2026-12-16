@@ -83,10 +83,6 @@ async function main(argv) {
   const { cdp, close } = await openChrome();
   try {
     await cdp('Page.enable');
-    // The What's new note is set aside before the first page loads, so the shots show the list itself.
-    await cdp('Page.navigate', { url: `${base}/` });
-    await sleep(800);
-    await cdp('Runtime.evaluate', { expression: "localStorage.setItem('worca-cc.whatsNew.runsRedesign','1');0" });
     let n = 0;
     for (const s of shotPlan().filter((x) => x.phase === phase)) {
       await cdp('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 2, mobile: s.mobile });

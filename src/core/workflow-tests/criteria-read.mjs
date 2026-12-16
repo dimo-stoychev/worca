@@ -1,5 +1,6 @@
 // src/core/workflow-tests/criteria-read.mjs — Part 4 reads (plans/workflow-tests-part4-plan.md D95, D98, D99): trust per criterion key and
 // model; Task 9 adds the tries with their criteria and Compare's notes. No model calls here.
+import { judgeModelOfExample } from './judge-models.mjs';
 import { trustOf } from '../../shared/workflow-tests/criteria.mjs';
 import * as cs from './criteria-store.mjs';
 import { mainResult, readTryPatch } from './result.mjs';
@@ -36,7 +37,7 @@ export function withCriteriaFor(workflowId, tries, { withAnswers = false, by = n
   const memo = new Map();
   return withCriteria(tries, (t) => {
     const ex = exOf(t.exampleId);
-    const model = ex && ex.judge ? ex.judge.model : null;
+    const model = judgeModelOfExample(ex);
     if (!ex || !model || !ex.criteria.length) return null;
     return ex.criteria.map((c) => {
       const fp = cs.criterionFp(c.text);
@@ -83,7 +84,7 @@ export function compareNotes(input) {
 
 /** The trust of each criterion of an example (its current model); exact checks made from a criterion count as 'exact'. */
 export function trustOfExample(ex, memo = new Map()) {
-  const model = ex.judge ? ex.judge.model : null;
+  const model = judgeModelOfExample(ex);
   const out = {};
   for (const c of ex.criteria || []) out[c.id] = model ? trustFor(ex.workflowId, cs.criterionFp(c.text), model, memo) : null;
   return out;
@@ -108,7 +109,7 @@ export function byCriterionOf(workflowId, run) {
 
 /** Whether a finished try still misses a criterion of its example (never asked, or the last answer hit the limit or failed). */
 export function needsCriteriaJudging(example, t) {
-  const model = example && example.judge ? example.judge.model : null;
+  const model = judgeModelOfExample(example);
   if (!model || !finishedTry(t)) return 0;
   return (example.criteria || []).filter((c) => cs.needsJudging(t.id, cs.criterionFp(c.text), model)).length;
 }
@@ -125,7 +126,7 @@ export function missingChecksUsd(pairs, price = priceMemo()) {
     if (!ex || !t || t.mock) continue;
     const n = needsCriteriaJudging(ex, t);
     if (!n) continue;
-    const one = price(ex.judge.model);
+    const one = price(judgeModelOfExample(ex));
     if (one === null) return null;
     usd += n * one;
   }
@@ -153,9 +154,9 @@ export function sideCheckPlan(items, tries, { mock = false } = {}) {
   let fresh = 0;
   let withReuse = 0;
   for (const { ex, kept } of items) {
-    const n = ex.judge ? (ex.criteria || []).length : 0;
+    const n = judgeModelOfExample(ex) ? (ex.criteria || []).length : 0;
     if (!n) continue;
-    const one = price(ex.judge.model);
+    const one = price(judgeModelOfExample(ex));
     const newTries = Math.max(0, tries - kept.length);
     // An unknown price makes the new tries unknown; tries that are all kept (and fully checked) need no price.
     fresh = one === null || fresh === null ? null : fresh + tries * n * one;
@@ -192,11 +193,11 @@ export function pairUsd(model) {
 /** Board 4: the pair question's price: one pair per chosen example that has a judge model and criteria or a result you liked (what
  *  judgePairs asks); null when no chosen example gets one. The checks themselves are priced per side (sideCheckPlan). */
 export function criteriaPlanOf(workflowId, exampleIds = [], { hasA = false, mock = false } = {}) {
-  const exs = store.listExamples(workflowId).filter((e) => (!exampleIds.length || exampleIds.includes(e.id)) && e.judge && (e.criteria.length || cs.readLiked(e.id)));
+  const exs = store.listExamples(workflowId).filter((e) => (!exampleIds.length || exampleIds.includes(e.id)) && judgeModelOfExample(e) && (e.criteria.length || cs.readLiked(e.id)));
   if (!exs.length) return null;
   if (mock || !PAIRS_ASKED || !hasA) return { pairsUsd: 0 };   // a mock test checks for free
   const memo = new Map();
-  const prices = exs.map((e) => { if (!memo.has(e.judge.model)) memo.set(e.judge.model, pairUsd(e.judge.model)); return memo.get(e.judge.model); });
+  const prices = exs.map((e) => { if (!memo.has(judgeModelOfExample(e))) memo.set(judgeModelOfExample(e), pairUsd(judgeModelOfExample(e))); return memo.get(judgeModelOfExample(e)); });
   return { pairsUsd: prices.some((u) => u === null) ? null : prices.reduce((sum, u) => sum + u, 0) };
 }
 
@@ -238,7 +239,7 @@ export function trustReportOf(workflowId, { checker }) {
   const liveEx = new Set(); // `${exampleId}|${model}`
   const criteria = examples.flatMap((e) => {
     const t = trustOfExample(e, memo);
-    const model = e.judge ? e.judge.model : null;
+    const model = judgeModelOfExample(e);
     if (model) liveEx.add(`${e.id}|${model}`);
     return e.criteria.map((c) => {
       const key = model ? `${cs.criterionFp(c.text)}|${model}` : null;

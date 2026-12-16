@@ -5,8 +5,7 @@ import * as fetchJob from '../src/core/requirements/attachment-fetch.mjs';
 import * as job from '../src/core/requirements/attachment-job.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -15,6 +14,7 @@ import { worcaHome } from '../src/core/projects.mjs';
 import { callSource, setMockSourceResponses, PluginOpError } from '../src/core/plugin-shim.mjs';
 import { createFeature, getFeature, getAttachment, listAttachments, listTurns } from '../src/core/requirements/store.mjs';
 import { fileOrigins } from '../src/core/requirements/attachments.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-req-fetch-');
 const prevMock = process.env.WORCA_MOCK;
@@ -213,7 +213,7 @@ test('a file that arrived but A8 cannot use is refused (D10): too large, a size 
 
 test('checkFetched (D9, D15, S7): inside the folder, a regular file and no link, at most the cap, the answered size, read through one descriptor; the folder is 0700', () => {
   const { dir, dest } = fetchJob.makeFetchFolder();
-  const other = mkdtempSync(join(tmpdir(), 'worca-other-'));
+  const other = tmpDir('worca-other-');
   try {
     assert.deepEqual(fetchJob.checkFetched(dir, dest, { bytes: 3 }), { ok: false, why: 'missing' });
     writeFileSync(dest, 'abc');

@@ -4,8 +4,7 @@
 // No flag: an explicit version number needs none (runnableOf).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -14,10 +13,11 @@ import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { createVersion } from '../src/core/workflow-versions.mjs';
 import { exportGraphJson, isExportUse } from '../src/core/workflow-share.mjs';
 import { planExport, applyExport, exportWorkflowPlugin } from '../src/core/workflow-export.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
-const tmp = async (p = 'wf-exp-use-') => { const d = await mkdtemp(join(tmpdir(), p)); dirs.push(d); return d; };
+const tmp = async (p = 'wf-exp-use-') => { const d = tmpDir(p); dirs.push(d); return d; };
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 
 const ID = 'wf_export-use';
@@ -108,7 +108,7 @@ test('Worca plugin: use 1 bundles version 1 (its agent, its graph); the slug sta
   const manifest = JSON.parse(await readFile(join(dir1, 'worca-cc-plugin.json'), 'utf8'));
   assert.equal(manifest.name, 'use-one', 'the plugin name is the folder\'s, never the version\'s');
   assert.equal(manifest.worca.exports['export-use'].name, 'Export Use Draft', 'the export entry names the workflow itself');
-  assert.equal(manifest.description, 'Workflows shared from Worca — Export Use Draft');
+  assert.equal(manifest.description, 'Workflows shared from Worca: Export Use Draft');
   for (const use of ['abc', 'live']) {
     await assert.rejects(exportWorkflowPlugin({ workflowId: ID, targetDir: join(await tmp(), 'x'), dryRun: true, use }), { code: 'BAD_REQUEST' });
   }

@@ -21,7 +21,11 @@ export const ICONS = Object.freeze({
   workspace: '<rect x="3" y="3" width="7" height="7" rx="1.6"></rect><rect x="14" y="3" width="7" height="7" rx="1.6"></rect><rect x="3" y="14" width="7" height="7" rx="1.6"></rect><path d="M14 17.5h7M17.5 14v7"></path>',
   remember: '<path d="M7 4.5h10v15l-5-3.5-5 3.5z"></path>',
   tasks: '<path d="M10 7h10M10 12h10M10 17h10M4 7l1.2 1.2L7.5 6M4 12l1.2 1.2 2.3-2.2M4 17l1.2 1.2 2.3-2.2"></path>',
+  // The one tag glyph: the tag line, the picker, Settings › Tags and the top search's tag rows.
+  tag: '<path d="M3 11V4h7l10.5 10.5-7 7z"></path><circle cx="7.5" cy="8" r="1.2"></circle>',
   x: '<path d="M7 7l10 10M17 7 7 17"></path>',
+  // A Story part's Change button (shape/story-fold.mjs).
+  pencil: '<path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16z"></path><path d="M13.5 6.5l4 4"></path>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path>',
   chevron: '<path d="M9.5 6l6 6-6 6"></path>',
   'chevron-left': '<path d="M14.5 6l-6 6 6 6"></path>',
@@ -30,6 +34,8 @@ export const ICONS = Object.freeze({
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"></path>',
   plus: '<path d="M12 5v14M5 12h14"></path>',
   play: '<path d="M8 5.5v13l10.5-6.5z"></path>',
+  // The run icon (runIcon below): the filled triangle on every control that starts a run or opens New run.
+  'run-start': '<path d="M6 4l14 8-14 8V4Z" fill="currentColor" stroke="none"></path>',
   pause: '<path d="M9 5v14M15 5v14"></path>',
   'arrow-up': '<path d="M12 19V5M6 11l6-6 6 6"></path>',
   'arrow-down': '<path d="M12 5v14M6 13l6 6 6-6"></path>',
@@ -54,7 +60,7 @@ export const ICONS = Object.freeze({
   folder: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.2H19.5A1.5 1.5 0 0 1 21 9.7v8.3A1.5 1.5 0 0 1 19.5 19.5h-15A1.5 1.5 0 0 1 3 18z"></path>',
   // The tool panel (issue 1064): a file (Files rows), a globe (slice 2's Browser slot), maximize and restore.
   file: '<path d="M6 3.5h8l4 4v13H6z"></path><path d="M14 3.5v4h4"></path>',
-  // Design (the sidebar row and the tool panel's Design tab): a frame's corners and a pointer.
+  // Design (the Chat home's Design tab and the tool panel's Design tab): a frame's corners and a pointer.
   design: '<path d="M9 3.5H6A2.5 2.5 0 0 0 3.5 6v3M15 3.5h3A2.5 2.5 0 0 1 20.5 6v3M3.5 15v3A2.5 2.5 0 0 0 6 20.5h3"></path><path d="M12 12l2.7 8.2 1.7-3.6 3.6-1.7z"></path>',
   globe: '<circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"></path>',
   maximize: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"></path>',
@@ -79,6 +85,12 @@ export const ICONS = Object.freeze({
   skill: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path>',
   layers: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"></path><path d="M3 12l9 4.5 9-4.5"></path><path d="M3 16.5l9 4.5 9-4.5"></path>',
   summary: '<rect x="4" y="4" width="16" height="16" rx="2"></rect><path d="M8 9.5h8M8 13h8M8 16.5h5"></path>',
+  // The run pages' reading tabs, for their rows under More: the glyphs their tabs wear (app.js HD_TAB_ICONS).
+  'tab-task': '<rect x="5" y="4" width="14" height="17" rx="2"></rect><path d="M9 4.5V3h6v1.5M9 10h6M9 14h6M9 18h3"></path>',
+  'tab-diff': '<path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v4h4"></path>',
+  'tab-changes': '<path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v4h4"></path><path d="M12 11v6M9 14h6"></path>',
+  'tab-qa': '<path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6.5L8 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"></path><path d="M9.9 9.1a2.2 2.2 0 1 1 3.2 2c-.7.4-1.1.9-1.1 1.6M12 14.9h.01"></path>',
+  'tab-logs': '<path d="M4 6h16M4 12h16M4 18h10"></path>',
   none: '<rect x="5" y="5" width="14" height="14" rx="3" stroke-dasharray="3 3"></rect>',
   off: '<circle cx="12" cy="12" r="8.5"></circle><path d="M6 18L18 6"></path>',   // switched off (board 34)
   // The Design stage (ui/public/design/): the hide-cursors toggle, the viewport switch, and an agent's Stop.
@@ -97,6 +109,28 @@ export const ICONS = Object.freeze({
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path>',
   image: '<rect x="4" y="5" width="16" height="14" rx="2"></rect><circle cx="9" cy="10" r="1.5"></circle><path d="M5 17l5-4.5 3.5 3 2.5-2 3 3.5"></path>',
   wave: '<path d="M4 10v4M8 6.5v11M12 3.5v17M16 7.5v9M20 10v4"></path>',
+  // The composer's role picker (chat/role-picker.mjs): Compliance, and No role / none saved.
+  scale: '<path d="M12 4v16M8 20h8M5 7h14"></path><path d="M5 7l-2.5 6a2.6 2.6 0 0 0 5 0zM19 7l-2.5 6a2.6 2.6 0 0 0 5 0z"></path>',
+  person: '<circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"></path>',
+  // The run proposal card (chat/run-proposal-card.mjs): Advanced, the files and tags chips, a tracker task's chip.
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle>',
+  attach: '<path d="M19.5 11.5l-7.3 7.3a4.5 4.5 0 0 1-6.4-6.4l7.6-7.6a3 3 0 0 1 4.2 4.2l-7.6 7.6a1.5 1.5 0 0 1-2.1-2.1l6.9-6.9"></path>',
+  issue: '<circle cx="12" cy="12" r="8.5"></circle><circle cx="12" cy="12" r="1.5"></circle>',
+  // The chat head's Widgets button (chat/widgets-column.mjs): four rounded squares, two by two. They are outlines while
+  // the widgets are hidden; chat-widgets.css fills them while the widgets show.
+  widgets: '<rect x="3" y="3" width="7" height="7" rx="1.6"></rect><rect x="14" y="3" width="7" height="7" rx="1.6"></rect><rect x="3" y="14" width="7" height="7" rx="1.6"></rect><rect x="14" y="14" width="7" height="7" rx="1.6"></rect>',
+  // The run status line's round chip (run-line.mjs): a counter-clockwise arrow, unlike `refresh`.
+  'rotate-ccw': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path>',
+  // The run page's row that needs you and its Result verdict (run-overview.mjs): the canvas's triangle, unlike `alert`.
+  warning: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path>',
+  // The run pages' Memory tab, for its row under More (app.js HD_TAB_ICONS.memory wears the same nine paths).
+  // Effort: a speedometer, how hard a model thinks. Every effort pill and track in the setup guide leads with it.
+  gauge: '<path d="M12 14l4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path>',
+  brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"></path><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"></path><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"></path><path d="M3.477 10.896a4 4 0 0 1 .585-.396"></path><path d="M19.938 10.5a4 4 0 0 1 .585.396"></path><path d="M6 18a4 4 0 0 1-1.967-.516"></path><path d="M19.967 17.484A4 4 0 0 1 18 18"></path>',
+  // The Chat home's feature cards (chat/home-features.mjs): Fix an issue, Research, Review a document.
+  target: '<circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1"></circle>',
+  'book-open': '<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"></path><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"></path>',
+  'file-check': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M9 15l2 2 4-4"></path>',
   // The Models page's Jobs and Providers tabs (models/page-tabs.mjs); a plain cloud, unlike `remote`'s arrow.
   briefcase: '<rect x="4" y="8" width="16" height="11" rx="2"></rect><path d="M9 8V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V8M4 13h16"></path>',
   cloud: '<path d="M7.5 18a4 4 0 0 1-.6-7.96 5.5 5.5 0 0 1 10.6 1.02A3.5 3.5 0 0 1 17 18z"></path>',
@@ -118,4 +152,35 @@ export function icon(doc, name, size = 16, cls = 'ic') {
   span.style.height = `${px(size)}px`;
   span.innerHTML = iconSvg(name, size);
   return span;
+}
+
+/** The run icon's name, for the painters that take one (menu rows, run-head buttons). */
+export const RUN_ICON = 'run-start';
+/** The one size of a button's run icon. */
+export const RUN_ICON_PX = 14;
+
+/** The run icon: one aria-hidden span, first inside its control; the label around it carries the name. */
+export function runIcon(doc) {
+  const span = icon(doc, RUN_ICON, RUN_ICON_PX, 'ic run-ic');
+  span.setAttribute('data-run-icon', '');
+  return span;
+}
+
+/** runIcon's outerHTML, which the static HTML shells carry verbatim (test/ui-run-start-icon.test.mjs compares them). */
+export function runIconHtml() {
+  return `<span class="ic run-ic" aria-hidden="true" style="width: ${RUN_ICON_PX}px; height: ${RUN_ICON_PX}px;" data-run-icon="">${iconSvg(RUN_ICON, RUN_ICON_PX)}</span>`;
+}
+
+/** Every control that starts a run or opens New run uses this: `btn` holds the run icon and `label`, nothing else. */
+export function setRunButton(btn, label) {
+  const first = btn.firstElementChild;
+  let text = first?.hasAttribute('data-run-icon') ? [...btn.children].find((c) => c.classList.contains('run-label')) : null;
+  const glyph = text ? first : runIcon(btn.ownerDocument);
+  if (!text) {
+    text = btn.ownerDocument.createElement('span');
+    text.className = 'run-label';
+  }
+  text.textContent = label;
+  if (btn.childNodes.length !== 2 || btn.firstChild !== glyph || btn.lastChild !== text) btn.replaceChildren(glyph, text);
+  return btn;
 }

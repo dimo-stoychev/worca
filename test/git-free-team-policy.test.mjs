@@ -3,7 +3,6 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { addProject, getProjectByPath } from '../src/core/projects.mjs';
@@ -22,11 +21,12 @@ import { teamRunDiscover } from '../src/core/git-free/team-repo.mjs';
 import { RunHarness } from '../src/core/run-harness.mjs';
 import { withEnv } from './helpers/with-env.mjs';
 import { BITBUCKET_NEEDS_GIT } from '../src/core/git-available.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const gh = await fakeGithub();
 ghTesting.setFetch(gh.fetch);
-const root = mkdtempSync(join(tmpdir(), 'worca-gf-tp-'));   // every fixture folder lives here
+const root = tmpDir('worca-gf-tp-');   // every fixture folder lives here
 after(() => { ghTesting.reset(); gh.close(); rmSync(root, { recursive: true, force: true }); });
 const NO_CREDS = { GH_TOKEN: undefined, GITHUB_TOKEN: undefined, WORCA_GH_READ_TOKEN: undefined, WORCA_GH_WRITE_TOKEN: undefined,
   WORCA_GH_APP_ID: undefined, WORCA_GH_APP_KEY_FILE: undefined, WORCA_GH_APP_KEY_B64: undefined };

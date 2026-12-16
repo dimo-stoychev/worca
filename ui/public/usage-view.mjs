@@ -10,7 +10,7 @@ import { BUDGET_WARN_AT } from './stats-view.mjs';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ENGINE_ORDER = ['claude', 'codex', 'gemini'];
 /** The names on screen (the requirement's and the mocks'), not engineLabel's "OpenAI Codex". */
-const NAMES = Object.freeze({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' });
+const NAMES = Object.freeze({ claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity' });
 const KIND_ORDER = ['session', 'week', 'day'];
 const LABELS = Object.freeze({ session: 'Session', week: 'Week', day: 'Day' });
 const WARN_PCT = Math.round(BUDGET_WARN_AT * 100);

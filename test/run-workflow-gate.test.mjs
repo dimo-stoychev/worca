@@ -2,15 +2,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb, prepare } from '../src/core/db.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // Boot preamble lifted VERBATIM from test/api-workflows.test.mjs:1-36 (only the
 // mkdtemp prefix differs).
@@ -21,7 +21,7 @@ const CLI = resolve(fileURLToPath(import.meta.url), '..', '..', 'src', 'cli', 'w
 
 before(async () => {
   // Redirect the global ~/.worca-cc (workflow store) into a sandbox.
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-rungate-'));
+  homeDir = tmpDir('worca-cc-rungate-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1'; // keep /api/run offline
@@ -64,7 +64,7 @@ const api = async (method, path, body) => {
 // homeDir while the orchestrator may still be writing into it.
 const projects = [];
 const runDir = async () => {
-  const d = await mkdtemp(join(tmpdir(), 'worca-cc-run-'));
+  const d = tmpDir('worca-cc-run-');
   projects.push(d);
   return d;
 };
@@ -83,7 +83,7 @@ test('POST /api/run workflow gate: a graph row dispatches (200); unknown id 400,
       const unknown = await api('POST', '/api/run',
         { projectDir: await runDir(), prompt: 'hi', workflowId: 'wf_nope', mock: true });
       assert.equal(unknown.status, 400);
-      assert.equal(unknown.body.error, 'unknown workflowId "wf_nope"');
+      assert.equal(unknown.body.error, 'The workflow "wf_nope" no longer exists. Pick another one.');
       await writeGraphWorkflow({ id: 'wf_arch2', name: 'A', ...MINIMAL });
       getDb();
       prepare('UPDATE workflows SET archived_at = ? WHERE id = ?').run('2026-08-27T00:00:00Z', 'wf_arch2');

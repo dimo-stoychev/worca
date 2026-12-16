@@ -1,16 +1,15 @@
 // test/exec-env-registry.test.mjs — the execution-backend registry (plans/e2b-execution-design.md §17).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { EXEC_ENVS, selectExecEnv, isExecEnvName, describeExecEnvs, getExecBackend } from '../src/core/exec-env/index.mjs';
 import { _registerExecBackendForTests } from '../src/core/exec-env/registry.mjs';
 import { assertBackend } from '../src/core/exec-env/backend.mjs';
 import { stripHostCredentials } from '../src/core/host-credentials.mjs';
 import { createLoopbackBackend } from './helpers/loopback-backend.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const root = mkdtempSync(join(tmpdir(), 'worca-registry-')); after(() => rmSync(root, { recursive: true, force: true }));
+const root = tmpDir('worca-registry-'); after(() => rmSync(root, { recursive: true, force: true }));
 
 test('EXEC_ENVS is derived from the registry: local first, then e2b and docker', () => {
   assert.deepEqual(EXEC_ENVS, ['local', 'e2b', 'docker']);

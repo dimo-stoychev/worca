@@ -2,12 +2,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // MIN-108: express.json() used to be mounted BEFORE the DNS-rebinding guard, so a
 // malformed body answered with express's default HTML error page — thrown stack,
@@ -22,7 +21,7 @@ useTempHome(after);
 let homeDir, srv, base, prevHome, port;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-bodyerr-'));
+  homeDir = tmpDir('worca-cc-bodyerr-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';                       // keep /api/run offline

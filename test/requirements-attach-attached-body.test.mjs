@@ -1,12 +1,10 @@
 // test/requirements-attach-attached-body.test.mjs — the run page's attached-requirements card
-// (ui/public/shape/attached-body.mjs) and its dispatch: `isRequirementsAsk` true for `plan.attached`, plan-body renders
-// the attached card, one Agree sends `agreedSeqs` for the features still pending.
+// (ui/public/requirements-attach/agreement-card.mjs; its Shaper twins in ui/public/shape/ left in plan 08, 08-12a): the
+// card, its head words, and one Agree that sends `agreedSeqs` for the features still pending.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { renderAttachedBody } from '../ui/public/shape/attached-body.mjs';
-import { renderPlanBody } from '../ui/public/shape/plan-body.mjs';
-import { isRequirementsAsk, stepChip, stepTitle } from '../ui/public/shape/step-card.mjs';
+import { renderAgreementBody as renderAttachedBody, renderAgreementAsk, AGREEMENT_TITLE, AGREEMENT_CHIP } from '../ui/public/requirements-attach/agreement-card.mjs';
 
 const doc = new JSDOM('<!doctype html><body></body>').window.document;
 const FEATURES = [
@@ -16,13 +14,9 @@ const FEATURES = [
 ];
 const plan = (features = FEATURES) => ({ attached: { features } });
 
-test('isRequirementsAsk is true for an attached ask and the old predicates are unchanged', () => {
-  assert.equal(isRequirementsAsk({ kind: 'plan', plan: plan() }), true);
-  assert.equal(isRequirementsAsk({ kind: 'plan', plan: { criteria: { items: [] } } }), true);
-  assert.equal(isRequirementsAsk({ kind: 'plan', plan: { error: { message: 'x' } } }), true);
-  assert.equal(isRequirementsAsk({ kind: 'plan', plan: { file: '/p.md' } }), false);
-  assert.equal(stepChip({ kind: 'plan', plan: plan() }, {}), 'Requirements');
-  assert.equal(stepTitle({ kind: 'plan', plan: plan() }), 'Your turn: agree the requirements');
+test('the attached ask\'s head reads the same words as before', () => {
+  assert.equal(AGREEMENT_CHIP, 'Requirements');
+  assert.equal(AGREEMENT_TITLE, 'Your turn: agree the requirements');
 });
 
 test('renderAttachedBody lists every feature and marks the agreed ones', () => {
@@ -58,13 +52,12 @@ test('a malformed attached payload renders an empty list without throwing', () =
   assert.equal(body.querySelectorAll('.attached-feature').length, 0);
 });
 
-test('renderPlanBody draws the attached card with the head and one Agree that posts through deps.submit', async () => {
+test('renderAgreementAsk draws the attached card with the head and one Agree that posts through deps.submit', async () => {
   const panel = doc.createElement('div');
   doc.body.appendChild(panel);
   const calls = [];
-  const deps = { doc, run: {}, extras: true, title: 'Your turn: agree the requirements', chip: 'Requirements',
-    fetchPlan: async () => null, submit: async (p) => { calls.push(p); return true; } };
-  renderPlanBody(panel, { id: 'q1', kind: 'plan', plan: plan() }, deps);
+  const deps = { doc, title: AGREEMENT_TITLE, chip: AGREEMENT_CHIP, submit: async (p) => { calls.push(p); return true; } };
+  renderAgreementAsk(panel, { id: 'q1', kind: 'plan', plan: plan() }, deps);
   assert.ok(panel.querySelector('.ask-mcard-head'));
   assert.equal(panel.querySelectorAll('.attached-feature').length, 3);
   panel.querySelector('button.attached-agree').click();

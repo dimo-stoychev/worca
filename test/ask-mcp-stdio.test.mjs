@@ -5,9 +5,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, existsSync, rmSync, utimesSync } from 'node:fs';
+import { mkdirSync, writeFileSync, realpathSync, existsSync, rmSync, utimesSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -23,6 +22,7 @@ import { createRpcServer, parseArgv, main } from '../src/core/ask/mcp-stdio.mjs'
 import { scriptBaseEnv } from '../src/core/graph/script-runner.mjs';
 import { Readable, Writable } from 'node:stream';
 import { AskToolError } from '../src/core/ask/tools.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const home = useTempHome(after);
 const SCRIPT = fileURLToPath(new URL('../src/core/ask/mcp-stdio.mjs', import.meta.url));
@@ -117,7 +117,7 @@ function runChild(args, lines, { env = {} } = {}) {
 }
 
 test('real child: handshake, seeded rows readable, thread-scoped attachment, proposal, clean stdout, exit 0 on stdin end', async () => {
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-ask-mcp-proj-'));
+  const projectDir = tmpDir('worca-ask-mcp-proj-');
   const [project] = await addProject({ name: 'mcpdemo', path: projectDir });
   const seeded = await seedPipeline(projectDir, { title: 'Seeded', status: 'done', prompt: 'seed prompt' });
   await writeFile(join(seeded.dir, 'diff-patch.patch'), 'diff --git a/a.txt b/a.txt\n+++ b/a.txt\n+hello\n', 'utf8');
@@ -142,7 +142,7 @@ test('real child: handshake, seeded rows readable, thread-scoped attachment, pro
     { jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'list_memory', arguments: {} } },
   ];
   // argv wins over env: env points at a bogus base, argv at the real one
-  const r = await runChild(['--home', home, '--thread', thread.id], calls, { env: { WORCA_HOME: '/nonexistent/base', WORCA_ASK_THREAD_ID: other.id, WORCA_ASK_WEB: '', WORCA_ASK_COMMANDS: '', ASK_COMMAND_TOKEN: '', WORCA_ASK_TABS: '', ASK_TABS_TOKEN: '' } });   // a shell's WORCA_ASK_WEB / command or tab bridge must not grow the pin
+  const r = await runChild(['--home', home, '--thread', thread.id], calls, { env: { WORCA_HOME: '/nonexistent/base', WORCA_ASK_THREAD_ID: other.id, WORCA_ASK_WEB: '', WORCA_ASK_COMMANDS: '', ASK_COMMAND_TOKEN: '', WORCA_ASK_TABS: '', ASK_TABS_TOKEN: '', WORCA_ASK_WIDGETS: '', WORCA_ASK_TURN: '' } });   // a shell's WORCA_ASK_WEB / command or tab bridge / widget switch must not grow the pin
   assert.equal(r.code, 0, `exit 0 (stderr: ${r.err})`);
   const msgs = r.out.split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.deepEqual(msgs.map((m) => m.id), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
@@ -164,7 +164,7 @@ test('real child: handshake, seeded rows readable, thread-scoped attachment, pro
     'propose_workspace_change',
     'get_project_actions', 'get_workspace_stacks', 'get_run_checkout', 'list_running_actions', 'propose_actions_change', 'list_mcp_servers', 'discover_mcp_servers', 'propose_mcp_change',
     'show_files', 'list_settings', 'change_setting', 'pause_run', 'resume_run', 'propose_stop_run', 'send_direction', 'propose_pull_request',
-    'get_security_posture', 'get_execution_environments', 'get_project_environment', 'propose_environment_spec_change', 'propose_environment_build']);
+    'get_security_posture', 'get_execution_environments', 'get_project_environment', 'get_secrets_status', 'propose_environment_spec_change', 'propose_environment_build', 'propose_run_sequence']);
   const projects = JSON.parse(msgs[2].result.content[0].text);
   assert.equal(projects.projects[0].key, project.key);
   const run = JSON.parse(msgs[3].result.content[0].text);
@@ -259,39 +259,46 @@ test('real child: show_files snapshots a $WORCA_ASK_OUT file into this thread\'s
   assert.ok(file && realpathSync(file).startsWith(realpathSync(attachmentsDir(thread.id))), file);
 });
 
-test('real child: at a full worktree cap open_worktree names the holders and frees nothing; the server-side Free idle then makes room', async () => {
+test('real child: at a full worktree cap open_worktree names the holders and frees nothing while every chat is recent; once they are idle, Free idle or the open itself makes room', async () => {
   const repo = templateRepo('mcpcap', { branch: 'main', user: true, files: { 'README.md': '# hi\n' } });
   const [project] = (await addProject({ name: 'mcpcap', path: repo })).filter((p) => p.name === 'mcpcap');
   const chats = [];
-  const paths = [];
+  const held = [];
   const asker = createThread({ title: 'asker' });
   try {
-    // every holder is clean and 30 days idle: only the (real) clock would let anything free them
-    const at = new Date(Date.now() - 30 * 24 * 60 * 60_000);
     for (let i = 0; i < ASK_LIMITS.worktreesGlobal; i++) {
       const t = createThread({ title: `holder ${i}` });
       chats.push(t);
       const w = await openAskWorktree({ threadId: t.id, projectKey: project.key, ref: 'main' });
-      paths.push(w.path);
-      prepare('UPDATE ask_worktrees SET created_at = ?, updated_at = ? WHERE id = ?').run(at.toISOString(), at.toISOString(), w.worktreeId);
-      prepare('UPDATE ask_threads SET updated_at = ? WHERE id = ?').run(at.toISOString(), t.id);
-      utimesSync(join(w.path, '.git'), at, at);
+      held.push(w);
     }
     const open = (id) => runChild(['--home', home, '--thread', asker.id], [
       { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'open_worktree', arguments: { projectKey: project.key, ref: 'main' } } },
     ], { env: { WORCA_ASK_WEB: '', WORCA_ASK_COMMANDS: '', ASK_COMMAND_TOKEN: '' } }).then((r) => JSON.parse(r.out.split('\n').filter(Boolean)[0]).result);
     const full = await open(1);
     assert.equal(full.isError, true);
-    assert.match(full.content[0].text, /global worktree cap reached \(15\)\. Held by: "holder \d+" \(1\)/);
+    assert.match(full.content[0].text, /global worktree cap reached \(15\): every checkout .+ Held by: ask_[0-9a-f]{8} \(1\), /);
     assert.match(full.content[0].text, /Settings › Chat › Chat checkouts/);
     const rows = () => prepare('SELECT id FROM ask_worktrees').all().length;
-    assert.equal(rows(), ASK_LIMITS.worktreesGlobal, 'the child frees nothing, even though every checkout is clean and 30 days idle');
-    assert.ok(paths.every((p) => existsSync(p)), 'and every checkout folder is still there');
-    // the server process frees one idle checkout (same real clock), then the child can open again
+    assert.equal(rows(), ASK_LIMITS.worktreesGlobal, 'the child frees nothing: every holder was active in the last hour');
+    assert.ok(held.every((w) => existsSync(w.path)), 'and every checkout folder is still there');
+    // every holder is now clean and 30 days idle: the server process frees one (real clock), then the child can open
+    const at = new Date(Date.now() - 30 * 24 * 60 * 60_000);
+    for (const w of held) {
+      prepare('UPDATE ask_worktrees SET created_at = ?, updated_at = ? WHERE id = ?').run(at.toISOString(), at.toISOString(), w.worktreeId);
+      prepare('UPDATE ask_threads SET updated_at = ? WHERE id = ?').run(at.toISOString(), w.threadId);
+      utimesSync(join(w.path, '.git'), at, at);
+    }
     const res = await freeIdleAskWorktrees({ busyFor: () => null, limit: 1 });
     assert.equal(res.freed.length, 1);
     const again = await open(2);
     assert.equal(again.isError, undefined, again.content[0].text);
+    assert.equal(rows(), ASK_LIMITS.worktreesGlobal, 'full again');
+    // at the cap the child itself frees exactly one idle checkout of another chat and opens
+    const freedByOpen = await open(3);
+    assert.equal(freedByOpen.isError, undefined, freedByOpen.content[0].text);
+    assert.equal(rows(), ASK_LIMITS.worktreesGlobal);
+    assert.equal(held.filter((w) => !existsSync(w.path)).length, 2, 'one freed by the server, one by the open');
   } finally {
     for (const t of [...chats, asker]) await removeThreadWorktrees(t.id).catch(() => {});
     rmSync(repo, { recursive: true, force: true });

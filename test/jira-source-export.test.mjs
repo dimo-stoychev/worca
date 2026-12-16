@@ -35,7 +35,7 @@ test('exportOptions: projects as "SHOP — Shop web"; issue types without sub-ta
   for (const deployment of BOTH) {
     const { src } = await site({ deployment });
     const p = await src.exportOptions({});
-    assert.deepEqual(p, { projects: [{ value: 'SHOP', label: 'SHOP — Shop web' }, { value: 'OPS', label: 'OPS — Operations' }], doneStatus: 'Done' }, deployment);
+    assert.deepEqual(p, { projects: [{ value: 'SHOP', label: 'SHOP: Shop web' }, { value: 'OPS', label: 'OPS: Operations' }], doneStatus: 'Done' }, deployment);
     assert.deepEqual((await src.exportOptions({ project: 'SHOP' })).issueTypes,
       [{ value: '10001', label: 'Story' }, { value: '10002', label: 'Task' }, { value: '10003', label: 'Bug' }], deployment);
     const both = await src.exportOptions({ project: 'SHOP', issueType: '10001' });

@@ -9,6 +9,9 @@
 // Per browser (permission belongs to the browser): the settings live in localStorage and every
 // access is try/catch'd. `Notification`, `doc`, `nav`, `storage` and `win` are injected.
 
+import { oldShaperCard } from '../../src/shared/old-shaper-card.mjs';
+import { cardAwaitsPerson } from '../../src/shared/chat-run-start.mjs';
+
 export const ALERT_KEYS = Object.freeze({ notify: 'worca-cc.alerts.notify', badge: 'worca-cc.alerts.badge' });
 export const TITLE_PREFIX = 'Worca: ';
 /** Question kind → notification title. An unknown kind uses GENERIC_TITLE, so a new kind still alerts. */
@@ -73,12 +76,14 @@ export function askCardTitle(card) {
   const key = typeof c.type === 'string' ? c.type : (c.workflowId ? 'run' : '');
   return TITLE_PREFIX + (Object.hasOwn(ASK_CARD_TITLES, key) ? ASK_CARD_TITLES[key] : ASK_GENERIC_TITLE);
 }
-/** The card blocks an Ask frame carries: `ask-card` (live, during a turn) or `ask-message` (a card flipped after it). */
+/** The card blocks an Ask frame carries: `ask-card` (live, during a turn) or `ask-message` (a card flipped after it).
+ *  An old Shaper card left proposed is a closed line that waits for nothing (plan 08, D14): it is not one. */
 export function askCardsIn(frame) {
   if (!frame || typeof frame.threadId !== 'string') return [];
   const blocks = frame.type === 'ask-card' ? [frame.block]
     : frame.type === 'ask-message' && frame.message && Array.isArray(frame.message.blocks) ? frame.message.blocks : [];
-  return blocks.filter((b) => b && b.kind === 'card' && b.id != null).map((block) => ({ threadId: frame.threadId, block }));
+  return blocks.filter((b) => b && b.kind === 'card' && b.id != null && !(b.state === 'proposed' && oldShaperCard(b)))
+    .map((block) => ({ threadId: frame.threadId, block }));
 }
 /** A resume starts a new runId, so one pause tag per run is enough. */
 export function pauseTag(runId) { return questionTag(runId, 'pause'); }
@@ -253,12 +258,13 @@ export function createAlerts({ Notification: N = null, doc, nav = {}, storage = 
       const { title, body } = runCopy(run, kind);
       notifyOnce(pauseTag(run.runId), title, body, runTarget(run), backfill && looking());
     },
-    /** Any Ask Worca frame: a card that is `proposed` waits for an OK; any other state settles it. */
+    /** Any Ask Worca frame: a card that is `proposed` waits for an OK, unless Worca is starting it (chat flow C4); any
+     *  other state settles it. */
     onAskFrame(frame) {
       for (const { threadId, block } of askCardsIn(frame)) {
         const tag = `worca:ask:${threadId}:${block.id}`;
-        if (block.state === 'proposed') { notifyOnce(tag, askCardTitle(block.card), ASK_BODY, { askThread: threadId }, false); continue; }
-        if (block.state === 'building') continue;   // not waiting yet
+        if (cardAwaitsPerson(block)) { notifyOnce(tag, askCardTitle(block.card), ASK_BODY, { askThread: threadId }, false); continue; }
+        if (block.state === 'building' || block.state === 'proposed') continue;   // not waiting yet: built, or Worca starts it
         close(tag);
         notified.delete(tag);                       // a canceled start flips the card back to proposed
       }

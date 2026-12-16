@@ -5,11 +5,11 @@
 // Boot idiom: test/ask-api-mcp.test.mjs (temp home BEFORE the dynamic import).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -39,7 +39,7 @@ async function librarySkill(name) {
 }
 
 before(async () => {
-  homeDir = mkdtempSync(join(tmpdir(), 'worca-cc-askskills-'));
+  homeDir = tmpDir('worca-cc-askskills-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';

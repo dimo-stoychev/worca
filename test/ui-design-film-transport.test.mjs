@@ -323,3 +323,16 @@ test('beyond the plan, the mockup match (p8t1): the bar and its blocks draw thei
   assert.match(body('.dz-tl-tick span'), /top:-12\.5px/, 'the label baseline 19 px under the bar top');
   assert.match(body('.frame-box.is-fitted'), /border-radius:var\(--r-md\)/, 'the fitted ring and the frame box round with the frame');
 });
+
+test('restore: the film time is read in run mode, and seeks after the next run doc\'s ready, never plays', () => {
+  const a = atRun();
+  a.chrome.onFrameMessage({ t: 'time', at: 7, playing: true, dur: 20 });
+  assert.equal(a.chrome.viewState().filmT, 7);
+  assert.equal(a.chrome.viewState().slide, null, 'a film has a time, not a slide');
+  const b = rig({ kind: 'video', sections: SCENES });
+  assert.equal(b.chrome.viewState().filmT, null, 'build mode');
+  b.chrome.restore({ slide: null, filmT: 7 });
+  b.chrome.setDocMode('run');
+  assert.deepEqual(b.of('seek'), [{ at: 7 }]);
+  assert.deepEqual(b.of('play'), []);
+});

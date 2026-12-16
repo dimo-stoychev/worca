@@ -3,18 +3,17 @@
 // chat's workflow card, and a gateway's 403 reads as an auth failure with its own text.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { foreignRunModel, engineOfModel } from '../src/core/config.mjs';
 import { modelsOfEngine } from '../src/core/ask/workflow-deps.mjs';
 import { classifyError } from '../src/core/recoverable-error.mjs';
 import { isBenignStderrLine } from '../src/core/engines/claude.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
 beforeEach(() => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-harness-guards-'));
+  const home = tmpDir('worca-harness-guards-');
   dirs.push(home);
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });

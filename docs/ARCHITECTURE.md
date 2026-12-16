@@ -1,40 +1,95 @@
 # Architecture
 
-You talk to Worca, Worca drives the headless Claude Code harness, and the
-harness talks to your model — cloud or on-prem. The host is your laptop or a
-server. Everything is a plugin.
+You talk to Worca, Worca drives headless agent harnesses (Claude Code by
+default, or Codex, Copilot, Cursor, Antigravity, Goose, OpenCode and Qwen Code),
+and each harness talks to your model, cloud or on-prem. The host is your laptop
+or a server. Everything is a plugin.
 
-![The Worca stack — clients on top, the Worca host running @worca/app and the
-headless Claude Code harness in the middle, and model endpoints at the
-bottom](screenshots/architecture.png)
+![The Worca stack; clients on top, the Worca host running @worca/app and the
+headless agent harnesses (Claude Code by default) in the middle, and model
+endpoints at the bottom](screenshots/architecture.png)
 
 - **You** reach the same engine four ways: the web UI, the CLI, the `/worca`
   skill inside Claude Code, and two-way chat (Telegram, Slack, Discord,
   Teams) for driving runs remotely.
-- **`@worca/app`** is one Node process — interactive (web UI) or headless
+- **`@worca/app`** is one Node process; interactive (web UI) or headless
   (CLI, skill, chat-driven server). A deterministic engine sequences the
   agents of your workflow; guardrails, costs & budgets, and plugins wrap
   every run.
-- **Claude Code harness** — the engine spawns one headless `claude` process
-  per agent step, inside the run's own git worktree — or, for a Folder project
+- **Harnesses**: the engine spawns one headless harness CLI process per agent
+  step (`claude`, `codex`, `copilot`, `cursor-agent`, `gemini`, `goose`,
+  `opencode`, `qwen`), inside the run's own git worktree; or, for a Folder project
   (or any project on a machine without git), a copy of the folder that you
-  apply back with **Apply to folder** — or, for a run with **No project**, the run's own
-  `work/` folder, whose files become its Artifacts.
-- **Models** — each catalog entry can carry routing env, so the same pipeline
-  talks to the Anthropic cloud, a gateway/proxy, an on-prem or dev-machine
-  endpoint, or Bedrock/Vertex. See [Models](models.md).
+  apply back with **Apply to folder**; or, for a run with **No project**, the run's own
+  `work/` folder, whose files become its Artifacts. A run has a default harness
+  (Claude Code unless you pick another; the others are beta), and a step whose
+  model pick names a harness runs there instead, see
+  [Per-step harness](models.md#per-step-harness).
+- **Models**: a model's connection decides which harness can run it. A
+  harness's own sign-in (Claude's, Codex's ChatGPT sign-in, Copilot's,
+  Cursor's, Antigravity's, Goose's providers, OpenCode's, Qwen Code's) runs
+  only in that harness. Routing env
+  (`ANTHROPIC_BASE_URL`, Bedrock/Vertex) points Claude Code at a gateway/proxy,
+  an on-prem or dev-machine endpoint; the built-in loopback bridge
+  (`src/core/bridge/`) presents the Anthropic Messages API to Claude Code for
+  OpenAI-compatible, OpenRouter, GitHub Copilot and Anthropic-compatible
+  providers, and Codex reaches a Responses-API endpoint directly. See
+  [Harnesses, providers and models](models.md#harnesses-providers-and-models).
 
-### Auto workflow
+## Engine adapters
+
+Every harness sits behind one adapter in the registry `src/core/engines/index.mjs`,
+the only way to get a runner: `getEngine(name)` (blank ⇒ `claude`; an unknown name is
+a hard error at run start, never a fallback; mock mode resolves every engine to the
+offline mock) and `selectRunEngine(name)` for a run's `--engine`. An adapter is
+`{name, capabilities, run, classifyError[, preflight, unenforcedRules, partialRules,
+ruleReach, ruleKind, unattachableMcp, chat]}`:
+
+- **Events.** Every `run()` emits the engine-neutral vocabulary of
+  `src/core/engines/events.mjs` (`session`, `text`, `usage`, `tool`, `result`, `limit` …),
+  which is all the orchestrator, the run log and the UI read. Claude's stream-json is
+  normalized once in the registry (`claude-events.mjs`); every other adapter
+  normalizes its own CLI's output.
+- **Capabilities** (`src/core/engines/capabilities.mjs`) are declared, never probed at
+  spawn: a missing key means capable, and a literal `false` swaps in the fallback that
+  `CAPABILITY_FALLBACKS` names and writes to the run log; no `resume` ⇒ interrupted
+  nodes re-run fresh, no `systemPromptFlag` ⇒ the system prompt is folded into the user
+  prompt, no `cost` ⇒ *cost unknown*, never $0.00.
+- **Guardrails.** `unenforcedRules`/`partialRules` say which deny rules the harness
+  cannot hold, or holds only in part; the run gate refuses those unless the run allows
+  an unguarded engine or runs Permissive ([Engines](models.md#engines),
+  [Guardrails](guardrails.md)). `unattachableMcp` names the MCP servers it cannot attach.
+- **`preflight`** checks at run start that the CLI runs and is signed in, for every
+  harness the run's steps use; `classifyError` maps its failures to worca's retry and
+  usage-limit classes.
+- **Processes.** `src/core/engines/spawn.mjs` supervises every harness the same way:
+  the agent user, line framing of stdout/stderr, abort → SIGTERM → grace → SIGKILL,
+  staged-file cleanup and the scrubbed spawn env. What a line means is the adapter's
+  business.
+- **Sessions.** A non-Claude session id is engine-qualified (`codex:<thread>`), so one
+  harness is never handed another's session to resume; the steps of one session share
+  a harness.
+- **Chat.** Chat runs on Claude Code as is; on another harness the adapter's `chat`
+  descriptor (`chat-descriptor.mjs`) runs it locked down. Goose, OpenCode
+  and Qwen Code also prove the lockdown with a self-test before a chat starts. Cursor's
+  descriptor has no self-test that passes, so Chat does not offer Cursor. Antigravity has no chat: its web search cannot be
+  turned off.
+
+## Auto workflow
 
 `wf_auto` is a reserved id, never a row. A run started on it gets a bootstrap
 manifest (`auto.status: 'deciding'`), and once the run row and run root exist the
 orchestrator's `_decideTopology()` hook runs the decision loop: one classifier
-call (`src/core/auto/classify.mjs`) — with a bounded read-only look at a detached
-checkout (`Read`/`Grep`/`Glob`, a 6-call prompt budget under a `--max-turns` cap;
-the run's own worktree, or a throwaway worktree `src/core/auto/repo-look.mjs` lends
-the chat's `propose_workflow`) — whose agent vocabulary is built from
+call (`src/core/auto/classify.mjs`), with a bounded read-only look at a detached
+checkout (a 6-call prompt budget under a hard turn cap; the run's own worktree, or
+a throwaway worktree `src/core/auto/repo-look.mjs` lends a Claude Code chat's
+`propose_workflow`; on Claude Code it uses `Read`/`Grep`/`Glob` under `--max-turns`,
+on Codex or Copilot a read-only spawn with its shell off reads through worca's own
+`read_file`/`grep`/`glob` tools, `src/core/engines/codex-files-mcp.mjs`, behind the
+same secret-path denies, its calls capped by the adapter; a chat on any harness but
+Claude Code gets no look), whose agent vocabulary is built from
 every registry entry's sidecar meta plus the agent file's YAML front matter
-(`src/core/frontmatter.mjs` — never the agent body) returns a small *shape*; the
+(`src/core/frontmatter.mjs`; never the agent body) returns a small *shape*; the
 shared assembler (`src/shared/graph/assemble.mjs`) turns it into a validated v2
 template (it also owns two scheduler-safety rules: `awaitAll` on a parallel
 group's successor and `LOOP_INTO_GROUP`); the matcher (`src/core/auto/match.mjs`)
@@ -51,21 +106,35 @@ While the proposal question is open the run row carries a setup-incomplete resum
 point with the pending proposal, so a pause, a cost cap or a server restart resumes
 into the same proposal without a second classifier call; Accept re-checks for a twin
 before saving a row. The recipe guide (`src/core/auto/recipes.mjs`) is an additive
-ladder — implementer only, + reviewer, + clarify/planner, + refiner — with the web
+ladder (implementer only, + reviewer, + clarify/planner, + refiner) with the web
 test pair, the decomposer and the plan reviewer as signal-gated modifiers.
+
+**Which harness decides.** The classifier is a helper job, like titles and summaries:
+it runs on the run's default harness when that harness runs helpers (Claude Code, Codex,
+Copilot; `helpers` in `src/shared/engine-switch.mjs`), and on Claude Code otherwise
+(`helperEngineFor`, `src/core/model-env.mjs`), so an Auto run on Cursor, Antigravity,
+Goose, OpenCode or Qwen Code classifies on Claude Code: signed in, or with a model
+routed through an endpoint or provider. A chat's `propose_workflow` is not a run: its
+classifier runs on the chat's own harness, inside the chat's lockdown, and on any
+harness but Claude Code it classifies from the task text and the fingerprint alone,
+with no repo look (`src/core/ask/workflow-deps.mjs`). An Auto run uses one
+harness: a step pinned to another harness in the workflow it adopts runs on the run's
+default harness, and the run says so once
+([Per-step harness](models.md#per-step-harness)).
 
 **Auto on a workspace.** The fingerprint has one block per member under a `workspace:`
 header, with twice a project's byte budget; members are added until the budget is spent,
 then one overflow line names the rest. The classifier's repo look depends on the run root:
 under a *detached* run root each member is readable at `./repos/<projectKey>`; in *legacy*
 run-root mode the primary's worktree is the cwd and the other members' worktrees are passed
-as `--add-dir`. The workspace variant (`reviewer` → `workspaceReviewer`) and the forced
-fan-out are applied at adopt time by `resolveGraph`; a saved `origin: 'auto'` row stays
-authored (no variant, no forced fan-out), so the same row also runs on a project.
+as `--add-dir` on Claude Code, or as extra roots of the file tools on another harness. The
+workspace variant (`reviewer` → `workspaceReviewer`) and the forced fan-out are applied at
+adopt time by `resolveGraph`; a saved `origin: 'auto'` row stays authored (no variant, no
+forced fan-out), so the same row also runs on a project.
 
 **Human in the loop** is per run on a workspace, on by default: a workspace has no stored
 switch, so the run body carries `humanInLoop` (absent ⇒ true), and `--yes`/`auto` still
-forces it off. There is no decomposer on a workspace in this version — the classifier is
+forces it off. There is no decomposer on a workspace in this version; the classifier is
 told not to apply the large-task modifier, because the workspace implementer already runs
 one sub-agent per plan task (cap 8).
 
@@ -74,33 +143,22 @@ one sub-agent per plan task (cap 8).
 look checks out up to 8 members detached under a throwaway dir (`auto-look-*` in
 `<worcaHome>/tmp/ask`), and a boot sweep removes looks a crashed chat child left behind
 after one hour. `propose_run` also takes `noProject: true` (a run in its own folder; no
-schedule, chain or slices yet).
+schedule or chain yet).
 
 **Agents, scripts and graphs from Chat.** Ask has the Workflows chat's composer tools minus the canvas:
 `draft_agent` and `draft_script` put a draft card in the chat (nothing is written until the user presses Save, or saves
-it from the wizard Edit… opens), and `build_workflow` proposes a whole graph — scripts, gates, drafted keys, explicit
-wires — validated and laid out by `src/core/ask/composer-deps.mjs` on a working copy that starts from the empty
+it from the wizard Edit… opens), and `build_workflow` proposes a whole graph (scripts, gates, drafted keys, explicit
+wires) validated and laid out by `src/core/ask/composer-deps.mjs` on a working copy that starts from the empty
 template and the thread's own still-proposed draft cards. Its card (`ui/public/ask-composer-cards.mjs`, DOM shared with
 the Workflows chat through `ui/public/workflows/card-views.mjs`) saves the drafts it uses first, then the graph through
 the composer's Save path (`saveGraphWorkflow`, origin `auto`), and starts the same workflow-card event turn as
 `propose_workflow`'s card; **Open in Workflows** opens it on the canvas as a new unsaved workflow. Draft Save/Decline
 start no turn: the context header's `cards:` line reports their state.
 
-Deep dives: [Guardrails](guardrails.md) · [Storage](storage.md) · [Scheduled runs](scheduled-runs.md)
-
-<!--
-  The diagram is rendered from the self-contained page docs/architecture.html.
-  To regenerate screenshots/architecture.png: serve docs/ (e.g.
-  `python3 -m http.server`), open architecture.html in Chromium at a
-  2400px-wide viewport with `document.body.style.zoom = 2` and every `.rv`
-  element given the `in` class, then take a full-page PNG screenshot.
--->
-
-
-### A gated node re-fires only when its gate re-opens
+## A gated node re-fires only when its gate re-opens
 
 A node with its `await` port wired re-fires when the **gate** is fresh, or when a
-fresh token arrives on one of its own loop inputs — not on any fresh input.
+fresh token arrives on one of its own loop inputs; not on any fresh input.
 Without that rule a gated node re-ran on a payload from inside a fix loop, i.e.
 concurrently with the very check it was waiting on, and its verdict could end the
 run while that check was still in flight.
@@ -112,3 +170,13 @@ consumers read the first artifact for the rest of the run. The scheduler says so
 once per node in the run log ("its `await` gate has not re-opened"). To restore
 per-cycle re-firing, wire that node's gate from **inside** the loop, so the gate
 re-opens on every cycle along with the payload.
+
+Deep dives: [Models](models.md) · [Guardrails](guardrails.md) · [Storage](storage.md) · [Scheduled runs](scheduled-runs.md)
+
+<!--
+  The diagram is rendered from the self-contained page docs/architecture.html.
+  To regenerate screenshots/architecture.png: serve docs/ (e.g.
+  `python3 -m http.server`), open architecture.html in Chromium at a
+  2400px-wide viewport with `document.body.style.zoom = 2` and every `.rv`
+  element given the `in` class, then take a full-page PNG screenshot.
+-->

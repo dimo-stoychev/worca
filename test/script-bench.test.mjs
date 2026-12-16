@@ -10,8 +10,7 @@
 // Child fixtures are `process.execPath` only — never sleep/true/false (Windows).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readdirSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, mkdirSync, existsSync, readdirSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
@@ -22,10 +21,11 @@ import { loadScriptRegistry } from '../src/core/script-registry.mjs';
 import { resetPythonProbe } from '../src/core/graph/python-probe.mjs';
 import { createScript, writeCases, deleteScript, userScriptsDir } from '../src/core/script-store.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 
 const NODE = JSON.stringify(process.execPath);            // quoted for sh and cmd alike
@@ -211,7 +211,7 @@ test('params are the run`s: defaults merged, unknown and mistyped values fail wi
   const ok = await runBenchOnce({ key: 'bench1' }, { registry, agentKeys: [] });
   assert.equal(ok.summary, '{"mode":"a"}', 'effectiveScriptParams merged the sidecar default');
   await assert.rejects(runBenchOnce({ key: 'bench1', params: { nope: 1 } }, { registry, agentKeys: [] }),
-    (e) => e.code === 'BAD_REQUEST' && e.message === `script node 'bench' sets unknown param 'nope' — script "bench1" declares mode`);
+    (e) => e.code === 'BAD_REQUEST' && e.message === `script node 'bench' sets unknown param 'nope'; script "bench1" declares mode`);
   await assert.rejects(runBenchOnce({ key: 'bench1', params: { mode: 'z' } }, { registry, agentKeys: [] }),
     (e) => e.code === 'BAD_REQUEST' && e.message === `script node 'bench' param 'mode': must be one of a, b (got "z")`);
 });
@@ -241,10 +241,10 @@ test('an unsaved draft runs beside the real file and the draft file is removed �
   // A draft of a built-in or a plugin script is refused: duplicate it first.
   const builtin = { bench1: { ...registry.bench1, origin: 'builtin' } };
   await assert.rejects(runBenchOnce({ key: 'bench1', draft }, { registry: builtin, agentKeys: [] }),
-    (e) => e.code === 'BAD_REQUEST' && e.message === 'cannot bench a draft of "bench1" — it is a built-in script; duplicate it first');
+    (e) => e.code === 'BAD_REQUEST' && e.message === 'cannot bench a draft of "bench1": it is a built-in script; duplicate it first');
   const plugin = { bench1: { ...registry.bench1, origin: 'plugin:acme' } };
   await assert.rejects(runBenchOnce({ key: 'bench1', draft }, { registry: plugin, agentKeys: [] }),
-    (e) => e.code === 'BAD_REQUEST' && e.message === 'cannot bench a draft of "bench1" — it belongs to plugin "acme"; duplicate it first');
+    (e) => e.code === 'BAD_REQUEST' && e.message === 'cannot bench a draft of "bench1": it belongs to plugin "acme"; duplicate it first');
   // A draft whose meta does not validate fails with the sidecar validator's own sentences.
   await assert.rejects(runBenchOnce({ key: 'bench1', draft: { meta: { metaVersion: 2, runtime: 'perl' }, source: 'x' } }, { registry, agentKeys: [] }),
     (e) => e.code === 'BAD_REQUEST' && /runtime must be one of node, shell/.test(e.message));
@@ -254,7 +254,7 @@ test('an unsaved draft runs beside the real file and the draft file is removed �
   const winOnly = { meta: { metaVersion: 2, displayName: 'S', runtime: 'shell', command: `${NODE} -e "console.log(1)"`,
     inputs: [], outputs: PORTS.outputs, verdict: PORTS.verdict }, source: '', sourceWin32: 'echo win' };
   await assert.rejects(runBenchOnce({ key: 'winOnly', draft: winOnly }, { registry, agentKeys: [] }),
-    (e) => e.code === 'BAD_REQUEST' && e.message === 'sourceWin32 needs a shell file — add the default source too');
+    (e) => e.code === 'BAD_REQUEST' && e.message === 'sourceWin32 needs a shell file; add the default source too');
   assert.deepEqual(draftsLeft(), [], 'the refused draft wrote no file');
 });
 
@@ -274,7 +274,7 @@ test('caps: 2 across the server, 1 per key', async () => {
   const third = layer('bench3', { displayName: 'Bench 3', runtime: 'node', file: 'bench3.mjs',
     inputs: [], outputs: [{ id: 'log', type: 'md', when: 'always', filename: 'b3-{cycle}.md' }] }, 'export default async () => ({ summary: "x", outputs: { log: { value: "x" } } });\n');
   await assert.rejects(runBenchOnce({ key: 'bench3' }, { registry: { ...third }, agentKeys: [] }),
-    (e) => e.code === 'BUSY' && e.message === 'at most 2 bench runs at once — wait for one to finish');
+    (e) => e.code === 'BUSY' && e.message === 'at most 2 bench runs at once; wait for one to finish');
   assert.deepEqual(await Promise.all([pa, pb]), ['done', 'done']);
   // The slots are released: the same key runs again immediately.
   assert.equal((await runBenchOnce({ key: 'bench1' }, deps)).status, 'clean');
@@ -384,19 +384,19 @@ test('a prototype key is NOT a script, and a draft cannot take a key the store w
   // The store matches the reserved list in ANY case (express routes literal segments
   // case-blind, so `Runtimes` would answer with the runtime probe) — so must a draft.
   await assert.rejects(runBenchOnce({ key: 'Runtimes', draft }, { registry, agentKeys: [] }),
-    (e) => e.code === 'BAD_REQUEST' && e.message === '"Runtimes" is a reserved script key — pick another name');
+    (e) => e.code === 'BAD_REQUEST' && e.message === '"Runtimes" is a reserved script key; pick another name');
   await assert.rejects(runBenchOnce({ key: 'reviewer', draft }, { registry, agentKeys: ['reviewer'] }),
     (e) => e.code === 'BAD_REQUEST' && /is an agent key/.test(e.message));
   // C29's second half: a Windows device stem is refused on Save in ANY case, so a
   // draft under one must not bench green either (`con.mjs` IS the console there).
   for (const key of ['con', 'NUL', 'com1', 'LPT9', 'aux']) {
     await assert.rejects(runBenchOnce({ key, draft }, { registry, agentKeys: [] }),
-      (e) => e.code === 'BAD_REQUEST' && e.message === `"${key}" is a reserved device name on Windows — pick another key`);
+      (e) => e.code === 'BAD_REQUEST' && e.message === `"${key}" is a reserved device name on Windows; pick another key`);
   }
   // C23: keys are unique case-INSENSITIVELY, so `Bench1` beside `bench1` is a
   // DUPLICATE on Save — it must not bench green either.
   await assert.rejects(runBenchOnce({ key: 'Bench1', draft }, { registry, agentKeys: [] }),
-    (e) => e.code === 'BAD_REQUEST' && e.message === 'a script "bench1" already exists — script keys differ only in case, '
+    (e) => e.code === 'BAD_REQUEST' && e.message === 'a script "bench1" already exists; script keys differ only in case, '
       + 'and one file holds both on macOS and Windows');
   await assert.rejects(runBenchOnce({ key: 'bench1', cwd: { kind: 'project' } }, { registry, agentKeys: [] }),
     (e) => e.code === 'BAD_REQUEST' && e.message === 'cwd: a project folder needs a projectKey');
@@ -474,7 +474,7 @@ test('bench: a python script with no interpreter is an error RESULT carrying the
     const result = await runBenchOnce({ key: 'pyBench', cwd: { kind: 'scratch' } },
       { registry: { pyBench: meta }, home: tmp('worca-bench-home-') });
     assert.equal(result.status, 'error', 'an execution error is a RESULT, never a transport failure (§4.1)');
-    assert.equal(result.error.message, 'script "pyBench" needs python 3.8 or newer — none found on this machine (set WORCA_PYTHON)');
+    assert.equal(result.error.message, 'script "pyBench" needs python 3.8 or newer; none found on this machine (set WORCA_PYTHON)');
   } finally {
     if (prev === undefined) delete process.env.WORCA_PYTHON; else process.env.WORCA_PYTHON = prev;
     resetPythonProbe();

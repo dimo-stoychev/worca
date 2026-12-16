@@ -4,9 +4,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, realpath } from 'node:fs/promises';
+import { rm, realpath } from 'node:fs/promises';
 import { existsSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
@@ -17,6 +16,7 @@ import { branchCheckoutName } from '../src/core/terminal/worktrees.mjs';
 import { branchWorktreeRoot } from '../src/core/terminal/paths.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ENV_KEYS = ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_TERMINAL_PTY', 'SHELL'];
 const prev = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -72,7 +72,7 @@ const openRunTerminal = async () => {
 const closeSession = async (id) => (await fetch(`${base}/api/terminal/sessions/${id}`, { method: 'DELETE' })).json();
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-home-'));
+  homeDir = tmpDir('worca-cc-apiterm-home-');
   Object.assign(process.env, { WORCA_HOME: homeDir, HOME: homeDir, USERPROFILE: homeDir, WORCA_TERMINAL_PTY: '0', SHELL: '/bin/bash' });
   _resetForTests();
   const { addProject } = await import('../src/core/projects.mjs');
@@ -80,7 +80,7 @@ before(async () => {
   repo = await freshRepo('worca-cc-apiterm-');
   await addProject({ name: basename(repo), path: repo });
   key = projectKey(repo);
-  wt = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-wt-')));
+  wt = await realpath(tmpDir('worca-cc-apiterm-wt-'));
   created.push(wt);
   seedPipelineRow({ id: 'run-live', projectKey: key, status: 'paused', branch: { feature: 'worca/f', worktreeDir: wt } });
   seedPipelineRow({ id: 'run-done', projectKey: key, status: 'done', branch: { feature: 'worca/g' } });

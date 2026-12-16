@@ -33,6 +33,6 @@ test('renderLabelsSection: one row per label with its dot, the label, "on N runs
 test('renderLabelsSection: no labels shows the empty hint and no rows; runCount says "1 run" and "2 runs"', () => {
   const list = renderLabelsSection(docOf(), []);
   assert.equal(list.querySelectorAll('.lbl-set-row').length, 0);
-  assert.equal(list.querySelector('.lbl-set-empty').textContent, 'No labels yet. Add one from a run page or the Runs list.');
+  assert.equal(list.querySelector('.lbl-set-empty').textContent, "No free tags yet. Add one from a run page's tag line or from the Runs list.");
   assert.deepEqual([runCount(1), runCount(2)], ['1 run', '2 runs']);
 });

@@ -5,8 +5,7 @@
 // parser and layouts are covered by test/c4-view.test.mjs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -22,10 +21,11 @@ import { assertRunnableWorkflow } from '../src/core/workflows.mjs';
 import { GRAPH_ARCHITECTURE_WORKFLOW, ARCHITECTURE_WORKFLOW_ID } from '../src/core/graph/architecture-workflow.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
-const tmp = mkdtempSync(join(tmpdir(), 'worca-c4-'));
+const tmp = tmpDir('worca-c4-');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const WORCA_MODEL = readFileSync(new URL('../docs/architecture/architecture.c4', import.meta.url), 'utf8');
 

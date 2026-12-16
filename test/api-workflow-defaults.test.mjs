@@ -5,12 +5,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -18,8 +18,8 @@ let homeDir, projectDir, srv, base, prevHome;
 const JSONH = { 'Content-Type': 'application/json' };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wfdefapi-'));
-  projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-wfdefproj-'));
+  homeDir = tmpDir('worca-cc-wfdefapi-');
+  projectDir = tmpDir('worca-cc-wfdefproj-');
   await mkdir(join(projectDir, '.git'), { recursive: true }); // look like a repo
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;

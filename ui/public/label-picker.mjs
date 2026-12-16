@@ -42,6 +42,83 @@ export function closeLabelPickerFor(doc, anchor) {
   return true;
 }
 
+const FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]';
+
+/**
+ * The popover chrome every picker shares: one per document, placed by placeFlyout, closed by Esc (focus returns to the
+ * anchor) or an outside press. anchor: the opening button, or a function answering the current one. Opt-in:
+ * toggle: a press on the anchor while open closes it (and its following click does not reopen it);
+ * focusBackOnOutside: an outside press on a non-focusable target returns focus to the anchor.
+ * → { el, close, anchorEl }.
+ */
+export function openPickerShell({ doc, anchor, mode = 'down', title, className = '', toggle = false, focusBackOnOutside = false, onClose = () => {} }) {
+  openByDoc.get(doc)?.close();
+  const anchorEl = typeof anchor === 'function' ? anchor : () => anchor;
+  const el = doc.createElement('div');
+  el.className = `label-picker${className ? ` ${className}` : ''}`;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', title);
+  let open = true;
+  const setExpanded = (v) => { const a = anchorEl(); if (a?.hasAttribute?.('aria-haspopup')) a.setAttribute('aria-expanded', String(v)); };
+  const swallow = (e) => { e.preventDefault(); e.stopPropagation(); };
+  const onDown = (e) => {
+    if (el.contains(e.target)) return;
+    const a = anchorEl();
+    if (a?.contains(e.target)) {
+      if (!toggle) return;   // a press on the anchor is left to its own click handler
+      close();
+      // The click that follows this press would reopen it: swallow that one click.
+      a.addEventListener('click', swallow, { capture: true, once: true });
+      return;
+    }
+    close();
+    if (focusBackOnOutside && !e.target?.closest?.(FOCUSABLE)) anchorEl()?.focus();
+  };
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); anchorEl()?.focus(); } });
+  doc.body.append(el);
+  placeFlyout(el, anchorEl(), { mode, gap: 4, margin: 8, win: doc.defaultView });
+  doc.addEventListener('pointerdown', onDown, true);
+  setExpanded(true);
+  const handle = { el, anchor: anchorEl, close };
+  openByDoc.set(doc, handle);
+  function close() {
+    if (!open) return;
+    open = false;
+    if (openByDoc.get(doc) === handle) openByDoc.delete(doc);
+    doc.removeEventListener('pointerdown', onDown, true);
+    setExpanded(false);
+    el.remove();
+    onClose();
+  }
+  return { el, close, anchorEl };
+}
+
+/** One label row: `label.lp-row` > checkbox, the chip, and (counts) the run count. state: 'all' | 'some' | 'none'. */
+export function labelRow(doc, label, state, { onToggle, counts = true, count = 0 } = {}) {
+  const row = doc.createElement('label');
+  row.className = 'lp-row';
+  row.setAttribute('role', 'option');
+  row.dataset.label = label;
+  const box = doc.createElement('input');
+  box.type = 'checkbox';
+  box.className = 'lp-check';
+  box.checked = state === 'all';
+  box.indeterminate = state === 'some';
+  row.setAttribute('aria-selected', String(state === 'all'));
+  box.addEventListener('change', () => onToggle(label, box.checked));
+  const name = doc.createElement('span');
+  name.className = 'lp-name';
+  name.append(labelChip(doc, label));
+  row.append(box, name);
+  if (counts) {
+    const n = doc.createElement('span');
+    n.className = 'runs-count';
+    n.textContent = count ? String(count) : '';
+    row.append(n);
+  }
+  return row;
+}
+
 /**
  * Open the picker. used: [{label,count}]; states: Map(label → 'all'|'some'); onToggle(label, on) may return a promise.
  * The picker stays open across toggles (several labels in one go); Esc or an outside press closes it. Opening one
@@ -51,19 +128,15 @@ export function closeLabelPickerFor(doc, anchor) {
  */
 export function openLabelPicker({ doc, anchor, used = [], states = new Map(), allowCreate = true, mode = 'down',
   title = 'Labels', onToggle, onClose = () => {} }) {
-  openByDoc.get(doc)?.close();
-  const anchorEl = typeof anchor === 'function' ? anchor : () => anchor;
+  const shell = openPickerShell({ doc, anchor, mode, title, onClose });
+  const { el, close } = shell;
   const local = new Map(states);
   let focusLabel = null;   // the checkbox the person just toggled keeps focus across the repaint
   let enterTarget = null;  // what Enter in the search field picks
-  const el = doc.createElement('div');
-  el.className = 'label-picker';
-  el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', title);
   const q = doc.createElement('input');
   q.type = 'search';
   q.className = 'input lp-search';
-  q.placeholder = allowCreate ? 'Find or create a label' : 'Find a label';
+  q.placeholder = allowCreate ? 'Find or create a tag' : 'Find a tag';
   q.setAttribute('aria-label', q.placeholder);
   const list = doc.createElement('div');
   list.className = 'lp-list';
@@ -93,24 +166,7 @@ export function openLabelPicker({ doc, anchor, used = [], states = new Map(), al
       createBtn = b;
     }
     for (const r of rows) {
-      const row = doc.createElement('label');
-      row.className = 'lp-row';
-      row.setAttribute('role', 'option');
-      row.dataset.label = r.label;
-      const box = doc.createElement('input');
-      box.type = 'checkbox';
-      box.className = 'lp-check';
-      box.checked = r.state === 'all';
-      box.indeterminate = r.state === 'some';
-      row.setAttribute('aria-selected', String(r.state === 'all'));
-      box.addEventListener('change', () => { focusLabel = r.label; void toggle(r.label, box.checked); });
-      const name = doc.createElement('span');
-      name.className = 'lp-name';
-      name.append(labelChip(doc, r.label));
-      const n = doc.createElement('span');
-      n.className = 'runs-count';
-      n.textContent = r.count ? String(r.count) : '';
-      row.append(box, name, n);
+      const row = labelRow(doc, r.label, r.state, { count: r.count, onToggle: (l, on) => { focusLabel = l; void toggle(l, on); } });
       nodes.push(row);
     }
     // A known prefix outranks Create (Enter takes the first option): "spi" picks spike, not a near-duplicate word.
@@ -118,7 +174,7 @@ export function openLabelPicker({ doc, anchor, used = [], states = new Map(), al
     if (createBtn) nodes.splice(prefix >= 0 ? nodes.length : 0, 0, createBtn);
     enterTarget = prefix >= 0 ? nodes[prefix] : nodes[0];
     list.replaceChildren(...nodes);
-    empty.textContent = known.length ? 'No labels match.' : 'No labels yet.';
+    empty.textContent = known.length ? 'No tags match.' : 'No tags yet.';
     empty.hidden = nodes.length > 0;
     if (focusLabel != null) {
       [...list.querySelectorAll('.lp-row')].find((n) => n.dataset.label === focusLabel)?.querySelector('.lp-check')?.focus();
@@ -132,25 +188,9 @@ export function openLabelPicker({ doc, anchor, used = [], states = new Map(), al
     if (enterTarget?.classList.contains('lp-create')) enterTarget.click();
     else enterTarget?.querySelector('.lp-check')?.click();
   });
-  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); anchorEl()?.focus(); } });
-  // A press on the anchor (or its icon) is left to the anchor's click handler, which toggles via closeLabelPickerFor.
-  const onDown = (e) => { if (!el.contains(e.target) && !anchorEl()?.contains(e.target)) close(); };
   el.append(q, list, empty);
-  doc.body.append(el);
   paint();
-  placeFlyout(el, anchorEl(), { mode, gap: 4, margin: 8, win: doc.defaultView });
-  doc.addEventListener('pointerdown', onDown, true);
+  placeFlyout(el, shell.anchorEl(), { mode, gap: 4, margin: 8, win: doc.defaultView });
   q.focus();
-  let open = true;
-  const handle = { el, anchor: anchorEl, close };
-  openByDoc.set(doc, handle);
-  function close() {
-    if (!open) return;
-    open = false;
-    if (openByDoc.get(doc) === handle) openByDoc.delete(doc);
-    doc.removeEventListener('pointerdown', onDown, true);
-    el.remove();
-    onClose();
-  }
   return { el, close };
 }

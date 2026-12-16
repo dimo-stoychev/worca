@@ -3,7 +3,6 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { addProject } from '../src/core/projects.mjs';
@@ -16,6 +15,7 @@ import { fakeGithub } from './helpers/fake-github.mjs';
 import { withNoGit } from './helpers/git-off.mjs';
 import { withEnv } from './helpers/with-env.mjs';
 import { BITBUCKET_NEEDS_GIT } from '../src/core/git-available.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const NO_CREDS = { GH_TOKEN: undefined, GITHUB_TOKEN: undefined, WORCA_GH_READ_TOKEN: undefined, WORCA_GH_WRITE_TOKEN: undefined,
   WORCA_GH_APP_ID: undefined, WORCA_GH_APP_KEY_FILE: undefined, WORCA_GH_APP_KEY_B64: undefined };
@@ -23,7 +23,7 @@ useTempHome(after);
 const gh = await fakeGithub();
 ghTesting.setFetch(gh.fetch);
 after(() => { ghTesting.reset(); gh.close(); });
-const root = mkdtempSync(join(tmpdir(), 'worca-gf-repo-'));   // every fixture folder of this file, removed at the end
+const root = tmpDir('worca-gf-repo-');   // every fixture folder of this file, removed at the end
 after(() => rmSync(root, { recursive: true, force: true }));
 function folder(files = {}) {
   const d = mkdtempSync(join(root, 'f-'));

@@ -9,14 +9,14 @@ import { test, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadBroker, startBroker } from '../src/broker/main.mjs';
 import { builtinSlots, mergeSlots } from '../src/broker/slots.mjs';
 import { githubSecretOf } from '../src/broker/copilot.mjs';
 import { githubEnv } from '../src/core/github-credentials.mjs';
 import { resetBrokerClient } from '../src/core/broker-client.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SECRET = 'p'.repeat(48);
 const PUBLIC = 'https://keys.example.com';
@@ -60,7 +60,7 @@ async function brokerWith(extraEnv = {}) {
 }
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'worca-gh-paste-'));
+  dir = tmpDir('worca-gh-paste-');
   gh = http.createServer((req, res) => {
     let b = ''; req.on('data', (c) => { b += c; });
     req.on('end', () => {

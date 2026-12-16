@@ -34,6 +34,18 @@ A run can be checked out when it ended `done`, `stopped` or `error`, is not arch
 branch, and kept no uncommitted work of its own. Paused and interrupted runs are refused: resume or
 stop them first.
 
+On a workspace run, the **Check out the changes** card lists only projects the run changed, and its
+header counts them ("2 of 5 projects changed"). The rest fold into one line, "3 projects had no
+changes", with nothing to click: their branches have no commits, so there is nothing to check out.
+A project that already has a checkout keeps its own row, changed or not, because its folder,
+Discard and Download patch live there. A project whose changes could not be decided, such as one from
+an older run, is listed, so no work is hidden.
+
+While a checkout's setup runs, its row shows a progress line: `Running setup: <the setup command> ·
+12s · usually ~20s`. The seconds count up live. The last part is how long the last setup took, and it
+is left out when there is none; with no setup command set the line just says
+"Running setup".
+
 
 ### When the branch is already checked out in your folder
 
@@ -275,19 +287,21 @@ base. It fetches the base from the project's sync remote (`origin/dev`, say). If
 uses the local base. If the fetch fails, it uses the last fetched copy and says "offline". The check
 runs `git merge-tree` against the branch refs, so no checkout or worktree changes.
 
-The History detail shows a short line under the title for each branch that needs something (one per
-repository in a workspace run). Hover the status for when it was checked. A branch that is up to date
-shows no line.
+The run page shows a short line for a branch that needs something, in the card's **Where the work is** box: on
+the pull request's row while a pull request is open, else on the branch's row. Its buttons are in the group at
+the end of that row. A workspace run keeps one line per repository, with its buttons, under the box. Hover the
+status for when it was checked. A branch that is up to date shows no line.
 
-- **dev is N commits ahead, merges cleanly**: **Update branch** adds a merge commit of the base to
-  the branch.
-- **Conflicts in N files**, with the file list: resolve them in one of two ways.
-  - **Resolve in a pipeline** starts a new run on the same branch. It runs the same unattended
+- **dev is N commits ahead, merges cleanly**: **Update** adds a merge commit of the base to
+  the branch (**Update branch** on a workspace run's line).
+- **Conflicts in N files**, with the file list: **Fix conflicts** resolves them in one of two ways.
+  A workspace run's line names them **Resolve in a pipeline** and **Resolve in a terminal**.
+  - **Fix conflicts** itself starts a new run on the same branch. It runs the same unattended
     Implementation and Review workflow as a Watch PR fix run, with the same conflict brief, plus the
     listed files and the original task for context. A conflict run's diff and saved-hours count only
     the conflict resolution and later work: worca measures from git's own merge of the same two parents
     (see [which code counts](team-metrics.md#human-hours-and-saved)).
-  - **Resolve in a terminal** checks the run out (as **Check out** does), starts the merge there with
+  - **Fix in terminal**, in its menu, checks the run out (as **Check out** does), starts the merge there with
     the conflicts left in the files, and opens the run's terminal with `git status`. Fix the files,
     commit the merge, then click **Re-check**.
 - **Could not check against dev**: the check failed (the reason follows). **Re-check** tries again.
@@ -298,22 +312,25 @@ or was last checked more than 5 minutes ago. That automatic check reuses a fetch
 and pushes nothing: a resolution done in a terminal is finished by **Re-check**. It does not run on a
 timer.
 
-After Update branch or a resolution, a branch that was already published (Publish branch, Create PR, a
+After an update or a resolution, a branch that was already published (Publish, Create PR, a
 PR) is pushed again with a plain `git push`. Worca never force-pushes: if someone pushed to the branch
-in the meantime, the push is refused and the merge stays local. The header then shows **Push changes**;
+in the meantime, the push is refused and the merge stays local. The row's group then shows **Push changes**;
 pull their work into the branch first, or that push is refused too. A resolution that still has conflict
 markers (`<<<<<<<`, `>>>>>>>`) on the lines it added is not pushed (the same check Watch PR runs before
 its push); the line reads "Conflict markers left in N files".
 
 When the branch has an open pull request, the pull request owns its conflicts:
 
-- **Resolve in a pipeline** isn't offered. Use **Resolve** on the pull request's row in the Overview tab
-  (see [Watch PR](ui-levels.md)); its fix run pushes to the pull request.
-- **Update branch** and **Resolve in a terminal** stay: Watch PR has neither.
-- While a Watch PR fix run is working on the branch, Update branch, Resolve in a terminal and Re-check
+- **Fix conflicts** is the pull request's own (see [Watch PR](ui-levels.md)): its fix run pushes to the
+  pull request.
+- **Update** and **Fix in terminal** stay: Watch PR has neither.
+- While a Watch PR fix run is working on the branch, Update, Fix in terminal and Re-check
   are refused until it finishes, so nothing moves the branch under it.
-- The other way round, while a Resolve in a terminal is open on the branch, Watch PR starts no fix run
+- The other way round, while a Fix in terminal is open on the branch, Watch PR starts no fix run
   on it. Closing that terminal lets the watch go on.
+- The same holds for any terminal or running action in the run's local copy of the branch: a fix that
+  is due waits, and the PR shows **Watch waiting** with what holds it (on the run page, the chat run card
+  and the PR link's tooltip). Close the terminal, or let the action finish, and the fix run starts.
 
 ## Workspace stacks
 

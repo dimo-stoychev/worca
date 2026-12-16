@@ -2,19 +2,19 @@
 // §4.2, D7, §8 test 3): run > project > user > claude; a workspace run has no project layer; resume never re-reads settings.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { resolveRunEngine, writeProjectSettings } from '../src/core/settings-cascade.mjs';
 import { assertRunEngineInput } from '../src/core/settings.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const home = mkdtempSync(join(tmpdir(), 'worca-engine-default-home-'));
+const home = tmpDir('worca-engine-default-home-');
 process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
-const dir = mkdtempSync(join(tmpdir(), 'worca-engine-default-proj-'));
+const dir = tmpDir('worca-engine-default-proj-');
 after(() => {
   for (const [k, v] of [['HOME', prev.HOME], ['USERPROFILE', prev.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prev.ALLOW]]) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v;

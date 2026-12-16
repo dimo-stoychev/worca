@@ -4,18 +4,17 @@
 // WORCA_HOME + DB reset.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import {
   GRAPH_DEFAULT_WORKFLOW, listWorkflows, readWorkflow, writeWorkflow, deleteWorkflow,
 } from '../src/core/workflows.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wfdb-'));
+  const dir = tmpDir('worca-cc-wfdb-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -38,9 +37,9 @@ test('readWorkflow returns the built-in GRAPH_DEFAULT_WORKFLOW for "wf_default" 
   assert.equal(row, undefined, 'default workflow is never a DB row');
 });
 
-test('readWorkflow returns null for a missing id; a fresh store carries only the wf_presentation, wf_architecture_c4 and wf_promo_video seeds', async () => {
+test('readWorkflow returns null for a missing id; a fresh store carries only the wf_presentation, wf_architecture_c4, wf_promo_video, wf_build_plan and wf_plans seeds', async () => {
   assert.equal(await readWorkflow('wf_nope'), null);
-  assert.deepEqual((await listWorkflows()).map((w) => w.id).sort(), ['wf_architecture_c4', 'wf_presentation', 'wf_promo_video']);
+  assert.deepEqual((await listWorkflows()).map((w) => w.id).sort(), ['wf_architecture_c4', 'wf_build_plan', 'wf_plans', 'wf_presentation', 'wf_promo_video']);
 });
 
 test('listWorkflows reads rows newest-first by created_at and parses steps/feedbacks JSON', async () => {
@@ -51,9 +50,9 @@ test('listWorkflows reads rows newest-first by created_at and parses steps/feedb
   ins.run('wf_a', 'A', 1, JSON.stringify([[{ id: 's0_0', key: 'planner' }]]), '[]', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
   ins.run('wf_b', 'B', 1, JSON.stringify([[{ id: 's0_0', key: 'planner' }]]), '[]', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z');
   const list = await listWorkflows();
-  // wf_presentation (schema V30), wf_architecture_c4 (V55) and wf_promo_video (V57) are shipped seeds on
+  // wf_presentation (schema V30), wf_architecture_c4 (V55), wf_promo_video (V57), wf_build_plan (V113) and wf_plans (V115) are shipped seeds on
   // every store — filter them out to pin the user-row ordering this test is about.
-  const user = list.filter((w) => !['wf_presentation', 'wf_architecture_c4', 'wf_promo_video'].includes(w.id));
+  const user = list.filter((w) => !['wf_presentation', 'wf_architecture_c4', 'wf_promo_video', 'wf_build_plan', 'wf_plans'].includes(w.id));
   assert.deepEqual(user.map((w) => w.id), ['wf_b', 'wf_a'], 'newest created_at first');
   assert.ok(Array.isArray(user[0].steps), 'steps parsed from JSON');
   assert.ok(!list.some((w) => w.id === 'wf_default'), 'the built-in default is never in the user store');

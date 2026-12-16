@@ -13,7 +13,7 @@ import { projectKey as keyOfDir, PROJECT_KEY_RE } from '../core/store.mjs';
 import { listProjects } from '../core/projects.mjs';
 import { callUi } from '../core/ui-instance.mjs';
 
-export const EXEC_ENV_HELP = `worca exec-env — execution environments and per-project sandbox environments
+export const EXEC_ENV_HELP = `worca exec-env: execution environments and per-project sandbox environments
 
 Usage:
   worca exec-env list                                        the registered execution environments

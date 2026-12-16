@@ -28,16 +28,16 @@ test('valid entries normalise (defaults filled, empty values dropped) and surviv
 test('each bad entry is dropped with its own warning; the valid ones stay (not the whole field)', () => {
   // P1's validator words its own errors; this table pins the label, the place and "— entry dropped".
   const bad = [
-    [{ ...GITHUB, name: 'rel', command: './run.sh' }, /^mcp\.required: rel: .+ — entry dropped$/],
-    [{ ...GITHUB, name: 'dollar', values: { host: '${HOME}' } }, /^mcp\.required: dollar: values\.host: .+ — entry dropped$/],
-    [{ ...GITHUB, name: 'seedsecret', values: { token: 'x' } }, /^mcp\.required: seedsecret: values\.token: a secret field — each developer sets it — entry dropped$/],
-    [{ ...GITHUB, name: 'nofield', values: { nope: 'x' } }, /^mcp\.required: nofield: values\.nope: no such field — entry dropped$/],
-    [{ plugin: 'acme-tools', server: 'Sentry' }, /^mcp\.required: acme-tools\/Sentry: server "Sentry" is not a valid server name — entry dropped$/],
-    [{ plugin: 'acme-tools', server: 'jira', values: { org: 'ghp_abcdefghijklmnopqrstuvwxyz0123' } }, /^mcp\.required: acme-tools\/jira: values\.org: .+ — entry dropped$/],
-    [{ ...GITHUB }, /^mcp\.required: github: listed twice — entry dropped$/],
-    ['nope', /^mcp\.required: entry 10: must be an object — entry dropped$/],
+    [{ ...GITHUB, name: 'rel', command: './run.sh' }, /^mcp\.required: rel: .+; entry dropped$/],
+    [{ ...GITHUB, name: 'dollar', values: { host: '${HOME}' } }, /^mcp\.required: dollar: values\.host: .+; entry dropped$/],
+    [{ ...GITHUB, name: 'seedsecret', values: { token: 'x' } }, /^mcp\.required: seedsecret: values\.token: a secret field; each developer sets it; entry dropped$/],
+    [{ ...GITHUB, name: 'nofield', values: { nope: 'x' } }, /^mcp\.required: nofield: values\.nope: no such field; entry dropped$/],
+    [{ plugin: 'acme-tools', server: 'Sentry' }, /^mcp\.required: acme-tools\/Sentry: server "Sentry" is not a valid server name; entry dropped$/],
+    [{ plugin: 'acme-tools', server: 'jira', values: { org: 'ghp_abcdefghijklmnopqrstuvwxyz0123' } }, /^mcp\.required: acme-tools\/jira: values\.org: .+; entry dropped$/],
+    [{ ...GITHUB }, /^mcp\.required: github: listed twice; entry dropped$/],
+    ['nope', /^mcp\.required: entry 10: must be an object; entry dropped$/],
     // Valid JSON whose `toString` is no function: shown as JSON (String() of it would throw out of normalizePolicyDoc).
-    [{ plugin: 'acme-tools', server: { toString: 0 } }, /^mcp\.required: acme-tools\/\{"toString":0\}: server "\{"toString":0\}" is not a valid server name — entry dropped$/],
+    [{ plugin: 'acme-tools', server: { toString: 0 } }, /^mcp\.required: acme-tools\/\{"toString":0\}: server "\{"toString":0\}" is not a valid server name; entry dropped$/],
   ];
   const { doc, warnings } = normalizePolicyDoc(docWith([GITHUB, SENTRY, ...bad.map(([e]) => e)]));
   assert.deepEqual(doc.fields['mcp.required'].value.map((e) => e.name || `${e.plugin}/${e.server}`), ['github', 'acme-tools/sentry']);
@@ -58,7 +58,7 @@ test('cross-field: a plugin reference needs its plugin in the same doc\'s plugin
   const raw = docWith([GITHUB, SENTRY, { plugin: 'other', server: 'x' }]);
   const { doc, warnings } = normalizePolicyDoc(raw);
   assert.deepEqual(doc.fields['mcp.required'].value.map((e) => e.name || e.server), ['github', 'sentry']);
-  assert.deepEqual(warnings, ['mcp.required: other/x: plugin other is not in plugins.required — entry dropped']);
+  assert.deepEqual(warnings, ['mcp.required: other/x: plugin other is not in plugins.required; entry dropped']);
   const none = normalizePolicyDoc({ schema: 1, fields: { 'mcp.required': { kind: 'soft', value: [SENTRY] } } });
   assert.deepEqual(none.doc.fields['mcp.required'].value, []);
   assert.equal(none.warnings.length, 1);
@@ -67,7 +67,7 @@ test('cross-field: a plugin reference needs its plugin in the same doc\'s plugin
 test('workspaceRuns: mcp.required is dropped with a warning', () => {
   const { doc, warnings } = normalizePolicyDoc({ schema: 1, fields: {}, workspaceRuns: { 'mcp.required': { kind: 'soft', value: [GITHUB] } } });
   assert.deepEqual(doc.workspaceRuns, {});
-  assert.deepEqual(warnings, ['workspaceRuns.mcp.required: not allowed for workspace runs — dropped']);
+  assert.deepEqual(warnings, ['workspaceRuns.mcp.required: not allowed for workspace runs; dropped']);
 });
 
 test('mcpListComplete: false while an entry or the field was dropped; a hard kind read as soft keeps every entry', async () => {
@@ -104,7 +104,7 @@ test('normalizeEditOps refuses mcp.required for workspace runs and names every d
   assert.deepEqual(normalizeEditOps({ set: [{ key: 'mcp.required', value: [GITHUB], forWorkspaceRuns: true }] }, doc).errors,
     ['mcp.required cannot be set for workspace runs — a workspace run uses its policy home\'s Team set']);
   assert.deepEqual(normalizeEditOps({ set: [{ key: 'mcp.required', value: [GITHUB, { plugin: 'acme-tools', server: 'Bad' }] }] }, doc).errors,
-    ['mcp.required: acme-tools/Bad: server "Bad" is not a valid server name — entry dropped']);
+    ['mcp.required: acme-tools/Bad: server "Bad" is not a valid server name; entry dropped']);
   // Any entry warning refuses its op, never drops it silently (an attribute warning too).
   assert.deepEqual(normalizeEditOps({ set: [{ key: 'cost.pipelineLimitUsd', kind: 'soft', value: 25, onBreach: 'explode' }] }, doc).errors,
     ['cost.pipelineLimitUsd: onBreach must be pause | warn (ignored)']);
@@ -124,5 +124,5 @@ test('an Ask policy-proposal edit of mcp.required validates; the cross-field rul
   // Unsetting plugins.required leaves sentry's plugin reference dangling: refused, never published half-applied.
   const bad = await validate({ kind: 'edit', projectKey: 'gw-00000001', unset: ['plugins.required'] });
   assert.equal(bad.ok, false);
-  assert.deepEqual(bad.errors, ['mcp.required: acme-tools/sentry: plugin acme-tools is not in plugins.required — entry dropped']);
+  assert.deepEqual(bad.errors, ['mcp.required: acme-tools/sentry: plugin acme-tools is not in plugins.required; entry dropped']);
 });

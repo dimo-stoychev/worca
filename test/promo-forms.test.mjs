@@ -6,8 +6,7 @@
 // player per voice, and the MOCK_ASK_FORM lines that make a mock run raise the real forms.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadAgentRegistry, DEFAULT_AGENTS_DIR } from '../src/core/agent-registry.mjs';
 import { registryPortsFn } from '../src/core/graph/registry-ports.mjs';
@@ -18,6 +17,7 @@ import { autoAnswer, collectAnswer, checkAskData } from '../src/shared/forms/ans
 import { resolveAnswerSchema } from '../src/shared/forms/schema.mjs';
 import { visibleFields } from '../src/shared/forms/layout.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REGISTRY = loadAgentRegistry(DEFAULT_AGENTS_DIR, { userAgentsDir: null, includePlugins: false });
 const portsFn = registryPortsFn(REGISTRY);
@@ -38,13 +38,13 @@ const dirs = [];
 after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
 const prevHome = {};
 before(async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-promo-forms-home-'));
+  const home = tmpDir('worca-promo-forms-home-');
   dirs.push(home);
   for (const k of ['HOME', 'USERPROFILE']) { prevHome[k] = process.env[k]; process.env[k] = home; }
 });
 after(() => { for (const [k, v] of Object.entries(prevHome)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
 
-const scratch = async (p = 'worca-promo-forms-') => { const d = await mkdtemp(join(tmpdir(), p)); dirs.push(d); return d; };
+const scratch = async (p = 'worca-promo-forms-') => { const d = tmpDir(p); dirs.push(d); return d; };
 
 const withEnv = async (vars, fn) => {
   const saved = {};

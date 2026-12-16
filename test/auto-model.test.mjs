@@ -1,46 +1,86 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { resolveAutoModel, AUTO_MODEL_ENV } from '../src/core/auto/model.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const MODELS = [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5' }, { id: 'claude-sonnet-4-6' }, { id: 'my-proxy' }];
 
-test('resolveAutoModel: env wins verbatim, then the setting (catalog only), then sonnet-5, sonnet, first', () => {
-  assert.equal(resolveAutoModel(MODELS, { env: { [AUTO_MODEL_ENV]: ' anything-goes ' }, setting: 'claude-opus-5-5' }), 'anything-goes');
-  assert.equal(resolveAutoModel(MODELS, { env: {}, setting: 'CLAUDE-OPUS-5-5' }), 'claude-opus-5-5');
-  assert.equal(resolveAutoModel(MODELS, { env: {}, setting: 'gone-model' }), 'claude-sonnet-5', 'a stale setting is ignored');
-  assert.equal(resolveAutoModel(MODELS.filter((m) => m.id !== 'claude-sonnet-5'), { env: {}, setting: '' }), 'claude-sonnet-4-6');
-  assert.equal(resolveAutoModel([{ id: 'my-proxy' }], { env: {}, setting: '' }), 'my-proxy');
-  assert.equal(resolveAutoModel([], { env: {}, setting: '' }), '');
-  assert.equal(resolveAutoModel([{ id: 'claude-sonnet-5-5' }, ...MODELS], { env: {}, setting: '' }), 'claude-sonnet-5',
-    'Sonnet 5.5 ahead of Sonnet 5 in the catalog does not take the default');
-  assert.equal(resolveAutoModel([{ id: 'claude-sonnet-5-5' }, { id: 'claude-sonnet-4-6' }], { env: {}, setting: '' }), 'claude-sonnet-5-5',
-    'without Sonnet 5, the first Sonnet wins');
+test('resolveAutoModel: env wins verbatim on Claude, then the job pick while the catalog has it, else none', () => {
+  assert.equal(resolveAutoModel(MODELS, { env: { [AUTO_MODEL_ENV]: ' anything-goes ' }, pick: { model: 'claude-opus-5-5' } }), 'anything-goes');
+  assert.equal(resolveAutoModel(MODELS, { env: {}, pick: { model: 'CLAUDE-OPUS-5-5' } }), 'claude-opus-5-5');
+  assert.equal(resolveAutoModel(MODELS, { env: {}, pick: { model: 'gone-model' } }), '', 'a pick the catalog lacks: no model flag');
+  assert.equal(resolveAutoModel(MODELS, { env: {}, pick: null }), '');
+  assert.equal(resolveAutoModel([], { env: {}, pick: { model: 'claude-sonnet-5' } }), '');
 });
 
-test('#1450: with no stored role the Claude classifier keeps its Sonnet 5 cascade; Codex takes Worca\'s Quick default', async () => {
-  const { setRoleModelOwnerReader } = await import('../src/core/model-roles.mjs');
-  setRoleModelOwnerReader(null);
-  const prevAuto = process.env.HOME;
-  const h = await mkdtemp(join(tmpdir(), 'worca-cc-automodel-floor-'));
-  process.env.HOME = h; process.env.USERPROFILE = h;
+test('no Sonnet cascade: the role, then the run\'s model, then Worca\'s default', async () => {
+  const { resolveJobModel } = await import('../src/core/model-roles.mjs');
+  const owners = (id) => (/^claude-/.test(id) ? ['claude'] : /^gpt-/.test(id) ? ['codex'] : null);
+  const base = { owners, claudeAuth: 'signed-in', own: null };
+  const cat = [{ id: 'claude-sonnet-5-5' }, { id: 'claude-opus-5-5' }, ...MODELS];
+  const role = resolveJobModel('classifier', { ...base, roles: { claude: { everyday: { model: 'claude-opus-5-5', effort: 'high' } } }, runModel: 'claude-sonnet-4-6' });
+  assert.equal(resolveAutoModel(cat, { env: {}, pick: role }), 'claude-opus-5-5');
+  const run = resolveJobModel('classifier', { ...base, roles: {}, runModel: 'claude-sonnet-4-6' });
+  assert.equal(resolveAutoModel(cat, { env: {}, pick: run }), 'claude-sonnet-4-6');
+  const dflt = resolveJobModel('classifier', { ...base, roles: {} });
+  assert.equal(resolveAutoModel(cat, { env: {}, pick: dflt }), 'claude-sonnet-5-5', 'Worca\'s Everyday default, not the Sonnet 5 cascade');
+  const codex = [{ id: 'gpt-6-luna', engine: 'codex', builtin: true }];
+  const cx = resolveJobModel('classifier', { ...base, engine: 'codex', roles: { codex: { quick: { model: 'gpt-6-luna' } } } });
+  assert.equal(resolveAutoModel(codex, { env: { [AUTO_MODEL_ENV]: 'claude-sonnet-5' }, engine: 'codex', pick: cx }), 'gpt-6-luna', 'no Claude override reaches codex');
+});
+
+test('the classifier\'s role effort reaches the round', async () => {
+  const { createOrchestrator } = await import('../src/core/orchestrator.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const dir = tmpDir('worca-cc-automodel-eff-');
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  const orch = createOrchestrator({ projectDir: dir, prompt: 'x', auto: true, claude: { mock: true } });
+  orch._jobModel = async (job, o) => ({ job, model: 'claude-opus-5-5', effort: 'max', source: 'role', refusal: null, seen: o });
+  const seen = [];
+  orch._autoRound = async (args) => { seen.push(args); throw Object.assign(new Error('stop here'), { stopHere: true }); };
+  orch._claudeAuth = async () => ({ state: 'signed-in' });
+  orch.pipeline = { promptText: 'x' };
+  await assert.rejects(orch._decideTopologyInner(), /stop here/);
+  assert.equal(seen[0].effort, 'max');
+  await rm(dir, { recursive: true, force: true });
+});
+
+test('the classifier refuses with no model at all, and its effort never rides on another model', async () => {
+  const { createOrchestrator } = await import('../src/core/orchestrator.mjs');
+  const { JobModelRefusal } = await import('../src/core/model-roles.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const dir = tmpDir('worca-cc-automodel-ref-');
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  const make = (pick, claude = {}) => {
+    const orch = createOrchestrator({ projectDir: dir, prompt: 'x', auto: true, claude: { mock: true, ...claude } });
+    orch._jobModel = async () => pick;
+    orch._claudeAuth = async () => ({ state: 'signed-in' });
+    orch.pipeline = { promptText: 'x' };
+    const seen = [];
+    orch._autoRound = async (args) => { seen.push(args); throw Object.assign(new Error('stop here'), { stopHere: true }); };
+    return { orch, seen };
+  };
+  const refusal = { code: 'model-role-unset', job: 'classifier', role: 'everyday', engine: 'claude', message: 'Set the Everyday tasks role' };
+  const refused = make({ model: null, effort: 'medium', source: 'none', refusal });
+  refused.orch.claude.mock = false;   // mock runs never refuse (no model is spawned)
+  await assert.rejects(refused.orch._decideTopologyInner(), (e) => e instanceof JobModelRefusal && /Everyday tasks/.test(e.message));
+  assert.equal(refused.seen.length, 0, 'no classifier round');
+  const prevEnv = process.env[AUTO_MODEL_ENV];
+  process.env[AUTO_MODEL_ENV] = 'operator-model';
   try {
-    const codex = [{ id: 'gpt-6-luna', engine: 'codex', builtin: true }];
-    assert.equal(resolveAutoModel([{ id: 'claude-sonnet-5-5' }, ...MODELS], { env: {} }), 'claude-sonnet-5', 'never a Worca default (Sonnet 5.5) ahead of the measured Sonnet 5');
-    assert.equal(resolveAutoModel(codex, { env: {}, engine: 'codex' }), 'gpt-6-luna');
-  } finally {
-    process.env.HOME = prevAuto; process.env.USERPROFILE = prevAuto;
-    await rm(h, { recursive: true, force: true });
-  }
+    const env = make({ model: 'claude-opus-5-5', effort: 'max', source: 'role', refusal: null });
+    await assert.rejects(env.orch._decideTopologyInner(), /stop here/);
+    assert.deepEqual([env.seen[0].model, env.seen[0].effort], ['operator-model', undefined], 'the role effort stays with the role model');
+  } finally { if (prevEnv === undefined) delete process.env[AUTO_MODEL_ENV]; else process.env[AUTO_MODEL_ENV] = prevEnv; }
+  await rm(dir, { recursive: true, force: true });
 });
 
 // The settings tier: sandbox HOME (settings.json lives under HOME, not WORCA_HOME).
 let home, srv, base, prev;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-automodel-'));
+  home = tmpDir('worca-cc-automodel-');
   prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK, [AUTO_MODEL_ENV]: process.env[AUTO_MODEL_ENV] };
   process.env.HOME = home; process.env.USERPROFILE = home; delete process.env.WORCA_HOME; delete process.env[AUTO_MODEL_ENV];
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -63,7 +103,7 @@ test('settings: autoWorkflowModel round-trips through the API, validates BEFORE 
   assert.equal(autoWorkflowModel(), '');
   let j = await get();
   assert.equal(j.autoWorkflowModel, '');
-  assert.deepEqual(j.autoWorkflowModelEffective, { model: 'claude-sonnet-5', source: 'default' });
+  assert.deepEqual(j.autoWorkflowModelEffective, { model: 'claude-sonnet-5-5', source: 'default' });
   let r = await post({ autoWorkflowModel: 'CLAUDE-OPUS-5-5' });
   assert.equal(r.status, 200);
   j = await r.json();
@@ -81,7 +121,7 @@ test('settings: autoWorkflowModel round-trips through the API, validates BEFORE 
   // The route CLEARS root for a POST that names no SETTINGS_POST_KEYS key — pin the
   // CONSEQUENCE, not just the list membership (measured: with the key missing from
   // the list, an autoWorkflowModel-only POST wiped root and no existing test noticed).
-  const rootDir = await mkdtemp(join(tmpdir(), 'worca-cc-automodel-root-'));
+  const rootDir = tmpDir('worca-cc-automodel-root-');
   try {
     assert.equal((await (await post({ root: rootDir })).json()).root, rootDir);
     await post({ autoWorkflowModel: 'claude-opus-5-5' });
@@ -97,21 +137,4 @@ test('settings: autoWorkflowModel round-trips through the API, validates BEFORE 
   assert.throws(() => assertAutoWorkflowModelInput(42), /catalog model id/);
   assert.throws(() => assertAutoWorkflowModelInput('nope', [{ id: 'claude-opus-5-5' }]), /unknown model "nope"/);
   await assert.rejects(() => setAutoWorkflowModel(42), /catalog model id/);
-});
-
-test('pickCatalogModel picks from Claude entries only unless told otherwise', async () => {
-  const { pickCatalogModel } = await import('../src/core/auto/model.mjs');
-  const mixed = [{ id: 'gpt-5.5', engine: 'codex' }, { id: 'my-proxy' }];
-  assert.equal(pickCatalogModel(mixed, ''), 'my-proxy', 'a Codex row is never a Claude default');
-  assert.equal(pickCatalogModel(mixed, 'gpt-5.5'), 'my-proxy', 'a Codex id is never a Claude setting');
-  assert.equal(pickCatalogModel([{ id: 'gpt-5.5', engine: 'codex' }], ''), '', 'no Claude entry, no Claude pick');
-});
-
-test('off Claude Auto names no classifier model; Codex prefers its first built-in when a pick is needed', async () => {
-  const { pickCatalogModel } = await import('../src/core/auto/model.mjs');
-  const codex = [{ id: 'my-codex', engine: 'codex' }, { id: 'gpt-6-astra', engine: 'codex', builtin: true }, { id: 'gpt-5.5', engine: 'codex', builtin: true }];
-  assert.equal(resolveAutoModel(codex, { env: { [AUTO_MODEL_ENV]: 'claude-sonnet-5' }, setting: 'claude-sonnet-5', engine: 'codex' }), '', 'no Claude override or setting reaches codex');
-  assert.equal(pickCatalogModel(codex, '', { engine: 'codex' }), 'gpt-6-astra');
-  assert.equal(pickCatalogModel(codex, 'GPT-5.5', { engine: 'codex' }), 'gpt-5.5');
-  assert.equal(pickCatalogModel([{ id: 'my-codex', engine: 'codex' }], '', { engine: 'codex' }), 'my-codex');
 });

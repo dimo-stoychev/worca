@@ -69,7 +69,7 @@ test('briefDefault (D18): a repo-reading engine stays; gemini-like (no repo) fal
   assert.equal(ok.fallbackReason, null);
   const cap = deps('gemini', { engines: () => ['claude', 'codex', 'gemini'] });
   const no = await briefDefault({ projectKey: 'k' }, cap);
-  assert.deepEqual(no, { choice: claude, fallbackReason: "Your default engine is Gemini CLI, which can't read the repo, so this brief is made on Claude." });
+  assert.deepEqual(no, { choice: claude, fallbackReason: "Your default engine is Antigravity (AGY), which can't read the repo, so this brief is made on Claude." });
   assert.equal((await briefDefault({ projectKey: 'k' }, deps('cursor'))).fallbackReason,
     "Your default engine is Cursor, which can't run Requirements, so this starts on Claude.");
   const off = await briefDefault({ projectKey: 'k' }, deps('codex', { readiness: async () => [{ name: 'codex', ready: false, reason: 'not signed in' }] }));
@@ -155,4 +155,25 @@ test('featureModel: a stored model of an unavailable engine is kept, no notice (
 test('defaultChoice: an engine that is not offered (not Cursor) reads the can-not-run sentence', async () => {
   const r = await defaultChoice({ projectKey: 'k' }, deps('opencode'));
   assert.deepEqual(r, { choice: claude, fallbackReason: "OpenCode can't run Requirements, so this starts on Claude." });
+});
+
+test('the interview takes a project\'s team Everyday role (AC-3): defaultChoice, briefDefault and featureModel pass the feature\'s scope; a workspace reads none', async () => {
+  const { interviewModel } = await import('../src/core/requirements/interview-model.mjs');
+  const { modelForJob } = await import('../src/core/model-roles.mjs');
+  const { writeStoreMeta } = await import('../src/core/artifacts.mjs');
+  writeStoreMeta('team-roles-k', 'project', { path: '/p/team-roles' });
+  const dirs = [];
+  const teamRoles = async (engine, dir) => { dirs.push(dir); return { roles: { claude: { everyday: { model: 'claude-opus-x', effort: 'high' } } }, unmapped: [] }; };
+  const owners = (id) => (/^claude-/.test(id) ? ['claude'] : null);
+  const pickModel = (job, ctx) => modelForJob(job, { ...ctx, teamRoles, owners, claudeAuth: 'signed-in' });
+  const d = deps('claude', { interviewModel: (x) => interviewModel({ ...x, interviewSlot: () => null }), pickModel });
+  const team = { engine: 'claude', model: 'claude-opus-x', effort: 'high' };
+  assert.deepEqual((await defaultChoice({ projectKey: 'team-roles-k' }, d)).choice, team);
+  assert.deepEqual((await briefDefault({ projectKey: 'team-roles-k' }, d)).choice, team);
+  const fm = await featureModel({ model: null, scopeType: 'project', scopeKey: 'team-roles-k' }, d);
+  assert.deepEqual([fm.engine, fm.model, fm.effort], ['claude', 'claude-opus-x', 'high']);
+  assert.deepEqual(dirs, ['/p/team-roles', '/p/team-roles', '/p/team-roles']);
+  const ws = await featureModel({ model: null, scopeType: 'workspace', scopeKey: 'w' }, d);
+  assert.notEqual(ws.model, 'claude-opus-x', 'a workspace reads no team roles');
+  assert.equal(dirs.length, 3);
 });

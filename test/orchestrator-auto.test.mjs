@@ -1,7 +1,6 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir, templateRepo } from './helpers/git-dir.mjs';
@@ -14,13 +13,14 @@ import { listSubAgents, readPipelineForResume } from '../src/core/artifacts.mjs'
 import { setHideBuiltinModels } from '../src/core/settings.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { setNodeModel } from '../src/core/config.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // settings/catalog lookups resolve under HOME (same sandbox as test/orchestrator-graph.test.mjs).
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-auto-home-'));
+  sandboxHome = tmpDir('worca-auto-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });

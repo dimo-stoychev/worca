@@ -7,21 +7,20 @@
 // the real scheduler, one injected `producer`).
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm, writeFile } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { appendConsumption, appendDirection } from '../src/core/directions.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-dir-home-'));
+  sandboxHome = tmpDir('worca-dir-home-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;

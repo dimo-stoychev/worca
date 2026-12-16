@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, copyFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { dryRun, treeHashOf, planSplit } from '../tools/split-by-feature.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REPO = new URL('../', import.meta.url).pathname;
 const worktrees = () => execFileSync('git', ['-C', REPO, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
@@ -41,10 +41,10 @@ test('dry run: same tree hash twice, equivalent, gate passed, second apply 0 fil
 });
 
 test('treeHashOf ignores a hostile git environment', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'th-'));
+  const dir = tmpDir('th-');
   writeFileSync(join(dir, 'a.txt'), 'x\r\ny\n');
   const clean = treeHashOf(dir);
-  const cfg = join(mkdtempSync(join(tmpdir(), 'th-cfg-')), 'hostile.gitconfig');
+  const cfg = join(tmpDir('th-cfg-'), 'hostile.gitconfig');
   writeFileSync(cfg, '[core]\n\tautocrlf = true\n');
   assert.equal(treeHashOf(dir, { env: { GIT_CONFIG_GLOBAL: cfg, GIT_CONFIG_SYSTEM: cfg, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true' } }), clean);
 });

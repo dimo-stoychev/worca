@@ -5,11 +5,10 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { createDesign, getBuild } from '../src/core/design/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // `tools/test.mjs` deletes WORCA_FLAGS, so the flag is set here, before the import.
 const ENV = { WORCA_MOCK: '1', WORCA_FLAGS: 'design', WORCA_MOCK_DESIGN_MS: '2' };
@@ -19,7 +18,7 @@ let mod, srv, homeDir;
 
 before(async () => {
   for (const k of SAVED_KEYS) saved[k] = process.env[k];
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-design-drain-'));
+  homeDir = tmpDir('worca-design-drain-');
   Object.assign(process.env, ENV, { WORCA_HOME: homeDir });
   delete process.env.WORCA_DESIGN_MAX_BUILDERS;
   delete process.env.WORCA_DESIGN_MAX_AGENTS;

@@ -44,7 +44,7 @@ function stampPaths(dir, origin, platform, onDrop) {
       return null;
     }
     if (rel && (isAbsolute(rel) || !resolve(dir, rel).startsWith(resolve(dir) + sep))) {
-      console.warn(`[script-registry] ${origin}/${file}: file "${rel}" resolves outside the scripts dir — ignored`);
+      console.warn(`[script-registry] ${origin}/${file}: file "${rel}" resolves outside the scripts dir; ignored`);
       if (onDrop) onDrop({ origin, file, reason: `file "${rel}" resolves outside the scripts dir` });
       return null;
     }

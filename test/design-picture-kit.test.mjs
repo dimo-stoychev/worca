@@ -4,10 +4,7 @@
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import {
-  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stageDesignKit, stagePictureKit, unstagePictureKit } from '../src/core/design/kit.mjs';
@@ -15,10 +12,11 @@ import { designWorkDir, PICTURE_KIT, picturesDir } from '../src/core/design/path
 import { KIT_REASONS } from '../src/core/design/pictures.mjs';
 import { IMAGE_SHAPES, IMAGES_MAX_PROMPT } from '../src/shared/image-services.mjs';
 import { DESIGN_PICTURE_NAME_RE } from '../src/shared/design-names.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'pic-kit-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('pic-kit-'); dirs.push(d); return d; };
 
 const POSIX = process.platform !== 'win32';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

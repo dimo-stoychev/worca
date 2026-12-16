@@ -236,7 +236,7 @@ export function openMcpImport({ api, modal, doc = globalThis.document, onDone = 
     if (!onScreen(msg)) return;
     if (!r.ok) {
       const present = r.data?.code === 'NOTHING_TO_IMPORT' ? (r.data.alreadyPresent || []).map((p) => p.name) : [];
-      return tell(msg, `${errorOf(r)}${present.length ? ` — already in worca: ${present.join(', ')}` : ''}`);
+      return tell(msg, `${errorOf(r)}${present.length ? `; already in worca: ${present.join(', ')}` : ''}`);
     }
     st.review = r.data.review || {};
     st.digest = r.data.digest;

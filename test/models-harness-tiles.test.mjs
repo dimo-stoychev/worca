@@ -97,6 +97,29 @@ test('not ready is said and explained, and still pickable; a lock disables', () 
   assert.equal(tileOf(both, 'copilot').title, 'off while the credential broker is on', 'a lock wins over a reason');
 });
 
+test('a not-ready tile says why in short (the readiness row\'s cause, a lock), the full reason staying in its title', () => {
+  const doc = docOf();
+  const root = renderHarnessTiles(doc, {
+    engines: [{ name: 'claude', ready: true }, { name: 'codex', ready: false, cause: 'signin', reason: 'codex is not signed in; run `codex login`' },
+      { name: 'goose', ready: false, cause: 'missing', reason: 'cannot run goose (ENOENT); install it' },
+      { name: 'gemini', ready: false, cause: 'cli', reason: 'cannot run gemini (EACCES); fix it' },
+      { name: 'cursor', ready: false, broker: true, reason: 'the broker is on' }, { name: 'qwen', ready: false, cause: 'weird' }],
+    locks: [{ name: 'copilot', reason: 'off while the credential broker is on' }],
+  });
+  const word = (engine) => stateOf(tileOf(root, engine));
+  assert.deepEqual(['codex', 'goose', 'gemini', 'cursor', 'copilot', 'qwen', 'opencode'].map(word),
+    ['Not signed in', 'Not installed', "Can't run", 'Locked', 'Locked', 'Not ready', 'Not ready']);
+  assert.equal(tileOf(root, 'codex').title, 'codex is not signed in; run `codex login`');
+});
+
+test('a ready tile with a warning has it as its title; a ready one without says nothing', () => {
+  const doc = docOf();
+  const warn = 'no provider credentials in the agent\'s environment; only OpenCode Zen\'s free models (opencode.ai) will run';
+  const root = renderHarnessTiles(doc, { engines: [{ name: 'claude', ready: true, reason: null }, { name: 'opencode', ready: true, reason: warn }] });
+  assert.deepEqual([stateOf(tileOf(root, 'opencode')), tileOf(root, 'opencode').title], ['Ready', warn]);
+  assert.equal(tileOf(root, 'claude').title, '');
+});
+
 test('with no engine list nothing is claimed', () => {
   const doc = docOf();
   const root = renderHarnessTiles(doc, {});

@@ -4,19 +4,18 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, userHome, srv, base, mod;
 const prev = {};
 const projects = [];
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-awayapi-'));
-  userHome = await mkdtemp(join(tmpdir(), 'worca-cc-awayapi-home-'));
+  homeDir = tmpDir('worca-cc-awayapi-');
+  userHome = tmpDir('worca-cc-awayapi-home-');
   prev.WORCA_HOME = process.env.WORCA_HOME;
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = userHome; }
   process.env.WORCA_HOME = homeDir;
@@ -36,7 +35,7 @@ const api = async (method, path, body) => {
   const res = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, body: await res.json().catch(() => null) };
 };
-const projectDir = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-awayapi-proj-')); projects.push(d); return d; };
+const projectDir = async () => { const d = tmpDir('worca-cc-awayapi-proj-'); projects.push(d); return d; };
 
 test('GET /api/away-mode: effective config, sources, live status, raw layers, and the project layer with ?projectDir=', async () => {
   await checkRows([

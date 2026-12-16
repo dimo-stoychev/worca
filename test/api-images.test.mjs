@@ -5,10 +5,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, homeDir, worcaHomeDir;
 const prevEnv = {
@@ -38,8 +37,8 @@ function png(w, h, pad = 0) {
 before(async () => {
   // tools/test.mjs passes the mock flags through; with either set generatePicture never calls upstream.
   delete process.env.WORCA_MOCK; delete process.env.ORCH_MOCK;
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apiimages-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apiimages-whome-'));
+  homeDir = tmpDir('worca-cc-apiimages-home-');
+  worcaHomeDir = tmpDir('worca-cc-apiimages-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = worcaHomeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   _resetForTests();

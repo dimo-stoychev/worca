@@ -1,15 +1,14 @@
 // test/settings-night-mode.test.mjs
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { setNightMode, nightModeSettings, setNightModeToggle, nightModeToggle, nightModeHereSince } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // settings.json is read from $HOME/.worca-cc (NOT WORCA_HOME): swap HOME/USERPROFILE.
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-night-settings-'));
+  home = tmpDir('worca-night-settings-');
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = home; }
 });
 after(async () => {

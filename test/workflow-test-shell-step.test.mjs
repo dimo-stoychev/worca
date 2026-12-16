@@ -2,10 +2,10 @@
 // limit and the end of its output.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { runShellStep, tryShellEnv, writeTrySetup, readTrySetup, TAIL_LINES } from '../src/core/workflow-tests/shell-step.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const node = (code) => `node -e "${code}"`;
 const cwd = tmpdir();
@@ -47,7 +47,7 @@ test('the env knows it is a test and holds no Worca home', () => {
 });
 
 test('the setup file round-trips', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-wftsetup-'));
+  const dir = tmpDir('worca-cc-wftsetup-');
   try {
     assert.equal(await readTrySetup(dir), null);
     await writeTrySetup(dir, { cmd: 'npm ci', ok: false, exitCode: 1, timedOut: false, ms: 5, tail: 'npm error' });

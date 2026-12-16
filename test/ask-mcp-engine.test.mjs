@@ -1,8 +1,6 @@
 // test/ask-mcp-engine.test.mjs — the worca MCP child of a Codex chat (cascading-settings-design.md §4.6).
 import { test, after } from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { buildMcpConfig, ASK_MCP_SERVER_PATH } from '../src/core/ask/spawn.mjs';
@@ -10,11 +8,12 @@ import { createAskToolServer } from '../src/core/ask/mcp-stdio.mjs';
 import { defaultWorkflowDeps } from '../src/core/ask/workflow-deps.mjs';
 import { addProject } from '../src/core/projects.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // settings.json lives under $HOME/.worca-cc: the classifier slot is a user key, so HOME is a scratch dir too.
 const prevHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const scratchHome = mkdtempSync(join(tmpdir(), 'worca-2b-home-'));
+const scratchHome = tmpDir('worca-2b-home-');
 process.env.HOME = scratchHome; process.env.USERPROFILE = scratchHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {
   for (const [k, v] of [['HOME', prevHome.HOME], ['USERPROFILE', prevHome.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prevHome.ALLOW]]) {
@@ -69,7 +68,7 @@ test('propose_workflow task mode: every locked-down chat classifies on its own e
   t.after(() => { if (prevMock === undefined) delete process.env.WORCA_MOCK; else process.env.WORCA_MOCK = prevMock; });
   const dir = gitDir('askwf2');
   const p = (await addProject({ name: 'askwf2', path: dir })).find((x) => x.name === 'askwf2');
-  for (const engine of ['codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen']) {
+  for (const engine of ['codex', 'copilot', 'goose', 'opencode', 'qwen']) {
     const seen = [];
     const classify = async (input) => { seen.push(input); throw Object.assign(new Error('stop'), { name: 'ClassifierError' }); };
     const deps = defaultWorkflowDeps({ threadId: 'ask_00000001', classify, env: { WORCA_ASK_ENGINE: engine, WORCA_ASK_MODEL: `${engine}-chat-model` } });
@@ -82,7 +81,7 @@ test('propose_workflow task mode: every locked-down chat classifies on its own e
 });
 
 test('buildMcpConfig: a locked-down chat\'s child learns the chat\'s model (its classifier runs on it)', () => {
-  const doc = buildMcpConfig({ homeBase: '/h', threadId: 'ask_00000001', serverPath: '/s.mjs', env: {}, engine: 'gemini', model: 'gemini-3-pro' });
-  assert.equal(doc.mcpServers.worca.env.WORCA_ASK_MODEL, 'gemini-3-pro');
+  const doc = buildMcpConfig({ homeBase: '/h', threadId: 'ask_00000001', serverPath: '/s.mjs', env: {}, engine: 'qwen', model: 'qwen3-coder-plus' });
+  assert.equal(doc.mcpServers.worca.env.WORCA_ASK_MODEL, 'qwen3-coder-plus');
   assert.equal('WORCA_ASK_MODEL' in buildMcpConfig({ homeBase: '/h', threadId: 'ask_00000001', serverPath: '/s.mjs', env: {}, model: 'claude-opus-5-5' }).mcpServers.worca.env, false);
 });

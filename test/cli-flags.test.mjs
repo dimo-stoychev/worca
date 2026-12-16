@@ -2,18 +2,18 @@
 // settings.json through the same setter as the API; a WORCA_FLAGS-locked key is refused.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { rm, readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli', 'worca-cc.mjs');
 const home = useTempHome(after);
 let sandbox;
-before(async () => { sandbox = await mkdtemp(join(tmpdir(), 'worca-flags-cli-')); });
+before(async () => { sandbox = tmpDir('worca-flags-cli-'); });
 after(async () => { await rm(sandbox, { recursive: true, force: true }); });
 
 function run(args, extraEnv = {}) {

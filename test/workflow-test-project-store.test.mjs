@@ -3,16 +3,15 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { canon } from '../src/shared/graph/diff-graphs.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wftps-'));
+  const dir = tmpDir('worca-cc-wftps-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
 });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });

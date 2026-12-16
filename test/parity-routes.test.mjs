@@ -2,11 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { routesFromStack, fillPath, judgeSignedOut, classOf, request, listRoutes, ROUTE_CLASSES } from '../tools/parity/routes.mjs';
 import { withCatchUpHint } from '../tools/split-by-feature.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REPO = new URL('..', import.meta.url).pathname;
 const layer = (path, methods) => ({ route: { path, methods } });
@@ -34,7 +34,7 @@ test('routesFromStack throws on a non-string /api path and on a mount it cannot 
 
 // A tree whose node_modules/express is Express 4 (the express4 alias) or 5, with the same routes in each major's syntax.
 function expressTree(t, major) {
-  const root = mkdtempSync(join(tmpdir(), `parity-x${major}-`)); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tmpDir(`parity-x${major}-`); t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'ui')); mkdirSync(join(root, 'node_modules'));
   symlinkSync(join(REPO, 'node_modules', major === 4 ? 'express4' : 'express'), join(root, 'node_modules', 'express'), 'dir');
   writeFileSync(join(root, 'package.json'), '{"name":"x","type":"module"}');
@@ -116,7 +116,7 @@ test('route classes: every real route is classified, no stale keys, skips carry 
 });
 
 test('listRoutes: a server that throws at load is one short "failed to load" error with the stderr tail', () => {
-  const root = mkdtempSync(join(tmpdir(), 'parity-boom-'));
+  const root = tmpDir('parity-boom-');
   mkdirSync(join(root, 'ui'));
   writeFileSync(join(root, 'ui', 'server.mjs'), "throw new Error('boom at load');\n");
   assert.throws(() => listRoutes({ kind: 'tree', root }), (e) => {
@@ -126,3 +126,4 @@ test('listRoutes: a server that throws at load is one short "failed to load" err
     return true;
   });
 });
+

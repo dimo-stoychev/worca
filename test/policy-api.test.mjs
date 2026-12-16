@@ -5,9 +5,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { makeOrigin, cloneAs, useGitSandbox, rejectAllPushes, git } from './helpers/metrics-git.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
@@ -17,10 +15,11 @@ import { writeTeamPolicyPrefs } from '../src/core/config.mjs';
 import { recordCostDelta } from '../src/core/cost-budget.mjs';
 import { readPolicyState } from '../src/core/policy/state.mjs';
 import { POLICY_BRANCH, POLICY_FILE } from '../src/core/policy/sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32';
 useTempHome(after);
-const root = mkdtempSync(join(tmpdir(), 'worca-policy-api-'));
+const root = tmpDir('worca-policy-api-');
 let srv, base, mod;
 const JSONH = { 'Content-Type': 'application/json' };
 const get = (p) => fetch(`${base}${p}`);
@@ -166,7 +165,7 @@ test('run and resume gates: 403 with needsPolicyAck / needsPolicyOverride, 400 r
   r = await post('/api/run', { projectDir: gw, prompt: 'x', mock: true, pastTeamCap: true });
   assert.equal(r.status, 400); assert.equal((await r.json()).code, 'reason_required');
   // Resume: the total ack + the pipeline override, both recorded.
-  const liveWt = mkdtempSync(join(tmpdir(), 'worca-policy-api-wt-'));
+  const liveWt = tmpDir('worca-policy-api-wt-');
   const { id: paused } = await seedPipeline(gw, { title: 'paused', status: 'paused', totalCostUsd: 3,
     branch: { source: 'main', feature: 'f', worktreeDir: liveWt, reusedExisting: false }, resumePoint: graphResumePoint({ pipelineDir: gw }) });
   r = await post('/api/resume', { pipelineId: paused });

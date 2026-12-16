@@ -113,7 +113,7 @@ function fsWarner(warnings) {
     seen.add(key);
     warnings.push(
       `\`${p}\` exists but could not be read (${code}); it contributes nothing to this ` +
-      'run\'s context — fix its permissions and re-run to include it.',
+      'run\'s context. Fix its permissions and re-run to include it.',
     );
   };
 }
@@ -337,7 +337,7 @@ export async function resolveImports(text, containingFile, depth = 0, { homeDir 
     // both left literal, but they are DIFFERENT operator problems, so the reported
     // reason says which (the sink appends the errno for the second case).
     let reason = '';
-    const body = await readTextMaybe(target, (_p, err) => { reason = ` — ${err?.code || err?.message}`; });
+    const body = await readTextMaybe(target, (_p, err) => { reason = ` (${err?.code || err?.message})`; });
     if (body === null) {
       unresolved.push(`@${spec} could not be resolved (looked at ${target})${reason}`);
       return `@${spec}`;
@@ -542,7 +542,7 @@ export async function assembleSkills({
       warnings.push(
         `skill resolution ${JSON.stringify(name)} was skipped: invalid skill name. A skill name ` +
         'becomes a directory under `.claude/skills/`, so it may contain only letters, digits, `.`, ' +
-        '`_` and `-` — this entry (from `run.json`) was not mounted.',
+        '`_` and `-`. This entry (from `run.json`) was not mounted.',
       );
       continue;
     }
@@ -560,8 +560,8 @@ export async function assembleSkills({
   for (const cand of candidates) {
     if (trackedNames.has(cand.name)) {
       warnings.push(
-        `skill \`${cand.name}\` is tracked in the checkout — keeping the project's own committed ` +
-        `version and skipping the mount from \`${cand.source}\`.`,
+        `skill \`${cand.name}\` is tracked in the checkout, so the project's own committed ` +
+        `version is kept and the mount is skipped the mount from \`${cand.source}\`.`,
       );
       continue;
     }
@@ -704,7 +704,7 @@ async function transformServer(name, raw, dir, platform) {
       // server un-wrapped and name the remedy (§5.5 platform scope, §8.16).
       warnings.push(
         `server \`${name}\` declares a project cwd; the POSIX cd-wrap is unavailable on Windows, ` +
-        'so it may fail to spawn — make its command path-independent or run worca under WSL.',
+        'so it may fail to spawn. Make its command path-independent or run worca under WSL.',
       );
     } else {
       // ARGV-SAFE: $1 is the dir, "$@" the original command + args. Every element
@@ -1081,11 +1081,11 @@ export async function auditAncestors(runRoot) {
     seen.add(dir);
     const md = join(dir, CLAUDE_MD_FILE);
     if (await exists(md)) {
-      warnings.push(`ancestor memory found at \`${md}\` — it loads into every node of this run (§8.6).`);
+      warnings.push(`ancestor memory found at \`${md}\`; it loads into every node of this run (§8.6).`);
     }
     const sk = join(dir, '.claude', 'skills');
     if (await isDir(sk)) {
-      warnings.push(`ancestor skills found at \`${sk}\` — they are visible to this run (§8.6).`);
+      warnings.push(`ancestor skills found at \`${sk}\`; they are visible to this run (§8.6).`);
     }
     const parent = dirname(dir);
     if (parent === dir) break;
@@ -1242,7 +1242,7 @@ export function generateClaudeMd({
     warnings.push(
       `generated run context is ${fmtNum(enc(head) + enc(memText))} bytes, above the ` +
       `${fmtNum(cap)}-byte contextMaxBytesTotal budget; the run roster/preamble was trimmed ` +
-      'before any project memory — raise contextMaxBytesTotal to keep the roster whole.',
+      'before any project memory. Raise contextMaxBytesTotal to keep the roster whole.',
     );
     const metaBudget = Math.max(0, cap - enc(memText));
     head = enc(minimalMeta) <= metaBudget ? minimalMeta : truncateBytes(minimalMeta, metaBudget);
@@ -1282,8 +1282,9 @@ export function generateClaudeMd({
  * @param {((taken:string[]) => Promise<{result:object, catalog:object[]}|null>)|null} [a.registry]
  *        the MCP registry layer (MCP registry design §6.1): called with the names the spawn
  *        already uses; null (or a null answer) adds nothing
- * @param {object[]} [a.setSkills]  another engine's set skills (assembleSkills `setSkills`); the record's
- *        `setSkillNames` maps each mounted one's key to the name it got
+ * @param {string[]} [a.engines]  every harness the run's steps use (U): skills are mounted where each reads them
+ * @param {object[]} [a.setSkills]  another engine's set skills (assembleSkills `setSkills`), mounted in `.agents/skills`
+ *        only; the record's `setSkillNames` maps each mounted one's key to the name it got
  * @param {((layer:{servers:object, copies:object[]}) => Promise<{servers:object, off:Array<{name:string, reason:string, why:string}>}>)|null} [a.mcpStandIn]
  *        workflow tests (D35): a pretend try's swap of every server it would load for a stand-in; null for every other run
  * @returns {Promise<object>} the run-context record (also persisted into run.json)
@@ -1292,6 +1293,7 @@ export async function assembleRunContext({
   runRoot, members = [], projectsRoot, projectsRootIsDefault = false, isWorkspace = false,
   requiredSkillResolutions, graphInstructions, homeDir, honorByKey = null,
   platform = process.platform, agentIsolated = false, registry = null, settingsScope = null, engine = 'claude',
+  engines = [engine],
   setSkills = [],
   mcpStandIn = null,
   gitEnv = null,   // workflow tests 3a (final review I2): a try's git env (no hook or fsmonitor of the copy, the guard)
@@ -1317,7 +1319,7 @@ export async function assembleRunContext({
   const rootUsable = !!projectsRoot && (await isDir(projectsRoot, onError));
   if (projectsRoot && !rootUsable && !projectsRootIsDefault) {
     warnings.push(
-      `projects root \`${projectsRoot}\` does not exist or could not be read — the root ` +
+      `projects root \`${projectsRoot}\` does not exist or could not be read, so the root ` +
       'context layer (memory, skills, MCP) contributes nothing to this run.',
     );
   }
@@ -1335,7 +1337,7 @@ export async function assembleRunContext({
     memberOk.set(m.projectKey, ok);
     if (!ok) {
       warnings.push(
-        `member \`${m.projectKey}\` real directory \`${m.projectDir}\` is missing or unreadable — ` +
+        `member \`${m.projectKey}\` real directory \`${m.projectDir}\` is missing or unreadable; ` +
         'degrading to worktree-only context for it (its committed blobs still exist in ' +
         `${repoRel(m)}).`,
       );
@@ -1362,7 +1364,7 @@ export async function assembleRunContext({
       if (!m.projectDir || isNoProjectKey(m.projectKey) || isUnder(m.projectDir, projectsRoot)) continue;   // P3: a run's own work/ is never a project
       warnings.push(
         `member \`${m.projectName || m.projectKey}\` at \`${m.projectDir}\` is not under the ` +
-        `projects root \`${projectsRoot}\` — registration is deliberately unconstrained (§5.1), so ` +
+        `projects root \`${projectsRoot}\`. Registration is deliberately unconstrained (§5.1), so ` +
         'this run proceeds and the root context layer is still injected; point `projectsRoot` at an ' +
         'ancestor of your projects if you expected that layer to cover this member natively.',
       );
@@ -1376,8 +1378,11 @@ export async function assembleRunContext({
   const previousRecords = (await readRunManifest(runRoot))?.injectedPaths || {};
 
   // ── 1) skills (§5.6) ─────────────────────────────────────────────────────
-  // Mounted where the run's engine reads skills from its cwd (skillsRelFor).
+  // Mounted where each harness the run's steps use reads skills from its cwd (skillsRelFor): the default harness's
+  // mount first; a run with steps on Claude Code and on another harness gets both.
   const skillsRel = skillsRelFor(engine);
+  const agentsRel = join('.agents', 'skills');
+  const skillRels = [...new Set([skillsRel, ...(Array.isArray(engines) ? engines : []).map(skillsRelFor)])];
   const injectedPaths = {};
   let skillMountDir = null;
   let skillsOut = { names: [], records: [], renames: {}, roster: [], warnings: [], setNames: {} };
@@ -1387,13 +1392,29 @@ export async function assembleRunContext({
   // and `~/.claude/skills` is never a writable root. Copies stay where a link would not serve: an engine without that
   // sandbox (Copilot's file tools would write through the link), agents under their own user (they cannot read the
   // server's home), and Windows (its links need a privilege, and its codex sandbox is not relied on).
-  const linkUserSkills = !copyMount && engine === 'codex' && !agentIsolated && platform !== 'win32';
+  const nonClaude = [...new Set([engine, ...(Array.isArray(engines) ? engines : [])])].filter((e) => e && e !== 'claude');
+  const linkUserSkills = !copyMount && nonClaude.length > 0 && nonClaude.every((e) => e === 'codex') && !agentIsolated && platform !== 'win32';
+  /** One assembleSkills pass per mount: the records join one scope (each keyed by its mount's rel path, so the second
+   *  pass over the same user skills neither prunes nor duplicates the first's); roster, renames and names are the
+   *  default harness's mount's, setNames the `.agents/skills` mount's. Set skills go into `.agents/skills` only. */
+  const assembleAll = async (base, perRel = () => ({})) => {
+    const out = { names: [], records: [], renames: {}, roster: [], warnings: [], setNames: {} };
+    for (const rel of skillRels) {
+      const one = await assembleSkills({
+        target: join(base, rel), members: liveMembers, projectsRoot: rootUsable ? projectsRoot : null,
+        resolutions: requiredSkillResolutions, homeDir, mount, skipRoot: rootIsHome, rel, linkUserSkills,
+        setSkills: skillRels.length === 1 || rel === agentsRel ? setSkills : [], ...perRel(rel),
+      });
+      out.records.push(...one.records);
+      for (const w of one.warnings) if (!out.warnings.includes(w)) out.warnings.push(w);
+      if (rel === skillsRel) Object.assign(out, { names: one.names, renames: one.renames, roster: one.roster });
+      if (skillRels.length === 1 || rel === agentsRel) out.setNames = one.setNames;
+    }
+    return out;
+  };
   if (isWorkspace) {
     skillMountDir = join(runRoot, skillsRel);
-    skillsOut = await assembleSkills({
-      target: skillMountDir, members: liveMembers, projectsRoot: rootUsable ? projectsRoot : null,
-      resolutions: requiredSkillResolutions, homeDir, mount, skipRoot: rootIsHome, rel: skillsRel, linkUserSkills, setSkills,
-    });
+    skillsOut = await assembleAll(runRoot);
     if (skillsOut.records.length) injectedPaths.runRoot = skillsOut.records;
   } else if (primary?.worktreeDir && primary.workMode === 'none' && !(await realDirsBelow(primary.worktreeDir, skillsRel))) {
     // P3-D19: a run without a project's work/ was the agents' cwd: a `.claude` (or `.agents`) swapped for a link is never
@@ -1403,11 +1424,10 @@ export async function assembleRunContext({
     // E4/P3b: the skills ancestor walk stops at a git repository root, so a run-root
     // mount would be invisible to a process whose cwd is the worktree.
     skillMountDir = join(primary.worktreeDir, skillsRel);
-    skillsOut = await assembleSkills({
-      target: skillMountDir, members: liveMembers, projectsRoot: rootUsable ? projectsRoot : null,
-      resolutions: requiredSkillResolutions, homeDir, mount, skipRoot: rootIsHome, rel: skillsRel, linkUserSkills, setSkills,
-      trackedNames: primary.workMode && primary.workMode !== 'git' ? shippedSkillNames(primary.shippedFiles, skillsRel) : trackedSkillNames(primary.worktreeDir, skillsRel, gitEnv),
-    });
+    // The tracked names are per mount: each rel's own folder in the checkout.
+    skillsOut = await assembleAll(primary.worktreeDir, (rel) => ({
+      trackedNames: primary.workMode && primary.workMode !== 'git' ? shippedSkillNames(primary.shippedFiles, rel) : trackedSkillNames(primary.worktreeDir, rel, gitEnv),
+    }));
     if (skillsOut.records.length) injectedPaths[primary.projectKey] = skillsOut.records;
   } else if (primary) {
     warnings.push(
@@ -1660,7 +1680,7 @@ export async function assembleRunContext({
   if (total > CONTEXT_SOFT_WARN_BYTES) {
     warnings.push(
       `generated run context is ${fmtNum(total)} bytes; every byte loads at launch in every node ` +
-      '(§8.7) — consider trimming project memory.',
+      '(§8.7). Consider trimming project memory.',
     );
   }
 
@@ -1727,7 +1747,11 @@ export function renderSkillAudit(layer) {
   const k = layer.skipped?.length || 0;
   if (layer.blocked) return `${plural(n, 'set skill')} not loaded (${layer.blocked}; ${k} skipped)`;
   // Another engine: mounted under the names its `.agents/skills` gave them (`<set slug>-<name>` on a clash).
-  if (layer.rel) return `${plural(n, 'set skill')} in ${layer.rel} (${n ? `${(layer.names || []).join(', ')}; ` : ''}${k} skipped)`;
+  if (layer.rel) {
+    const mounted = `${plural(n, 'set skill')} in ${layer.rel} (${n ? `${(layer.names || []).join(', ')}; ` : ''}${k} skipped)`;
+    // A run whose steps use Claude Code too: its steps load the same skills through --plugin-dir.
+    return layer.pluginDirs?.length ? `${mounted} and in ${plural(layer.plugins?.length || 0, 'plugin')}` : mounted;
+  }
   return `${plural(n, 'set skill')} in ${plural(layer.plugins?.length || 0, 'plugin')} (${k} skipped)`;
 }
 

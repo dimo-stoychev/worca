@@ -4,17 +4,17 @@
 // judged by the approvals of the user's own project folder (mcpjsonProjectDir). A fake `bin` records the argv.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, chmod, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, readFile, chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { unapprovedMcpjsonNames } from '../src/core/mcpjson-approval.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script' : false };
 process.env.WORCA_HOST_GUARD = '0';                 // isolate this file's --settings from the host guard's
 
 const dirs = [];
-const tmp = async (p = 'worca-cc-mcpjson-guard-') => { const d = await mkdtemp(join(tmpdir(), p)); dirs.push(d); return d; };
+const tmp = async (p = 'worca-cc-mcpjson-guard-') => { const d = tmpDir(p); dirs.push(d); return d; };
 const prevHome = process.env.HOME;
 process.env.HOME = await tmp('worca-cc-mcpjson-guard-home-');   // the real ~/.claude approvals must not decide
 after(async () => { process.env.HOME = prevHome; await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });

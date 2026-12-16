@@ -4,15 +4,15 @@
 // member count (300 -> 500 -> 800 lines).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { workspaceSizeLevel, scanDescriptionBudget } from '../src/shared/workspace-size.mjs';
 import { checkNewWorkspace, createWorkspace, listWorkspaces } from '../src/core/workspaces.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -20,7 +20,7 @@ useTempHome(after);
 let root;
 let repos = [];
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'worca-cc-wssize-'));
+  root = tmpDir('worca-cc-wssize-');
   repos = Array.from({ length: 41 }, (_, i) => join(root, `p${String(i).padStart(2, '0')}`));
   for (const dir of repos) spawnSync('git', ['init', '-q', dir]);
 });

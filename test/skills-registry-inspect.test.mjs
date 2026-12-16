@@ -2,9 +2,8 @@
 // §3.3, §5 import consent): frontmatter, files, limits, hash, names, and every finding kind.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync, chmodSync } from 'node:fs';
+import { rmSync, writeFileSync, mkdirSync, symlinkSync, chmodSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { copyFixture, writeSkill, skillMd, POSIX } from './helpers/skills-registry-fixtures.mjs';
 import {
@@ -12,8 +11,9 @@ import {
   skillMdFields, readSkillMd,
 } from '../src/core/skills-registry/inspect.mjs';
 import { SKILL_HOOKS_TEXT } from '../src/core/skills-registry/texts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const scratch = mkdtempSync(join(tmpdir(), 'worca-skills-inspect-'));
+const scratch = tmpDir('worca-skills-inspect-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let n = 0;
 const fresh = () => { const d = join(scratch, `case-${++n}`); mkdirSync(d); return d; };

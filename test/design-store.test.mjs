@@ -1,9 +1,8 @@
 // test/design-store.test.mjs — the Design store: designs and their library folders (plan Task 7).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { statSync, readdirSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, symlinkSync, rmSync, chmodSync } from 'node:fs';
+import { statSync, readdirSync, existsSync, mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { prepare } from '../src/core/db.mjs';
 import { recordDesignCostDelta } from '../src/core/cost-budget.mjs';
@@ -12,6 +11,7 @@ import { designRoot, designDir, designWorkDir } from '../src/core/design/paths.m
 import {
   createDesign, getDesign, requireDesign, listDesigns, listDesignsByOrigin, updateDesign, deleteDesign,
 } from '../src/core/design/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const bad = (code) => (e) => e instanceof DesignError && e.code === code;
@@ -126,7 +126,7 @@ test('deleteDesign: folder and rows go; the ledger stays, so a delete never lowe
 
 test('deleteDesign removes a link inside the folder, not what it points at', { skip: process.platform === 'win32' ? 'POSIX' : false }, () => {
   const d = createDesign({ kind: 'web' });
-  const keep = mkdtempSync(join(tmpdir(), 'dds-'));
+  const keep = tmpDir('dds-');
   writeFileSync(join(keep, 'precious.txt'), 'x');
   symlinkSync(keep, join(designWorkDir(d.id), 'assets', 'link'));
   deleteDesign(d.id);

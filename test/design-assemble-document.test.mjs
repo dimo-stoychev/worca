@@ -4,14 +4,14 @@
 // pure helpers of doc-kind.mjs, and the other kinds' head and fills, unchanged.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { JSDOM } from 'jsdom';
 import { assembleDesign } from '../src/core/design/assemble.mjs';
 import { DesignError } from '../src/core/design/ids.mjs';
 import { kindHead, wrapFills } from '../src/core/design/kinds.mjs';
 import { PAGE_SIZES, pageWidth, cssString, documentCss, scanHeadings, tocHtml } from '../src/core/design/doc-kind.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SHELL = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--></head><body><main class="doc"><header class="doc-head"><h1>Q3</h1></header><!--worca:sections--></main><!--worca:foot--></body></html>';
 const sec = (id) => ({ id, job: id, brief: 'b', parts: ['html', 'css'], estHeight: 600 });
@@ -25,7 +25,7 @@ const BASE = {
 };
 const dirs = []; after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 function seed(files = BASE) {
-  const d = mkdtempSync(join(tmpdir(), 'ddoc-')); dirs.push(d);
+  const d = tmpDir('ddoc-'); dirs.push(d);
   const work = join(d, 'work'); mkdirSync(work);
   for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); }
   return work;

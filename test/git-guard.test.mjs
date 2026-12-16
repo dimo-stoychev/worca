@@ -5,8 +5,7 @@
 // local install (documented), never under agent isolation.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -18,6 +17,7 @@ import { pushBranch, diffPatch, diffNumstat } from '../src/core/git-info.mjs';
 import { fetchRemote, fastForward } from '../src/core/git-sync.mjs';
 import { guardEntries, parseConfigList, safeLocalSshCommand, guardedGitEnv, guardedGitEnvSync, guardedWorktreeAdd, _testing as guardTesting } from '../src/core/git-guard.mjs';
 import { existsSync } from 'node:fs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const created = [];
@@ -28,7 +28,7 @@ const git = (cwd, ...args) => {
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout.trim();
 };
-const tmp = (p) => { const d = realpathSync(mkdtempSync(join(tmpdir(), p))); created.push(d); return d; };
+const tmp = (p) => { const d = realpathSync(tmpDir(p)); created.push(d); return d; };
 
 const HOOKS = ['pre-commit', 'commit-msg', 'post-commit', 'pre-push', 'reference-transaction', 'post-checkout', 'post-merge'];
 /** Plant every hook and config command in `repo`'s .git; returns the marker dir they write into. */

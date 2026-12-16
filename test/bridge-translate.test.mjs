@@ -329,7 +329,7 @@ test('count_tokens estimate scales with text, tools and images', () => {
 
 test('errors: upstream status → envelope', () => {
   assert.deepEqual(mapUpstreamError(401, '{"error":{"message":"bad key"}}', { provider: 'openai' }),
-    { status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'openai: authentication failed (401) — bad key' } } });
+    { status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'openai: authentication failed (401): bad key' } } });
   const rl = mapUpstreamError(429, 'slow', { provider: 'copilot', retryAfter: '7' });
   assert.equal(rl.status, 429);
   assert.equal(rl.body.error.type, 'rate_limit_error');
@@ -386,13 +386,13 @@ test('errors: an upstream that serves the model through the other API → 400 wi
   const e = mapUpstreamError(400, '{"error":{"message":"model \\"gpt-5.6-sol\\" is not accessible via the /chat/completions endpoint","code":"unsupported_api_for_model"}}', { provider: 'copilot' });
   assert.equal(e.status, 400);
   assert.equal(e.body.error.type, 'invalid_request_error');
-  assert.equal(e.body.error.message, 'copilot: model "gpt-5.6-sol" is not accessible via the /chat/completions endpoint — this model needs a different API: re-import it (Models › Providers › GitHub Copilot › Import models) or change its API in the model editor');
+  assert.equal(e.body.error.message, 'copilot: model "gpt-5.6-sol" is not accessible via the /chat/completions endpoint; this model needs a different API: re-import it (Models › Providers › GitHub Copilot › Import models) or change its API in the model editor');
   const g = mapUpstreamError(400, '{"error":{"message":"model gemini-3.8-flash does not support Responses API.","code":"unsupported_api_for_model"}}', { provider: 'copilot' });
-  assert.match(g.body.error.message, /does not support Responses API\. — this model needs a different API: re-import it/);
+  assert.match(g.body.error.message, /does not support Responses API; this model needs a different API: re-import it/);
   const byCode = mapUpstreamError(400, '{"error":{"message":"nope","code":"unsupported_api_for_model"}}', { provider: 'openai' });
-  assert.equal(byCode.body.error.message, 'openai: nope — this model needs a different API: change its API in the model editor');
+  assert.equal(byCode.body.error.message, 'openai: nope; this model needs a different API: change its API in the model editor');
   const html = mapUpstreamError(400, '<html>bad gateway</html>', { provider: 'openai' });
-  assert.equal(html.body.error.message, 'openai: request rejected (400) — <html>bad gateway</html>');
+  assert.equal(html.body.error.message, 'openai: request rejected (400): <html>bad gateway</html>');
   const ctx = mapUpstreamError(400, '{"error":{"message":"maximum context length exceeded"}}', { provider: 'copilot' });
   assert.equal(ctx.body.error.message, PROMPT_TOO_LONG);
 });

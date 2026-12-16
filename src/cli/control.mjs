@@ -22,20 +22,20 @@ import { isDeadOwner } from '../core/artifacts.mjs';
 import { enqueuePipelineCommand, reapPipelineCommands } from '../core/pipeline-commands.mjs';
 import { resolveRunRef } from './runs.mjs';
 
-export const CONTROL_HELP = `worca stop | worca pause — control a run from the terminal
+export const CONTROL_HELP = `worca stop | worca pause: control a run from the terminal
 
 Usage:
   worca stop <id>              Stop a live or paused run for good (any unique prefix)
-  worca pause <id>             Gracefully pause a live run — in-flight nodes are
+  worca pause <id>             Gracefully pause a live run; in-flight nodes are
                                stopped, a resume point is kept; resume with: worca resume <id>
   worca stop --json <id>       Machine-readable output (pause takes it too)
 
 A live run: the command is written to the Worca store and the process that owns the
-run picks it up within about a second — no Worca server needs to be up. A paused run
-has no owner: stop settles it right here — its work so far is committed onto the run
+run picks it up within about a second; no Worca server needs to be up. A paused run
+has no owner: stop settles it right here; its work so far is committed onto the run
 branch and its worktree is removed; a stopped run cannot be resumed. Stopping an
 already-stopped run succeeds (idempotent, for scripts); an interrupted or finished run
-is not controllable — resume an interrupted one with: worca resume <id>.
+is not controllable; resume an interrupted one with: worca resume <id>.
 `;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -77,7 +77,7 @@ async function stopPaused(row, { json, out, c }) {
   const onSigint = () => {
     interrupts += 1;
     if (interrupts > 1) process.exit(130);
-    process.stderr.write("worca: still stopping — the run's work is being committed onto its branch (Ctrl+C again to abandon)\n");
+    process.stderr.write("worca: still stopping; the run's work is being committed onto its branch (Ctrl+C again to abandon)\n");
   };
   process.on('SIGINT', onSigint);
   try {
@@ -93,7 +93,7 @@ async function stopPaused(row, { json, out, c }) {
     }
     // A single-project row whose project is not registered here; a workspace row reads its own metadata.
     const msg = (err?.message || String(err))
-      + (err?.code === 'NO_PROJECT' && /not onboarded/.test(err?.message || '') ? ' — register it (worca add --path <project dir>) or run this from the project directory' : '');
+      + (err?.code === 'NO_PROJECT' && /not onboarded/.test(err?.message || '') ? '; register it (worca add --path <project dir>) or run this from the project directory' : '');
     if (json) {
       out(JSON.stringify({ id: row.id, action: 'stop', commandId: null, outcome: 'refused', status: row.status, consumed: null, error: msg }, null, 2));
       return 1;
@@ -128,7 +128,7 @@ async function stopPaused(row, { json, out, c }) {
 async function controlRun(argv, action, { out, c, fail }) {
   const json = argv.includes('--json');
   const unknown = argv.filter((a) => a.startsWith('-') && a !== '--json');
-  if (unknown.length) fail(`unknown option(s): ${unknown.join(' ')} — see: worca ${action} help`);
+  if (unknown.length) fail(`unknown option(s): ${unknown.join(' ')}; see: worca ${action} help`);
   const ref = argv.find((a) => !a.startsWith('-'));
   if (!ref) fail(`a run id is required (see: worca runs list)`);
   const id = resolveRunRef(ref, fail);
@@ -157,18 +157,18 @@ async function controlRun(argv, action, { out, c, fail }) {
       else out(`${row.title || row.id} is already stopped.`);
       return 0;
     }
-    const resumeHint = row.status === 'paused' || row.status === 'interrupted' ? ` — resume it with: worca resume ${row.id}` : '';
+    const resumeHint = row.status === 'paused' || row.status === 'interrupted' ? `; resume it with: worca resume ${row.id}` : '';
     if (json) {
       out(JSON.stringify({ id: row.id, action, outcome: 'refused', status: row.status, error: `run is "${row.status}", not ${action === 'stop' ? 'live or paused' : 'live'}${resumeHint}` }, null, 2));
       return 1;
     }
-    return refusal(`run ${row.id} is "${row.status}" — ${action} targets a live ${action === 'stop' ? 'or paused ' : ''}run${resumeHint}`);
+    return refusal(`run ${row.id} is "${row.status}": ${action} targets a live ${action === 'stop' ? 'or paused ' : ''}run${resumeHint}`);
   }
 
   // Dead owner: never enqueue a command nobody will read (issue decision).
   if (isDeadOwner(row)) {
     const msg = `no live owner process for run ${row.id} (pid ${row.owner_pid ?? '—'} on ${row.owner_host ?? '—'})`
-      + ` — the stale sweep will mark it interrupted; resume with: worca resume ${row.id}`;
+      + `; the stale sweep will mark it interrupted; resume with: worca resume ${row.id}`;
     if (json) out(JSON.stringify({ id: row.id, action, outcome: 'no-owner', status: row.status, error: msg }, null, 2));
     else refusal(msg);
     return 1;
@@ -207,16 +207,16 @@ async function controlRun(argv, action, { out, c, fail }) {
   }
   const Verb = action === 'stop' ? 'Stop' : 'Pause';
   if (outcome === action) {
-    out(`${c('green', action === 'stop' ? 'Stopped' : 'Paused')} ${c('bold', title)}${action === 'pause' ? c('gray', ' — resume with: worca resume ' + row.id) : ''}`);
+    out(`${c('green', action === 'stop' ? 'Stopped' : 'Paused')} ${c('bold', title)}${action === 'pause' ? c('gray', '; resume with: worca resume ' + row.id) : ''}`);
   } else if (outcome === 'finished') {
     out(c('yellow', `The run finished before the ${action} could act (${title}).`));
   } else if (outcome === 'not-applied') {
-    const resumeHint = status === 'paused' || status === 'interrupted' ? ` — resume it with: worca resume ${row.id}` : '';
+    const resumeHint = status === 'paused' || status === 'interrupted' ? `; resume it with: worca resume ${row.id}` : '';
     return refusal(`the ${action} did not apply: run ${row.id} is now "${status}"${resumeHint}`);
   } else if (outcome === 'received') {
-    out(c('gray', `${Verb} received by the run, which has not reached "${target}" yet (status: ${status}) — check: worca runs ${row.id}`));
+    out(c('gray', `${Verb} received by the run, which has not reached "${target}" yet (status: ${status}); check: worca runs ${row.id}`));
   } else {
-    out(c('gray', `${Verb} command enqueued — the run has not picked it up yet (check: worca runs ${row.id}).`));
+    out(c('gray', `${Verb} command enqueued; the run has not picked it up yet (check: worca runs ${row.id}).`));
   }
   return 0;
 }

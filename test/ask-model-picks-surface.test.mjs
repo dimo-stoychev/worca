@@ -2,21 +2,20 @@
 // system prompt (catalog facts, Ask only), rule 18's picking policy, list_models' facts and propose_run's `nodes`.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
 import { buildSystemPrompt, buildComposerSystemPrompt, ASK_SYSTEM_RULES, codexSystemRules } from '../src/core/ask/prompt.mjs';
 import { createCatalog } from '../src/core/ask/catalog.mjs';
 import { createAskTools } from '../src/core/ask/tools.mjs';
 import { modelFacts, MODEL_PICK_POLICY } from '../src/core/model-tiers.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-picks-home-'));
+  sandboxHome = tmpDir('worca-picks-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });

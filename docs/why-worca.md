@@ -1,8 +1,8 @@
 # Differentiators
 
 Why Worca is not "just another AI harness". A harness runs one agent in one
-loop for one person; Worca runs **pipelines** — graphs of agents with gates,
-budgets, isolation and policy — for a project and a team. The eight points
+loop for one person; Worca runs **pipelines**; graphs of agents with gates,
+budgets, isolation and policy; for a project and a team. The eight points
 below are the unique selling points that follow from that difference, and
 the use cases each one unlocks.
 
@@ -11,7 +11,7 @@ the use cases each one unlocks.
 ## 1. Human-on-the-Gates Autonomy
 
 Worca runs multi-step pipelines end-to-end on its own, but every step that
-matters — merging code, spending above a threshold, touching production — is
+matters (merging code, spending above a threshold, touching production) is
 a hard policy gate that only a human can open. That means you can hand an
 agent a whole feature, not just a prompt, and still keep veto power exactly
 where the risk lives instead of babysitting every turn. The natural extension
@@ -22,11 +22,11 @@ ready-to-merge work.
 ## 2. Dynamic Workflows & Graph Engineering
 
 Pipelines in Worca are explicit node graphs, not a hidden loop inside a chat
-window — you can see, edit, version and reuse the shape of the work itself.
+window; you can see, edit, version and reuse the shape of the work itself.
 The graph can grow at runtime: a Decompose step splits the approved plan
 into phases and tasks, and the engine rewrites the implement step into one
-implementer per task — tasks in parallel, phases in sequence, the count
-decided by the run itself — while keeping the whole thing deterministic and
+implementer per task; tasks in parallel, phases in sequence, the count
+decided by the run itself; while keeping the whole thing deterministic and
 replayable. This turns "prompt engineering" into graph engineering: teams
 improve the process, not just the wording, and the improvement survives
 across runs and projects.
@@ -48,16 +48,16 @@ much reasoning it needs: planning and review go to a frontier cloud model,
 paid per token, because a few thousand tokens there decide whether the run
 is any good; the token-heavy implement-and-fix loop is bulk work that runs
 cheaper on an on-prem model; tests and the PR description are chores for a
-small local model, where the test runner — not the model — is the judge. Providers are just
+small local model, where the test runner, not the model, is the judge. Providers are just
 configuration, so a vendor outage, a price change or a compliance rule
 becomes a one-line edit rather than a rewrite. The result is quality where
-it matters and volume where it is cheap — the same pipeline at a fraction of
+it matters and volume where it is cheap; the same pipeline at a fraction of
 the bill, which a single-model harness structurally cannot do.
 
 ## 5. Pipeline Chat Integration
 
-Pipelines are reachable from where the team already talks — Telegram, Slack,
-Discord, Teams — so a run can be started, questioned, nudged or approved
+Pipelines are reachable from where the team already talks, Telegram, Slack,
+Discord, Teams; so a run can be started, questioned, nudged or approved
 without opening a console. Gates, questions from agents and completion
 reports arrive as messages, and replies flow back into the running pipeline
 as input. Agentic work stops being something one developer runs on their
@@ -65,8 +65,8 @@ laptop and becomes a shared, visible activity of the team.
 
 ## 6. Run-Level Guardrails
 
-In a bare harness, permissions belong to whoever is at the keyboard — their
-settings file, their machine, their answer to the "allow?" prompt — whereas
+In a bare harness, permissions belong to whoever is at the keyboard, their
+settings file, their machine, their answer to the "allow?" prompt, whereas
 in Worca you pick a named guardrail set (Permissive, Normal, Strict, or one
 your team defined: protected paths, denied commands, environment scrub and
 allowlist) when you start a pipeline, and that policy travels with the run.
@@ -74,8 +74,8 @@ Worca injects the set into every agent the run spawns as a single settings
 payload plus a minimal environment, so the planner, the implementer, the
 reviewer and the fixer all run under exactly the same rules whether a senior
 engineer, an intern or a scheduler pressed start. Lower scopes cannot loosen
-it — a repository's own settings can add restrictions but never remove
-Worca's — and the set is recorded on the run, so an audit can say exactly
+it; a repository's own settings can add restrictions but never remove
+Worca's; and the set is recorded on the run, so an audit can say exactly
 which policy was in force. See [guardrails.md](guardrails.md).
 
 ## 7. Contained Operation on Cloned Trees
@@ -85,7 +85,7 @@ its own cloned source tree and worktree, does its work there, and hands back
 a diff or branch. A run that goes wrong can be discarded with zero blast
 radius, and several runs can proceed in parallel on the same repository
 without stepping on each other or on you. Isolation by default is what lets
-you trust the "autonomous" part — the worst case is a thrown-away clone,
+you trust the "autonomous" part; the worst case is a thrown-away clone,
 never a corrupted repo.
 
 ## 8. Chat
@@ -100,6 +100,6 @@ the loop between autonomy and understanding.
 
 ---
 
-A narrated slide deck of this document lives in [`docs/why-worca/`](why-worca/)
-— open `why-worca.html` in a browser, or bundle it into a single file with
+A narrated slide deck of this document lives in [`docs/why-worca/`](why-worca/).
+Open `why-worca.html` in a browser, or bundle it into a single file with
 `node assets/deck-kit/build-standalone.mjs docs/why-worca/why-worca.html`.

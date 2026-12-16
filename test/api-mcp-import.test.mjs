@@ -5,10 +5,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -17,8 +17,8 @@ useTempHome(after);
 const ENV_KEYS = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'APPDATA', 'WORCA_ALLOWED_HOSTS', 'WORCA_CONTAINER',
   'WORCA_DATA_DIR', 'WORCA_ASK_NO_HOME_CONFIGS', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME'];
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
-const home = realpathSync(mkdtempSync(join(tmpdir(), 'worca-api-mcp-import-home-')));
-const projDir = realpathSync(mkdtempSync(join(tmpdir(), 'worca-api-mcp-import-proj-')));
+const home = realpathSync(tmpDir('worca-api-mcp-import-home-'));
+const projDir = realpathSync(tmpDir('worca-api-mcp-import-proj-'));
 for (const k of ENV_KEYS) delete process.env[k];
 process.env.HOME = home;
 process.env.USERPROFILE = home;
@@ -43,8 +43,8 @@ const writeCursor = (over = {}) => {
   } }));
 };
 writeCursor();
-mkdirSync(join(home, '.gemini'), { recursive: true });
-writeFileSync(join(home, '.gemini', 'settings.json'), '{\n "mcpServers": {\n  "x": {"command": "gemini-oops-text"} "y": 1\n }\n}\n');
+mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+writeFileSync(join(home, '.gemini', 'config', 'mcp_config.json'), '{\n "mcpServers": {\n  "x": {"command": "gemini-oops-text"} "y": 1\n }\n}\n');
 writeFileSync(join(projDir, '.mcp.json'), JSON.stringify({ mcpServers: { 'proj-srv': { command: 'proj-mcp', args: ['--ro'] } } }));
 
 let srv, base, mod, project;
@@ -80,7 +80,7 @@ test('1. GET /api/mcp/discover lists the home configs, masked, with per-file err
   assert.equal(openai.source, join('~', '.cursor', 'mcp.json'));
   assert.deepEqual([openai.name, openai.transport, openai.command, openai.args], ['openai', 'stdio', 'uvx', ['openai-mcp']]);
   assert.deepEqual(openai.env.OPENAI_API_KEY, { value: '••••', secret: true });
-  const gem = r.body.files.find((f) => f.tool === 'Gemini CLI');
+  const gem = r.body.files.find((f) => f.tool === 'Antigravity (AGY)');
   assert.equal(gem.status, 'error');
   assert.match(gem.error, /^not valid JSON \(line \d+, column \d+\)$/);
   noLeak(r);
@@ -145,7 +145,7 @@ test('4-6. preview writes nothing; apply with its digest imports; the same pick 
 test('7. a taken "as" is refused in the person\'s words; a fresh one imports under that name', async () => {
   const taken = await call('POST', '/api/mcp/import', { servers: [{ id: id('ghx'), as: 'openai' }] });
   assert.deepEqual([taken.status, taken.body.code], [400, 'IMPORT_INVALID']);
-  assert.deepEqual(taken.body.errors, ['the name "openai" is taken — choose another']);
+  assert.deepEqual(taken.body.errors, ['the name "openai" is taken; choose another']);
   const pre = await call('POST', '/api/mcp/import', { servers: [{ id: id('ghx'), as: ' gh-two ' }] });
   assert.equal(pre.status, 200, pre.text);
   assert.deepEqual(pre.body.review.names, ['gh-two']);
@@ -203,7 +203,7 @@ test('9. bad bodies answer 400 before any discovery', async () => {
 // a person. So the import route's own agentMayBeCaller line (D6, as on the cards route) is an equivalent mutant
 // in-process: nothing here can reach it with a possible agent caller.
 test('10. under agent isolation both routes need the UI token', async () => {
-  const homeOs = mkdtempSync(join(tmpdir(), 'worca-api-mcp-import-agent-'));
+  const homeOs = tmpDir('worca-api-mcp-import-agent-');
   process.env.WORCA_AGENT_USER = 'worca-agent';
   process.env.WORCA_AGENT_HOME = join(homeOs, 'agent');
   try {

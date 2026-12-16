@@ -15,7 +15,7 @@ const BREAKS_RE = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/g;
 const clip = (v, n) => String(v ?? '').replace(BREAKS_RE, ' ').slice(0, n);
 const basename = (p) => String(p).split('/').filter(Boolean).pop() || String(p);
 const list = (names) => names.join(', ');
-const RESCAN_EFFECT = 'Once applied, worca starts a Workspace scan run of the new set — fresh graphify graphs per member, the map and a new description, saved when the run ends (follow it under Running)';
+const RESCAN_EFFECT = 'Once applied, worca starts a Workspace scan run of the new set: fresh graphify graphs per member, the map and a new description, saved when the run ends (follow it under Running)';
 const RESCAN_CHOICES = Object.freeze(['none', 'partial', 'full']);   // workspaces.mjs RESCAN_CHOICES (this module stays registry-free)
 const REMOVE_RESCAN_EFFECT = 'Once applied, worca prunes the map at once, then re-scans as chosen on the card: none keeps the pruned map; partial has one agent rewrite the overview and coordination notes from it; full re-scans every member left';
 
@@ -95,8 +95,8 @@ export function createWorkspaceChangeValidator(r) {
 
       // A member change waits for the workspace's live runs (the cards route refuses it); a rename never does.
       const live = await r.liveRun(ws.id);
-      if (live === 'scan') card.warnings.push(`A Workspace scan of ${wsName} is running — an automatic re-scan is replaced by this change; a scan you started must end first`);
-      else if (live) card.warnings.push(`A run of ${wsName} is live — the change is refused until it ends`);
+      if (live === 'scan') card.warnings.push(`A Workspace scan of ${wsName} is running. An automatic re-scan is replaced by this change; a scan you started must end first`);
+      else if (live) card.warnings.push(`A run of ${wsName} is live; the change is refused until it ends`);
       const scheduled = (await r.scheduled(ws.id)) || [];
       const label = (s) => `${s.kind === 'schedule' ? 'Schedule' : 'Scheduled run'} "${clip(s.title || s.id, 80)}"`;
       card.effects = [
@@ -115,11 +115,11 @@ export function createWorkspaceChangeValidator(r) {
         const offMetrics = off(homes.metrics);
         const offPolicy = off(homes.policy);
         if (offMetrics.length) {
-          card.warnings.push(`${list(offMetrics)} does not record to the metrics home ${clip(homes.metrics.home, 120)} — route the members once this is applied`);
+          card.warnings.push(`${list(offMetrics)} does not record to the metrics home ${clip(homes.metrics.home, 120)}; route the members once this is applied`);
           card.followUps.push('metrics_route_members');
         }
         if (offPolicy.length) {
-          card.warnings.push(`${list(offPolicy)} does not follow the policy home ${clip(homes.policy.home, 120)} — route the members once this is applied`);
+          card.warnings.push(`${list(offPolicy)} does not follow the policy home ${clip(homes.policy.home, 120)}; route the members once this is applied`);
           card.followUps.push('policy_route_members');
         }
         for (const s of scheduled) {
@@ -158,11 +158,11 @@ export function createWorkspaceChangeValidator(r) {
       card.summary = `Remove ${removed.name} from ${wsName}`;
       card.effects.push(`The Map tab drops ${removed.name}'s edges and reviews (confirmed, rejected and manual edges that name it)`);
       if (ws.metricsProject && plan.metricsProject === null) {
-        card.warnings.push(`${removed.name} is the metrics home — it is cleared, and workspace runs record no metrics until a new home is chosen`);
+        card.warnings.push(`${removed.name} is the metrics home; it is cleared, and workspace runs record no metrics until a new home is chosen`);
         card.followUps.push('metrics_workspace_home');
       }
       if (ws.policyProject && plan.policyProject === null) {
-        card.warnings.push(`${removed.name} is the policy home — it is cleared, and workspace runs run with no team policy until a new home is chosen`);
+        card.warnings.push(`${removed.name} is the policy home; it is cleared, and workspace runs run with no team policy until a new home is chosen`);
         card.followUps.push('policy_workspace_home');
       }
       for (const s of scheduled) {
@@ -194,7 +194,7 @@ export function workspaceEventPrompt({ cardId, state, card = {}, result = null }
 /** The user-row notice above the event turn. */
 export function workspaceNoticeText({ state, card = {}, result = null }) {
   const s = clip(card.summary, 160);
-  if (state === 'declined') return `Declined — ${s}`;
-  if (state === 'failed') return `Could not apply — ${s}: ${clip(result?.error || 'unknown error', 200)}`;
-  return `Applied — ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
+  if (state === 'declined') return `Declined: ${s}`;
+  if (state === 'failed') return `Could not apply (${s}): ${clip(result?.error || 'unknown error', 200)}`;
+  return `Applied: ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
 }

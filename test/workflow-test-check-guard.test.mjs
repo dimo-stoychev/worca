@@ -4,8 +4,7 @@
 // the setup and command checks and the script checks are still guarded, writing to a scratch log.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { userScriptsDir } from '../src/core/script-registry.mjs';
@@ -14,10 +13,11 @@ import { tryShellEnv } from '../src/core/workflow-tests/shell-step.mjs';
 import { standInDir, scratchTryLog } from '../src/core/workflow-tests/try-guard-env.mjs';
 import { TRY_GUARD_LOG_ENV } from '../src/core/workflow-tests/try-guard.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 
 const TOKENS = { GH_TOKEN: 'f1', GITLAB_TOKEN: 'f2', NPM_TOKEN: 'r1', NODE_AUTH_TOKEN: 'r2', CARGO_REGISTRY_TOKEN: 'p1', TWINE_PASSWORD: 'p2' };

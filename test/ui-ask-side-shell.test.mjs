@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { bootChat, ok, click, hello, liveRun, KEY, ROW, DETAIL } from './helpers/chat-panel-boot.mjs';
 
 const PROJECT = { key: 'worca-cc-551183d0', name: 'worca-cc', path: '/tmp/p', exists: true };
-const WORKSPACE = { id: 'wks-havn-649ebfe7', name: 'Havn', projectPaths: ['/tmp/p'], projectKeys: ['worca-cc-551183d0'] };
+const WORKSPACE = { id: 'wks-shop-649ebfe7', name: 'Shop', projectPaths: ['/tmp/p'], projectKeys: ['worca-cc-551183d0'] };
 const arms = (href) => {
   const path = href.split('?')[0];
   if (path.endsWith('/api/projects')) return ok({ projects: [PROJECT] });
@@ -25,11 +25,11 @@ test('a project page names its project on screen, a workspace page its workspace
   assert.equal(chat.getPageContext().projectKey, 'worca-cc-551183d0', 'the target key stays as it was');
   assert.deepEqual(chat.getPageChips().map((c) => [c.caption, c.name]), [['Project', 'worca-cc']]);
   assert.deepEqual(chat.getPageScope(), { pinned: true, projectKey: 'worca-cc-551183d0', label: 'worca-cc' });
-  ctx.go('workspaces/wks-havn-649ebfe7');
+  ctx.go('workspaces/wks-shop-649ebfe7');
   await ctx.settle(6);
-  assert.equal(chat.getPageContext().pageWorkspaceId, 'wks-havn-649ebfe7');
-  assert.deepEqual(chat.getPageChips().map((c) => [c.caption, c.name]), [['Workspace', 'Havn']]);
-  assert.deepEqual(chat.getPageScope(), { pinned: true, workspaceId: 'wks-havn-649ebfe7', label: 'Havn' });
+  assert.equal(chat.getPageContext().pageWorkspaceId, 'wks-shop-649ebfe7');
+  assert.deepEqual(chat.getPageChips().map((c) => [c.caption, c.name]), [['Workspace', 'Shop']]);
+  assert.deepEqual(chat.getPageScope(), { pinned: true, workspaceId: 'wks-shop-649ebfe7', label: 'Shop' });
   ctx.go('schedules');
   await ctx.settle(6);
   assert.deepEqual(chat.getPageChips().map((c) => [c.caption, c.name]), [['Page', 'Schedules']]);
@@ -146,18 +146,18 @@ test('Open History in Chat: the Chat page opens with its History column', async 
   assert.equal(ctx.window.localStorage.getItem('worca-cc.chat.history'), null, 'not a stored choice');
 });
 
-test('a run card in the column opens the run page, not the Chat run panel', async () => {
+test('a run card opens the run page, from the column and from the Chat page alike', async () => {
   const ctx = await bootChat({ arms: sideArms });
   hello(ctx, [liveRun()]);
   await ctx.settle();
   await nav(ctx, 'runs');
   click(ctx, els(ctx).btn);
   await ctx.settle(4);
-  ctx.window.__np.chat.deps.openRunPanel({ runId: 'r1', pipelineId: 'p1' });
+  ctx.window.__np.chat.deps.openRun({ runId: 'r1', pipelineId: 'p1' });
   assert.match(ctx.window.location.hash, /^#running\/r1/);
   await nav(ctx, 'chat');
-  ctx.window.__np.chat.deps.openRunPanel({ runId: 'r1', pipelineId: 'p1' });
-  assert.match(ctx.window.location.hash, /^#chat\/[^/]+\/run\/r1/, 'on the Chat page: the run panel, as before');
+  ctx.window.__np.chat.deps.openRun({ runId: 'r1', pipelineId: 'p1' });
+  assert.match(ctx.window.location.hash, /^#running\/r1/, 'on the Chat page too: the Runs page, never a panel beside the chat');
 });
 
 test('openChat goes to Chat from Chat and Workflows, opens the column elsewhere', async () => {
@@ -486,9 +486,9 @@ test('an Escape typed in the column keeps the Runs list selection', async () => 
 });
 
 test('a workspace page deep link with the column open names the workspace once the workspaces load', async () => {
-  const ctx = await bootChat({ arms: sideArms, local: { [OPEN_KEY]: '1' }, url: 'http://localhost:4317/#workspaces/wks-havn-649ebfe7' });
+  const ctx = await bootChat({ arms: sideArms, local: { [OPEN_KEY]: '1' }, url: 'http://localhost:4317/#workspaces/wks-shop-649ebfe7' });
   await ctx.settle(8);
-  assert.deepEqual(chipsOf(ctx), ['workspace:Havn']);
+  assert.deepEqual(chipsOf(ctx), ['workspace:Shop']);
 });
 
 test('a saved run whose History row changes under the page: the Run chip and the empty state follow it', async () => {
@@ -692,7 +692,7 @@ test('where the column covers the page, a run card or a page link in the chat st
   await nav(ctx, 'runs');
   click(ctx, els(ctx).btn);
   await ctx.settle(4);
-  chat.deps.openRunPanel({ runId: 'r1', pipelineId: 'p1' });         // a run card in the column (L9)
+  chat.deps.openRun({ runId: 'r1', pipelineId: 'p1' });              // a run card in the column (L9)
   ctx.window.dispatchEvent(new ctx.window.Event('hashchange'));
   await new Promise((r) => setTimeout(r, 360));
   await ctx.settle(4);
@@ -725,7 +725,7 @@ test('where the column covers the page, a run card or a page link in the chat st
   ctx.window.dispatchEvent(new ctx.window.Event('resize'));
   click(ctx, els(ctx).btn);
   await ctx.settle(4);
-  chat.deps.openRunPanel({ runId: 'r1', pipelineId: 'p1' });
+  chat.deps.openRun({ runId: 'r1', pipelineId: 'p1' });
   assert.equal(sideOf(ctx).shown(), true, 'pushing: the run page is beside the chat already');
 });
 
@@ -839,7 +839,7 @@ test('where the column covers the page, a topic row and Open in New run from the
   await ctx.settle(8);
   e = els(ctx);
   assert.equal(e.aside.hidden, false, 'the button brings the chat back');
-  click(ctx, e.page.querySelector('[data-ask-card-open-np]'));
+  click(ctx, e.page.querySelector('.rpc-card .rpc-adv'));
   ctx.window.dispatchEvent(new ctx.window.Event('hashchange'));
   await new Promise((r) => setTimeout(r, 360));
   await ctx.settle(6);

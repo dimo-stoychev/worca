@@ -122,7 +122,7 @@ test('Windows: py -3 is tried first, and the Store stub (no stdout, exit 9009) i
 test('the 3.8 floor: an older interpreter is refused, and its version is in the reason', async () => {
   const [spawn] = fakeSpawn({ python3: { out: V(3, 7, 9) }, python: { out: V(2, 7, 18) } });
   const r = await probePython({ env: {}, platform: 'linux', settings: {}, spawn });
-  assert.deepEqual(r, { ok: false, reason: 'python 3.7.9 at "python3" is older than 3.8 — point WORCA_PYTHON at a newer interpreter' });
+  assert.deepEqual(r, { ok: false, reason: 'python 3.7.9 at "python3" is older than 3.8; point WORCA_PYTHON at a newer interpreter' });
 });
 
 test('nothing found: the reason names every candidate that was tried', async () => {

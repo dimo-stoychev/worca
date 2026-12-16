@@ -5,19 +5,19 @@
 // look is skipped as "no git" (no checkout, no call); with git back the routes reach their handlers again.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkRows } from './helpers/rows.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { _testing as cap } from '../src/core/git-available.mjs';
 import { withNoGit, gitArrives } from './helpers/git-off.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const BODY = { error: 'git is not installed on this machine', code: 'GIT_MISSING' };
 const GIT_ONLY = ['POST /api/requirements/brief/:scopeType/:scopeKey', 'POST /api/requirements/:seq/look'];
 let home, app, srv, base, prev, T, projKey;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-req-nogit-'));
+  home = tmpDir('worca-req-nogit-');
   prev = {};
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_FLAGS', 'WORCA_MOCK', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = join(home, 'worca-home');

@@ -431,3 +431,21 @@ test('the in-app folder browser over Add project takes Escape and backdrop click
   assert.equal(browser.classList.contains('hidden'), true, 'Escape closes the browser (nothing ticked)');
   assert.equal(isHidden(doc), false, 'Add project, under it, stays');
 });
+
+test('Clone posts chatSourceBranch when it is not Auto (HEAD); the field locks while the clone runs', async () => {
+  const { window, doc, calls, ws } = await boot({ clone: running('cln_0000000a') });
+  await openClone(window, doc);
+  assert.equal(doc.getElementById('proj-add-source-branch-field').hidden, false);
+  type(window, $(doc, '#proj-clone-url'), 'https://github.com/acme/api');
+  const select = $(doc, '#proj-add-source-branch');
+  select.value = 'require';
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  click(window, $(doc, '#proj-add-save')); await tick(); await tick();
+  assert.deepEqual(calls.find((c) => c.u.endsWith('/api/projects/clone') && c.method === 'POST').body,
+    { url: 'https://github.com/acme/api', chatSourceBranch: 'require' });
+  assert.equal(select.disabled, true, 'locked with the other clone fields');
+  click(window, $(doc, '#proj-add-tab-folder'));
+  assert.equal(select.disabled, false, 'the Folder tab works during a clone');
+  ws._msg({ type: 'clone-changed', job: { id: 'cln_0000000a', state: 'done', project: { name: 'api', path: '/data/projects/api' } } });
+  await tick(); await tick();
+});

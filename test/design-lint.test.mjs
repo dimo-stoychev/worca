@@ -2,17 +2,18 @@
 // Plan Task 12: lintDesign over sections, scope and references, and its scanHtml and scanCss helpers.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assembleDesign, lintDesign } from '../src/core/design/assemble.mjs';
 import { HTML_MAX_DEPTH, HTML_MAX_SCAN_LENGTH, scanCss, scanHtml } from '../src/core/design/html-scan.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SHELL = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--></head><body><main><!--worca:sections--></main><!--worca:foot--></body></html>';
 const dirs = []; after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 function world(files) {
-  const d = mkdtempSync(join(tmpdir(), 'dlint-')); dirs.push(d);
+  const d = tmpDir('dlint-'); dirs.push(d);
   const work = join(d, 'work'); mkdirSync(work);
   for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); }
   return work;

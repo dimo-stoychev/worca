@@ -3,9 +3,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { writeFileSync, mkdtempSync, rmSync, mkdirSync, existsSync, readFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
+import { writeFileSync, rmSync, mkdirSync, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -17,15 +16,19 @@ import { templateRepo } from './helpers/git-dir.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { discoverProject } from '../src/core/metrics/sync.mjs';
 import { discoverPolicy } from '../src/core/policy/sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
+import { useSandboxHome } from './helpers/source-branch-current.mjs';
 
 useTempHome(after);
+useSandboxHome(after);   // settings.json (the chat's reply to runs) resolves under HOME
 let homeDir, srv, base, prevHome, runs, T;
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-runauto-'));
+  homeDir = tmpDir('worca-cc-runauto-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
   const mod = await import('../ui/server.mjs');
+  await (await import('../src/core/settings.mjs')).setChatPrefs({ replyToRuns: false });   // no flag gates the chat's reply to a card's run: off in this HOME
   runs = mod.runs;
   T = mod._testing;
   srv = appServer(mod.app);
@@ -39,7 +42,7 @@ after(async () => {
   await rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 const projects = [];
-const runDir = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-runauto-proj-')); projects.push(d); return d; };
+const runDir = async () => { const d = tmpDir('worca-cc-runauto-proj-'); projects.push(d); return d; };
 function gitInit(dir) {
   const g = (a) => spawnSync('git', a, { cwd: dir });
   g(['init', '-q', '-b', 'main']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
@@ -52,7 +55,7 @@ const api = async (method, path, body) => {
   return { status: res.status, body: await res.json().catch(() => null) };
 };
 const dirs = []; after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const plain = (files) => { const d = mkdtempSync(join(tmpdir(), 'worca-runfolder-')); dirs.push(d);
+const plain = (files) => { const d = tmpDir('worca-runfolder-'); dirs.push(d);
   for (const [rel, text] of Object.entries(files)) writeFileSync(join(d, rel), text); return d; };
 const stopRun = async (runId) => { await api('POST', '/api/stop', { runId }); await runs.get(runId).launch; };
 
@@ -183,7 +186,7 @@ test('a chained ticket after a run on a copy is refused when it fires (Shape-it-
 // v5 row: a git-spawn census of the start path. POSIX: a logging `git` first on PATH execs the real one.
 test('POSIX: a registered Folder project\'s start runs no git in its folder (sync asked, the members1 gate)', { skip: process.platform === 'win32' }, async () => {
   const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-  const shim = mkdtempSync(join(tmpdir(), 'worca-runfolder-gitlog-')); dirs.push(shim);
+  const shim = tmpDir('worca-runfolder-gitlog-'); dirs.push(shim);
   const log = join(shim, 'calls.tsv');
   writeFileSync(join(shim, 'git'), `#!/bin/sh\nprintf '%s\\t%s\\n' "$PWD" "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
   const dir = plain({ 'g.txt': 'g\n' });

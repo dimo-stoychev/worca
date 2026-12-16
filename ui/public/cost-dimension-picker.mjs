@@ -5,7 +5,7 @@
 import { placeFlyout } from './side-flyout.mjs';
 import { filterDimensionOptions } from '../../src/shared/cost/allocation.mjs';
 
-export const PICKER_GROUPS = Object.freeze({ policy: 'Policy dimensions', builtin: 'Built-in', other: 'Other cost tags' });
+export const PICKER_GROUPS = Object.freeze({ policy: 'Policy keys', builtin: 'Built-in', other: 'Other keys' });
 const open = new WeakMap();   // doc → { el, close }
 const FOCUSABLE = 'button, a[href], input, select, textarea, summary, label, [contenteditable], [tabindex]';
 

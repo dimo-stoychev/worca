@@ -4,9 +4,7 @@
 // acknowledgement lets it through, and warn-on-breach / unattended runs log + record instead.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { getDb } from '../src/core/db.mjs';
@@ -18,11 +16,12 @@ import { readPolicyState, writePolicyState, setTotalAck } from '../src/core/poli
 import { writeTeamPolicyPrefs } from '../src/core/config.mjs';
 import { insertRunTags } from '../src/core/run-tags-store.mjs';
 import { setUserTagDimensions } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome; const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-policy-harness-'));
+  sandboxHome = tmpDir('worca-policy-harness-');
   for (const k of ['HOME', 'USERPROFILE']) { prevEnv[k] = process.env[k]; process.env[k] = sandboxHome; }
 });
 after(async () => {

@@ -9,10 +9,11 @@ Away mode is on during your away hours, or once you turn on **Away** in the acco
 the sidebar). While it's on, Worca answers what a run would otherwise wait on: clarifying questions, mid-step
 questions, input forms, review-loop gates, proposed workflows and retries of failed steps.
 
-On a Shaper run Worca answers every stop too: Clarify, Requirements, the slice outline and each plan. A passing check
-is approved; a failing one goes back once with the check's findings, then is approved as written. Every answer that
-decides what to build is flagged *please check*. Two stops still wait for you: **Ask me before each run**, because you
-set it yourself, and Requirements whose check still fails, because they cannot be approved.
+By default one **Away** setting covers the whole Worca: turning it on answers for everyone's runs. On a shared Worca
+where each person signs in, the administrator can turn on per-person Away (see [instance-contract.md](instance-contract.md)).
+Then **Away** is yours alone: it covers only your own runs, and a teammate turning it on or off does not change
+yours. A run you resume counts as yours from then on. A person who has never set **Away** follows the setting for the
+whole Worca.
 
 When the agent is sure enough of its own recommendation, Worca trusts it. Otherwise a read-only review, on the
 run's engine, scores each option. It can only read files. It weighs each option against your Worca memory, how
@@ -29,9 +30,9 @@ still gives it, but flags it *please check*.
 - the limits
 - *Always wait for me on…*, for kinds of question Worca must never answer
 
-A project's **Away mode** tab overrides any of these for that project.
+A project can override any of these for itself: open the project, go to its **Settings** tab and use the **Away mode for this project** card.
 
-To mark a run, tick *Mark this run: worca may answer for me* on New pipeline, or pass `--night` on the CLI. A marked
+To mark a run, tick *Mark this run: worca may answer for me* on the **New run** page (reached from the **New** button at the top of the Runs page), or pass `--night` on the CLI. A marked
 run is answered during the day too, once a question has waited 30 minutes.
 
 On the run page, *Away mode on this run* overrides the setting for one run: *As set up*, *Answer for me now* or
@@ -52,9 +53,10 @@ Your own cost caps always hold. Worca goes past the team's soft cap only if you 
 
 ## Every answer on record
 
-The run card carries a note like "Away mode: 5 answers while you were away — 2 to check". Its **See the answers**
+The run page's row that needs you says "Away mode: 5 answers while you were away, 2 to check" when nothing more
+urgent shows. Its **See the answers**
 opens the Q&A tab, where each answered question says who answered it. Its **Answered for you** list holds every other
-answer: review-loop gates, proposed workflows, retries and each Shaper stop, with what Worca did and why, the ones to
+answer: review-loop gates, proposed workflows and retries, with what Worca did and why, the ones to
 check marked. The run's cost breakdown counts what the Away mode reviews cost.
 
 A short notice tells you when away hours start and end, and a violet dot sits on your avatar while you're away.

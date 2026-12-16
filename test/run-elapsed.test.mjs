@@ -4,9 +4,7 @@
 // as null, never 0, so the fallback can tell an absent figure from a value.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runElapsedMs, runHeadlineMs, showAgentTime } from '../src/shared/run-elapsed.mjs';
-
-const fmt = (ms) => `${Math.round(ms / 1000)}s`;
+import { runElapsedMs, runHeadlineMs } from '../src/shared/run-elapsed.mjs';
 
 test('runElapsedMs: null without a figure; folded value when parked; adds the tail only when live', () => {
   assert.equal(runElapsedMs(null), null);
@@ -30,13 +28,4 @@ test('runHeadlineMs: elapsed wins; falls back to totalActiveMs; null when neithe
   assert.equal(runHeadlineMs({ totalActiveMs: 0 }), 0);
   assert.equal(runHeadlineMs({}), null);
   assert.equal(runHeadlineMs(undefined), null);
-});
-
-test('showAgentTime: larger and differently formatted only', () => {
-  assert.equal(showAgentTime(20_000, 10_000, fmt), true);
-  assert.equal(showAgentTime(10_000, 10_000, fmt), false);
-  assert.equal(showAgentTime(9000, 10_000, fmt), false);
-  assert.equal(showAgentTime(10_200, 10_000, fmt), false);   // larger, but both read "10s"
-  assert.equal(showAgentTime(null, 10_000, fmt), false);
-  assert.equal(showAgentTime(20_000, null, fmt), false);
 });

@@ -5,8 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { projectKey } from '../src/core/store.mjs';
@@ -18,7 +17,7 @@ import { loadCatalog } from '../src/core/mcp/catalog.mjs';
 import { removeProject } from '../src/core/projects.mjs';
 
 useTempHome(after);
-const dir = mkdtempSync(join(tmpdir(), 'platform-'));
+const dir = tmpDir('platform-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 const HOME = 'acme/platform';
 const KEY = projectKey(dir);
@@ -147,7 +146,7 @@ test('Forget: a home still requiring servers keeps what it lists; one this Worca
   cacheUnreadable();
   const unread = await post(`/api/mcp/teams/${enc(HOME)}/forget`);
   assert.equal(unread.status, 409);
-  assert.equal((await unread.json()).error, 'this Worca cannot read every MCP server the policy of acme/platform lists — nothing was removed');
+  assert.equal((await unread.json()).error, 'this Worca cannot read every MCP server the policy of acme/platform lists; nothing was removed');
   assert.ok(file('secrets').sets[setId][GH].token, 'a policy this Worca cannot read removes nothing');
   // Every entry of the cached doc is one this build drops: the set greys (it requires nothing readable), yet the team
   // still lists them — Forget removes nothing either.
@@ -217,7 +216,7 @@ test('a Turn on that replaces an older consented copy re-tests every switched-on
 });
 
 test('adding a project discovers its team policy at once: a re-cloned home never greys until the background discovery (§11.2)', async () => {
-  const one = mkdtempSync(join(tmpdir(), 'reclone-')); const two = mkdtempSync(join(tmpdir(), 'reclone-'));
+  const one = tmpDir('reclone-'); const two = tmpDir('reclone-');
   for (const d of [one, two]) execFileSync('git', ['init', '-q', d]);
   const discovered = async (d) => {
     let prefs = null;
@@ -280,6 +279,7 @@ test('reconcile persists the Team record of every cached home with entries (§4.
 
 // ---- /api/policy/scopes carries mcpRequirements; MCP deviations on the policy page (Task 7) -----
 import { addProject } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('GET /api/policy/scopes carries mcpRequirements for every cached home, hashed as the routes check them', async () => {
   const j = await (await fetch(`${base}/api/policy/scopes`)).json();
@@ -317,7 +317,7 @@ test('a live Team set through P6 and P4 routes: project tab and usedBy, Duplicat
 });
 
 test('a workspace scope\'s policy card lists its Team set\'s MCP deviations too (§11.4)', async () => {
-  const dir2 = mkdtempSync(join(tmpdir(), 'platform2-'));
+  const dir2 = tmpDir('platform2-');
   try {
     for (const d of [dir, dir2]) execFileSync('git', ['init', '-q', d]);
     await addProject({ name: 'platform2', path: dir2 });

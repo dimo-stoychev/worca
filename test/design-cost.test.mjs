@@ -3,10 +3,9 @@
 // WORCA_HOME: a bare `node --test` run never reads or writes the real ~/.worca-cc/settings.json.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -19,13 +18,14 @@ import { normalizePolicyDoc, serializePolicyDoc } from '../src/core/policy/regis
 import { _testing as ghTesting } from '../src/core/git-free/github.mjs';
 import { addGlobalModel, costLimitResetPeriod, setPipelineCostLimitUsd, setTotalCostLimitUsd, updateGlobalModel } from '../src/core/settings.mjs';
 import { createAgentMeter, processBudgetUsd, readDesignCaps, isListPriced } from '../src/core/design/cost.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const ENV_KEYS = ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_BROKER_URL'];
 const prevEnv = {};
 const dirs = [];
 before(async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-design-cost-home-'));
+  const home = tmpDir('worca-design-cost-home-');
   dirs.push(home);
   for (const k of ENV_KEYS) prevEnv[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home;
@@ -236,7 +236,7 @@ test('readDesignCaps reads worca\'s Settings caps and folds a project\'s team po
   await setTotalCostLimitUsd(20);
   try {
     assert.deepEqual(await readDesignCaps({ projectDir: null }), { perRunCapUsd: 5, totalCapUsd: 20, period: costLimitResetPeriod() });
-    const proj = await mkdtemp(join(tmpdir(), 'worca-design-cost-proj-'));
+    const proj = tmpDir('worca-design-cost-proj-');
     dirs.push(proj);
     await addProject({ name: 'design-cost', path: proj });
     writeTeamPolicyPrefs(projectKey(proj), {
@@ -272,7 +272,7 @@ test('M2: a team-bound per-run cap that only warns is no per-run cap, as for a r
   assert.deepEqual(asked, [{ projectDir: null }, { discover: false }]);
 });
 test('M2 through the real fold: a project whose team per-run cap warns has none', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-design-cost-warn-'));
+  const proj = tmpDir('worca-design-cost-warn-');
   dirs.push(proj);
   await addProject({ name: 'design-cost-warn', path: proj });
   writeTeamPolicyPrefs(projectKey(proj), {
@@ -296,7 +296,7 @@ test('readDesignCaps discovers over HTTPS a team policy never read, and never ru
   const gh = await fakeGithub();
   ghTesting.setFetch(gh.fetch);
   t.after(() => { ghTesting.reset(); gh.close(); });
-  const root = await mkdtemp(join(tmpdir(), 'worca-design-cost-team-'));
+  const root = tmpDir('worca-design-cost-team-');
   dirs.push(root);
   const capDoc = serializePolicyDoc(normalizePolicyDoc({ schema: 1, fields: { 'cost.pipelineLimitUsd': { kind: 'soft', value: 2 } } }).doc);
   gh.repo('acme/design-https', { files: { a: '1' } });

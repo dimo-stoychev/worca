@@ -2,15 +2,15 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkerCommand, main } from '../src/core/workspace-map/check-cli.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../src/core/workspace-map/check-cli.mjs', import.meta.url));
-const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-'));
+const dir = tmpDir('worca-cc-wsmap-');
 after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
 const put = async (name, doc) => { const p = join(dir, name); await writeFile(p, typeof doc === 'string' ? doc : JSON.stringify(doc)); return p; };
 const extract = await put('extract.json', { version: 1, members: { web: {}, api: {} } });

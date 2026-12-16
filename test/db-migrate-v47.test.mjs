@@ -2,8 +2,7 @@
 // test/db.test.mjs; this file keeps the workspace-stacks persistence round-trip.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -11,11 +10,12 @@ import { projectKey } from '../src/core/store.mjs';
 import {
   createWorkspace, readWorkspaceStacks, updateWorkspaceStacks, workspaceMembers,
 } from '../src/core/workspaces.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 test('workspace stacks: [] by default, update round-trips, members sorted by key', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'worca-v47-ws-'));
+  const root = tmpDir('worca-v47-ws-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dirs = ['web', 'api'].map((n) => {
     const d = join(root, n);

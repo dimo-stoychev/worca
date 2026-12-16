@@ -2,16 +2,16 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { probePython, resetPythonProbe } from '../src/core/graph/python-probe.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, srv, base, prevHome;
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-scriptsapi-'));
+  homeDir = tmpDir('worca-cc-scriptsapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests();

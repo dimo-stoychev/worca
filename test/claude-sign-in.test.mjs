@@ -2,17 +2,17 @@
 // and nothing else from them.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readUserSignIn, readUserSafety, sandboxProblem, anchoredDenyRule, SAFETY_DENY_MAX, SETTINGS_FILE_MAX, isSignInEnvKey, SIGN_IN_SETTINGS_KEYS, userSettingsFile } from '../src/core/engines/claude-sign-in.mjs';
 import { userClaudeSignIn } from '../src/core/requirements/interview.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 /** A home folder with `.claude/settings.json` holding `body` (an object as JSON, a string as it is; undefined: no file). */
 function home(body) {
-  const h = mkdtempSync(join(tmpdir(), 'worca-cc-signin-'));
+  const h = tmpDir('worca-cc-signin-');
   dirs.push(h);
   mkdirSync(join(h, '.claude'), { recursive: true });
   if (body !== undefined) writeFileSync(join(h, '.claude', 'settings.json'), typeof body === 'string' ? body : JSON.stringify(body));
@@ -87,7 +87,7 @@ test('D81: the person\'s own deny rules and sandbox; never their allow or ask ru
 
 /** D81a: a try checkout with `.claude/settings.json` (`project`) and `.claude/settings.local.json` (`local`); same body rule as home(). */
 function checkout(project, local) {
-  const c = mkdtempSync(join(tmpdir(), 'worca-cc-sbx-'));
+  const c = tmpDir('worca-cc-sbx-');
   dirs.push(c);
   mkdirSync(join(c, '.claude'), { recursive: true });
   for (const [name, body] of [['settings.json', project], ['settings.local.json', local]]) {
@@ -251,7 +251,7 @@ test('M7: the local file\'s sandbox is laid on only when `local` is one of the s
 test('M7: a checkout settings file or .claude folder that is a link is not read', () => {
   const U = { enabled: true };
   const outside = checkout({ sandbox: { excludedCommands: ['outside'] } });
-  const viaJunction = mkdtempSync(join(tmpdir(), 'worca-cc-sbx-'));
+  const viaJunction = tmpDir('worca-cc-sbx-');
   dirs.push(viaJunction);
   symlinkSync(join(outside, '.claude'), join(viaJunction, '.claude'), 'junction');
   assert.deepEqual(readUserSafety({ env: {}, home: home({ sandbox: U }), cwd: viaJunction }).sandbox, U, 'a .claude junction is not followed');

@@ -6,8 +6,7 @@
 // turns into the system prompt, and parseMarkers reads system prompts too).
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { execSync } from 'node:child_process';
@@ -18,13 +17,14 @@ import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { readPipelineExtras } from '../src/core/artifacts.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-clarform-home-'));
+  sandboxHome = tmpDir('worca-clarform-home-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;
@@ -35,7 +35,7 @@ after(async () => {
 });
 
 const dirs = [];
-async function tmp() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-clarform-')); dirs.push(d); return d; }
+async function tmp() { const d = tmpDir('worca-cc-clarform-'); dirs.push(d); return d; }
 after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);

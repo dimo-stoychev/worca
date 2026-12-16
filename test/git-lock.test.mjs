@@ -6,22 +6,22 @@
 // linked-worktree gitdir and the common dir it shares with every worktree are covered.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, utimes, realpath, rm } from 'node:fs/promises';
+import { writeFile, utimes, realpath, rm } from 'node:fs/promises';
 import { existsSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { clearStaleGitLocks, staleGitLockNote, STALE_INDEX_LOCK_MS } from '../src/core/git-lock.mjs';
 import { snapshotWorktreePatch, commitStagedWork } from '../src/core/worktree.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const created = [];
 after(async () => { for (const d of created) await rm(d, { recursive: true, force: true }); });
 
 async function tmp() {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-git-lock-')));
+  const dir = await realpath(tmpDir('worca-cc-git-lock-'));
   created.push(dir);
   return dir;
 }

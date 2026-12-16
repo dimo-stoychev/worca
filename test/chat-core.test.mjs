@@ -150,8 +150,8 @@ test('renderQuestion: gate, workflow, clarify and recovery messages carry their 
       const text = msg.body[0].value;
       assert.match(text, /waiting for approval \(reviewer\)/);
       assert.match(text, /\[critical\] SQL injection/);
-      assert.match(text, /`\/approve \*2951` — no more cycles, continue/);
-      assert.match(text, /`\/retry \*2951` — run another cycle/);
+      assert.match(text, /`\/approve \*2951`: no more cycles, continue/);
+      assert.match(text, /`\/retry \*2951`: run another cycle/);
     } },
     { name: 'gate/recovery reply lines survive Telegram HTML: refs keep their *, no stray italics', run: () => {
       for (const payload of [
@@ -236,18 +236,18 @@ test('renderDone/renderError: severity per outcome, truncation, unread direction
       assert.match(paused.body[0].value, /pipeline cost limit reached/);
       assert.match(paused.body[0].value, /\/resume \*2951/);
       const pausedFree = renderDone(META, { status: 'paused', reason: null });
-      assert.doesNotMatch(pausedFree.body[0].value, / — /);
+      assert.doesNotMatch(pausedFree.body[0].value, /\*\*Status:\*\* paused:/);
 
       const errored = renderDone(META, { status: 'paused', reason: 'error', detail: 'claude exited with code 1: disk full' });
       assert.equal(errored.severity, 'error');
-      assert.match(errored.body[0].value, /\*\*Status:\*\* paused — a step failed/);
+      assert.match(errored.body[0].value, /\*\*Status:\*\* paused: a step failed/);
       assert.match(errored.body[0].value, /\*\*Error:\*\* claude exited with code 1: disk full/);
       assert.match(errored.body[0].value, /\/resume \*2951/);
 
       // A self-parked recoverable pause is a WARNING with a cause, not a failure.
       const recoverable = renderDone(META, { status: 'paused', reason: 'recoverable', detail: 'auth: API Error: 401' });
       assert.equal(recoverable.severity, 'warning');
-      assert.match(recoverable.body[0].value, /\*\*Status:\*\* paused — recoverable error/);
+      assert.match(recoverable.body[0].value, /\*\*Status:\*\* paused: recoverable error/);
       assert.match(recoverable.body[0].value, /\*\*Cause:\*\* auth: API Error: 401/);
 
       // The detail is already bounded and MIDDLE-clipped upstream so the runner's
@@ -287,9 +287,9 @@ test('renderDone/renderError: severity per outcome, truncation, unread direction
     { name: 'renderDone: a run Away mode answered says so, with how many to check', run: () => {
       for (const status of ['done', 'stopped', 'paused']) {
         const m = renderDone({ ...META, night: { decisions: 5, flagged: 2 } }, { status, reason: status === 'paused' ? 'manual' : undefined });
-        assert.match(m.body[0].value, /\*\*Away mode:\*\* 5 answers while you were away — 2 to check/, status);
+        assert.match(m.body[0].value, /\*\*Away mode:\*\* 5 answers while you were away, 2 to check/, status);
       }
-      assert.match(renderError({ ...META, night: { decisions: 1, flagged: 1 } }, { message: 'x' }).body[0].value, /\*\*Away mode:\*\* 1 answer while you were away — 1 to check/);
+      assert.match(renderError({ ...META, night: { decisions: 1, flagged: 1 } }, { message: 'x' }).body[0].value, /\*\*Away mode:\*\* 1 answer while you were away, 1 to check/);
       assert.doesNotMatch(renderDone(META, { status: 'done' }).body[0].value, /Away mode/);
     } },
   ]);
@@ -306,11 +306,19 @@ test('renderSchedule: problem vs info, clipped', () => {
   assert.match(JSON.stringify(i.body), /…/);
 });
 
+test('renderSchedule labels a sequence_stopped notice Run sequence', () => {
+  const m = renderSchedule({ kind: 'sequence_stopped', severity: 'problem', title: 'Team accounts', message: '“Invites” failed. 2 runs after it are waiting.' });
+  assert.equal(m.severity, 'warning');
+  assert.match(JSON.stringify(m.body), /Run sequence:\*\* Team accounts/);
+  assert.match(JSON.stringify(m.body), /“Invites” failed\. 2 runs after it are waiting\./);
+  assert.match(JSON.stringify(renderSchedule({ kind: 'automation_failed', title: 'x', message: 'y' }).body), /Automation:/);
+});
+
 test('renderDone: a usage limit an engine hit also offers /resume on each other engine', () => {
   const limit = renderDone(META, { status: 'paused', reason: 'usage_limit', detail: "You've hit your usage limit", limitEngine: 'codex' });
   assert.equal(isValidMessage(limit), true);
   assert.match(limit.body[0].value, /reply: \/resume \*2951\n/);
-  assert.match(limit.body[0].value, /Or continue now on Claude Code: \/resume \*2951 claude \(may need Allow unguarded in the Worca UI\)\n   Or continue now on GitHub Copilot: \/resume \*2951 copilot \(may need Allow unguarded in the Worca UI\)\n   Or continue now on Cursor: \/resume \*2951 cursor \(may need Allow unguarded in the Worca UI\)\n   Or continue now on Gemini CLI: \/resume \*2951 gemini \(may need Allow unguarded in the Worca UI\)\n   Or continue now on Goose: \/resume \*2951 goose \(may need Allow unguarded in the Worca UI\)\n   Or continue now on OpenCode: \/resume \*2951 opencode \(may need Allow unguarded in the Worca UI\)\n   Or continue now on Qwen Code: \/resume \*2951 qwen \(may need Allow unguarded in the Worca UI\)\n   Or switch model and continue in the Worca UI \(Resume › Switch model and continue…\)$/);
+  assert.match(limit.body[0].value, /Or continue now on Claude Code: \/resume \*2951 claude \(may need Allow unguarded in the Worca UI\)\n   Or continue now on GitHub Copilot: \/resume \*2951 copilot \(may need Allow unguarded in the Worca UI\)\n   Or continue now on Cursor: \/resume \*2951 cursor \(may need Allow unguarded in the Worca UI\)\n   Or continue now on Antigravity \(AGY\): \/resume \*2951 gemini \(may need Allow unguarded in the Worca UI\)\n   Or continue now on Goose: \/resume \*2951 goose \(may need Allow unguarded in the Worca UI\)\n   Or continue now on OpenCode: \/resume \*2951 opencode \(may need Allow unguarded in the Worca UI\)\n   Or continue now on Qwen Code: \/resume \*2951 qwen \(may need Allow unguarded in the Worca UI\)\n   Or switch model and continue in the Worca UI \(Resume › Switch model and continue…\)$/);
   for (const payload of [
     { status: 'paused', reason: 'usage_limit', detail: "OpenRouter's free-model requests for today are used up" },
     { status: 'paused', reason: 'error', detail: 'disk full', limitEngine: 'codex' },
@@ -321,7 +329,25 @@ test('#1450: a model_confirm pause names the model and the two ways on; it never
   const { renderDone } = await import('../src/core/chat/renderers.mjs');
   const msg = renderDone({ runId: 'r-1', title: 'T' }, { status: 'paused', reason: 'model_confirm', detail: 'Paused before Plan: it would run on claude-fable-5-2, a premium model nobody chose.', modelConfirm: { model: 'claude-fable-5-2' } });
   const text = JSON.stringify(msg);
-  assert.match(text, /paused — Waiting for you to confirm the model/);
+  assert.match(text, /paused: Waiting for you to confirm the model/);
   assert.match(text, /Continue on claude-fable-5-2 or switch model in the Worca UI/);
   assert.doesNotMatch(text, /usage limit/);
+});
+
+// The literals are what renderQuestion at 217b540b4 returns for the same payloads, captured by running that code.
+test('renderQuestion: a gate without a gaps stop renders as at 217b540b4', () => {
+  const head = '❓ **Run:** `*2951`\n   **Title:** Fix the login redirect loop on mobile Safari and desktop too';
+  const want = (value) => ({ title: null, body: [{ kind: 'markdown', value }], severity: 'warning' });
+  const reply = '   Reply: `/approve *2951`: no more cycles, continue · `/retry *2951`: run another cycle';
+  // An unmarked feature's review gate: no stop at all.
+  const issues = Array.from({ length: 7 }, (_, i) => ({ severity: i ? 'major' : 'critical', summary: `finding ${i + 1}` }));
+  assert.deepEqual(renderQuestion(META, { id: 'gate-2', kind: 'gate', agent: 'reviewer', issues }), want(`${head}
+   **Status:** waiting for approval (reviewer)
+   • [critical] finding 1
+   • [major] finding 2
+   • [major] finding 3
+   • [major] finding 4
+   • [major] finding 5
+   • …and 2 more
+${reply}`));
 });

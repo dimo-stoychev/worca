@@ -16,11 +16,12 @@ import { readinessSummary } from '../../../src/core/repo-readiness/cache.mjs';
 import { evaluateAddedProject } from '../../../src/core/repo-readiness/projects.mjs';
 import { readinessEnabled } from '../../../src/core/repo-readiness/evaluate.mjs';
 import { cancelForTarget } from '../../../src/core/scheduler.mjs';
-import { getProjectsRoot } from '../../../src/core/settings.mjs';
+import { assertChatSourceBranchInput, getProjectsRoot } from '../../../src/core/settings.mjs';
+import { applyCreationSourceBranch } from '../../../src/core/settings-cascade.mjs';
 import { projectKey } from '../../../src/core/store.mjs';
 import path from 'node:path';
 import { HARDENED_CLONE_ONLY_TEXT, isHardenedBox } from '../../../src/core/security-posture.mjs';
-import { CLONE_JOBS, afterProjectRegistered, agentMayBeCaller, badRequest, detectTeamMemorySoon, emitChanged, fsAllowedRoots, fsLimitedHere, isFinishingRun, liveRunIds, noRawCommand, pinUiLevel, publicCloneJob, refuseAgentCaller, requireFsAllowed, runs, startCloneJob, tmProject } from '../../server.mjs';
+import { CLONE_JOBS, afterProjectRegistered, agentMayBeCaller, badRequest, broadcast, detectTeamMemorySoon, emitChanged, fsAllowedRoots, fsLimitedHere, isFinishingRun, liveRunIds, noRawCommand, pinUiLevel, publicCloneJob, refuseAgentCaller, requireFsAllowed, runs, startCloneJob, tmProject } from '../../server.mjs';
 import { readProjectActions, writeProjectActions } from '../../../src/core/config.mjs';
 import { detectDevServer, devServerAction } from '../../../src/core/dev-server.mjs';
 import { ActionConfigError } from '../../../src/core/actions/model.mjs';
@@ -31,6 +32,18 @@ function refuseFolderInHardenedBox(res) {
   if (!isHardenedBox()) return false;
   res.status(409).json({ error: HARDENED_CLONE_ONLY_TEXT, code: 'HARDENED_CLONE_ONLY' });
   return true;
+}
+
+// Add project's optional "Chat runs: source branch" pick, checked before anything is created. null = none sent;
+// undefined = refused, and answered here. The routes write it with applyCreationSourceBranch once the project is
+// registered; if that write fails, the add still succeeds (the project reads Auto (HEAD)) and the server log names it.
+// Returns { mode, fixedName }: the Fixed branch name rides along with mode 'fixed'.
+function creationSourceBranch(res, body) {
+  try {
+    const mode = assertChatSourceBranchInput(body.chatSourceBranch ?? null, body.chatSourceBranchFixed);
+    return { mode, fixedName: mode === 'fixed' ? body.chatSourceBranchFixed : null };
+  }
+  catch (err) { res.status(400).json({ error: err.message, code: 'INVALID_SETTING' }); return undefined; }
 }
 
 export function register(app) {
@@ -96,10 +109,13 @@ app.post('/api/projects', async (req, res) => {
   if (refuseFolderInHardenedBox(res)) return;
   const body = req.body || {};
   if (!(await requireFsAllowed(req, res, [normalizeProjectPath(body.path)]))) return;
+  const sourceBranch = creationSourceBranch(res, body);
+  if (sourceBranch === undefined) return;
   if (body.useGit === true) {                  // Use git: git init once on a no-git folder, then register (Task 3)
     try {
       await pinUiLevel();
       const out = await addProjectFolder({ name: body.name, path: body.path, useGit: true });
+      applyCreationSourceBranch(out.project.path, sourceBranch.mode, sourceBranch.fixedName);
       afterProjectRegistered(out.project);
       const projects = await projectsForApi(out.projects);
       return res.json({ projects, project: projects.find((p) => p.key === out.project.key) || null });
@@ -108,6 +124,7 @@ app.post('/api/projects', async (req, res) => {
   try {
     await pinUiLevel();                        // before the first project ends "fresh install"
     const projects = await addProject({ name: body.name, path: body.path });
+    applyCreationSourceBranch(normalizeProjectPath(body.path), sourceBranch.mode, sourceBranch.fixedName);
     emitChanged('projects-changed', 'created');
     discoverProject(normalizeProjectPath(body.path), { force: true })
       .then(() => emitChanged('team-metrics-changed', 'discovered'))
@@ -182,8 +199,11 @@ app.post('/api/projects/create', async (req, res) => {
       const d = await createProject({ name: body.name, useGit: body.useGit === true, dryRun: true });
       return res.json({ ok: true, ...where, path: d.path, name: d.name, displayPath: d.displayPath });
     }
+    const sourceBranch = creationSourceBranch(res, body);
+    if (sourceBranch === undefined) return;
     await pinUiLevel();                        // before the first project ends "fresh install"
     const out = await createProject({ name: body.name, useGit: body.useGit === true });
+    applyCreationSourceBranch(out.project.path, sourceBranch.mode, sourceBranch.fixedName);
     afterProjectRegistered(out.project);
     const projects = await projectsForApi(out.projects);
     return res.status(201).json({ project: projects.find((p) => p.key === out.project.key) || null, projects, ...where });
@@ -206,8 +226,10 @@ app.get('/api/projects/probe', async (req, res) => {
 const CLONE_STATUS = { invalid: 400, 'not-allowed': 403, exists: 409, 'not-found': 404, 'auth-failed': 502, timeout: 504, failed: 500 };
 app.post('/api/projects/clone', async (req, res) => {
   const body = req.body || {};
+  const sourceBranch = creationSourceBranch(res, body);
+  if (sourceBranch === undefined) return;
   try {
-    const job = await startCloneJob({ url: body.url, branch: body.branch ?? null, name: body.name ?? null });
+    const job = await startCloneJob({ url: body.url, branch: body.branch ?? null, name: body.name ?? null, chatSourceBranch: sourceBranch.mode, chatSourceBranchFixed: sourceBranch.fixedName });
     res.status(202).json({ jobId: job.id, job: publicCloneJob(job) });
   } catch (err) {
     const code = err instanceof CloneError ? err.code : 'failed';
@@ -293,7 +315,8 @@ app.delete('/api/projects', async (req, res) => {
       try { if (cancelForTarget({ projectDir: row.path })) emitChanged('schedules-changed', 'target-removed'); }
       catch (err) { console.error(`[worca-ui] schedule cleanup failed: ${err && err.message ? err.message : err}`); }
     }
-    emitChanged('projects-changed', 'deleted');
+    // Names the removed project, so every tab drops what is about it (its toasts).
+    broadcast({ type: 'projects-changed', action: 'deleted', key: row ? row.key : null });
     const out = { projects: await projectsForApi(projects) };
     if (folder) out.folder = { ...folder, displayPath: displayPath(folder.path) };
     if (folder && !folder.deleted) {

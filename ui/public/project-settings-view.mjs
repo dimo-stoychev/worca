@@ -2,9 +2,11 @@ import { renderInheritField, readDirtyFields, inheritedOf } from './inherit-fiel
 import { renderEngineSection, utilityId } from './engine-settings-view.mjs';
 import { notify, cardAlert } from './feedback.mjs';
 import { mountExecEnvPanel } from './exec-env-project-view.mjs';
+import { tagLevel } from './ui-level.mjs';
 import { ENGINE_NAMES } from '../../src/shared/engine-switch.mjs';
-import { PR_OPEN_LABELS, PR_SLICES_LABELS } from '../../src/shared/pr-auto.mjs';
-import { CHAT_SOURCE_BRANCH_ID, CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_LABELS } from '../../src/shared/chat-source-branch.mjs';
+import { PR_OPEN_LABELS } from '../../src/shared/pr-auto.mjs';
+import { mountFixedBranchPicker } from './source-branch-picker.mjs';
+import { CHAT_SOURCE_BRANCH_ID, CHAT_SOURCE_BRANCH_FIXED_ID, CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_LABELS, CHAT_SOURCE_BRANCH_INFO, SOURCE_BRANCH_TEXT } from '../../src/shared/chat-source-branch.mjs';
 
 // A USD field's inherited value as the placeholder shows it: "$5.00", or "no cap" when unset.
 const usd = (value) => (value == null ? 'no cap' : `$${Number(value).toFixed(2)}`);
@@ -15,8 +17,6 @@ const labelled = (labels) => Object.entries(labels).map(([value, label]) => ({ v
 const PR_FIELDS = [
   { id: 'pr.open', label: 'When a run finishes', kind: 'select', options: labelled(PR_OPEN_LABELS), format: (v) => PR_OPEN_LABELS[v] ?? null,
     hint: 'New runs of this project create this PR when they finish with work committed. A run can choose otherwise on the New run form.' },
-  { id: 'pr.slices', label: 'Shaper features', kind: 'select', options: labelled(PR_SLICES_LABELS), format: (v) => PR_SLICES_LABELS[v] ?? null,
-    hint: 'When Shaper plans a run in slices: a stacked PR per slice, or one PR when the feature is done.' },
   { id: 'watchNewPrs', label: 'Watch new pull requests', kind: 'select',
     options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }],
     toValue: (value) => value === 'on', fromValue: (value) => (value ? 'on' : 'off'), format: (value) => (value ? 'On' : 'Off'),
@@ -26,12 +26,14 @@ const PR_FIELDS = [
     format: (v) => Array.isArray(v) ? v.join(', ') : v == null ? null : String(v),
     hint: 'Watch PR also starts a fix run on review feedback from these reviewers, usually review bots. On GitHub their PR-level comments count too, once a quick model check finds they ask for code changes. GitHub: login names. Bitbucket: account UUIDs. Azure DevOps already counts every reviewer. Comma or space separated.' },
 ];
+// `minLevel` on a card or a field: the lowest interface mode that shows it. The page's Settings tab is Simple, where
+// only Chat runs: source branch shows, so every other card and field says 'advanced'.
 export const PROJECT_CARDS = Object.freeze([
-  { key: 'cost', title: 'Cost', fields: [{ id: 'pipelineCostLimitUsd', label: 'Per-pipeline cap (USD)', kind: 'number', min: .01, step: .01, format: usd }, { id: 'humanRateUsdPerHour', label: 'Developer rate (USD/h)', kind: 'number', min: .01, step: .01, format: usd }] },
-  { key: 'ask', title: 'Chat', fields: [{ id: 'askMaxTurns', label: 'Turn limit', kind: 'number', min: 1, step: 1 }, { id: 'askMaxBudgetUsd', label: 'Per-turn cost cap (USD)', kind: 'number', min: .1, step: .1, format: usd },
+  { key: 'cost', title: 'Cost', minLevel: 'advanced', fields: [{ id: 'pipelineCostLimitUsd', label: 'Per-pipeline cap (USD)', kind: 'number', min: .01, step: .01, format: usd }, { id: 'humanRateUsdPerHour', label: 'Developer rate (USD/h)', kind: 'number', min: .01, step: .01, format: usd }] },
+  { key: 'ask', title: 'Chat', fields: [{ id: 'askMaxTurns', label: 'Turn limit', kind: 'number', min: 1, step: 1, minLevel: 'advanced' }, { id: 'askMaxBudgetUsd', label: 'Per-turn cost cap (USD)', kind: 'number', min: .1, step: .1, format: usd, minLevel: 'advanced' },
     // Chat runs: source branch — this project's override; "Chat" is its home (the project page has no Runs card).
-    { id: CHAT_SOURCE_BRANCH_ID, label: CHAT_SOURCE_BRANCH_SETTING, kind: 'select', options: labelled(CHAT_SOURCE_BRANCH_LABELS), format: (v) => CHAT_SOURCE_BRANCH_LABELS[v] ?? null }] },
-  { key: 'context', title: 'Context and memory', fields: [{ id: 'contextMaxBytesPerFile', label: 'Run context: bytes per file', kind: 'number', min: 1 }, { id: 'contextMaxBytesTotal', label: 'Run context: bytes in total', kind: 'number', min: 1 }, { id: 'skillMount', label: 'Skill delivery', kind: 'select', options: [{ value: 'copy', label: 'Copy' }, { value: 'symlink', label: 'Symlink' }] },
+    { id: CHAT_SOURCE_BRANCH_ID, label: CHAT_SOURCE_BRANCH_SETTING, kind: 'select', options: labelled(CHAT_SOURCE_BRANCH_LABELS), format: (v) => CHAT_SOURCE_BRANCH_LABELS[v] ?? null, hint: CHAT_SOURCE_BRANCH_INFO }] },
+  { key: 'context', title: 'Context and memory', minLevel: 'advanced', fields: [{ id: 'contextMaxBytesPerFile', label: 'Run context: bytes per file', kind: 'number', min: 1 }, { id: 'contextMaxBytesTotal', label: 'Run context: bytes in total', kind: 'number', min: 1 }, { id: 'skillMount', label: 'Skill delivery', kind: 'select', options: [{ value: 'copy', label: 'Copy' }, { value: 'symlink', label: 'Symlink' }] },
     { id: 'memory.team', label: 'Team memory', kind: 'select', options: [{ value: 'team', label: 'Team: team notes only' }, { value: 'both', label: 'Both: my notes and the team\'s' }],
       // Project layer only (no user layer): inherit = Local (off). Off is stored as null, like the CLI and the Team view do.
       fromValue: (v) => (v === true ? 'both' : v === 'only' ? 'team' : ''), toValue: (v) => (v === 'team' ? 'only' : v === 'both' ? true : null),
@@ -40,8 +42,8 @@ export const PROJECT_CARDS = Object.freeze([
     { id: 'runUserClaudeSettings', label: 'Runs load my Claude Code setup', kind: 'select', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }],
       toValue: (value) => value === 'on', fromValue: (value) => (value ? 'on' : 'off'), format: (value) => (value ? 'On' : 'Off'),
       hint: 'Off: pipeline agents load only this project\'s own Claude Code settings, rules and CLAUDE.md, never your ~/.claude settings, hooks, plugins or skills, so every run gets the same setup. On: they load yours too. Sign-in or proxy settings in ~/.claude/settings.json keep it on.' }] },
-  { key: 'exec', title: 'Execution environment', fields: [{ id: 'run.execEnv', label: 'Where runs execute', kind: 'select', options: [{ value: 'local', label: 'Local' }, { value: 'e2b', label: 'E2B sandbox' }] }] },
-  { key: 'pr', title: 'Pull requests', fields: PR_FIELDS },
+  { key: 'exec', title: 'Execution environment', minLevel: 'advanced', fields: [{ id: 'run.execEnv', label: 'Where runs execute', kind: 'select', options: [{ value: 'local', label: 'Local' }, { value: 'e2b', label: 'E2B sandbox' }] }] },
+  { key: 'pr', title: 'Pull requests', minLevel: 'advanced', fields: PR_FIELDS },
 ]);
 const JOBS = ['title', 'classifier', 'overview', 'prDescription', 'memoryDefrag'];
 // src/core/model-env.mjs HELPER_ENGINES (the browser cannot load /src/core): the sign-in engines' helper jobs run on Claude.
@@ -55,15 +57,17 @@ export function mountProjectSettings(host, { projectKey, projectDir, fetchFn = (
   const render = (data) => {
     execEnvPanel?.stop(); execEnvPanel = null;
     current = data; host.replaceChildren(); const field = (id) => ({ own: data.own[id], inherited: inheritedOf(data.layers[id]) }); const roles = data.roles || [];
-    const models = makeCard(doc, 'models', 'Engine and models'); const ids = ['run.engine']; for (const engine of ENGINE_NAMES) { for (const role of roles) ids.push(`models.${engine}.steps.${role.key}`); if (HELPER_ENGINES.includes(engine)) for (const job of JOBS) ids.push(utilityId(engine, job)); }
-    renderEngineSection(models.body, { level: 'project', roles, catalog, fields: Object.fromEntries(ids.map((id) => [id, field(id)])), jobs: { claude: JOBS, codex: JOBS, cursor: [], goose: [], opencode: [] }, status: models.msg, onTest, notes: { claude: 'Claude step models set here apply to the Default workflow; other workflows keep their own node picks.' } }); host.append(models.card);
+    const models = makeCard(doc, 'models', 'Engine and models'); tagLevel(models.card, 'advanced'); const ids = ['run.engine']; for (const engine of ENGINE_NAMES) { for (const role of roles) ids.push(`models.${engine}.steps.${role.key}`); if (HELPER_ENGINES.includes(engine)) for (const job of JOBS) ids.push(utilityId(engine, job)); }
+    renderEngineSection(models.body, { level: 'project', roles, catalog, fields: Object.fromEntries(ids.map((id) => [id, field(id)])), jobs: { claude: JOBS, codex: JOBS, cursor: [], gemini: [], goose: [], opencode: [] }, status: models.msg, onTest, notes: { claude: 'Claude step models set here apply to the Default workflow; other workflows keep their own node picks.' } }); host.append(models.card);
     for (const spec of PROJECT_CARDS) {
-      const item = makeCard(doc, spec.key, spec.title);
+      const item = makeCard(doc, spec.key, spec.title); tagLevel(item.card, spec.minLevel);
       for (const row of spec.fields) {
         const f = field(row.id);
         // The reviewers list is stored as an array but edited as text: join it for the input.
         const own = row.id === 'watch.trustedReviewers' && Array.isArray(f.own) ? f.own.join(', ') : f.own;
-        item.body.append(renderInheritField(doc, { ...row, ...(row.id === 'run.execEnv' && execEnvOptions ? { options: execEnvOptions } : {}), level: 'project', ...f, own }));
+        const fieldEl = renderInheritField(doc, { ...row, ...(row.id === 'run.execEnv' && execEnvOptions ? { options: execEnvOptions } : {}), level: 'project', ...f, own });
+        item.body.append(tagLevel(fieldEl, row.minLevel));
+        if (row.id === CHAT_SOURCE_BRANCH_ID) mountFixedRow(fieldEl, item, data);
       }
       if (spec.key === 'exec') { const panel = doc.createElement('div'); panel.className = 'exec-env-panel'; item.body.append(panel); execEnvPanel = mountExecEnvPanel(panel, { projectKey, fetchFn, confirm }); }
       host.append(item.card); item.save.addEventListener('click', () => void save(item));
@@ -71,9 +75,18 @@ export function mountProjectSettings(host, { projectKey, projectDir, fetchFn = (
     models.save.addEventListener('click', () => void save(models));
     const naming = namingCard(data); host.append(naming.card); naming.save.addEventListener('click', () => void save(naming));
   };
+  // Fixed branch: the branch select shares the mode select's line and shows only while the mode reads Fixed branch.
+  const pickers = new WeakMap();
+  const mountFixedRow = (fieldEl, item, data) => {
+    const mode = fieldEl.querySelector('.inherit-input');
+    const picker = mountFixedBranchPicker(fieldEl.querySelector('.drow-control'), { projectDir, own: data.own[CHAT_SOURCE_BRANCH_FIXED_ID] ?? null, fetchFn: (u) => fetchFn(u), doc });
+    const sync = () => picker.setVisible(mode.value === 'fixed');
+    mode.addEventListener('change', sync); fieldEl.querySelector('.inherit-clear').addEventListener('click', sync); sync();
+    pickers.set(item, { picker, mode });
+  };
   // Smart run naming (Labs): one stored block per project ({pattern, types}), edited as two inherit fields.
   const namingCard = (data) => {
-    const item = makeCard(doc, 'smartNaming', 'Smart run naming');
+    const item = makeCard(doc, 'smartNaming', 'Smart run naming'); tagLevel(item.card, 'advanced');
     const own = data.own.smartNaming || {}; const layers = data.layers.smartNaming || {};
     const spec = (k, label, extra) => ({ id: `smartNaming.${k}`, label, level: 'project', kind: 'text', own: k === 'types' && own.types ? own.types.join(', ') : own[k],
       inherited: inheritedOf({ user: layers.user?.[k] ?? layers.default?.[k], team: layers.team?.[k], default: layers.default?.[k] }), toValue: k === 'types' ? typesOf : undefined, ...extra });
@@ -92,6 +105,10 @@ export function mountProjectSettings(host, { projectKey, projectDir, fetchFn = (
       for (const k of ['pattern', 'types']) { const v = patch[`smartNaming.${k}`]; if (v === null) delete next[k]; else if (v !== undefined) next[k] = v; delete patch[`smartNaming.${k}`]; }
       patch.smartNaming = Object.keys(next).length ? next : null;
     }
+    const fixed = pickers.get(item);
+    // Fixed branch: the branch travels with the mode in one patch (the server refuses Fixed with no branch).
+    if (fixed && (fixed.picker.dirty() || patch[CHAT_SOURCE_BRANCH_ID] === 'fixed') && fixed.mode.value === 'fixed') patch[CHAT_SOURCE_BRANCH_FIXED_ID] = fixed.picker.read();
+    if (fixed && fixed.mode.value === 'fixed' && !fixed.picker.read()) { cardAlert(item.card, { title: 'Not saved', detail: SOURCE_BRANCH_TEXT.fixedPick }); return; }
     item.msg.textContent = Object.keys(patch).length ? '' : 'Nothing changed.';
     if (!Object.keys(patch).length) return;
     let response; let data;

@@ -1,14 +1,13 @@
 // test/subagent-mock.test.mjs — runMock emits fake sub-agent spawn+finish events
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { runClaude } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(async () => { await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });
-async function tmp() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-sub-mock-')); dirs.push(d); return d; }
+async function tmp() { const d = tmpDir('worca-cc-sub-mock-'); dirs.push(d); return d; }
 
 function subBlocks(events) {
   const spawns = events.filter((e) => e.type === 'subagent' && e.event === 'spawn').map((e) => e.toolUseId);

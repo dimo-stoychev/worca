@@ -4,7 +4,7 @@
 // singleton reset so getDb() reopens against it (mirrors 01-db-foundation.md).
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { rm, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,10 +19,11 @@ import { projectKey, projectStorePath } from '../src/core/store.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeSeedGraph } from './helpers/graph-templates.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-art-'));
+  const dir = tmpDir('worca-cc-art-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -70,7 +71,7 @@ test('store_meta: round-trip, unknown -> null, upsert replaces, delete removes',
 // ── Task 3.2 — ensureMeta/ensureWorkspaceMeta back onto store_meta ──────────────
 
 test('ensureArtifactDirs persists project meta to store_meta and preserves firstSeenAt', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-proj-'));
+  const proj = tmpDir('worca-cc-proj-');
   homes.push(proj);
   const p1 = await ensureArtifactDirs(proj);
   assert.equal(p1.meta.key, projectKey(proj));
@@ -176,6 +177,14 @@ test('writeState UPSERT preserves creation-immutable columns absent from a later
   assert.equal(row.prompt, 'ORIGINAL PROMPT', 'prompt preserved (A11a)');
   assert.equal(row.title, 'Orig Title', 'title preserved (A11a)');
   assert.equal(row.started_at, '2026-06-01T00:00:00Z', 'started_at preserved (A11a)');
+});
+
+test('started_by_source is written once, read back by rowToState, and survives a later upsert that lacks it', async () => {
+  const { readPipelineStateById } = await import('../src/core/artifacts.mjs');
+  await writeState('/d-cccc4444', fullState({ id: 'cccc4444', startedBy: 'ada@x.com', startedBySource: 'header' }));
+  await writeState('/d-cccc4444', fullState({ id: 'cccc4444', status: 'done', phase: 'done' }));
+  assert.equal(getDb().prepare('SELECT started_by_source FROM pipelines WHERE id = ?').get('cccc4444').started_by_source, 'header');
+  assert.equal((await readPipelineStateById('cccc4444')).startedBySource, 'header');
 });
 
 // A11(a) + 3.5 fix — base_name/date_prefix are the one createPipeline-owned pair
@@ -333,7 +342,7 @@ test('appendAudit no-ops when no id can be resolved (no throw)', async () => {
 // createPipeline writes its run dir under that home's store and INSERTs into that DB.
 
 test('createPipeline inserts a pipelines row, mkdirs the run dir, seeds prompt.md', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-cp-'));
+  const proj = tmpDir('worca-cc-cp-');
   homes.push(proj);
   const { id, dir, promptText } = await createPipeline(proj, { prompt: 'add pagination', title: 'Add pagination' });
   assert.equal(promptText, 'add pagination');
@@ -357,8 +366,8 @@ test('createPipeline inserts a pipelines row, mkdirs the run dir, seeds prompt.m
 });
 
 test('createPipeline (workspace) inserts workspace_meta + records workspace-description.md', async () => {
-  const a = await mkdtemp(join(tmpdir(), 'worca-cc-cpa-'));
-  const b = await mkdtemp(join(tmpdir(), 'worca-cc-cpb-'));
+  const a = tmpDir('worca-cc-cpa-');
+  const b = tmpDir('worca-cc-cpb-');
   homes.push(a, b);
   const WKEY = 'wks-demo-12345678';
   const projects = [
@@ -404,7 +413,7 @@ test('recordArtifact indexes a (kind, relPath) and listArtifacts returns them', 
 // runs against that home's DB.
 
 test('a mock run indexes plan + checklist + review markdown in the artifacts table', async () => {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-art-proj-'));
+  const projectDir = tmpDir('worca-cc-art-proj-');
   homes.push(projectDir);
   // planner -> refiner -> implementer -> reviewer -> manualTestsChecklist:
   // produces plan (planner/refiner), code (implementer), review md (reviewer:
@@ -492,7 +501,7 @@ test('readPipelineExtras returns clarify + ordered reviews, and empty arrays for
 // ── Task 3 — readRunLogText + artifacts in the detail payload ───────────────────
 test('readRunLogText returns the NDJSON for a run, null when absent/unknown', async () => {
   // seed a pipeline row + its run dir, write a live-log.ndjson, then read it back by key+id
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-rlr-proj-'));
+  const projectDir = tmpDir('worca-cc-rlr-proj-');
   const { id, dir } = await createPipeline(projectDir, { prompt: 'demo' });
   recordArtifact(id, 'live-log', 'live-log.ndjson');
   await writeFile(join(dir, 'live-log.ndjson'), '{"source":"planner","level":"info","text":"hi","ts":"t"}\n', 'utf8');
@@ -504,7 +513,7 @@ test('readRunLogText returns the NDJSON for a run, null when absent/unknown', as
 });
 
 test('readPipelineByKey surfaces the artifacts index (so History can show the Live-logs dropdown)', async () => {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-rlr2-proj-'));
+  const projectDir = tmpDir('worca-cc-rlr2-proj-');
   const { id } = await createPipeline(projectDir, { prompt: 'demo' });
   recordArtifact(id, 'live-log', 'live-log.ndjson');
   const data = await readPipelineByKey(projectKey(projectDir), id);
@@ -540,7 +549,7 @@ test('createPipeline stores run tags; writeState, project defaults and lists lea
   const { readRunTags } = await import('../src/core/run-tags-store.mjs');
   const { listAllPipelines } = await import('../src/core/artifacts.mjs');
   const { writeProjectDefaultTags, readProjectDefaultTags } = await import('../src/core/config.mjs');
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-tags-'));
+  const proj = tmpDir('worca-cc-tags-');
   homes.push(proj);
   const { id, dir } = await createPipeline(proj, { prompt: 'x', tags: ['client:acme'] });
   assert.equal(getDb().prepare('SELECT count(*) n FROM run_tags WHERE pipeline_id = ?').get(id).n, 1);

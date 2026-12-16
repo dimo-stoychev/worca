@@ -8,8 +8,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _testing as gitInfo } from '../src/core/git-info.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
@@ -17,6 +16,7 @@ import { writeStoreMeta } from '../src/core/artifacts.mjs';
 import { writeClarify, writeReview } from '../src/core/artifacts.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, srv, base, prevHome, alphaKey, alphaId, alphaDir, proj;
 
@@ -25,14 +25,14 @@ let homeDir, srv, base, prevHome, alphaKey, alphaId, alphaDir, proj;
 beforeEach(() => gitInfo.reset());
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-histapi-'));
+  homeDir = tmpDir('worca-cc-histapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests(); // open the DB under this temp home
   // Seed via the production writer; pin the store_meta name to 'Alpha' so the
   // projectName assertion is deterministic (createPipeline's ensureMeta would derive
   // the temp-dir basename otherwise).
-  proj = await mkdtemp(join(tmpdir(), 'worca-cc-histapi-proj-'));
+  proj = tmpDir('worca-cc-histapi-proj-');
   const seeded = await seedPipeline(proj, { title: 'Alpha run', status: 'done',
     startedAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z' });
   alphaId = seeded.id; alphaKey = seeded.key; alphaDir = seeded.dir;
@@ -75,7 +75,7 @@ test('GET /api/history/:key/:id rejects a traversing/malformed key -> 404', asyn
 
 test('GET /api/history is PR-light: rows carry no `pr` field and `gh pr list` never runs', async () => {
   // Seed a surviving-branch pipeline so the OLD withPr:true path WOULD have run gh.
-  const branchProj = await mkdtemp(join(tmpdir(), 'worca-cc-histapi-branch-'));
+  const branchProj = tmpDir('worca-cc-histapi-branch-');
   const { id: branchId } = await seedPipeline(branchProj, { title: 'Branchy', status: 'done',
     startedAt: '2026-06-03T00:00:00Z', updatedAt: '2026-06-03T00:00:00Z',
     branch: { source: 'main', feature: 'worca-cc/feat-x' } });
@@ -158,7 +158,7 @@ test('GET /api/history/:key/:id/diff serves the persisted patch inline', async (
 test('GET /api/history/:key/:id/diff: a STOPPED run is served; absent, unknown and traversing keys 404', async () => {
   await checkRows([
     { name: 'GET /api/history/:key/:id/diff serves the patch for a STOPPED run', run: async () => {
-      const stoppedProj = await mkdtemp(join(tmpdir(), 'worca-cc-histapi-stopped-'));
+      const stoppedProj = tmpDir('worca-cc-histapi-stopped-');
       const seeded = await seedPipeline(stoppedProj, { title: 'Halted', status: 'stopped',
         startedAt: '2026-06-04T00:00:00Z', updatedAt: '2026-06-04T00:00:00Z' });
 

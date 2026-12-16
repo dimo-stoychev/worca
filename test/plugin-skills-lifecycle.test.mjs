@@ -4,7 +4,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { put } from './helpers/mcp-store-fixtures.mjs';
@@ -12,7 +11,7 @@ import { readMcpStore } from '../src/core/mcp/store.mjs';
 import { skillDelta, skillUpdateLines, skillFootprint, removePluginSkills, mcpUpdatePreview, applyMcpUpdate } from '../src/core/mcp/plugin-lifecycle.mjs';
 
 useTempHome(after);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-skill-life-'));
+const scratch = tmpDir('worca-cc-skill-life-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const IS_WINDOWS = process.platform === 'win32';
 const md = (name, body = '') => `---\nname: ${name}\ndescription: ${name} skill\n---\n# ${name}\n${body}`;
@@ -89,10 +88,10 @@ test('update lines, in order new → removed → changed: red only where a set h
   const delta = { newSkills: ['fresh'], removedSkills: ['gone', 'unused'], changedSkills: ['edited', 'grows', 'idle'], addedScripts: { grows: 2, idle: 1 } };
   assert.deepEqual(skillUpdateLines('acme', delta, await readMcpStore()), [
     { red: false, text: 'new skill: fresh' },
-    { red: true, text: 'SKILL REMOVED: gone — leaves Billing, General' },
+    { red: true, text: 'SKILL REMOVED: gone; leaves Billing, General' },
     { red: false, text: 'removed skill: unused' },
-    { red: true, text: 'SKILL CHANGED: edited — in Billing, Shop' },
-    { red: true, text: 'SKILL CHANGED: grows — in Team · acme/platform (+2 scripts)' },
+    { red: true, text: 'SKILL CHANGED: edited; in Billing, Shop' },
+    { red: true, text: 'SKILL CHANGED: grows; in Team · acme/platform (+2 scripts)' },
     { red: false, text: 'changed skill: idle (+1 script)' },
   ]);
   assert.deepEqual(skillUpdateLines('acme', { newSkills: [], removedSkills: [], changedSkills: ['constructor'], addedScripts: {} }, await readMcpStore()),
@@ -107,7 +106,7 @@ test('preview and apply: the MCP part keeps its shape; dirs add the skill delta 
   assert.deepEqual(bare, { newMcpServers: [], removedMcpServers: [], changedMcpServers: [], mcpLines: [], newSkills: [], removedSkills: [], changedSkills: [], skillLines: [] });
   const p = await mcpUpdatePreview('acme', {}, {}, { pinDir: pin, candDir: cand });
   assert.deepEqual([p.newSkills, p.removedSkills, p.changedSkills], [['fresh'], ['gone'], ['edited']]);
-  assert.deepEqual(p.skillLines.map((l) => l.text), ['new skill: fresh', 'SKILL REMOVED: gone — leaves Billing, General', 'SKILL CHANGED: edited — in Billing, Shop']);
+  assert.deepEqual(p.skillLines.map((l) => l.text), ['new skill: fresh', 'SKILL REMOVED: gone; leaves Billing, General', 'SKILL CHANGED: edited; in Billing, Shop']);
   await applyMcpUpdate('acme', {}, {});
   assert.equal((await readMcpStore()).sets.general.skills.length, 1, 'no removed skills named: no skill change');
   await applyMcpUpdate('acme', {}, {}, { removedSkills: p.removedSkills });
@@ -172,9 +171,9 @@ test('update preview names the skill delta with set-aware red lines; applying re
   assert.deepEqual([d.newSkills, d.removedSkills, d.changedSkills], [['fresh'], ['gone'], ['edited', 'grows']]);
   assert.deepEqual(d.skillLines, [
     { red: false, text: 'new skill: fresh' },
-    { red: true, text: 'SKILL REMOVED: gone — leaves Billing, General' },
-    { red: true, text: 'SKILL CHANGED: edited — in Billing, Shop' },
-    { red: true, text: 'SKILL CHANGED: grows — in Team · acme/platform (+1 script)' },
+    { red: true, text: 'SKILL REMOVED: gone; leaves Billing, General' },
+    { red: true, text: 'SKILL CHANGED: edited; in Billing, Shop' },
+    { red: true, text: 'SKILL CHANGED: grows; in Team · acme/platform (+1 script)' },
   ]);
   const out = (await run(process.execPath, [CLI, 'plugin', 'update', 'acme', '--yes'], { cwd: scratch, env: { ...process.env, WORCA_MOCK: '1' } })).stdout;
   assert.ok(d.skillLines.every((l) => out.includes(`\n  ${l.text}\n`)), `the CLI update consent prints the skill lines:\n${out}`);
@@ -291,7 +290,7 @@ test('the apply removes exactly what the preview names, also after a rollback re
   await git5('add', '-A'); await git5('commit', '-qm', 'c');
   put('sets', { sets: { general: { name: 'General', members: [], skills: [member('skill:plugin:rolled/gone'), member('skill:plugin:rolled/keep')] } }, teams: {} });
   const { manifestDelta: d } = await fetchCandidate('rolled');
-  assert.deepEqual(d.skillLines, [{ red: true, text: 'SKILL REMOVED: gone — leaves General' }]);
+  assert.deepEqual(d.skillLines, [{ red: true, text: 'SKILL REMOVED: gone; leaves General' }]);
   await updatePlugin('rolled');
   assert.deepEqual((await readMcpStore()).sets.general.skills.map((m) => m.skill), ['skill:plugin:rolled/keep'], 'the skill the preview named left General');
 });
@@ -314,8 +313,8 @@ test('a plugin that ships Skills/ (another case): the preview names what the cat
   await git6('add', '-A'); await git6('commit', '-qm', 'b');
   const { manifestDelta: d } = await fetchCandidate('casey');
   assert.deepEqual(d.skillLines, [
-    { red: true, text: 'SKILL REMOVED: gone — leaves General' },
-    { red: true, text: 'SKILL CHANGED: deploy — in General' },
+    { red: true, text: 'SKILL REMOVED: gone; leaves General' },
+    { red: true, text: 'SKILL CHANGED: deploy; in General' },
   ]);
   await updatePlugin('casey');
   assert.deepEqual((await readMcpStore()).sets.general.skills.map((m) => m.skill), ['skill:plugin:casey/deploy'], 'the removed skill left General');
@@ -326,21 +325,22 @@ import { JSDOM } from 'jsdom';
 import { renderUpdatePreview } from '../ui/public/plugins-view.mjs';
 import { removeChanges } from '../ui/public/marketplace/installed-model.mjs';
 import { renderRemoveDialog } from '../ui/public/marketplace/remove-view.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('Plugins view: skill lines join the review lines (red ones in the secret style); Remove carries the sets its skills leave', () => {
   const doc = new JSDOM('<!doctype html><body></body>').window.document;
   const preview = { pinnedSha: 'a'.repeat(40), candidateSha: 'b'.repeat(40), commits: [{ sha: 'b'.repeat(40), subject: 'skills' }], diffstat: '',
     manifestDelta: { mcpLines: [{ red: false, text: 'new MCP server: linear' }], skillLines: [
       { red: false, text: 'new skill: fresh' },
-      { red: true, text: 'SKILL REMOVED: gone — leaves Billing, General' },
-      { red: true, text: 'SKILL CHANGED: grows — in Team · acme/platform (+1 script)' },
+      { red: true, text: 'SKILL REMOVED: gone; leaves Billing, General' },
+      { red: true, text: 'SKILL CHANGED: grows; in Team · acme/platform (+1 script)' },
     ] } };
   const el = renderUpdatePreview({ preview }, { doc });
   assert.deepEqual([...el.querySelectorAll('.pl-manifest-delta > div')].map((n) => [n.className, n.textContent]), [
     ['pl-delta', 'new MCP server: linear'],
     ['pl-delta', 'new skill: fresh'],
-    ['pl-delta-secret', 'SKILL REMOVED: gone — leaves Billing, General'],
-    ['pl-delta-secret', 'SKILL CHANGED: grows — in Team · acme/platform (+1 script)'],
+    ['pl-delta-secret', 'SKILL REMOVED: gone; leaves Billing, General'],
+    ['pl-delta-secret', 'SKILL CHANGED: grows; in Team · acme/platform (+1 script)'],
   ]);
   assert.ok(el.querySelector('.pl-confirm-update'), 'never automatic: Apply is a click');
   const { body } = renderRemoveDialog(doc, { name: 'acme', iconKind: 'skills', goesAway: [],

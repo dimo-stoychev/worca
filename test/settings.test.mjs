@@ -1,20 +1,20 @@
 // test/settings.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, mkdir, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, mkdir, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { worcaHome } from '../src/core/projects.mjs';
 import { getWorcaRoot, setWorcaRoot, settingsFile, defaultRoot, pythonPath, setPythonPath, assertPythonPathInput, userTagDimensions, setUserTagDimensions, userEnforceTags, setUserEnforceTags } from '../src/core/settings.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // Sandbox BOTH the home (so settingsFile + defaultRoot resolve into a temp dir)
 // and clear WORCA_HOME so the settings file is actually consulted. The whole
 // suite runs under WORCA_HOME=.worca-cc-test (Task 3); these tests must remove
 // that inherited value to exercise the settings tier, then restore it.
 async function withSandbox(fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-set-'));
+  const home = tmpDir('worca-cc-set-');
   const prev = {
     HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME,
     WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK,
@@ -48,16 +48,16 @@ test('worcaHome precedence: WORCA_HOME env → settings.json root → home defau
         assert.equal(worcaHome(), join(home, '.worca-cc'));
       } },
       { name: 'settings.json root wins over the home default', run: async () => {
-        const target = await mkdtemp(join(tmpdir(), 'worca-cc-target-'));
+        const target = tmpDir('worca-cc-target-');
         await setWorcaRoot(target);
         assert.equal(getWorcaRoot(), target);
         assert.equal(worcaHome(), join(target, '.worca-cc'));
         await rm(target, { recursive: true, force: true });
       } },
       { name: 'WORCA_HOME env wins over settings.json', run: async () => {
-        const target = await mkdtemp(join(tmpdir(), 'worca-cc-target2-'));
+        const target = tmpDir('worca-cc-target2-');
         await setWorcaRoot(target);
-        const envBase = await mkdtemp(join(tmpdir(), 'worca-cc-env-'));
+        const envBase = tmpDir('worca-cc-env-');
         process.env.WORCA_HOME = envBase;
         try {
           assert.equal(worcaHome(), join(envBase, '.worca-cc'), 'env beats settings');
@@ -68,7 +68,7 @@ test('worcaHome precedence: WORCA_HOME env → settings.json root → home defau
         }
       } },
       { name: 'reset (empty root) falls back to the home default', run: async () => {
-        const target = await mkdtemp(join(tmpdir(), 'worca-cc-target3-'));
+        const target = tmpDir('worca-cc-target3-');
         await setWorcaRoot(target);
         await setWorcaRoot('');           // reset
         assert.equal(getWorcaRoot(), '');

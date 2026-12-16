@@ -103,16 +103,33 @@
   .ob-headline{font-size:18px;}
 }
 .ob-skip{display:flex;margin:16px auto 0;}
-.ob-claude{width:min(92vw,560px);padding:24px;}
-.ob-claude-lead,.ob-claude-note{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2);}
-.ob-claude-lead strong{color:var(--ink);}
-.ob-claude code{font-family:var(--mono);font-size:12px;background:var(--field);padding:1px 5px;border-radius:var(--r-sm);}
-.ob-claude-cmd{margin:12px 0;padding:12px 14px;background:var(--field);border-radius:var(--r-sm);overflow:auto;}
-.ob-claude-cmd code{background:none;padding:0;font-size:12px;}
-.ob-claude-note a{color:var(--blue-ink-strong);}
-.ob-claude-step{margin-top:16px;}
-.ob-claude-status{min-height:18px;margin-top:12px;font-size:13px;line-height:1.45;}
-.ob-claude-status.ok{color:var(--green-ink);}
-.ob-claude-status.err{color:var(--red-ink);}
-.ob-claude-status :is(.ob-claude-where,.ob-claude-checked){display:block;margin-top:4px;color:var(--ink-2);}
+.viewer-modal .card.ob-setup{width:min(92vw,560px);padding:24px;}   /* beats .viewer-modal .card's 860px (0,2,0), as .keys-dlg */
+.ob-setup-lead,.ob-setup-note{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2);}
+.ob-setup-lead strong{color:var(--ink);}
+.ob-setup code{font-family:var(--mono);font-size:12px;background:var(--field);padding:1px 5px;border-radius:var(--r-sm);}
+.ob-setup-cmd{margin:12px 0;padding:12px 14px;background:var(--field);border-radius:var(--r-sm);overflow:auto;}
+.ob-setup-cmd code{background:none;padding:0;font-size:12px;}
+.ob-setup-note a{color:var(--blue-ink-strong);}
+.ob-setup-step{margin-top:16px;}
+.ob-setup-note + .ob-setup-note{margin-top:8px;}
+/* Docs ↗: the engine's setup section, small and quiet at the foot's start, opposite Check again. */
+.ob-setup-docs-link{margin-right:auto;font-size:var(--fs-meta);color:var(--ink-2);text-decoration:none;}
+.ob-setup-docs-link:hover{color:var(--ink);text-decoration:underline;}
+.ob-setup-status{min-height:18px;margin-top:12px;font-size:13px;line-height:1.45;}
+.ob-setup-status.ok{color:var(--green-ink);}
+.ob-setup-status.err{color:var(--red-ink);}
+.ob-setup-status :is(.ob-setup-where,.ob-setup-checked){display:block;margin-top:4px;color:var(--ink-2);}
 
+.gs-setup-sum{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:16px;}
+.gs-setup-sum[hidden]{display:none;}
+.gs-sum-tile{grid-column:span 2;display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--line-2);border-radius:var(--r-sm);}
+.gs-sum-tile.wide{grid-column:span 3;}
+.gs-sum-top{display:flex;align-items:center;gap:12px;min-width:0;padding:14px;}
+.gs-sum-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto;}
+.gs-sum-label{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.gs-sum-value{font-size:var(--fs-section);line-height:var(--lh-title);font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* The foot band, as the setup guide's Harness tile state band (setup-wizard.css .sg-hc-state). */
+.gs-sum-foot{display:flex;align-items:center;min-height:34px;box-sizing:border-box;margin-top:auto;padding:4px 14px;border-top:1px solid var(--line);background:var(--field);font-size:var(--fs-meta);color:var(--ink-2);}
+.gs-sum-effort{display:inline-flex;align-items:center;gap:6px;}
+.gs-sum-effort > .ic{display:inline-flex;flex:none;}
+@media (max-width:760px){.gs-setup-sum{grid-template-columns:minmax(0,1fr);}.gs-sum-tile,.gs-sum-tile.wide{grid-column:auto;}}

@@ -90,7 +90,8 @@ function connectThrough(port, target, msg) {
       } else if (sent && buf.length >= msg.length) { s.end(); resolve({ status: 200, echo: buf }); }
     });
     s.on('error', reject);
-    s.on('close', () => { if (!sent) resolve({ status: Number(buf.split(' ')[1]) || 0, body: buf }); });
+    // A tunnel that closes before the whole echo came back fails the echo check instead of waiting for the timeout.
+    s.on('close', () => resolve(sent ? { status: 200, echo: buf } : { status: Number(buf.split(' ')[1]) || 0, body: buf }));
   });
 }
 
@@ -127,8 +128,11 @@ test('the relay end to end: an allowed host is reached through the proxy, others
   assert.equal((await connectThrough(open.port, 'other.acme.example:443', 'open')).echo, 'open');
   assert.equal((await connectThrough(open.port, 'evil.acme.example:443', 'x')).status, 403, 'a public name that resolves to loopback');
 
-  // Stopping the host side ends the in-container relay (its stdin closes).
+  // Stopping the host side ends the in-container relay (its stdin closes, then it is killed). Listen for the exit
+  // before stop(): stop() waits for the proxy's last connection to close, and the killed child can exit during that
+  // wait. A child killed by a signal keeps exitCode null, so checking it after stop() missed that exit and hung.
   const child = open.child;
+  const exited = new Promise((r) => child.once('exit', r));
   await open.stop();
-  await new Promise((r) => (child.exitCode !== null ? r() : child.once('exit', r)));
+  await exited;
 });

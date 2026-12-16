@@ -8,12 +8,11 @@ import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { checkRows } from './helpers/rows.mjs';
-import { paintRunStatus } from '../ui/public/run-status-card.mjs';
+import { paintProgressBar } from '../ui/public/run-progress-bar.mjs';
 import { backdropClick, dragOut } from './helpers/popups.mjs';
 
 import {
@@ -26,6 +25,7 @@ import { readStyleCss } from '../src/core/read-style-css.mjs';
 import {
   settingsFile, uiLevel, setUiLevel, assertUiLevelInput, defaultUiLevel, SETTINGS_POST_KEYS,
 } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const pub = join(__dir, '..', 'ui', 'public');
@@ -92,6 +92,15 @@ test('every nav item, Settings tab and card, and detail tab declares an explicit
         for (const l of levels) assert.match(l, LEVEL_RE);
       }
     } },
+    { name: 'the project page Settings tab is Simple; its house brief, Away mode and readiness cards stay Advanced', run: () => {
+      const tabs = app.slice(app.indexOf('const PD_TABS = ['), app.indexOf('\n];', app.indexOf('const PD_TABS = [')));
+      assert.match(tabs, /key: 'settings', label: 'Settings', level: 'simple'/);
+      const start = app.indexOf('function buildPdSettings(');
+      const build = app.slice(start, app.indexOf('\n}', start));
+      assert.match(build, /const brief = tagLevel\(document\.createElement\('div'\), 'advanced'\)/);
+      assert.match(build, /sec\.appendChild\(tagLevel\(buildPdNightCard\(p\), 'advanced'\)\)/);
+      assert.match(build, /sec\.appendChild\(tagLevel\(buildReadinessSettingsCard\(p\.key\), 'advanced'\)\)/);
+    } },
     { name: 'every data-min-level / data-max-level value in the shell is a real level', run: () => {
       for (const m of html.matchAll(/data-(?:min|max)-level="([^"]*)"/g)) assert.match(m[1], LEVEL_RE, m[0]);
     } },
@@ -154,17 +163,16 @@ test('level helpers: ordered/cumulative with unknown -> expert, levelAtLeast rea
 
 test('run progress bars are Simple (no data-min-level); only the hover breakdown is Advanced', () => {
   const doc = new JSDOM(html).window.document;
-  // Runs redesign slice 4 (D19): the run page's bar lives in the shared status block (run-status-card.mjs).
-  const tpl = [...doc.querySelectorAll('template')].find((t) => t.content.querySelector('.rd-now-top.run-status'));
-  assert.ok(tpl, 'the run page template carries the status block host');
-  const host = tpl.content.querySelector('.rd-now-top.run-status');
-  assert.equal(host.hasAttribute('data-min-level'), false, 'the status block carries no data-min-level');
+  // Run page restyle run 08 (D23): a line with no steps keeps the old stage bar, the Progress card's .rov-oldbar.
+  const tpl = [...doc.querySelectorAll('template')].find((t) => t.content.querySelector('.rov-lead > .rov-oldbar'));
+  assert.ok(tpl, 'the run page template carries the old bar\'s host');
+  const host = tpl.content.querySelector('.rov-lead > .rov-oldbar');
+  assert.equal(host.hasAttribute('data-min-level'), false, 'the old bar carries no data-min-level');
   const prog = { mode: 'stages', fraction: 0.4, tone: 'blue', stages: [], passes: 0, text: 'Build', label: 'Build' };
-  paintRunStatus(host, { state: 'working', word: 'Working', line: 'Build', dot: 'peach', pulse: true, symbol: null, actions: [], progress: prog });
-  const bar = host.querySelector('.run-status-bar');
-  assert.equal(bar.hidden, false);
-  for (const el of [host, bar, host.querySelector('.run-status-group')]) assert.equal(el.hasAttribute('data-min-level'), false, 'painting does not gate the bar');
-  assert.equal(bar.querySelector('.run-prog-detail').dataset.minLevel, 'advanced', 'the hover breakdown is Advanced');
+  paintProgressBar(host, prog, { pulse: true });
+  assert.equal(host.hidden, false);
+  assert.equal(host.hasAttribute('data-min-level'), false, 'painting does not gate the bar');
+  assert.equal(host.querySelector('.run-prog-detail').dataset.minLevel, 'advanced', 'the hover breakdown is Advanced');
 });
 
 // ── the CSS gate ──────────────────────────────────────────────────────────────
@@ -251,13 +259,27 @@ test('blocking prompts are never under a gated ancestor in the shell', () => {
   for (const sel of ['#run-detail-tpl', '#hist-detail-tpl']) {
     const tpl = doc.querySelector(sel).content;
     assert.ok(tpl.querySelector('.rd-head-acts') && tpl.querySelector('.rd-route'), `${sel}: the card head and route`);   // slice 3, s2
-    for (const q of tpl.querySelectorAll('.qpanel, .cost-banner, .rd-head-acts, .rd-route, .rd-questions')) {
+    // Run page restyle 10 (C1 row 9): the finished run's buttons in the header group, at every level.
+    assert.ok(tpl.querySelector('.rd-bar-end > .rd-bar-result'), `${sel}: the header's finished-run group`);
+    // Run page restyle run 07: the cost pause (and every other banner) is a case of the row that needs you (.rov-need).
+    assert.ok(tpl.querySelector('.rov-need'), `${sel}: the row that needs you`);
+    for (const q of tpl.querySelectorAll('.qpanel, .rov-need, .rd-head-acts, .rd-bar-result, .rd-pr-slot, .rd-route, .rd-questions')) {
       assert.equal(minLevelFor(q), 'simple', `${sel} ${q.className} must show at every level`);
     }
   }
   for (const id of ['stop-modal', 'confirm-modal', 'mode-modal']) {
     const m = doc.getElementById(id);
     if (m) assert.equal(minLevelFor(m), 'simple', `#${id}`);
+  }
+});
+
+test('the run status line shows at every level on both run screens (its host is ungated)', () => {
+  const doc = shell();
+  for (const sel of ['#run-detail-tpl', '#hist-detail-tpl']) {
+    const slot = doc.querySelector(sel).content.querySelector('.rov-lead > .rov-line');
+    assert.ok(slot, `${sel}: the Progress card's line host`);
+    assert.equal(slot.hasAttribute('data-min-level'), false, `${sel}: the host carries no data-min-level`);
+    assert.equal(minLevelFor(slot), 'simple', `${sel}: no gated ancestor`);
   }
 });
 
@@ -278,7 +300,7 @@ test('renderIndexHtml writes data-level beside data-theme; omitted ⇒ no attrib
 
 let home, prevHome, prevProfile;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-ui-level-'));
+  home = tmpDir('worca-ui-level-');
   prevHome = process.env.HOME; prevProfile = process.env.USERPROFILE;
   process.env.HOME = home; process.env.USERPROFILE = home;
 });
@@ -368,31 +390,51 @@ test('choose resolves true for a saved mode and false for a refused, failed or i
   assert.equal(await ctl.choose('nonsense'), false);
 });
 
-// ── (3) the Worca level elements in the catalogue ─────────────────────────────
-
-test('catalogue lists level elements', async () => {
-  const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
-  const rows = doc.split('\n').filter((l) => l.startsWith('|'));
-  const rowFor = (re) => rows.find((l) => re.test(l));
-  await checkRows([
-    ['the level avatar art in the corner', /level avatar art in the corner/i],
-    ['the account-menu level card', /account-menu level card/i],
-    ['Profile (the level section)', /Profile \(the level section\)/],
-    ['the level welcome and celebration', /level welcome and celebration/i],
-    ['the Getting started level line', /Getting started level line/i],
-  ].map(([name, re]) => ({ name, run: () => {
-    const row = rowFor(re);
-    assert.ok(row, `the catalogue has no row for ${name}`);
-    assert.match(row, /\|\s*all\b[^|]*\|\s*$/, `${name} is not marked all`);
-  } })));
-  assert.match(doc, /Levels are not Interface modes: no level element carries `data-min-level`/);
-});
-
-test('catalogue: the chat card\'s Source branch shows at Simple under Ask me on the card, and stays once picked', () => {
+test('catalogue: the chat card\'s Source branch shows at Simple under Chat asks me, and stays once picked', () => {
   const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
   const row = doc.split('\n').find((l) => l.startsWith('| Ask: proposal card\'s Source branch'));
   assert.ok(row, 'the catalogue names the row');
-  assert.match(row, /Ask me on the card/);
+  assert.match(row, /Chat asks me/);
   assert.match(row, /stays shown once a branch is picked/);
   assert.match(row, /\|\s*S\b[^|]*\|\s*$/);
+});
+
+test('catalogue: the run groups and the run\'s card beside a chat are Simple; its Create PR and Fix conflicts are Advanced, its Open shows at every level', () => {
+  const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
+  const lines = doc.split('\n');
+  const groups = lines.find((l) => l.startsWith('| Chat: run groups beside the conversation'));
+  assert.ok(groups, 'the catalogue names the run groups');
+  for (const part of ['the title', 'fold', 'the run\'s card', 'Answer', 'Resume', 'View PR', 'Open']) {
+    assert.ok(groups.includes(part), `the groups row names ${part}`);
+  }
+  assert.match(groups, /\|\s*S\b[^|]*\|\s*$/, 'Simple');
+  const acts = lines.find((l) => l.startsWith('| Chat: the run card\'s Create PR and Fix conflicts'));
+  assert.ok(acts, 'the catalogue names the two Advanced actions');
+  assert.match(acts, /\|\s*A\b[^|]*\|\s*$/, 'Advanced');
+  const at = (l) => lines.indexOf(l);
+  const widgets = lines.find((l) => l.startsWith('| Chat: widgets'));
+  assert.equal(at(groups), at(widgets) + 1, 'right under the widgets row');
+  assert.equal(at(acts), at(groups) + 1);
+});
+
+test('catalogue: the chat widgets row names the column, the strip above the message box and the head\'s Widgets button, Simple with no flag', () => {
+  const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
+  const rows = doc.split('\n').filter((l) => l.startsWith('| Chat: widgets'));
+  assert.equal(rows.length, 1, 'the catalogue has one widgets row');
+  const [row] = rows;
+  assert.match(row, /widgets beside the conversation \(cards, their rows, fold, hide, their buttons\)/);
+  assert.match(row, /the strip above the message box/, 'the chip (02-3) is in the row');
+  assert.match(row, /the chat head's Widgets button/, 'the head\'s button (02-3) is in the row');
+  assert.match(row, /\|\s*S\s*\|\s*$/, 'Simple, and no flag');
+  assert.doesNotMatch(row, /flag/);
+});
+
+test('catalogue: Start runs without asking is one Chat tab row, Simple (every level), with no flag (chat flow C1)', () => {
+  const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
+  const rows = doc.split('\n').filter((l) => l.startsWith('| Chat tab: Start runs without asking'));
+  assert.equal(rows.length, 1, 'the catalogue has one row for the setting');
+  const [row] = rows;
+  assert.match(row, /on by default/);
+  assert.match(row, /\|\s*S\s*\|\s*$/, 'Simple, and no flag');
+  assert.doesNotMatch(row, /flag/);
 });

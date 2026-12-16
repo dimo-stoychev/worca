@@ -5,9 +5,7 @@
 // still there — every assertion below is scoped to its own run's key.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
@@ -19,6 +17,7 @@ import {
 import { archivePipeline } from '../src/core/pipeline-delete.mjs';
 import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -34,7 +33,7 @@ const PATCH = `diff --git a/src/a.js b/src/a.js
 `;
 
 async function seedRun() {
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-dc-proj-'));
+  const projectDir = tmpDir('worca-dc-proj-');
   const seeded = await seedPipeline(projectDir, { title: 'Run', status: 'done' });
   await writeFile(join(seeded.dir, 'diff-patch.patch'), PATCH, 'utf8');
   return { ...seeded, projectDir, patch: PATCH };
@@ -78,7 +77,7 @@ test('addDiffComment refusals: body cap/empty/author, no patch, bad anchor are a
         assert.throws(() => addDiffComment({
           storeKey: run.key, pipelineId: run.id, patchText: empty,
           path: 'src/a.js', side: 'new', line: 1, body: 'x', author: 'user',
-        }), { message: 'this run has no stored diff — comments cannot be created on it' });
+        }), { message: 'this run has no stored diff; comments cannot be created on it' });
       }
     } },
     { name: 'addDiffComment: an anchor refusal arrives as a DiffCommentError with the AnchorError text', run: () => {

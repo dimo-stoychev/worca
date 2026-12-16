@@ -6,7 +6,8 @@
 
 import {
   KIND_STAGE, LIVE_BUILD, initialStage, reduceFrame, reduceBridge, reduceUser, cameraStep, selectLayout, selectCursors,
-  placeCursors, selectMarks, pruneGuides, selectHud, selectAgentRows, selectPlanRows, selectKindChrome, selectStandby, crewOf,
+  placeCursors, selectMarks, pruneGuides, selectHud, selectAgentRows, selectPlanRows, selectKindChrome, selectStandby, crewOf, viewSig,
+  VIEWPORTS,
 } from './stage-model.mjs';
 import { createFrameHost } from './frame-host.mjs';
 import { createKindChrome } from './kind-chrome.mjs';
@@ -122,6 +123,7 @@ export function createStage({ doc, win, host, design, fetch: fetchFn, sendWs, on
   let opened = false;
   let version = Number.isFinite(design.version) ? design.version : 0;
   let hidden = false;
+  let opening = false;
   let paintId = null;
   let settleId = null;
   let easeH = null;
@@ -132,6 +134,9 @@ export function createStage({ doc, win, host, design, fetch: fetchFn, sendWs, on
   let built = version > 0;      // the design has a page from an earlier round: the frame always shows it
   let chatBusy = false;
   let standbySig = '';
+  // A saved view waiting for the run doc's `ready` (`restoreView`), then for the first measured page height.
+  let pendingView = null;
+  let reclamp = null;
 
   const make = (tag, cls, text) => {
     const n = doc.createElement(tag);
@@ -324,9 +329,15 @@ export function createStage({ doc, win, host, design, fetch: fetchFn, sendWs, on
     const c = cameraStep(r.state, now);
     const changed = c.state !== state;
     state = c.state;
+    // A round that ends while the stage is on screen is a new version on the server (a snapshot): the saved view's sig
+    // must say so, or the next fresh read of the design reads as another round. `open` reads the version itself.
+    if (!opening && (LIVE_BUILD.includes(before.status) || before.status === 'paused') && state.status === 'done') version += 1;
     // A new round loads a new build doc: what the reveal sent the old one says nothing of it, so the same text written
     // again in this round is sent, not skipped as already shown.
     if (state.buildId !== before.buildId) for (const key of Object.keys(before.drafts)) reveal.drop(key);
+    // A person's zoom or scroll, a new round or a live one: a saved view no longer says where the person wants to be.
+    if ((pendingView || reclamp) && (state.buildId !== before.buildId || LIVE_BUILD.includes(state.status) || state.status === 'paused')) { pendingView = null; reclamp = null; }
+    if (pendingView && !state.camera.on) pendingView = null;
     const effects = [...r.effects, ...c.effects];
     for (const e of effects) runEffect(e);
     // A Continue that lands after `done` and before the run doc's `ready` leaves the run doc on its way: a live round
@@ -406,6 +417,24 @@ export function createStage({ doc, win, host, design, fetch: fetchFn, sendWs, on
     }
     dispatch(reduceBridge, msg);
     if (!destroyed) chrome?.onFrameMessage(msg);
+    if (!destroyed) applyPending(msg);
+  }
+
+  // The saved camera lands once the run doc is up: its `ready` reset the scroll, so the restore comes after it. Its page
+  // height may be unknown until the first `rects`, which clamps it again. A build doc's `ready` forgets it.
+  function applyPending(msg) {
+    if (msg.t === 'ready') {
+      if (msg.mode !== 'run') return;   // a build doc's ready only comes with a live round, which already cancelled the restore
+      if (!pendingView) return;
+      const v = pendingView;
+      pendingView = null;
+      dispatch(reduceUser, { type: 'restore', scale: v.scale, y: v.y });
+      if (!state.camera.on) reclamp = v;
+    } else if (msg.t === 'rects' && reclamp && state.scroll.docH > 0) {
+      const v = reclamp;
+      reclamp = null;
+      dispatch(reduceUser, { type: 'restore', scale: v.scale, y: v.y });
+    }
   }
 
   function writeHeight(h) {
@@ -605,6 +634,31 @@ export function createStage({ doc, win, host, design, fetch: fetchFn, sendWs, on
     setViewport,
     follow,
     showAgent,
+    /** The person's view as it stands, for `restoreView` later: null until the stage opened a design with a page. */
+    viewState() {
+      if (destroyed || !opened || !(version > 0)) return null;
+      const c = chrome?.viewState() ?? { slide: null, filmT: null };
+      return {
+        sig: { ...viewSig(state), version },
+        viewport: KIND_STAGE[kind]?.viewport ? state.view.viewport : null,
+        scale: state.camera.scale, y: Math.max(0, state.scroll.y), hud: hidden, slide: c.slide, filmT: c.filmT,
+      };
+    },
+    /** Put a saved view back, after `open`. 'dropped': it is not for this design as it is now (another round, canvas or
+     *  slide count), nothing changed. 'partial': a round is live, so only the viewport and the HUD come back and the
+     *  camera follows the crew. 'applied': the camera, slide and film time follow with the run doc's `ready`. */
+    restoreView(saved) {
+      if (destroyed || !opened || !isObject(saved) || !isObject(saved.sig)) return 'dropped';
+      const now = { ...viewSig(state), version };
+      if (Object.keys(now).some((k) => saved.sig[k] !== now[k])) return 'dropped';
+      hidden = saved.hud === true;
+      if (typeof saved.viewport === 'string' && Object.hasOwn(VIEWPORTS, saved.viewport)) setViewport(saved.viewport);
+      schedulePaint();
+      if (LIVE_BUILD.includes(state.status) || state.status === 'paused') return 'partial';
+      pendingView = { scale: saved.scale ?? null, y: Number.isFinite(saved.y) ? saved.y : 0 };
+      chrome?.restore({ slide: saved.slide ?? null, filmT: saved.filmT ?? null });
+      return 'applied';
+    },
     exportSlot,
     model: () => state,
     destroy() {

@@ -4,9 +4,7 @@
 // archived runs like every other stat, and follow the developer rate setting.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { getDb } from '../src/core/db.mjs';
@@ -16,6 +14,7 @@ import {
   totalWindowSpendUsd,
 } from '../src/core/cost-budget.mjs';
 import { setHumanRateUsdPerHour } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after); // DB sandbox (WORCA_HOME)
 
@@ -24,7 +23,7 @@ useTempHome(after); // DB sandbox (WORCA_HOME)
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-savings-'));
+  sandboxHome = tmpDir('worca-savings-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;

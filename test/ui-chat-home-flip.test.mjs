@@ -12,7 +12,7 @@ const trackDom = useDomRelease(afterEach);
 function setup({ reduce = false, view = 'home', animate = true } = {}) {
   const dom = trackDom(new JSDOM(`<!doctype html><body><div class="chat-page" data-chat-page data-view="${view}">
     <header class="chat-head"><button type="button" data-ask-new-btn>+</button></header>
-    <div class="chat-home" data-chat-home><h1 class="t">What should worca do?</h1><div class="chat-home-actions"></div>
+    <div class="chat-home" data-chat-home><h1 class="t">What should worca do?</h1><div class="chat-feat"></div>
       <div class="chat-hero-slot" data-chat-hero-slot><div class="ask-composer"><div class="ask-composer-box"></div></div></div></div>
     <div class="ask-transcript"></div><div class="chat-dock" data-chat-dock></div></div></body>`));
   const { window } = dom;
@@ -27,7 +27,7 @@ function setup({ reduce = false, view = 'home', animate = true } = {}) {
   box.getBoundingClientRect = () => ({ ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height, x: rect.left, y: rect.top });
   let t = 1000;
   const page = doc.querySelector('[data-chat-page]');
-  const parts = [doc.querySelector('h1.t'), doc.querySelector('.chat-home-actions')];
+  const parts = [doc.querySelector('h1.t'), doc.querySelector('.chat-feat')];
   const flip = createHeroFlip({ doc, win: window, page, parts: () => parts, now: () => t });
   return { window, doc, page, box, calls, flip, parts, setRect: (r) => { rect = r; }, setNow: (n) => { t = n; } };
 }
@@ -146,7 +146,7 @@ test('reduced motion switched on after the arm: the change is instant', async ()
 test('a click after a send that never switched the view drops the arm: what the user opens next does not glide', async () => {
   const s = setup();
   assert.equal(s.flip.arm(), true);                                 // a home send the server refused: no view change
-  s.doc.querySelector('.chat-home-actions').dispatchEvent(new s.window.MouseEvent('click', { bubbles: true }));
+  s.doc.querySelector('.chat-feat').dispatchEvent(new s.window.MouseEvent('click', { bubbles: true }));
   assert.equal(s.flip.armed(), null, 'any click in the page but New chat drops it');
   s.page.dataset.view = 'thread';                                   // a Recent chat / History pick loads another chat
   await tick(s.window);

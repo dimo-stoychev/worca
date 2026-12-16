@@ -4,10 +4,10 @@
 // before any write, cleared by null, reported with its effective pair (resolveNamingModel, as Run naming).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -15,7 +15,7 @@ let home, srv, base, runs;
 const prev = {};
 const JSONH = { 'Content-Type': 'application/json' };
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-csmodel-'));
+  home = tmpDir('worca-cc-csmodel-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -44,7 +44,8 @@ const UNSET = { model: null, effort: null };
 async function unsetEffective(stale = null) {
   const { resolveNamingModel } = await import('../src/core/naming.mjs');
   const { listModels, modelCostConfig } = await import('../src/core/config.mjs');
-  return { ...resolveNamingModel(UNSET, await listModels(''), modelCostConfig), stale };
+  const { resolveJobModel } = await import('../src/core/model-roles.mjs');
+  return { ...resolveNamingModel(resolveJobModel('commandSummary', { engine: 'claude', own: null }), await listModels(''), modelCostConfig), stale };
 }
 
 test('commandSummaryModel: unset resolves to the cheapest ready Claude model; a catalog pair round-trips; a refused write changes nothing; null clears', async () => {

@@ -4,8 +4,7 @@
 // not WORCA_HOME (same pattern as test/cost-settings.test.mjs).
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   askMaxTurns, askMaxBudgetUsd, setAskMaxTurns, setAskMaxBudgetUsd, assertAskLimitInputs,
@@ -13,11 +12,12 @@ import {
 } from '../src/core/settings.mjs';
 import { askLimits } from '../src/core/ask/limits.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-ask-limits-'));
+  sandboxHome = tmpDir('worca-ask-limits-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;
@@ -54,7 +54,7 @@ test('defaults: 400 turns / no cap; absent or invalid stored values fall back to
         }
       } finally { console.warn = orig; }
       assert.equal(warnings.length, 6);
-      for (const w of warnings) assert.match(w, /invalid askMaxBudgetUsd .* — using the default \(no cap\)$/);
+      for (const w of warnings) assert.match(w, /invalid askMaxBudgetUsd .*; using the default \(no cap\)$/);
     } },
     { name: 'invalid persisted values fall back loudly to the defaults', run: async () => {
       await writeFile(settingsFile(), JSON.stringify({ askMaxTurns: 'lots', askMaxBudgetUsd: -3 }), 'utf8');
@@ -66,8 +66,8 @@ test('defaults: 400 turns / no cap; absent or invalid stored values fall back to
         assert.equal(askMaxBudgetUsd(), null);
       } finally { console.warn = orig; }
       assert.equal(warnings.filter((w) => /askMaxTurns|askMaxBudgetUsd/.test(w)).length, 2);
-      assert.ok(warnings.some((w) => w.endsWith('invalid askMaxTurns "lots" — using the default (400)')));
-      assert.ok(warnings.some((w) => w.endsWith('invalid askMaxBudgetUsd -3 — using the default (no cap)')));
+      assert.ok(warnings.some((w) => w.endsWith('invalid askMaxTurns "lots"; using the default (400)')));
+      assert.ok(warnings.some((w) => w.endsWith('invalid askMaxBudgetUsd -3; using the default (no cap)')));
     } },
   ]);
 });

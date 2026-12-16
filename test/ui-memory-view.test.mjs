@@ -458,22 +458,24 @@ test('an Ask card handoff carrying memoryScope paints the seg and rides the next
   assert.equal(run.body.memoryScope, 'project', 'the proposal scope was not silently turned into global');
 });
 
-// ---- History detail: the Memory changes chips (agent-memory-design.md §6 / B6) ----
-// buildHdOverview is the only site that renders them; the History screen itself is exercised by
-// test/ui-history-detail.test.mjs, so the chips are driven through the same test hook it uses.
+// ---- History detail: the Memory tab's rows (agent-memory-design.md §6 / B6; run page restyle 11, C9) ----
+// buildHdMemory is the saved screen's Memory tab body (the Overview's chips became that tab); the History screen itself
+// is exercised by test/ui-history-detail-tabs.test.mjs, so the rows are driven through the same test hook it uses. A
+// row is a plain link (an <a>: this file's click helper sends a plain Event, which jsdom does not follow), so each case
+// reads its href.
 const HD_STATE = {
   id: 'p1', status: 'done', startedAt: '2026-09-09T10:00:00Z', totalActiveMs: 1000, totalCostUsd: 0.1,
   stepper: null, steps: [], active: [], warnings: [], wireDeliveries: {}, gate: null,
 };
 
-test('History memory chips: added/modified link to the Memory view, rejected writes link to the stored file, deleted and FAILED writes are inert (failed red with reason)', async () => {
+test('History memory rows: added/updated link to the Memory view, refused writes link to the stored file, removed and FAILED writes open nothing (failed red with reason)', async () => {
   const { window } = await boot();
   await checkRows([
-    { name: 'History memory chips: added and modified files link to their Memory view, a deleted one stays inert', run: async () => {
+    { name: 'History memory rows: added and updated notes link to their Memory view, a removed one is no link; the Overview has no memory block', run: async () => {
       const doc = window.document;
       const sec = doc.createElement('div');
       const record = { id: 'p1', projectKey: 'alpha-00000001', title: 't' };
-      window.__np.buildHdOverview(sec, record, {
+      const data = {
         state: HD_STATE,
         results: null,
         memory: { changes: [{ nodeId: 'n_impl', agentKey: 'implementer',
@@ -481,48 +483,54 @@ test('History memory chips: added/modified link to the Memory view, rejected wri
           modified: [{ scope: 'project', name: 'conv' }],
           deleted: [{ scope: 'global', name: 'old' }],
           rejected: [] }] },
-      });
-      const chips = [...sec.querySelectorAll('.hd-mem-chip')];
-      assert.deepEqual(chips.map((c) => c.tagName), ['BUTTON', 'BUTTON', 'SPAN']);
-      click(window, chips[0]);
-      assert.equal(window.location.hash, '#settings/memory/testing');
-      click(window, chips[1]);
-      assert.equal(window.location.hash, '#projects/alpha-00000001/memory/conv', 'the mount-relative scope resolved to this run\'s project');
+      };
+      window.__np.buildHdMemory(sec, record, data);
+      const rows = [...sec.querySelectorAll('.rmem-row')];
+      assert.deepEqual(rows.map((r) => [r.tagName, r.getAttribute('href'), r.querySelector('.rmem-path').textContent]), [
+        ['A', '#settings/memory/testing', 'global/testing.md'],
+        ['A', '#projects/alpha-00000001/memory/conv', 'project/conv.md'],
+        ['DIV', null, 'global/old.md'],
+      ], 'the mount-relative scope resolved to this run\'s project');
+      const ov = doc.createElement('div');
+      window.__np.buildHdOverview(ov, record, data);
+      assert.equal(ov.querySelector('.hd-ov-mem:not(.hd-ov-skills)'), null, 'the Overview has no Memory changes block');
     } },
-    { name: 'History memory chips: a rejected write links to the stored file; a project chip with no key does not', run: async () => {
+    { name: 'History memory rows: a refused write links to the stored file; a project row with no key does not', run: async () => {
       const doc = window.document;
       const sec = doc.createElement('div');
-      window.__np.buildHdOverview(sec, { id: 'p1', projectKey: 'alpha-00000001', title: 't' }, {
+      window.__np.buildHdMemory(sec, { id: 'p1', projectKey: 'alpha-00000001', title: 't' }, {
         state: HD_STATE, results: null,
         memory: { changes: [{ nodeId: 'n', agentKey: null, added: [], modified: [], deleted: [],
           rejected: [{ scope: 'global', name: 'huge', reason: 'over the 32768-byte cap' }] }] },
       });
-      const rej = sec.querySelector('.hd-mem-rej');
-      assert.equal(rej.tagName, 'BUTTON');
-      assert.equal(rej.title, 'over the 32768-byte cap');
-      click(window, rej);
-      assert.equal(window.location.hash, '#settings/memory/huge');
+      const rej = sec.querySelector('.rmem-row');
+      assert.equal(rej.tagName, 'A');
+      assert.equal(rej.getAttribute('href'), '#settings/memory/huge');
+      assert.equal(rej.querySelector('.rmem-state').title, 'over the 32768-byte cap');
+      assert.ok(rej.querySelector('.rmem-state').classList.contains('is-bad'));
       const sec2 = doc.createElement('div');
-      window.__np.buildHdOverview(sec2, { id: 'p2', projectKey: '', title: 't' }, {
+      window.__np.buildHdMemory(sec2, { id: 'p2', projectKey: '', title: 't' }, {
         state: HD_STATE, results: null,
         memory: { changes: [{ nodeId: 'n', agentKey: null, added: [{ scope: 'project', name: 'lesson' }], modified: [], deleted: [], rejected: [] }] },
       });
-      assert.equal(sec2.querySelector('.hd-mem-chip').tagName, 'SPAN', 'no project key, nothing to open');
+      assert.equal(sec2.querySelector('.rmem-row').tagName, 'DIV', 'no project key, nothing to open');
     } },
-    { name: 'History memory chips: a FAILED write is an inert red chip with the reason as title — there is nothing in the store to open', run: async () => {
+    { name: 'History memory rows: a FAILED write is a red row with the reason as title, and no link — there is nothing in the store to open', run: async () => {
       const doc = window.document;
       const sec = doc.createElement('div');
-      window.__np.buildHdOverview(sec, { id: 'p1', projectKey: 'alpha-00000001', title: 't' }, {
+      window.__np.buildHdMemory(sec, { id: 'p1', projectKey: 'alpha-00000001', title: 't' }, {
         state: HD_STATE, results: null,
         memory: { changes: [{ nodeId: 'n', agentKey: 'implementer', added: [], modified: [], deleted: [], rejected: [],
           failed: [{ scope: 'project', name: 'trap', reason: 'written into the read-only rules copy — Claude requested permissions to edit /x which is a sensitive file.' }] }] },
       });
-      const chip = sec.querySelector('.hd-mem-chip[data-kind="fail"]');
-      assert.ok(chip, 'the failed chip renders');
-      assert.equal(chip.tagName, 'SPAN', 'never a button: no stored file to open');
-      assert.equal(chip.textContent, '⊘ project/trap.md');
-      assert.ok(chip.classList.contains('hd-mem-rej'), 'the rejected colour (no new CSS class, no new contrast-baseline signature)');
-      assert.match(chip.title, /read-only rules copy/);
+      const row = sec.querySelector('.rmem-row');
+      assert.ok(row, 'the failed row renders');
+      assert.equal(row.tagName, 'DIV', 'never a link: no stored file to open');
+      assert.equal(row.querySelector('.rmem-path').textContent, 'project/trap.md');
+      const st = row.querySelector('.rmem-state');
+      assert.equal(st.textContent, 'failed');
+      assert.ok(st.classList.contains('is-bad'), 'red, as a refused write');
+      assert.match(st.title, /read-only rules copy/);
     } },
   ]);
 });
@@ -685,4 +693,221 @@ test('an Ask card handoff carrying an engine picks it on New Pipeline, keeps it 
   const run = calls.find((c) => c.url.endsWith('/api/run') && c.method === 'POST');
   assert.ok(run, 'the form posted');
   assert.equal(run.body.engine, 'codex');
+});
+
+// ── Defragment ▾ › Schedule… (the split on the health card) ──────────────────────────────────────────────────
+// The schedule dialog module is shared by every boot of this file (only app.js is cache-busted): close it in each row.
+const DEF_SERIES = { id: 'sch_def', kind: 'recurring', title: 'Memory defragment (global)', projectDir: '/Users/me/dev/alpha', workspaceId: null,
+  rule: { freq: 'weekly', interval: 1, weekdays: ['mo'], time: '09:00', tz: Intl.DateTimeFormat().resolvedOptions().timeZone, anchor: '2026-01-05', end: { type: 'never' } },
+  overlap: 'skip', maxFailures: 3, failureStreak: 0, ifMissed: 'skip', graceMin: 30, status: 'active', pauseReason: null, runsCount: 0,
+  nextRunAt: new Date(Date.now() + 86_400_000).toISOString(), lastRun: null, summary: { workflowId: 'wf_memory_defrag', memoryScope: 'global', prompt: 'Defragment global memory.' } };
+const SCHED_ANSWER = { runId: 'tk_def', scheduleId: 'sch_def' };
+// The person's own schedule defaults (Settings › Runs › Scheduled runs), none of them the built-in ones (run, 360, 3):
+// the Memory page opens the dialog before the Schedules page ever loaded, so the dialog must read them itself.
+const MY_SCHED_DEFAULTS = { ifMissed: 'skip', graceMin: 30, maxFailures: 5 };
+const schedHandler = (posts) => (u, o) => {
+  const method = String((o && o.method) || 'GET').toUpperCase();
+  if (u === '/api/settings' && method === 'GET') return json({ config: { steps: {}, customModels: [] }, models: [], efforts: [], branches: [], schedule: MY_SCHED_DEFAULTS });
+  if (u.endsWith('/api/run') && method === 'POST') { posts.push(JSON.parse(o.body)); return Promise.resolve({ ok: true, status: 202, json: async () => SCHED_ANSWER }); }
+  if (u.includes('/api/schedules/history')) return json({ starts: [] });
+  // The page opens #schedules/s:<id> only when its list holds that series.
+  if (u.includes('/api/schedules')) return json({ schedules: posts.length ? [DEF_SERIES] : [], tickets: [], chains: [], stoppedChains: [], counts: { scheduled: 0, missed: 0, recurring: posts.length ? 1 : 0 }, defaults: { ifMissed: 'skip', graceMin: 30, maxFailures: 3 } });
+  return null;
+};
+const settleN = async (n = 12) => { for (let i = 0; i < n; i++) await tick(); };
+const sdlg = (window) => window.document.getElementById('schedule-dialog');
+async function closeSchedDialog(window) {
+  const d = sdlg(window);
+  if (d) { click(window, d.querySelector('.sx-ns-cancel')); await settleN(6); }
+}
+function withDomParser(window, fn) {
+  const real = globalThis.DOMParser;
+  globalThis.DOMParser = window.DOMParser;
+  return Promise.resolve().then(fn).finally(() => { globalThis.DOMParser = real; });
+}
+const defragMenuOf = (window) => window.document.querySelector('.mem-defrag-menu');
+
+test('Defragment ▾: the caret opens a one-item menu (Schedule…); Escape and an outside press close it; a repaint closes it too', async () => {
+  const { window } = await boot();
+  await go(window, 'settings/memory');
+  const pane = memPane(window);
+  const caret = pane.querySelector('.mem-defrag-more');
+  assert.ok(caret, 'the split has a caret');
+  assert.equal(caret.disabled, false);
+  click(window, caret);
+  await tick();
+  const menu = defragMenuOf(window);
+  assert.ok(menu, 'the menu opened');
+  assert.equal(menu.parentElement, caret.closest('.btn-split'), 'inside the split (the mini split drops it below)');
+  assert.deepEqual([...menu.querySelectorAll('.menu-item .wfv-menu-l')].map((n) => n.textContent), ['Schedule…']);
+  assert.equal(caret.getAttribute('aria-expanded'), 'true');
+  menu.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  assert.equal(defragMenuOf(window), null, 'Escape closes it');
+  assert.equal(window.document.activeElement, caret, 'and hands the focus back to the caret');
+  assert.equal(caret.getAttribute('aria-expanded'), 'false');
+
+  click(window, caret);
+  await tick();
+  assert.ok(defragMenuOf(window));
+  window.document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+  assert.equal(defragMenuOf(window), null, 'an outside press closes it');
+
+  // A memory-changed repaint rebuilds the card: the open menu goes with its old caret, and the focus lands on the new one.
+  click(window, caret);
+  await tick();
+  assert.ok(defragMenuOf(window));
+  WSStub.last._message({ type: 'memory-changed', scope: 'global' });
+  await settleN(8);
+  assert.equal(defragMenuOf(window), null, 'the repaint closed the menu');
+  const fresh = memPane(window).querySelector('.mem-defrag-more');
+  assert.notEqual(fresh, caret, 'the card was rebuilt');
+  assert.equal(fresh.getAttribute('aria-expanded'), 'false');
+  assert.equal(window.document.activeElement, fresh, 'the focus stays on the split');
+  // A second click opens it again (menu.mjs's current menu was closed, not left behind).
+  click(window, fresh);
+  await tick();
+  assert.ok(defragMenuOf(window), 'the new caret opens it');
+  click(window, fresh);
+  await tick();
+  assert.equal(defragMenuOf(window), null, 'and its second click closes it');
+});
+
+test('Defragment ▾ › Schedule… opens the New schedule dialog over Settings, preset to Memory defragment, Global, the host project and weekly Monday 09:00; Schedule posts and lands on the series', async () => {
+  const posts = [];
+  const { window } = await boot({ fetchHandler: schedHandler(posts) });
+  await withDomParser(window, async () => {
+    await go(window, 'settings/memory');
+    click(window, memPane(window).querySelector('.mem-defrag-more'));
+    await tick();
+    click(window, defragMenuOf(window).querySelector('.menu-item'));
+    await settleN(14);
+    const d = sdlg(window);
+    assert.ok(d, 'the dialog opened');
+    assert.equal(window.location.hash, '#settings/memory', 'over the page shown now');
+    assert.equal(d.querySelector('#sx-ns-workflow').value, 'wf_memory_defrag');
+    assert.equal(d.querySelector('#sx-ns-project').value, 'p:/Users/me/dev/alpha', 'the global run\'s host project');
+    assert.equal(d.querySelector('.sx-ns-scope').hidden, false, 'the Memory row shows');
+    assert.deepEqual([...d.querySelectorAll('.sx-ns-scopes [aria-pressed="true"]')].map((b) => b.dataset.scope), ['global']);
+    assert.equal(d.querySelector('#sx-ns-task').hidden, true, 'a defragment takes no task');
+    assert.deepEqual([...d.querySelectorAll('.sx-ns-presets [aria-pressed="true"]')].map((b) => b.dataset.preset), ['weekly']);
+    assert.deepEqual([...d.querySelectorAll('.sx-ns-days [aria-pressed="true"]')].map((b) => b.dataset.day), ['mo']);
+    assert.equal(d.querySelector('#sx-ns-at').value, '09:00');
+    click(window, d.querySelector('.sx-ns-ok'));
+    await settleN(20);
+    assert.equal(posts.length, 1, 'one POST');
+    const body = posts[0];
+    assert.deepEqual(Object.keys(body).sort(), ['graceMin', 'guardrailsId', 'ifMissed', 'memoryScope', 'projectDir', 'prompt', 'repeat', 'title', 'workflowId']);
+    assert.equal(body.ifMissed, 'skip', 'the person\'s own defaults, not the built-in ones');
+    assert.equal(body.graceMin, 30);
+    assert.equal(body.repeat.maxFailures, 5);
+    assert.equal(body.workflowId, 'wf_memory_defrag');
+    assert.equal(body.memoryScope, 'global');
+    assert.equal(body.projectDir, '/Users/me/dev/alpha');
+    assert.equal(body.prompt, 'Defragment global memory.');
+    assert.equal(body.title, 'Memory defragment (global)');
+    assert.equal(body.guardrailsId, 'normal');
+    assert.equal(body.repeat.rule.freq, 'weekly');
+    assert.deepEqual(body.repeat.rule.weekdays, ['mo']);
+    assert.equal(body.repeat.rule.time, '09:00');
+    assert.equal(window.location.hash, '#schedules/s:sch_def', 'lands on the new series');
+    assert.equal(sdlg(window), null, 'the dialog closed');
+  });
+});
+
+test('Defragment ▾ › Schedule… after the Schedules page loaded and the defaults changed since: the POST carries the CURRENT defaults, not the page\'s old copy', async () => {
+  const posts = [];
+  let cur = { ifMissed: 'run', graceMin: 360, maxFailures: 3 };   // what the server answers now
+  const base = schedHandler(posts);
+  const { window } = await boot({ fetchHandler: (u, o) => {
+    const method = String((o && o.method) || 'GET').toUpperCase();
+    if (u === '/api/settings' && method === 'GET') return json({ config: { steps: {}, customModels: [] }, models: [], efforts: [], branches: [], schedule: cur });
+    if (u.includes('/api/schedules') && !u.includes('/history') && method === 'GET') {
+      return json({ schedules: posts.length ? [DEF_SERIES] : [], tickets: [], chains: [], stoppedChains: [], counts: { scheduled: 0, missed: 0, recurring: posts.length ? 1 : 0 }, defaults: cur });
+    }
+    return base(u, o);
+  } });
+  await withDomParser(window, async () => {
+    await go(window, 'schedules');
+    await settleN(14);
+    // Settings › Runs › Scheduled runs saved elsewhere (another tab, Chat): the Schedules page's copy is now stale.
+    cur = { ...MY_SCHED_DEFAULTS };
+    WSStub.last._message({ type: 'settings-changed' });
+    await go(window, 'settings/memory');
+    click(window, memPane(window).querySelector('.mem-defrag-more'));
+    await tick();
+    click(window, defragMenuOf(window).querySelector('.menu-item'));
+    await settleN(14);
+    const d = sdlg(window);
+    assert.ok(d, 'the dialog opened');
+    click(window, d.querySelector('.sx-ns-ok'));
+    await settleN(20);
+    assert.equal(posts.length, 1, 'one POST');
+    assert.equal(posts[0].ifMissed, 'skip', 'the defaults as they are now');
+    assert.equal(posts[0].graceMin, 30);
+    assert.equal(posts[0].repeat.maxFailures, 5);
+    await closeSchedDialog(window);
+  });
+});
+
+test('Defragment ▾ › Schedule…: Cancel stays on Settings › Memory and posts nothing; the focus lands on the current caret after a repaint', async () => {
+  const posts = [];
+  const { window } = await boot({ fetchHandler: schedHandler(posts) });
+  await withDomParser(window, async () => {
+    await go(window, 'settings/memory');
+    click(window, memPane(window).querySelector('.mem-defrag-more'));
+    await tick();
+    click(window, defragMenuOf(window).querySelector('.menu-item'));
+    await settleN(14);
+    assert.ok(sdlg(window), 'the dialog opened');
+    WSStub.last._message({ type: 'memory-changed', scope: 'global' });   // the card rebuilds under the dialog
+    await settleN(8);
+    await closeSchedDialog(window);
+    assert.equal(sdlg(window), null);
+    assert.equal(posts.length, 0, 'nothing was posted');
+    assert.equal(window.location.hash, '#settings/memory', 'Cancel leaves the page as it is');
+    assert.equal(window.document.activeElement, memPane(window).querySelector('.mem-defrag-more'), 'the focus is on the caret shown now');
+  });
+});
+
+test('Defragment ▾ › Schedule…: a host project removed while the dialog\'s lists load opens nothing (no other project stands in)', async () => {
+  const posts = [];
+  const BETA = { key: 'beta-00000002', name: 'beta', path: '/Users/me/dev/beta', exists: true };
+  let projects = [...PROJECTS, BETA];
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const sched = schedHandler(posts);
+  const { window } = await boot({ projects, fetchHandler: (u, o) => {
+    if (u.includes('/api/projects')) return json({ projects });
+    if (u.includes('/api/workspaces')) return held.then(() => json({ workspaces: [] }));   // Advanced reads the workspaces first
+    return sched(u, o);
+  } });
+  await withDomParser(window, async () => {
+    await go(window, 'settings/memory');
+    window.document.documentElement.dataset.level = 'advanced';
+    click(window, memPane(window).querySelector('.mem-defrag-more'));
+    await tick();
+    click(window, defragMenuOf(window).querySelector('.menu-item'));
+    await settleN(6);
+    projects = [BETA];   // alpha, the host, is removed meanwhile
+    WSStub.last._message({ type: 'projects-changed', action: 'deleted', key: PROJECTS[0].key });
+    await settleN(8);
+    release();
+    await settleN(14);
+    const d = sdlg(window);
+    if (d) {
+      const target = d.querySelector('#sx-ns-project').value;
+      await closeSchedDialog(window);
+      assert.fail(`a dialog opened on ${target}`);
+    }
+    assert.equal(posts.length, 0);
+    assert.equal(window.location.hash, '#settings/memory', 'the page stays');
+  });
+});
+
+test('Defragment ▾ with no project registered: the caret is disabled and says why', async () => {
+  const { window } = await boot({ projects: [] });
+  await go(window, 'settings/memory');
+  const caret = memPane(window).querySelector('.mem-defrag-more');
+  assert.equal(caret.disabled, true);
+  assert.equal(caret.title, 'Register a project on the Projects page to host the global defragment run.');
 });

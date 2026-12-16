@@ -6,13 +6,13 @@
 import { test, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { githubEnv, asPersonMode, resetPersonTokenCache } from '../src/core/github-credentials.mjs';
 import { resetBrokerClient } from '../src/core/broker-client.mjs';
 import { checkBrokerAtBoot } from '../src/core/broker-boot.mjs';
 import { withBillTo } from '../src/core/billing.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SECRET = 'g'.repeat(40);
 let server; let url;
@@ -112,7 +112,7 @@ test('asPerson:false (worca\'s own metrics branch) always uses worca\'s credenti
 });
 
 test('boot: WORCA_GH_AS_PERSON warns only when the broker has no GitHub slot (a client ID is not needed); a bad value warns', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-asperson-'));
+  const home = tmpDir('worca-asperson-');
   const savedHome = process.env.HOME;
   process.env.HOME = home;
   try {

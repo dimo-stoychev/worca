@@ -19,10 +19,11 @@ import { devNull, tmpdir } from 'node:os';
 import { githubEnv } from './github-credentials.mjs';
 import { azureEnv } from './azure-credentials.mjs';
 import { bitbucketEnv, stripBitbucketCredentials } from './bitbucket-credentials.mjs';
+import { bitbucketServerEnv, stripBitbucketServerCredentials } from './bitbucket-server-credentials.mjs';
 import { stripHostCredentials } from './host-credentials.mjs';
 import { worcaHome } from './projects.mjs';
-import { parseRemoteUrl, prBaseBranch } from './git-info.mjs';
-import { forgeOf } from './forge.mjs';
+import { parseRemoteUrl, prBaseBranch, listRemotes, resolveRemoteUrl } from './git-info.mjs';
+import { forgeOf, linkTargetOf, sameRepo } from './forge.mjs';
 import { mapWithCap } from './fanout.mjs';
 import { gitAvailable, gitMissingResult } from './git-available.mjs';
 import { guardedGitEnv } from './git-guard.mjs';
@@ -49,9 +50,10 @@ const QUIET_ENV = Object.freeze({ LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_ASK
  *  `merge` is a network command too (v8): worca's own clones are blobless (clone-project.mjs:102,
  *  --filter=blob:none), so a fast-forward that checks out new files lazily fetches their blobs.
  *  `merge-tree` likewise (#620): it reads the blobs of both sides, which a blobless clone fetches lazily.
+ *  `cat-file` likewise (readBlob): a blob a blobless clone does not hold yet is fetched lazily.
  *  Windows (v8): no setsid. Git for Windows' ssh can still prompt on an inherited console; on a
  *  timeout the whole tree is ended with `taskkill /T /F`, as script-runner.mjs:264-272 does. */
-const NETWORK_CMDS = new Set(['fetch', 'merge', 'merge-tree']);
+const NETWORK_CMDS = new Set(['fetch', 'merge', 'merge-tree', 'cat-file']);
 /** Every git-sync call runs with git-guard.mjs's env (security G2): `reference-transaction` fires on
  *  fetch / update-ref / branch and `post-merge` on merge --ff-only, with the spawn env — worca's GitHub
  *  credential included — and run worktrees share the project's .git/hooks and .git/config, so an agent
@@ -123,6 +125,23 @@ const lastGood = new Map();   // same key -> ms of the last good fetch this proc
 /** A configured remote NAME (never a URL, never an option). */
 export function isSafeRemoteName(s) {
   return typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(s);
+}
+/**
+ * The remote whose repository is the pull request's, so its base can be fetched from there. The FETCH URL decides (the
+ * base is fetched); one that names no hosted repository (a local mirror) falls back to listRemotes' identity (the push
+ * URL). `prefer` wins among several matches, else git's order. null: no match, an unrecognised URL, or git failed.
+ */
+export async function prBaseRemote(projectDir, prUrl, { prefer = null } = {}) {
+  try {
+    const target = linkTargetOf(prUrl);
+    if (target?.kind !== 'repo') return null;
+    const list = await listRemotes(projectDir);
+    const names = [];
+    for (const r of list.remotes) {
+      if (isSafeRemoteName(r.name) && sameRepo(await resolveRemoteUrl(r.fetchUrl) || r, target)) names.push(r.name);
+    }
+    return names.includes(prefer) ? prefer : names[0] ?? null;
+  } catch { return null; }
 }
 /** A branch name we are willing to sync (git ref rules, conservative alphabet, not a bare SHA). */
 export function isSafeBranchName(s) {
@@ -271,7 +290,7 @@ async function operationOn(dir, base) {
 }
 
 // ── remote + fetch ───────────────────────────────────────────────────────────
-/** The remote's display label (host/owner/repo, credential-free), its github "owner/name", and whether it is Azure DevOps or Bitbucket. */
+/** The remote's display label (host/owner/repo, credential-free), its github "owner/name", and whether it is Azure DevOps, Bitbucket or a Bitbucket Server. */
 export async function remoteInfo(dir, remote = 'origin') {
   if (!isSafeRemoteName(remote)) return { ok: false, kind: 'bad-remote', error: 'invalid remote name' };
   const r = await _run(['remote', 'get-url', remote], { cwd: dir });
@@ -280,17 +299,20 @@ export async function remoteInfo(dir, remote = 'origin') {
   const p = parseRemoteUrl(url);
   return { ok: true, name: remote, label: p ? `${p.host}/${p.owner}/${p.repo}` : scrubGitText(url, 200),
     githubRepo: p && p.host === 'github.com' ? `${p.owner}/${p.repo}` : null,
-    azure: forgeOf(p) === 'azure', bitbucket: forgeOf(p) === 'bitbucket', fetchUrls: fetchHeadUrls(url) };
+    azure: forgeOf(p) === 'azure', bitbucket: forgeOf(p) === 'bitbucket', bitbucketServer: forgeOf(p) === 'bitbucket-server',
+    host: p?.host || null, fetchUrls: fetchHeadUrls(url) };
 }
 
-/** worca's server-side READ credential for the remote's host (App mode mints per call); other hosts: this machine's git. */
+/** worca's server-side READ credential for the remote's host (App mode mints per call); other hosts: this machine's git.
+ *  A Bitbucket Server remote gets its Bearer token as a per-call http.extraHeader, like clone does. */
 async function readCred(info) {
   if (info.githubRepo) {
     const r = await githubEnv('read', { repo: info.githubRepo, readAsPerson: true });
-    return { ...r, env: stripBitbucketCredentials(r.env) };
+    return { ...r, env: stripBitbucketServerCredentials(stripBitbucketCredentials(r.env)) };
   }
-  if (info.azure) return { env: stripBitbucketCredentials(azureEnv('read')), error: null };
-  if (info.bitbucket) return { env: bitbucketEnv('read'), error: null };
+  if (info.azure) return { env: stripBitbucketServerCredentials(stripBitbucketCredentials(azureEnv('read'))), error: null };
+  if (info.bitbucket) return { env: stripBitbucketServerCredentials(bitbucketEnv('read')), error: null };
+  if (info.bitbucketServer) return { env: bitbucketServerEnv('read', info.host), error: null };
   return { env: stripHostCredentials(process.env), error: null };
 }
 
@@ -491,7 +513,7 @@ export async function fastForward(dir, { base, remote = 'origin' } = {}) {
     // read credential the fetch had (v8), or a private hosted repo fails every fast-forward.
     // Minting can take a network round trip, so HEAD is re-checked after it, right before the merge.
     const info = await remoteInfo(dir, remote);
-    const cred = info.ok && (info.githubRepo || info.azure || info.bitbucket) ? await readCred(info) : null;
+    const cred = info.ok && (info.githubRepo || info.azure || info.bitbucket || info.bitbucketServer) ? await readCred(info) : null;
     const headNow = await _run(['symbolic-ref', '-q', 'HEAD'], { cwd: dir });
     if (!(headNow.ok && headNow.stdout.trim() === `refs/heads/${base}`)) return { ok: false, kind: 'in-use', paths: [], status: s };
     r = await _run(['merge', '--ff-only', '--no-stat', '-q', s.remoteSha], { cwd: dir, timeoutMs: FF_TIMEOUT_MS, env: cred ? cred.env : null });
@@ -612,14 +634,14 @@ export async function syncBaseForRun(dir, { base, remote = 'origin', timeoutMs =
   if (!isSafeBranchName(base)) return { result: 'skipped', reason: 'not-a-branch', log };
   note(`git fetch --prune --no-tags ${remote}`);
   const f = await fetchRemote(dir, { remote, timeoutMs, maxAgeMs: 0 });
-  if (!f.ok && (f.kind === 'no-remote' || f.kind === 'bad-remote')) { note(`no remote "${remote}" — nothing to sync`); return { result: 'skipped', reason: f.kind, log }; }
-  note(f.ok ? `fetched ${remote} (${f.fetchedAt})` : `fetch failed (${f.kind}): ${f.error} — using the last fetch${f.fetchedAt ? ` (${f.fetchedAt})` : ''}`);
+  if (!f.ok && (f.kind === 'no-remote' || f.kind === 'bad-remote')) { note(`no remote "${remote}"; nothing to sync`); return { result: 'skipped', reason: f.kind, log }; }
+  note(f.ok ? `fetched ${remote} (${f.fetchedAt})` : `fetch failed (${f.kind}): ${f.error}; using the last fetch${f.fetchedAt ? ` (${f.fetchedAt})` : ''}`);
   const fetch = f.ok ? { ok: true, fetchedAt: f.fetchedAt } : { ok: false, kind: f.kind, error: f.error, fetchedAt: f.fetchedAt || null };
   try { await stat(join(dir, '.gitmodules')); note('submodules and LFS objects are not synced (out of scope for v1)'); } catch { /* none */ }
   const s = await syncStatus(dir, { base, remote });
   if (!s.ok) return { result: 'skipped', reason: s.kind, fetch, log };
   const common = { fetch, stale: !f.ok, from: s.headSha, remoteSha: s.remoteSha, ahead: s.ahead, behind: s.behind, shallow: s.shallow };
-  if (!s.hasRemote) { note(`${remote}/${base} does not exist — starting from the local ${base}`); return { result: 'no-upstream', ...common, to: s.headSha, log }; }
+  if (!s.hasRemote) { note(`${remote}/${base} does not exist; starting from the local ${base}`); return { result: 'no-upstream', ...common, to: s.headSha, log }; }
   if (!s.hasLocal) {
     const c = await ensureLocalBranch(dir, { base, remote });
     note(c.ok ? `created local ${base} tracking ${remote}/${base} (${short(s.remoteSha)})` : `could not create ${base}: ${c.error}`);
@@ -664,7 +686,30 @@ const SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 /** The read credential env for `remote` (GitHub/Azure/Bitbucket); null = this machine's git (fastForward's rule). */
 async function readEnvFor(dir, remote) {
   const info = isSafeRemoteName(remote) ? await remoteInfo(dir, remote) : { ok: false };
-  return info.ok && (info.githubRepo || info.azure || info.bitbucket) ? (await readCred(info)).env : null;
+  return info.ok && (info.githubRepo || info.azure || info.bitbucket || info.bitbucketServer) ? (await readCred(info)).env : null;
+}
+
+/** The largest blob readBlob reads, in bytes. */
+export const BLOB_READ_MAX_BYTES = 1_000_000;
+
+/**
+ * One blob's text by its id, read with `remote`'s read credential: in a blobless clone (worca's own) a blob
+ * the clone does not hold yet is fetched lazily from the promisor remote. Its size is asked first (`cat-file -s`),
+ * and a blob over BLOB_READ_MAX_BYTES is answered `too-large` without being read. Never throws.
+ * @returns {Promise<{ok:true, text:string}|{ok:false, kind:string, error:string}>}
+ */
+export async function readBlob(dir, oid, { remote = 'origin', timeoutMs = INTERACTIVE_TIMEOUT_MS } = {}) {
+  if (!SHA_RE.test(oid || '')) return { ok: false, kind: 'bad-request', error: 'not an object id' };
+  const opts = { cwd: dir, timeoutMs, env: await readEnvFor(dir, remote) };
+  const failure = (r) => ({ ok: false, kind: r.timedOut ? 'timeout' : classifyFetchError(r.stderr), error: scrubGitText(r.stderr, 300) });
+  const size = await _run(['cat-file', '-s', oid], opts);
+  if (!size.ok) return failure(size);
+  if (Number(size.stdout.trim()) > BLOB_READ_MAX_BYTES) {
+    return { ok: false, kind: 'too-large', error: `blob is over ${BLOB_READ_MAX_BYTES} bytes` };
+  }
+  const r = await _run(['cat-file', 'blob', oid], opts);
+  if (r.ok) return { ok: true, text: r.stdout };
+  return failure(r);
 }
 
 /** Where the base lives: the fetched <remote>/<base> when present, else the local <base> (Q&A base-ref). */
@@ -799,24 +844,6 @@ export async function mergeBaseInto(dir, { feature, baseSha, headSha, baseRef, t
 async function unmergedFiles(wt) {
   const r = await _run(['diff', '--name-only', '--diff-filter=U', '-z'], { cwd: wt });
   return r.ok ? nulNames(r.stdout) : [];
-}
-
-/** Shaper s5 (D14): before a feature's next run, merge the base branch into the run's fresh branch when it moved.
- *  Never writes a conflicted merge: on conflicts the branch is left as is (the clash shows at this run, #620's check
- *  after it). @returns {{merged: boolean, status: string, behind: number, files: string[], to?: string, error?: string}} */
-export async function mergeBaseBeforeRun(dir, { base, feature, remote = 'origin' }) {
-  const c = await checkBaseMerge(dir, { base, feature, remote });
-  const out = { merged: false, status: c.status, behind: c.behind || 0, files: c.files || [] };
-  if (c.status !== 'clean') return out;
-  const m = await mergeBaseInto(dir, { feature, baseSha: c.baseSha, headSha: c.headSha, baseRef: c.baseRef, tree: c.tree });
-  return m.ok ? { ...out, merged: true, to: m.to } : { ...out, status: 'error', error: m.kind || 'failed' };
-}
-
-/** The audit line feature-log.mjs parseBaseLine reads; null when there is nothing to say. */
-export function baseMovedAudit(base, feature, r) {
-  if (r.merged) return `Base \`${base}\` moved: merged into \`${feature}\` (${r.behind} ${r.behind === 1 ? 'commit' : 'commits'}).`;
-  if (r.status === 'conflicts') return `Base \`${base}\` moved: conflicts in ${r.files.length} ${r.files.length === 1 ? 'file' : 'files'}.`;
-  return null;
 }
 
 /**

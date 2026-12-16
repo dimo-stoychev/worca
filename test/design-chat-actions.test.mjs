@@ -4,22 +4,27 @@
 // request into designBuilds.start plus a running design-round card, or a notice and no card.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync, writeFileSync, mkdirSync, symlinkSync, rmSync, lstatSync, readdirSync, chmodSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, mkdirSync, symlinkSync, rmSync, lstatSync, readdirSync, chmodSync } from 'node:fs';
 import { copyFile, lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
 import { join, dirname, basename } from 'node:path';
-import { tmpdir } from 'node:os';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { safeAttachmentName, copyThreadAttachments } from '../src/core/design/attachments.mjs';
 import { createDesignChatActions } from '../src/core/design/chat-actions.mjs';
-import { createSoundCards } from '../src/core/design/sound-cards.mjs';
-import { createThread, appendMessage, addAttachment, updateThread, attachmentPath } from '../src/core/ask/store.mjs';
-import { createDesign, getDesign, updateDesign, createBuild, BRIEF_MAX } from '../src/core/design/store.mjs';
+import { createSoundCards, cardStart } from '../src/core/design/sound-cards.mjs';
+import { attachDesignToThread } from '../src/core/design/chat-thread.mjs';
+import { createThread, appendMessage, addAttachment, updateThread, attachmentPath, setActiveDesign } from '../src/core/ask/store.mjs';
+import { createDesign, getDesign, updateDesign, createBuild, deleteDesign, BRIEF_MAX } from '../src/core/design/store.mjs';
 import { DESIGN_LIMITS, ATTACH_NOTE_MAX } from '../src/core/ask/design-payload.mjs';
-import { designWorkDir } from '../src/core/design/paths.mjs';
+import { designWorkDir, distDir, versionDir } from '../src/core/design/paths.mjs';
+import { snapshotVersion } from '../src/core/design/versions.mjs';
+import { assembleDesign } from '../src/core/design/assemble.mjs';
+import { validatePlan } from '../src/core/design/plan.mjs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { createDesignBuilds } from '../src/core/design/registry.mjs';
 import { stageDesignKit } from '../src/core/design/kit.mjs';
 import { DesignRefusal } from '../src/core/design/build.mjs';
 import { patchFs } from './helpers/fs-gate.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 test('safeAttachmentName: nothing leaves the folder or collides, on any OS', () => {
@@ -35,7 +40,7 @@ test('copyThreadAttachments: uploads only, stable across rounds, names returned'
   addAttachment(t.id, m.id, { name: 'logo.png', kind: 'image', mime: 'image/png', data: Buffer.from('b') });
   addAttachment(t.id, m.id, { name: 'brief.md', text: 'hello' });
   addAttachment(t.id, null, { name: 'shown.txt', text: 'no' });
-  const work = mkdtempSync(join(tmpdir(), 'dca-'));
+  const work = tmpDir('dca-');
   const names = await copyThreadAttachments({ threadId: t.id, workDir: work });
   assert.deepEqual(names, await copyThreadAttachments({ threadId: t.id, workDir: work }));
   assert.equal(names.length, 3);
@@ -145,7 +150,7 @@ test('A1: a video\'s first start returns the sound card with the brief; nothing 
   const { d, t } = made('video'); const s = soundRig();
   const r = await s.a.apply({ kind: 'design-start', brief: ' A film about clay ' }, { threadId: t.id, by: 'local' });
   assert.deepEqual([r.ok, r.block.state, r.block.card.type, r.block.card.step, r.block.card.keyNeeded, r.block.card.designId], [true, 'asking', 'design-sound', 'ask', true, d.id]);
-  assert.deepEqual(r.block.card.pending, { kind: 'design-start', brief: 'A film about clay' });
+  assert.deepEqual(r.block.card.pending, { kind: 'design-start', brief: 'A film about clay', designId: d.id });
   assert.deepEqual([s.staged(), s.calls.length, s.posted.length], [0, 0, 0]);
   r.posted(true);
   assert.deepEqual(s.posted, [], 'no receipt');
@@ -198,7 +203,7 @@ test('A6: a start closes an open gear card and asks with the brief; with sound c
   const { d, t } = made('video'); const s = soundRig();
   const gear = await s.soundCards.openFromGear({ design: getDesign(d.id), threadId: t.id });
   const r = await s.a.apply(ask, { threadId: t.id, by: 'local' });
-  assert.deepEqual([r.block.card.type, r.block.card.pending, s.calls.length], ['design-sound', ask, 0]);
+  assert.deepEqual([r.block.card.type, r.block.card.pending, s.calls.length], ['design-sound', { ...ask, designId: d.id }, 0]);
   assert.equal(s.cardsOf(t.id).find((b) => b.id === gear.cardId).state, 'closed');
   const { d: d2, t: t2 } = made('video'); const s2 = soundRig();
   updateDesign(d2.id, { sound: { on: false } });
@@ -221,7 +226,7 @@ test('A7: a throw while the card is made leaves no hold: the next start returns 
 // Rows beyond the plan's: each pins a guard the rows above leave open.
 const scratch = [];
 after(() => { for (const p of scratch) rmSync(p, { recursive: true, force: true }); });
-const scratchDir = (prefix) => { const p = mkdtempSync(join(tmpdir(), prefix)); scratch.push(p); return p; };
+const scratchDir = (prefix) => { const p = tmpDir(prefix); scratch.push(p); return p; };
 
 test('safeAttachmentName: accents fold to ASCII, a cut never ends on a separator, a device stem before a dot is prefixed', () => {
   const taken = new Set();
@@ -329,7 +334,7 @@ test('M-1: a folder planted at an upload\'s name is a taken name, and a link at 
 function oneUpload() {
   const t = createThread({ title: 'x' });
   addAttachment(t.id, appendMessage(t.id, { role: 'user', text: 'x' }).id, { name: 'brief.md', text: 'hello' });
-  const work = mkdtempSync(join(tmpdir(), 'dca-'));
+  const work = tmpDir('dca-');
   after(() => rmSync(work, { recursive: true, force: true }));
   const att = join(work, 'assets', 'att');
   mkdirSync(att, { recursive: true });
@@ -377,7 +382,7 @@ test('major 1: folders planted at an upload\'s next names are listed once: one l
 
 /** Whether this disk finds `Brief.md` under `brief.md` (macOS and Windows by default). */
 function caseInsensitiveDisk() {
-  const dir = mkdtempSync(join(tmpdir(), 'dca-case-'));
+  const dir = tmpDir('dca-case-');
   try {
     mkdirSync(join(dir, 'Brief.md'));
     return existsSync(join(dir, 'brief.md'));
@@ -695,4 +700,273 @@ test('C1 (D6): startHeldRound stages the kit, makes the folders, starts the roun
   }
   assert.equal(refusalNotice(cap, 'build'), 'Total cost limit reached: no build started.');
   assert.equal(refusalNotice(busy, 'build'), 'A build is already open: wait for it, or press Resume or Stop.');
+});
+
+// Several designs per chat: apply acts on the request's design (a design of this chat), one build per chat.
+const madeTwo = (kind = 'web') => {
+  const { d, t } = made(kind);
+  const e = createDesign({ kind, title: 'Second' }, { by: 'local' });
+  attachDesignToThread(e.id, t.id);   // the newer one is active
+  return { d, e, t };
+};
+
+test('apply acts on req.designId when it is a design of the chat, else the active one', async () => {
+  const { d, e, t } = madeTwo();
+  const one = rig();
+  assert.equal((await one.a.apply({ kind: 'design-start', brief: 'x', designId: d.id }, { threadId: t.id, by: 'local' })).ok, true);
+  assert.equal(one.calls[0].designId, d.id, 'the named design');
+  const two = rig();
+  assert.equal((await two.a.apply({ kind: 'design-start', brief: 'x' }, { threadId: t.id, by: 'local' })).ok, true);
+  assert.equal(two.calls[0].designId, e.id, 'none named: the active one');
+});
+
+test('apply refuses a designId of another chat with a notice and starts nothing', async () => {
+  const { t } = madeTwo();
+  const other = made();
+  for (const designId of [other.d.id, 'nope']) {
+    const { a, calls, rows } = rig();
+    assert.deepEqual(await a.apply({ kind: 'design-start', brief: 'x', designId }, { threadId: t.id, by: 'local' }), { ok: false, notice: 'That design is not in this chat.' });
+    assert.deepEqual([calls.length, rows.length], [0, 0]);
+  }
+});
+
+test('one build per chat: an open build on the other design is a notice, nothing staged, no card', async () => {
+  const { d, t } = madeTwo();
+  createBuild({ designId: d.id, kind: 'first', brief: 'b' });
+  let staged = 0;
+  const { a, calls, rows } = rig({ stageKit: async () => { staged += 1; } });
+  assert.deepEqual(await a.apply({ kind: 'design-start', brief: 'x' }, { threadId: t.id, by: 'local' }),
+    { ok: false, notice: 'Another design in this chat is building: wait for it, or press Resume or Stop.' });
+  assert.deepEqual([calls.length, rows.length, staged], [0, 0, 0]);
+});
+
+test('two starts for two designs of one chat in the same tick: the second is a notice', async () => {
+  const { d, e, t } = madeTwo();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { a, calls } = rig({ brokerRefusal: () => gate.then(() => null) });
+  const first = a.apply({ kind: 'design-start', brief: 'x', designId: d.id }, { threadId: t.id, by: 'local' });
+  const second = a.apply({ kind: 'design-start', brief: 'y', designId: e.id }, { threadId: t.id, by: 'local' });
+  release();
+  const [r1, r2] = await Promise.all([first, second]);
+  assert.equal(r1.ok, true);
+  assert.deepEqual(r2, { ok: false, notice: 'Another design in this chat is starting a build: wait for it.' });
+  assert.deepEqual(calls.map((c) => c.designId), [d.id], 'exactly one start');
+});
+
+test('the hold is released after a refusal too', async () => {
+  const { d, e, t } = madeTwo();
+  let n = 0;
+  const { a, calls } = rig({ brokerRefusal: async () => ((n += 1) === 1 ? 'You haven\'t added your key yet.' : null) });
+  assert.deepEqual(await a.apply({ kind: 'design-start', brief: 'x', designId: d.id }, { threadId: t.id, by: 'local' }), { ok: false, notice: 'You haven\'t added your key yet.' });
+  assert.equal((await a.apply({ kind: 'design-start', brief: 'y', designId: e.id }, { threadId: t.id, by: 'local' })).ok, true);
+  assert.deepEqual(calls.map((c) => c.designId), [e.id], 'the other design passed the hold');
+});
+
+test('the hold is counted: two holders of one design, the first ends, and another design is still refused', async () => {
+  const { d, e, t } = madeTwo();
+  const releases = [];
+  const { a, calls } = rig({ brokerRefusal: () => new Promise((r) => { releases.push(() => r(null)); }) });
+  const first = a.apply({ kind: 'design-start', brief: 'x', designId: d.id }, { threadId: t.id, by: 'local' });
+  const second = a.apply({ kind: 'design-start', brief: 'x', designId: d.id }, { threadId: t.id, by: 'local' });
+  releases[0]();
+  assert.equal((await first).ok, true);
+  const other = a.apply({ kind: 'design-start', brief: 'y', designId: e.id }, { threadId: t.id, by: 'local' });
+  for (const r of releases.slice(1)) r();
+  assert.deepEqual(await other, { ok: false, notice: 'Another design in this chat is starting a build: wait for it.' }, 'the second holder still holds');
+  releases[1]();
+  await second;
+  assert.deepEqual(calls.map((c) => c.designId), [d.id, d.id], 'only the held design reached the registry');
+});
+
+test('a change of design A carries no pins stored for design B, and carries A\'s own pins', async () => {
+  const { d, e, t } = madeTwo();
+  withPlan(d);
+  const pin = { id: 'hero', path: 'sections/hero/index.html', tag: 'h1', text: 'Hi', html: '<h1>Hi</h1>' };
+  updateThread(t.id, { composer: { designId: e.id, pins: [pin] } });
+  const other = rig();
+  assert.equal((await other.a.apply({ kind: 'design-change', instruction: 'x', sections: [], needsLead: true, designId: d.id }, { threadId: t.id, by: 'local' })).ok, true);
+  assert.equal('pins' in other.calls[0], false, 'B\'s pins never ride into A');
+  updateThread(t.id, { composer: { designId: d.id, pins: [pin] } });
+  const own = rig();
+  assert.equal((await own.a.apply({ kind: 'design-change', instruction: 'x', sections: [], needsLead: true, designId: d.id }, { threadId: t.id, by: 'local' })).ok, true);
+  assert.deepEqual(own.calls[0].pins, [pin]);
+});
+
+test('a sound card answered after a switch starts the design it asked about', async () => {
+  const { d, t } = made('video');
+  const s = soundRig();
+  const r = await s.a.apply({ kind: 'design-start', brief: 'A film' }, { threadId: t.id, by: 'local' });
+  assert.equal(r.block.card.type, 'design-sound');
+  r.posted(true);
+  const e = createDesign({ kind: 'web', title: 'Other' }, { by: 'local' });
+  attachDesignToThread(e.id, t.id);
+  setActiveDesign(t.id, e.id);
+  const notices = [];
+  await cardStart({ getActions: () => s.a, postNotice: (tid, text) => notices.push(text), log: () => {} })(r.block.card.pending, { threadId: t.id, by: 'local' });
+  assert.deepEqual(notices, []);
+  assert.deepEqual(s.calls.map((c) => c.designId), [d.id], 'the video, not the active page');
+});
+
+// A new design made from an earlier one (fromDesignId): the first build copies the source's newest kept version into
+// the new design's work/.from/ (input only, never shipped or versioned) and its brief gets one line naming them.
+const SHELL = '<!doctype html><html><head><!--worca:head--></head><body><!--worca:sections--><!--worca:foot--></body></html>';
+const pageSource = (d) => {
+  const w = designWorkDir(d.id);
+  mkdirSync(join(w, 'sections/hero'), { recursive: true });
+  withPlan(d);
+  writeFileSync(join(w, 'shell.html'), SHELL);
+  writeFileSync(join(w, 'sections/hero/index.html'), '<div data-section="hero">src</div>');
+  writeFileSync(join(w, 'index.html'), '<p>page</p>');
+};
+/** A chat whose first design (a web page) keeps a version, and a second, new design of the chat (`kind`, active). */
+const madeFrom = async (kind = 'web') => {
+  const { d: src, t } = made();
+  pageSource(src);
+  await snapshotVersion({ designId: src.id });
+  const e = createDesign({ kind, title: 'Film' }, { by: 'local' });
+  attachDesignToThread(e.id, t.id);
+  return { src, e, t };
+};
+const FROM_HEAD = '\n\nBuilt on the design "ShipRadar" (web): its files are in .from/ in the source folder (read them, copy what you use into assets/): ';
+/** Every path under `dir`, relative, folders included (none when it is missing). */
+const walk = (dir, pre = '') => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap((x) => [`${pre}${x.name}`, ...(x.isDirectory() ? walk(join(dir, x.name), `${pre}${x.name}/`) : [])]) : []);
+const quiet = async (fn) => {
+  const lines = [];
+  const [e, w] = [console.error, console.warn];
+  console.error = (l) => lines.push(String(l)); console.warn = (l) => lines.push(String(l));
+  try { return { value: await fn(), lines }; } finally { console.error = e; console.warn = w; }
+};
+
+test('fromDesignId: the start copies the source\'s files into work/.from/ and its brief names them; dist/ and versions never hold .from', async () => {
+  const { src, e, t } = await madeFrom();
+  const s = rig();
+  const r = await s.a.apply({ kind: 'design-start', brief: 'A second page', designId: e.id, fromDesignId: src.id }, { threadId: t.id, by: 'local' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(s.calls[0].designId, e.id);
+  assert.ok(s.calls[0].brief.startsWith(`A second page${FROM_HEAD}`), s.calls[0].brief);
+  assert.match(s.calls[0].brief, /: assets\/, index\.html, plan\.json, sections\/, shell\.html$/);
+  const from = join(designWorkDir(e.id), '.from');
+  assert.equal(readFileSync(join(from, 'index.html'), 'utf8'), '<p>page</p>');
+  assert.equal(readFileSync(join(from, 'sections/hero/index.html'), 'utf8'), '<div data-section="hero">src</div>');
+  assert.deepEqual(walk(designWorkDir(e.id)).filter((x) => x.startsWith('assets/') && x !== 'assets/att'), [], 'nothing copied into assets/');
+  // The new design is built: its dist/ and its version never carry the copy.
+  pageSource(e);
+  assembleDesign({ workDir: designWorkDir(e.id), plan: validatePlan(readFileSync(join(designWorkDir(e.id), 'plan.json'), 'utf8'), { kind: 'web' }).plan, mode: 'dist' });
+  assert.ok(existsSync(join(distDir(e.id), 'index.html')), 'dist was built');
+  assert.deepEqual(walk(distDir(e.id)).filter((x) => x.split('/').includes('.from')), []);
+  const n = await snapshotVersion({ designId: e.id });
+  assert.ok(walk(versionDir(e.id, n)).includes('index.html'));
+  assert.deepEqual(walk(versionDir(e.id, n)).filter((x) => x.split('/').includes('.from')), []);
+  assert.equal(readFileSync(join(designWorkDir(src.id), 'index.html'), 'utf8'), '<p>page</p>', 'the source is untouched');
+});
+
+test('fromDesignId with uploads too: both lines fit, a 3400-character brief stays within BRIEF_MAX', async () => {
+  const { src, e, t } = await madeFrom();
+  const m = appendMessage(t.id, { role: 'user', text: 'x' });
+  for (let i = 0; i < 40; i += 1) addAttachment(t.id, m.id, { name: `${'n'.repeat(70)}${i}.md`, text: 'hello' });
+  const s = rig();
+  assert.equal((await s.a.apply({ kind: 'design-start', brief: 'b'.repeat(DESIGN_LIMITS.brief), designId: e.id, fromDesignId: src.id }, { threadId: t.id, by: 'local' })).ok, true);
+  const brief = s.calls[0].brief;
+  assert.ok(brief.length <= BRIEF_MAX, String(brief.length));
+  assert.ok(brief.includes(FROM_HEAD), 'the from line');
+  assert.match(brief, /\n\nAttached files, copied to assets\/att\/ in the source folder: .* and \d+ more$/, 'then the uploads line');
+  createBuild({ designId: e.id, kind: 'first', brief }, { by: 'local' });   // P1 takes it
+});
+
+test('fromDesignId of another chat is a notice before anything is staged; a blank one is none; a change ignores it', async () => {
+  const { e, t } = await madeFrom();
+  const other = made();
+  let staged = 0;
+  const s = rig({ stageKit: async () => { staged += 1; } });
+  assert.deepEqual(await s.a.apply({ kind: 'design-start', brief: 'x', designId: e.id, fromDesignId: other.d.id }, { threadId: t.id, by: 'local' }),
+    { ok: false, notice: 'The design it builds on is not in this chat.' });
+  assert.deepEqual(await s.a.apply({ kind: 'design-start', brief: 'x', designId: e.id, fromDesignId: e.id }, { threadId: t.id, by: 'local' }),
+    { ok: false, notice: 'The design it builds on is not in this chat.' }, 'not the design itself');
+  assert.deepEqual([s.calls.length, staged], [0, 0]);
+  const blank = rig();
+  assert.equal((await blank.a.apply({ kind: 'design-start', brief: 'x', designId: e.id, fromDesignId: '  ' }, { threadId: t.id, by: 'local' })).ok, true);
+  assert.equal(blank.calls[0].brief, 'x', 'a blank fromDesignId never reads as the active design');
+  assert.equal(existsSync(join(designWorkDir(e.id), '.from')), false);
+  withPlan(e);
+  const change = rig();
+  assert.equal((await change.a.apply({ kind: 'design-change', instruction: 'Y', sections: ['hero'], designId: e.id, fromDesignId: other.d.id }, { threadId: t.id, by: 'local' })).ok, true);
+  assert.equal(change.calls[0].instruction, 'Y');
+});
+
+test('fromDesignId: the source deleted after the check (inside the start hold) builds without its files, no notice', async () => {
+  const { src, e, t } = await madeFrom();
+  const s = rig({ designBuilds: { whileStarting: async (id, fn) => { deleteDesign(src.id); return fn(); } } });
+  const { value: r, lines } = await quiet(() => s.a.apply({ kind: 'design-start', brief: 'x', designId: e.id, fromDesignId: src.id }, { threadId: t.id, by: 'local' }));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(s.calls[0].brief, 'x', 'no from line');
+  assert.equal(existsSync(join(designWorkDir(e.id), '.from')), false);
+  assert.ok(lines.includes(`[worca-design] ${e.id}: the design it builds on is gone; built without its files`), lines.join('\n'));
+});
+
+test('fromDesignId: a source moved to another chat after the check, or the design itself, copies nothing (the copy checks again)', async () => {
+  const { src, e, t } = await madeFrom();
+  const elsewhere = createThread({ title: 'Elsewhere' });
+  const s = rig({ designBuilds: { whileStarting: async (id, fn) => { attachDesignToThread(src.id, elsewhere.id); return fn(); } } });
+  const { value: r, lines } = await quiet(() => s.a.apply({ kind: 'design-start', brief: 'x', designId: e.id, fromDesignId: src.id }, { threadId: t.id, by: 'local' }));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(s.calls[0].brief, 'x');
+  assert.equal(existsSync(join(designWorkDir(e.id), '.from')), false, 'another chat\'s files are never copied');
+  assert.ok(lines.includes(`[worca-design] ${e.id}: the design it builds on is gone; built without its files`));
+  const { copyFromDesign } = await import('../src/core/design/from-design.mjs');
+  pageSource(e);
+  await snapshotVersion({ designId: e.id });   // it keeps a version: only the rule keeps it from copying itself
+  const self = await quiet(() => copyFromDesign({ threadId: t.id, sourceId: e.id, targetId: e.id }));
+  assert.equal(self.value, null, 'never the design itself');
+  assert.equal(existsSync(join(designWorkDir(e.id), '.from')), false);
+});
+
+test('fromDesignId: a copy error is its own notice; an uploads error keeps its old words', async () => {
+  const { src, e, t } = await madeFrom();
+  const fs = createRequire(import.meta.url)('node:fs');
+  const orig = fs.openSync;
+  fs.openSync = (p, ...a) => {
+    if (String(p).startsWith(join(versionDir(src.id, 1), ''))) throw Object.assign(new Error(`EIO: i/o error, open '${p}'`), { code: 'EIO' });
+    return orig(p, ...a);
+  };
+  syncBuiltinESMExports();
+  let out;
+  try {
+    out = await quiet(() => rig().a.apply({ kind: 'design-start', brief: 'x', designId: e.id, fromDesignId: src.id }, { threadId: t.id, by: 'local' }));
+  } finally { fs.openSync = orig; syncBuiltinESMExports(); }
+  assert.deepEqual(out.value, { ok: false, notice: 'Could not copy the files of the design it builds on: try again.' });
+  assert.ok(out.lines.some((l) => l.startsWith(`[worca-design] copying the files of ${src.id} of ${e.id} failed: EIO`)), out.lines.join('\n'));
+  addAttachment(t.id, appendMessage(t.id, { role: 'user', text: 'x' }).id, { name: 'a.md', text: 'a' });
+  const restore = patchFs('copyFile', () => async () => { throw Object.assign(new Error('EIO: i/o error, copyfile'), { code: 'EIO' }); });
+  try {
+    const att = await quiet(() => rig().a.apply({ kind: 'design-start', brief: 'x', designId: e.id, fromDesignId: src.id }, { threadId: t.id, by: 'local' }));
+    assert.deepEqual(att.value, { ok: false, notice: 'Could not copy the attachments: try again.' });
+    assert.ok(att.lines.some((l) => l.startsWith(`[worca-design] copying the uploads of ${e.id} failed`)));
+  } finally { restore(); }
+});
+
+test('fromDesignId and a video\'s sound card: the card keeps it, its answer copies the files; a source gone meanwhile builds without them', async () => {
+  for (const gone of [false, true]) {
+    const { src, e, t } = await madeFrom('video');
+    const s = soundRig();
+    const r = await s.a.apply({ kind: 'design-start', brief: 'A film of the page', designId: e.id, fromDesignId: src.id }, { threadId: t.id, by: 'local' });
+    assert.equal(r.block.card.type, 'design-sound');
+    assert.deepEqual(r.block.card.pending, { kind: 'design-start', brief: 'A film of the page', designId: e.id, fromDesignId: src.id });
+    assert.equal(existsSync(join(designWorkDir(e.id), '.from')), false, 'nothing copied before the answer');
+    r.posted(true);
+    if (gone) deleteDesign(src.id);
+    const notices = [];
+    const { lines } = await quiet(() => cardStart({ getActions: () => s.a, postNotice: (tid, text) => notices.push(text), log: () => {} })(r.block.card.pending, { threadId: t.id, by: 'local' }));
+    assert.deepEqual(notices, [], gone ? 'the card\'s start never refuses' : 'started');
+    assert.equal(s.calls.length, 1);
+    assert.equal(s.calls[0].designId, e.id);
+    if (gone) {
+      assert.equal(s.calls[0].brief, 'A film of the page');
+      assert.equal(existsSync(join(designWorkDir(e.id), '.from')), false);
+      assert.ok(lines.includes(`[worca-design] ${e.id}: the design it builds on is gone; built without its files`), lines.join('\n'));
+    } else {
+      assert.ok(s.calls[0].brief.startsWith(`A film of the page${FROM_HEAD}`));
+      assert.equal(readFileSync(join(designWorkDir(e.id), '.from/index.html'), 'utf8'), '<p>page</p>');
+    }
+  }
 });

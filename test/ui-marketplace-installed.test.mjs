@@ -160,7 +160,7 @@ test('Team policy card: Install opens P4\'s install sheet on the snapshot the po
   await two.go('marketplace/installed');
   two.doc.querySelector('section.mk-policy [data-act="policy-install"][data-name="ghost"]').click();
   await settle();
-  assert.deepEqual(lastToast(two.doc), { tone: 'err', title: 'ghost', detail: 'not found in a synced marketplace — refresh marketplaces (the policy names gone).', action: '' });
+  assert.deepEqual(lastToast(two.doc), { tone: 'err', title: 'ghost', detail: 'not found in a synced marketplace; refresh marketplaces (the policy names gone).', action: '' });
   assert.equal(sheetOpen(two.doc), false);
 });
 

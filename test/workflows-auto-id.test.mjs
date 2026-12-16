@@ -15,7 +15,7 @@ test('a name slugging onto wf_auto is refused; the id cannot be claimed or delet
   for (const name of ['Auto', ' auto ', 'AUTO!!']) {
     await assert.rejects(
       () => writeGraphWorkflow({ name, nodes: [], wires: [] }),
-      (err) => err.code === 'RESERVED_NAME' && err.message === 'the name "Auto" is reserved — choose another name',
+      (err) => err.code === 'RESERVED_NAME' && err.message === 'the name "Auto" is reserved; choose another name',
     );
   }
   const saved = await writeGraphWorkflow({ id: 'wf_auto', name: 'Mine', nodes: [], wires: [] });

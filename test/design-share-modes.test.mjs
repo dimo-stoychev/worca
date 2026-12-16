@@ -11,15 +11,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-  chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync,
-  statSync, symlinkSync, unlinkSync, writeFileSync,
-} from 'node:fs';
+import { chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { copyFile, lstat, mkdir, open, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { bootDesignChat } from './helpers/design-chat-boot.mjs';
 import { patchFs } from './helpers/fs-gate.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = process.platform === 'win32' ? 'POSIX' : false;
 const { call, settled, mod } = await bootDesignChat(after);
@@ -32,7 +29,7 @@ const { restoreVersion, snapshotVersion } = await import('../src/core/design/ver
 
 const scratch = [];
 after(() => { for (const p of scratch) rmSync(p, { recursive: true, force: true }); });
-const tmp = (prefix) => { const p = mkdtempSync(join(tmpdir(), prefix)); scratch.push(p); return p; };
+const tmp = (prefix) => { const p = tmpDir(prefix); scratch.push(p); return p; };
 
 /** Runs `fn` under the share umask: what worca makes is group read-write, as on the hosted volume. */
 async function underShareUmask(fn) {

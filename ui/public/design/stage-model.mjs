@@ -857,6 +857,7 @@ export function reduceUser(state, action, now = 0) {
       if (state.camera.on) return unchanged(state);
       return { state: { ...state, camera: { ...state.camera, on: true, key: '', y: null } }, effects: [] };
     case 'zoom': return onZoom(state, action);
+    case 'restore': return onRestore(state, action);
     case 'pick': {
       const on = Boolean(action.on);
       if (on === state.wantPick) return unchanged(state);
@@ -920,6 +921,31 @@ function onZoom(state, a) {
     state: { ...state, camera: { ...state.camera, on: false, scale, y } },
     effects: [{ type: 'camera', scale, y, ms: 0 }],
   };
+}
+
+/**
+ * The person's saved camera put back (a design chat's Design tab built again): the absolute twin of `onZoom`. The scale
+ * keeps to [0.45, fit] (null stays at fit) and `y` to the page's height once that is known; the camera stops following
+ * and the box and the frame move at once. A live round, or a stage with no camera, ignores it: the camera follows the crew.
+ */
+function onRestore(state, a) {
+  if (!own(KIND_STAGE, state.kind)?.camera || LIVE_BUILD.includes(state.status) || state.status === 'paused') return unchanged(state);
+  if (a.scale != null && !Number.isFinite(a.scale)) return unchanged(state);
+  if (!Number.isFinite(a.y)) return unchanged(state);
+  const { s, fit, stageH } = selectLayout(state);
+  const scale = a.scale == null ? null : (fit > 0 ? Math.min(fit, Math.max(CAMERA_MIN, a.scale)) : a.scale);
+  const at = scale ?? (s > 0 ? s : 1);
+  const y = state.scroll.docH > 0 ? clamp(a.y, 0, Math.max(0, state.scroll.docH - stageH / at)) : Math.max(0, a.y);
+  return {
+    state: { ...state, camera: { ...state.camera, on: false, scale, y, doneFramed: true, force: false } },
+    effects: [{ type: 'camera', scale, y, ms: 0 }],
+  };
+}
+
+/** What a saved view is only good for while it holds: the design's kind, canvas width and section count (the stage adds its version). */
+export function viewSig(state) {
+  const w = state.canvas?.w;
+  return { kind: state.kind, canvasW: Number.isFinite(w) ? w : null, sections: planSections(state).length };
 }
 
 /**

@@ -3,15 +3,15 @@
 //   UPDATE_RUN_REPLAY=1 WORCA_HOME=$(mktemp -d) node --test test/run-progress-replay.test.mjs
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { runProgress } from '../src/shared/run-progress.mjs';
 import { runModel } from '../src/shared/run-model.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const FILE = fileURLToPath(new URL('./fixtures/run-replay/wf_default.json', import.meta.url));
 const ROW_KEYS = ['executionId', 'nodeId', 'kind', 'status', 'ordinal', 'cycle', 'startedAt', 'taskId', 'phaseOrdinal', 'taskTotal'];
@@ -47,7 +47,7 @@ let home;
 const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_MAX_PARALLEL: process.env.WORCA_MAX_PARALLEL };
 useTempHome(after);
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-replay-home-'));
+  home = tmpDir('worca-replay-home-');
   process.env.HOME = home; process.env.USERPROFILE = home;
   process.env.WORCA_MAX_PARALLEL = '4';           // as test/seed-traces.test.mjs pins it, so a re-record is stable
 });

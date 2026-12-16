@@ -9,7 +9,6 @@
 // useTempHome isolates WORCA_HOME + the DB singleton.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,11 +17,12 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { ENGINES } from './helpers/engines.mjs';
 import { readPipelineForResume } from '../src/core/artifacts.mjs';
 import { writeGuardrailSet } from '../src/core/guardrail-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 function gitDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-guard-'));
+  const dir = tmpDir('worca-cc-guard-');
   execSync('git init -q -b main && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: dir });
   return dir;
 }

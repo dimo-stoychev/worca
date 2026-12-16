@@ -66,7 +66,7 @@ test('open: Review for a not-installed item; installed → openManage; { name, m
     { name: 'unknown plugin: today\'s not-found toast, no sheet', run: () => {
       const { doc, sheet, notes } = world();
       assert.equal(sheet.open({ name: 'ghost', marketplace: 'acme' }), false);
-      assert.deepEqual([doc.getElementById('mk-sheet'), notes], [null, [{ tone: 'err', title: 'ghost', detail: 'not found in a synced marketplace — refresh marketplaces (the policy names acme).' }]]);
+      assert.deepEqual([doc.getElementById('mk-sheet'), notes], [null, [{ tone: 'err', title: 'ghost', detail: 'not found in a synced marketplace; refresh marketplaces (the policy names acme).' }]]);
     } },
     { name: 'an installed plugin no synced marketplace lists any more: Manage, no toast', run: () => {
       const page = fakePage(); page.state.plugins = [{ name: 'ghost' }];
@@ -160,7 +160,7 @@ test('Install failures stay inside the sheet', async () => {
     { name: 'no message: "install failed"', run: async () => assert.equal(wash((await run({ ok: false, status: 500, data: {} })).doc), 'install failed') },
     { name: 'a sha the remote no longer has: the stale-snapshot sentence', run: async () => {
       for (const error of ['fatal: not a valid object name 735b354', `Command failed: git archive\nfatal: not a tree object: ${SHA}`]) {
-        assert.equal(wash((await run({ ok: false, status: 500, data: { error } })).doc), 'This plugin snapshot is stale — Refresh the marketplace and try again.', error);
+        assert.equal(wash((await run({ ok: false, status: 500, data: { error } })).doc), 'This plugin snapshot is stale; Refresh the marketplace and try again.', error);
       }
     } },
     { name: 'already installed (a stale catalog): the page reloads, the sheet closes, Manage opens', run: async () => {

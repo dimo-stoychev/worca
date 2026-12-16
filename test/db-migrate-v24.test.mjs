@@ -76,7 +76,7 @@ test('the alias folds first and wins, overlays remap, budgets copy to wires, arc
   const dflt = nodeRows.filter((r) => r.workflow_id === 'wf_default' && r.node_id === 'n_plan');
   assert.equal(dflt.length, 1, 'exactly one wf_default/n_plan overlay survives');
   assert.equal(dflt[0].model, 'claude-sonnet-4-8', 'the wf_default_v2 (v2-era) value wins over the v1-era one');
-  assert.ok(warnings.includes('[worca] V24: wf_default: dropped 1 stale "s0_0" overlay row(s) — "n_plan" already carries a newer value'),
+  assert.ok(warnings.includes('[worca] V24: wf_default: dropped 1 stale "s0_0" overlay row(s); "n_plan" already carries a newer value'),
     `expected the displaced-row audit line, got: ${JSON.stringify(warnings.filter((w) => w.includes('stale')))}`);
 
   // COLLISION (b), at FOLD time: an alias row landing on an EXISTING wf_default
@@ -137,7 +137,7 @@ test('v1 resume points are swept: status interrupted, resume_point NULL, event l
     assert.equal(row.status, 'interrupted', `${id} is no longer resumable`);
     assert.equal(row.resume_point, null);
     const ev = db.prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ? ORDER BY id DESC LIMIT 1').get(id);
-    assert.equal(ev.text, 'paused on the v1 engine before the graph rework — not resumable');
+    assert.equal(ev.text, 'paused on the v1 engine before the graph rework, so it is not resumable');
   }
   const v2 = db.prepare('SELECT status, resume_point FROM pipelines WHERE id = ?').get(fx.v2RunId);
   assert.equal(v2.status, 'paused', 'a v2 resume point is untouched');

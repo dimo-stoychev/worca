@@ -6,12 +6,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { realpathSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { repoSnapshot } from './helpers/repo-snapshot.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, prevHome, srv, base, project, key, artifacts, store;
@@ -20,7 +21,7 @@ const post = (p, b) => fetch(`${base}${p}`, { method: 'POST', headers: JSONH, bo
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftr2-'));
+  homeDir = tmpDir('worca-cc-wftr2-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_FLAGS = 'workflowTests';
@@ -56,7 +57,8 @@ test('rowToState: a test try reads Worca\'s copy as its project folder; a normal
   const t = await seed(true);
   const n = await seed(false);
   assert.equal(artifacts.readPipelineStateById(t.id).projectDir, store.testCopyDirFor(key));
-  assert.equal(artifacts.readPipelineStateById(n.id).projectDir, project);
+  // A normal row reads the project's store meta, which records its canonical root: the realpath (macOS: /private/var).
+  assert.equal(artifacts.readPipelineStateById(n.id).projectDir, realpathSync(project));
   assert.equal(artifacts.projectDirOfRow(artifacts.findPipelineRowById(t.id)), store.testCopyDirFor(key));
 });
 
@@ -125,12 +127,12 @@ test('the other places that turn a row into a folder: Ask worktrees refuse a try
   const { openAskWorktree } = await import('../src/core/ask/worktrees.mjs');
   const th = createThread();
   await assert.rejects(openAskWorktree({ threadId: th.id, runId: t.id }), /workflow-test try/);
-  const { landingFacts } = await import('../src/core/shape/changes.mjs');
-  const facts = landingFacts(t.id, { findPipelineRowById: artifacts.findPipelineRowById, readPrState: () => null, readRunTags: () => [] });
+  const { runLandingFacts } = await import('../src/core/run-changes.mjs');
+  const facts = runLandingFacts(t.id, { findPipelineRowById: artifacts.findPipelineRowById, readPrState: () => null, readRunTags: () => [] });
   assert.equal(facts.run.projectDir, store.testCopyDirFor(key), 'Worca\'s copy, never the person\'s folder');
   const n = await seed(false);
-  const nf = landingFacts(n.id, { findPipelineRowById: artifacts.findPipelineRowById, readPrState: () => null, readRunTags: () => [] });
-  assert.equal(nf.run.projectDir, project, 'a normal run: its own folder');
+  const nf = runLandingFacts(n.id, { findPipelineRowById: artifacts.findPipelineRowById, readPrState: () => null, readRunTags: () => [] });
+  assert.equal(nf.run.projectDir, realpathSync(project), 'a normal run: its own folder (its store meta realpath)');
 });
 
 test('round 4: the branch list never names a test try as the run of a branch', async () => {

@@ -93,7 +93,7 @@ test('/help /whoami /projects reply; /runs lists live; /last reads history', asy
   assert.match(text(await send('/whoami')), /chat: `42`/);
   assert.match(text(await send('/projects')), /worca[\s\S]*other/);
   const runsMsg = text(await send('/runs'));
-  assert.match(runsMsg, /🟢 `\*1111` running — Fix login/);
+  assert.match(runsMsg, /🟢 `\*1111` running: Fix login/);
   const last = text(await send('/last'));
   assert.match(last, /`\*2222`/);
   assert.match(last, /\$2\.50/);
@@ -133,7 +133,7 @@ test('/status: no-arg single-active default, wildcard suffix, history fallback, 
   assert.match(noArg, /\$0\.42/);
 
   const hist = text(await send('/status *2222'));
-  assert.match(hist, /✅ `\*2222` done — Old run/);
+  assert.match(hist, /✅ `\*2222` done: Old run/);
 
   const paused = text(await send('/status *3333'));
   assert.match(paused, /Pause reason:.*pipeline cost limit reached/);
@@ -173,7 +173,7 @@ test('/stop *ref reaches a PAUSED run (History row or a run this server holds) b
   assert.match(stopped, /Stopped `\*3333`/);
   assert.deepEqual(calls.at(-1), ['stopPaused', 'pipe-cccc3333']);
   const crashed = text(await send('/stop *4444'));
-  assert.match(crashed, /interrupted — it stays resumable: `\/resume \*4444`/);
+  assert.match(crashed, /interrupted; it stays resumable: `\/resume \*4444`/);
   assert.ok(!calls.some((c) => c[0] === 'stopPaused' && c[1] === 'pipe-dddd4444'), 'an interrupted run is never stopped');
   assert.match(text(await send('/stop *2222')), /No live run matches/, 'a done row is still refused');
   // A paused run this server holds: `/runs` prints its RUN ref — that ref stops it too.
@@ -339,7 +339,7 @@ test('a run parked on a gate is still resolvable by /approve and /answer after t
     answer: (runId, id, payload) => answered.push(payload),
   });
   const out = await handle(f, '/approve *77aa');
-  assert.match(out.body[0].value, /approved — continuing/);
+  assert.match(out.body[0].value, /approved; continuing/);
   assert.deepEqual(answered, [{ decision: 'continue' }]);
 });
 
@@ -554,7 +554,7 @@ test('/resume [*ref] [engine]: an engine continues the run on it; the refusal sa
   await send('/resume *3333');
   assert.deepEqual(got.at(-1), ['pipe-cccc3333', undefined], 'no engine named: the saved one');
   const n = got.length;
-  assert.match(text(await send('/resume *3333 gpt')), /Unknown engine `gpt` — use claude, codex, copilot, cursor, gemini, goose, opencode or qwen/);
+  assert.match(text(await send('/resume *3333 gpt')), /Unknown engine `gpt`; use claude, codex, copilot, cursor, gemini, goose, opencode or qwen/);
   assert.equal(got.length, n, 'nothing resumed');
 
   answer = { ok: false, code: 'engine-refused', overridable: true, error: 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce — run it with the Permissive set, or pass --allow-unguarded-engine to run it without them' };
@@ -607,11 +607,24 @@ test('a stop answer refused with TAKE_IN_REFUSED replies Command failed with the
   assert.equal(text(await send('/retry')), 'Command failed: runs 2 and 3 clash in src/a.mjs');
 });
 
-// Shaper small runs slice 7 (D18): a resume held for its turn started nothing, and the reply says so.
-test('S7: a held /resume replies that it waits its turn (after run 8)', async () => {
-  const { send } = fixture({ resume: async (pipelineId) => ({ ok: true, held: true, pipelineId, after: 8 }) });
-  const said = text(await send('/resume *3333'));
-  assert.match(said, /after run 8/);
-  assert.doesNotMatch(said, /Resuming/);
-  assert.match(said, /Resume of `\*3333` waits its turn \(after run 8\)/);
+test('a refused answer replies that it was not taken, for /approve, /retry, /cancel, a clarify /answer and a workflow /answer', async () => {
+  const calls = [];
+  const { send, state } = fixture({ answer: async (...a) => { calls.push(a); return false; } });
+  const notTaken = (out) => {
+    assert.match(text(out), /answer was not taken/);
+    assert.doesNotMatch(text(out), /✅|✏️/);
+  };
+  state.pending['run-aaaa1111'] = { id: 'gate-1', kind: 'gate' };
+  notTaken(await send('/approve'));
+  notTaken(await send('/retry'));
+  state.pending['run-aaaa1111'] = { id: 'rec-1', kind: 'recovery' };
+  notTaken(await send('/cancel'));
+  state.pending['run-aaaa1111'] = { id: 'clarify-1', kind: 'clarify', questions: [
+    { id: 'q1', question: 'Backend?', options: ['sqlite', 'postgres'] },
+    { id: 'q2', question: 'Telemetry?', options: ['yes', 'no'] },
+  ] };
+  notTaken(await send('/answer *1111 2 1'));
+  state.pending['run-aaaa1111'] = { id: 'auto-1', kind: 'workflow', workflow: { name: 'Fix flow', nodes: { a: {} } } };
+  notTaken(await send('/answer *1111 use a cheaper reviewer'));
+  assert.equal(calls.length, 5, 'every refused answer still reached actions.answer');
 });

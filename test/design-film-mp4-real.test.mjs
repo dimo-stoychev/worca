@@ -5,9 +5,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { useDesignEnv } from './helpers/design-fixture.mjs';
@@ -22,6 +21,7 @@ import { captureDoc, designChrome } from '../src/core/design/render.mjs';
 import { clipKey, musicKey } from '../src/core/design/sound.mjs';
 import { createDesign, updateDesign } from '../src/core/design/store.mjs';
 import { silentWav } from '../src/core/sound.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useDesignEnv(after);
 const CHROME = designChrome();
@@ -29,7 +29,7 @@ const FFMPEG = findFfmpeg();
 const skip = (!CHROME && 'no Chrome-family browser on this host (set WORCA_CHROME)') || (!FFMPEG && 'no ffmpeg on this host (set WORCA_FFMPEG)') || false;
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); dirs.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); dirs.push(d); return d; };
 
 /* ---------- the Chrome that runs a film's own scripts is held to its one page ---------- */
 

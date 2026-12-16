@@ -2,13 +2,13 @@
 // but never under a live action of the same project and never by itself in a linked folder (docs/actions.md).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm, realpath } from 'node:fs/promises';
+import { writeFile, rm, realpath } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const prev = { WORCA_HOME: process.env.WORCA_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
 const created = [];
@@ -38,7 +38,7 @@ const seed = async (feature) => {
 };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-setuplate-home-'));
+  homeDir = tmpDir('worca-cc-setuplate-home-');
   Object.assign(process.env, { WORCA_HOME: homeDir, HOME: homeDir, USERPROFILE: homeDir });
   _resetForTests();
   SRV = join(homeDir, 'srv.mjs');

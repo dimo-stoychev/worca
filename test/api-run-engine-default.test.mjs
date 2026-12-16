@@ -2,12 +2,12 @@
 // engine wins; GET /api/run-defaults; the runEngine settings key (plans/cascading-settings-design.md §4.2, §5).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { stopAndSettle } from './helpers/stop-and-settle.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // after hooks run FIFO: every run's launch (preflight's pip3 probes write into the sandbox HOME) settles
 // before useTempHome swaps WORCA_HOME and before the file's own after() deletes HOME.
@@ -30,7 +30,7 @@ async function untilSettled(runId, ms = 90000) {
 }
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-engdef-home-'));
+  sandboxHome = tmpDir('worca-cc-engdef-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -102,7 +102,7 @@ test('POST /api/settings runEngine: stored, shown, validated, cleared', async ()
 test('GET /api/engines: each engine\'s readiness from its own preflight; ?recheck=1 checks again', { skip: process.platform === 'win32' && 'POSIX shell fixtures' }, async () => {
   const { fakeCursor } = await import('./helpers/fake-cursor.mjs');
   const { dirname } = await import('node:path');
-  const binDir = await mkdtemp(join(tmpdir(), 'worca-cc-engines-bin-'));
+  const binDir = tmpDir('worca-cc-engines-bin-');
   const fake = fakeCursor(binDir, 'x', { statusText: 'Not logged in', statusExit: 1 });
   const saved = { WORCA_MOCK: process.env.WORCA_MOCK, WORCA_CURSOR_BIN: process.env.WORCA_CURSOR_BIN, CURSOR_API_KEY: process.env.CURSOR_API_KEY, PATH: process.env.PATH };
   process.env.WORCA_MOCK = '';
@@ -119,5 +119,25 @@ test('GET /api/engines: each engine\'s readiness from its own preflight; ?rechec
   } finally {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     await rm(binDir, { recursive: true, force: true });
+  }
+});
+
+test('GET /api/engines/:name/setup: a chat engine only; a CLI not found is said with no spawn; mock has every engine', async () => {
+  assert.equal((await get('/api/engines/cursor/setup')).status, 404, 'Cursor has no chat');
+  assert.equal((await get('/api/engines/nope/setup')).status, 404);
+  const mock = await get('/api/engines/codex/setup?recheck=1');   // past the readiness an earlier test left in the cache
+  assert.equal(mock.status, 200);
+  assert.deepEqual([mock.body.installed, mock.body.ready], [true, true], 'mock: every engine there and ready');
+  const saved = { WORCA_MOCK: process.env.WORCA_MOCK, WORCA_GOOSE_BIN: process.env.WORCA_GOOSE_BIN };
+  process.env.WORCA_MOCK = '';
+  process.env.WORCA_GOOSE_BIN = join(sandboxHome, 'no-such-goose');
+  try {
+    const r = await get('/api/engines/goose/setup?recheck=1');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.installed, false);
+    assert.equal(r.body.bin, process.env.WORCA_GOOSE_BIN);
+    assert.match(r.body.missing, /^Goose is not installed: .*no-such-goose was not found\. Install it, or set WORCA_GOOSE_BIN to its path\.$/);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });

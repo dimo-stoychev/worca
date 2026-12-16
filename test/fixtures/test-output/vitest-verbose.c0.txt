@@ -1,5 +1,5 @@
 
- RUN  v5.1.0 /home/tomica/tool-formats/vt
+ RUN  v5.1.0 /home/me/tool-formats/vt
 
  ✓ b.test.js > outer b > passes b 1ms
  ✓ b.test.js > outer b > inner b > it's a "quoted" name with spaces b 0ms

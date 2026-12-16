@@ -8,7 +8,7 @@ import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { bootDesignChat } from './helpers/design-chat-boot.mjs';
 
-const { call, settled, mod } = await bootDesignChat(after);
+const { call, settled, openWs, waitFor, mod } = await bootDesignChat(after);
 const MODEL = { model: 'claude-opus-5-5', effort: 'high' };
 afterEach(() => mod.designBuilds.settled());   // a mock round an event turn started ends inside its test
 async function asked() {
@@ -79,4 +79,70 @@ test('with Design switched off both design cards answer 404 and no event turn st
   const snap = await settled(d.threadId);
   assert.equal(snap.messages.flatMap((m) => m.blocks || []).find((b) => b.id === card.id).state, 'asking');
   assert.ok(!snap.messages.some((m) => m.role === 'user' && /^\[worca event\] design questions card /.test(m.text)));
+});
+
+// Several designs per chat: a questions card names its design, and answering it acts on that design.
+test('answering a questions card of the non-active design makes it active before the event turn, and the turn\'s block names it', async () => {
+  const { d, card } = await asked();
+  const { createDesign } = await import('../src/core/design/store.mjs');
+  const { attachDesignToThread, designIdForThread } = await import('../src/core/design/chat-thread.mjs');
+  const { updateCardBlock, getThread } = await import('../src/core/ask/store.mjs');
+  const other = createDesign({ kind: 'web', title: 'Other' }, { by: 'local' });
+  attachDesignToThread(other.id, d.threadId);
+  assert.equal(designIdForThread(d.threadId), other.id, 'precondition: the other design is active');
+  updateCardBlock(d.threadId, card.id, { card: { designId: d.design.id } });
+  const frames = [];
+  const ws = await openWs((f) => frames.push(f));
+  try {
+    const r = await answer(d, card, [{ id: 'tone', value: 'plain' }]);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(getThread(d.threadId).activeDesignId, d.design.id, 'the card\'s design is active');
+    for (let i = 0; i < 500 && !mod._testing.askJobs.get(d.threadId)?.turn; i++) await new Promise((res) => setTimeout(res, 10));
+    assert.match(mod._testing.askJobs.get(d.threadId).turn.prompt, new RegExp(`\\[design chat\\]\\ndesign: ${d.design.id} `));
+    await waitFor(() => frames.find((f) => f.type === 'design-attached' && f.threadId === d.threadId && f.designId === d.design.id));
+  } finally { ws.close(); }
+  await settled(d.threadId);
+});
+
+test('a questions card of the non-active design answered while a reply runs: the switch waits for the queued turn, which acts on the card\'s design', async () => {
+  const { d, card } = await asked();
+  const { createDesign } = await import('../src/core/design/store.mjs');
+  const { attachDesignToThread } = await import('../src/core/design/chat-thread.mjs');
+  const { updateCardBlock, getThread } = await import('../src/core/ask/store.mjs');
+  const other = createDesign({ kind: 'web', title: 'Other' }, { by: 'local' });
+  attachDesignToThread(other.id, d.threadId);
+  updateCardBlock(d.threadId, card.id, { card: { designId: d.design.id } });
+  const job = { status: 'running', messageId: null, events: [], seq: 0, graceTimer: null };
+  mod._testing.askJobs.set(d.threadId, job);
+  let queued;
+  try {
+    const r = await answer(d, card, [{ id: 'tone', value: 'plain' }]);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.turn, { deferred: true });
+    assert.equal(getThread(d.threadId).activeDesignId, other.id, 'no switch under the running reply');
+    queued = mod.askDeferred.get(d.threadId)?.shift();
+    assert.equal(typeof queued, 'function', 'the event turn is queued');
+  } finally {
+    if (mod._testing.askJobs.get(d.threadId) === job) mod._testing.askJobs.delete(d.threadId);
+    if (!mod.askDeferred.get(d.threadId)?.length) mod.askDeferred.delete(d.threadId);
+  }
+  const started = await queued();   // the drain: the reply ended
+  assert.equal(started.ok, true, JSON.stringify(started));
+  assert.equal(getThread(d.threadId).activeDesignId, d.design.id, 'the card\'s design is active as its turn starts');
+  assert.match(mod._testing.askJobs.get(d.threadId).turn.prompt, new RegExp(`\\[design chat\\]\\ndesign: ${d.design.id} `));
+  await settled(d.threadId);
+});
+
+test('a questions card with no designId answers as today: the active design stays', async () => {
+  const { d, card } = await asked();
+  const { createDesign } = await import('../src/core/design/store.mjs');
+  const { attachDesignToThread } = await import('../src/core/design/chat-thread.mjs');
+  const { getThread } = await import('../src/core/ask/store.mjs');
+  assert.equal('designId' in card.card, false, 'precondition: the mock\'s card names no design');
+  const other = createDesign({ kind: 'web', title: 'Other' }, { by: 'local' });
+  attachDesignToThread(other.id, d.threadId);
+  const r = await answer(d, card, [{ id: 'tone', value: 'plain' }]);
+  assert.equal(r.status, 200);
+  assert.equal(getThread(d.threadId).activeDesignId, other.id);
+  await settled(d.threadId);
 });

@@ -5,6 +5,7 @@
 // claude-runner.mjs, so the mock-role vocabulary is INJECTED.
 import { PORT_TYPES, MAX_PORTS_PER_SIDE, PORT_ID_RE } from './constants.mjs';
 import { normalizeAskBlock } from '../forms/form-def.mjs';
+import { isIconImageUrl } from './agent-icon.mjs';
 
 const AGENT_KEY_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 // PORT_ID_RE is P1's, NOT a local copy: spec §3 puts it in constants.mjs
@@ -144,6 +145,8 @@ export function normalizeAgentMeta(raw, opts = {}) {
   if (raw.progressStage !== undefined && !PROGRESS_STAGE_SET.has(raw.progressStage)) {
     err(`progressStage must be one of ${PROGRESS_STAGES.join(', ')}`);
   }
+  // 07-3 C18.1 (S29): the agent never changes the project; optional, a boolean or nothing.
+  if (raw.writesProject !== undefined && typeof raw.writesProject !== 'boolean') err('writesProject must be true or false');
   if (raw.workspaceStrategy !== undefined && !WORKSPACE_STRATEGIES.has(raw.workspaceStrategy)) {
     err(`workspaceStrategy must be one of ${[...WORKSPACE_STRATEGIES].join(', ')}`);
   }
@@ -222,6 +225,11 @@ export function normalizeAgentMeta(raw, opts = {}) {
   if (PROGRESS_STAGE_SET.has(raw.progressStage)) meta.progressStage = raw.progressStage;
   const humanEffort = readHumanEffort(raw.humanEffort, (m) => warn(`[agent-meta] "${key || '<unkeyed>'}": ${m}`));
   if (humanEffort) meta.humanEffort = humanEffort;
+  // An uploaded image icon (data URL). A bad one is a WARNING, never an error: the sidecar still loads, just without it.
+  if (raw.iconImage !== undefined) {
+    if (isIconImageUrl(raw.iconImage)) meta.iconImage = raw.iconImage;
+    else warn(`[agent-meta] "${key || '<unkeyed>'}": iconImage must be a png or svg base64 data URL within the size cap; ignored`);
+  }
   if (mockRole) meta.mockRole = mockRole;
   if (raw.wantsRequest) meta.wantsRequest = true;
   // P3 (U13): the agent expects a code repository in its cwd — a non-blocking hint for runs without a project.
@@ -230,6 +238,8 @@ export function normalizeAgentMeta(raw, opts = {}) {
   if (WORKSPACE_STRATEGIES.has(raw.workspaceStrategy)) meta.workspaceStrategy = raw.workspaceStrategy;
   if (workspaceVariantOf) meta.workspaceVariantOf = workspaceVariantOf;
   if (raw.placeable !== undefined && !raw.placeable) meta.placeable = false;
+  // C18.1: only `false` is kept; true (the default) and absent leave no key, so every sidecar of today diffs as before.
+  if (raw.writesProject === false) meta.writesProject = false;
   return { errors, meta };
 }
 
@@ -248,7 +258,7 @@ function readPortHead(raw, side, seen, err) {
   if (!raw || typeof raw !== 'object') { err(`${side}: each port must be an object`); return null; }
   const id = typeof raw.id === 'string' ? raw.id.trim() : '';
   if (id === RESERVED_PORT_ID) {
-    err(`${side}: port id "${RESERVED_PORT_ID}" is reserved — the engine synthesizes the await gate port on every agent node`);
+    err(`${side}: port id "${RESERVED_PORT_ID}" is reserved; the engine synthesizes the await gate port on every agent node`);
     return null;
   }
   if (!PORT_ID_RE.test(id)) { err(`${side}: bad port id "${id}"`); return null; }
@@ -289,7 +299,7 @@ export function readInputs(raw, err, warn, opts = {}) {
     if (loop) port.loop = true;
     if (opts.noPromptFields) {
       for (const field of ['as', 'directive', 'expands']) {
-        if (p[field] !== undefined) err(`inputs.${port.id}: ${field} is a prompt-side field — a script input does not take it`);
+        if (p[field] !== undefined) err(`inputs.${port.id}: ${field} is a prompt-side field; a script input does not take it`);
       }
       out.push(port);
       continue;

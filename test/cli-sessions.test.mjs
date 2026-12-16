@@ -19,8 +19,8 @@ const ev = (transition, f = {}) => ({ sid: SID, transition, engine: 'claude', mo
 test('live lines for the transitions that matter, nothing for the rest', () => {
   assert.equal(formatSessionHostLine(ev('open')), `◇ session ${SID} · opened (sub-agents on Claude Code)`);
   assert.equal(formatSessionHostLine(ev('dispatch', { nodeId: 'n_impl', attempt: 2, turnId: `t:${SID}:4` }), { labelOf: () => 'Implementation' }), `◇ session ${SID} · dispatch Implementation (attempt 2, turn 4)`);
-  assert.equal(formatSessionHostLine(ev('degrade', { reason: 'Cursor has no sub-agents' })), `◇ session ${SID} · runs as separate sessions — Cursor has no sub-agents`);
-  assert.equal(formatSessionHostLine(ev('watchdog', { dispatchId: 'd:x:n_impl:2:a1', reason: 'SESSION_HOST_NO_DISPATCH' })), `◇ session ${SID} · dispatch d:x:n_impl:2:a1 failed — SESSION_HOST_NO_DISPATCH`);
+  assert.equal(formatSessionHostLine(ev('degrade', { reason: 'Cursor has no sub-agents' })), `◇ session ${SID} · runs as separate sessions: Cursor has no sub-agents`);
+  assert.equal(formatSessionHostLine(ev('watchdog', { dispatchId: 'd:x:n_impl:2:a1', reason: 'SESSION_HOST_NO_DISPATCH' })), `◇ session ${SID} · dispatch d:x:n_impl:2:a1 failed: SESSION_HOST_NO_DISPATCH`);
   for (const t of ['turn_start', 'member_bound', 'member_done', 'turn_end', 'cost', 'reconcile', 'verdict']) assert.equal(formatSessionHostLine(ev(t)), null, t);
 });
 
@@ -39,7 +39,7 @@ test('the report table', () => {
 test('v2 — live lines: a watchdog warning, close, resume, restart, rotate, a reasonless degrade, a separate open', async () => {
   await checkRows([
     { name: 'a warn-level watchdog prints nothing (the audit line agrees)', run: () => assert.equal(formatSessionHostLine(ev('watchdog', { dispatchId: 'd', reason: 'model-mismatch', level: 'warn' })), null) },
-    { name: 'an error-level watchdog prints', run: () => assert.match(formatSessionHostLine(ev('watchdog', { dispatchId: 'd', reason: 'X', level: 'error' })), /failed — X$/) },
+    { name: 'an error-level watchdog prints', run: () => assert.match(formatSessionHostLine(ev('watchdog', { dispatchId: 'd', reason: 'X', level: 'error' })), /failed: X$/) },
     { name: 'close: turns and cost', run: () => assert.equal(formatSessionHostLine(ev('close', { turns: 7, costUsd: 2.41 })), `◇ session ${SID} · closed · 7 turns · $2.41`) },
     { name: 'close: one turn, cost unknown is never $0.00', run: () => assert.equal(formatSessionHostLine(ev('close', { turns: 1, costUsd: null })), `◇ session ${SID} · closed · 1 turn · cost unknown`) },
     { name: 'a separate session: no open line, no close line without a host turn (its degrade line says it once)', run: () => {
@@ -53,7 +53,7 @@ test('v2 — live lines: a watchdog warning, close, resume, restart, rotate, a r
     { name: 'rotate', run: () => assert.equal(formatSessionHostLine(ev('rotate', { reason: 'dispatches' })), `◇ session ${SID} · rotated to a fresh host (dispatches)`) },
     { name: 'degrade with no reason', run: () => assert.equal(formatSessionHostLine(ev('degrade')), `◇ session ${SID} · runs as separate sessions`) },
     { name: 'v4: the flag is named by its Labs title, never its key', run: () => assert.equal(formatSessionHostLine(ev('degrade', { reason: 'the Labs flag sessionGroups is off' })),
-      `◇ session ${SID} · runs as separate sessions — the One session Labs flag is off`) },
+      `◇ session ${SID} · runs as separate sessions: the One session Labs flag is off`) },
     { name: 'open as one conversation', run: () => assert.equal(formatSessionHostLine(ev('open', { mode: 'shared' })), `◇ session ${SID} · opened (one conversation on Claude Code)`) },
     { name: 'pause and mode print nothing', run: () => assert.deepEqual([formatSessionHostLine(ev('pause')), formatSessionHostLine(ev('mode'))], [null, null]) },
     { name: 'a session that never had a host: no resume or restart line (every restore writes one)', run: () => {
@@ -103,11 +103,11 @@ test('v2 — the report: unknown cost, a failed check, skipped trace lines, hist
   assert.equal(lines[8], '  history: rotated to a fresh host (dispatches) · paused · resumed after pause · runs as separate sessions', 'no reason that repeats its kind, no dangling dash');
   const sep = formatSessionsReport({ sessions: [{ ...s, mode: 'separate', modeReason: 'the Labs flag is off', hostSessionId: null, turns: 0, dispatches: 0, rotations: 0, restarts: 0, turnRows: [],
     costUsd: null, hostOverheadUsd: null, history: [{ kind: 'degrade', reason: 'the Labs flag is off' }], reconcile: { ok: true, mismatches: [] }, integrity: { torn: 0, invalid: 0, seqGaps: 0 } }] }).split('\n');
-  assert.deepEqual(sep, [`Session ${SID} · Build · separate sessions — the Labs flag is off · Claude Code`,
+  assert.deepEqual(sep, [`Session ${SID} · Build · separate sessions: the Labs flag is off · Claude Code`,
     '  no host session · 0 turns · 0 dispatches · 0 rotations · 0 restarts · no host turn · not checked'], 'no main agent, no cost of its own, its degrade (a real separate trace has one) is not repeated, and nothing was compared (v4)');
   const flagOff = formatSessionsReport({ sessions: [{ ...s, mode: 'separate', modeReason: 'the Labs flag sessionGroups is off', hostSessionId: null, turns: 0, dispatches: 0, rotations: 0, restarts: 0, turnRows: [],
     costUsd: null, hostOverheadUsd: null, history: [{ kind: 'degrade', reason: 'the Labs flag sessionGroups is off' }], reconcile: { ok: true, mismatches: [] }, integrity: {} }] }).split('\n');
-  assert.equal(flagOff[0], `Session ${SID} · Build · separate sessions — the One session Labs flag is off · Claude Code`, 'v4: never the flag key ("never \'group\'")');
+  assert.equal(flagOff[0], `Session ${SID} · Build · separate sessions: the One session Labs flag is off · Claude Code`, 'v4: never the flag key ("never \'group\'")');
   const restored = formatSessionsReport({ sessions: [{ ...s, mode: 'separate', modeReason: 'the Labs flag is off', hostSessionId: null, turns: 0, dispatches: 0, rotations: 0, restarts: 1, turnRows: [],
     costUsd: null, hostOverheadUsd: null, reconcile: { ok: true, mismatches: [] }, integrity: {},
     history: [{ kind: 'degrade', reason: 'the Labs flag is off' }, { kind: 'pause', reason: 'pause' }, { kind: 'resume', reason: 'pause' }, { kind: 'restart', reason: 'engine-switch' }] }] }).split('\n');

@@ -4,7 +4,7 @@
 // inside one, a folder of repositories, a worktree, a submodule, no commit, missing and non-git paths).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, statSync, readdirSync, rmSync, existsSync, chmodSync, truncateSync } from 'node:fs';
+import { mkdirSync, writeFileSync, realpathSync, statSync, readdirSync, rmSync, existsSync, chmodSync, truncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -17,11 +17,12 @@ import {
 } from '../src/core/workspace-import.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { scanMemberProblems } from '../src/core/workspaces.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const created = [];
 after(() => { for (const d of created) rmSync(d, { recursive: true, force: true }); });
-const tmp = (tag) => { const d = mkdtempSync(join(tmpdir(), `worca-cc-wsimp-${tag}-`)); created.push(d); return d; };
+const tmp = (tag) => { const d = tmpDir(`worca-cc-wsimp-${tag}-`); created.push(d); return d; };
 // A committed repository (with a file, so .git/index exists) copied into `into`.
 const repo = (into) => templateRepo('wsimp', { files: { 'README.md': '# hi\n' }, into });
 const mono = (into) => templateRepo('wsimp-mono', { files: { 'packages/api/index.js': 'x\n', 'packages/web/index.js': 'x\n' }, into });

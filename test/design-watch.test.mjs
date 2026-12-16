@@ -7,14 +7,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-  chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync,
-  utimesSync, writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createWorkWatcher } from '../src/core/design/watch.mjs';
 import { patchFs } from './helpers/fs-gate.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = process.platform !== 'win32';
 const ROOT = POSIX && typeof process.getuid === 'function' && process.getuid() === 0;
@@ -32,7 +29,7 @@ async function waitUntil(pred, ms = 3000) {
 
 /** A work folder in its own mkdtemp root: `sections/<id>/` for each id. `put` writes a work-relative file. */
 function workFolder(t, ids = ['hero']) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'worca-watch-')));
+  const root = realpathSync(tmpDir('worca-watch-'));
   const locked = [];
   t.after(() => {
     for (const p of locked) { try { chmodSync(p, 0o755); } catch { /* gone */ } }
@@ -419,7 +416,7 @@ test('the real fs.watch, on this OS', async (t) => {
 });
 
 test('the probe tool', async (t) => {
-  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'worca-watch-probe-test-')));
+  const tmp = realpathSync(tmpDir('worca-watch-probe-test-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const printed = [];
   const saved = console.log;

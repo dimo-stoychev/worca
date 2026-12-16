@@ -40,10 +40,10 @@ const RENAME_RETRIES = 3;
 const RENAME_DELAY_MS = 50;
 
 function err(message, code) { return Object.assign(new Error(message), { code }); }
-const sourceTooBig = (key) => `the program of "${key}" is over ${MAX_SOURCE_BYTES} bytes and was read short `
-  + '— shrink it on disk before saving it from worca';
-const sourceNotRead = (key) => `the program of "${key}" could not be read `
-  + '— fix it on disk before saving it from worca';
+const sourceTooBig = (key) => `the program of "${key}" is over ${MAX_SOURCE_BYTES} bytes and was read short`
+  + '; shrink it on disk before saving it from worca';
+const sourceNotRead = (key) => `the program of "${key}" could not be read`
+  + '; fix it on disk before saving it from worca';
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const byteLength = (s) => Buffer.byteLength(String(s ?? ''), 'utf8');
 const delay = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -303,10 +303,10 @@ export async function readScript(key) {
  *  — a second copy of the list is how the two drifted apart in the first place. */
 export function assertKeyAllowed(key) {
   if (RESERVED_SCRIPT_KEYS.includes(key.toLowerCase())) {
-    throw err(`"${key}" is a reserved script key — pick another name`, 'BAD_REQUEST');
+    throw err(`"${key}" is a reserved script key; pick another name`, 'BAD_REQUEST');
   }
   if (WIN_DEVICE_RE.test(key)) {
-    throw err(`"${key}" is a reserved device name on Windows — pick another key`, 'BAD_REQUEST');
+    throw err(`"${key}" is a reserved device name on Windows; pick another key`, 'BAD_REQUEST');
   }
 }
 
@@ -318,20 +318,20 @@ function assertKeyFree(key) {
   // key differing only in case would overwrite the other script without a word.
   const twin = Object.keys(all).find((k) => k !== key && k.toLowerCase() === key.toLowerCase());
   if (twin) {
-    throw err(`a script "${twin}" already exists — script keys differ only in case, and one file holds both `
+    throw err(`a script "${twin}" already exists; script keys differ only in case, and one file holds both `
       + 'on macOS and Windows', 'DUPLICATE');
   }
   const existing = pick(all, key);
   if (existing) {
-    if (existing.origin === 'builtin') throw err(`"${key}" is a built-in script — duplicate it under a new name instead`, 'BUILTIN');
+    if (existing.origin === 'builtin') throw err(`"${key}" is a built-in script; duplicate it under a new name instead`, 'BUILTIN');
     const origin = String(existing.origin || '');
     if (origin.startsWith('plugin:')) {
-      throw err(`script "${key}" is shipped by plugin "${origin.slice('plugin:'.length)}" — pick another key`, 'DUPLICATE');
+      throw err(`script "${key}" is shipped by plugin "${origin.slice('plugin:'.length)}"; pick another key`, 'DUPLICATE');
     }
     throw err(`a user script "${key}" already exists`, 'DUPLICATE');
   }
   if (pick(loadAgentRegistry(), key)) {
-    throw err(`"${key}" is an agent key — scripts and agents share one namespace, so pick another key`, 'DUPLICATE');
+    throw err(`"${key}" is an agent key; scripts and agents share one namespace, so pick another key`, 'DUPLICATE');
   }
 }
 
@@ -341,12 +341,12 @@ function requireUserScript(key, verb) {
   const existing = pick(registryNow(), key);
   if (existing && existing.origin === 'builtin') {
     throw err(verb === 'delete'
-      ? `"${key}" is a built-in script and cannot be deleted — duplicate it under a new name instead`
-      : `"${key}" is a built-in script — duplicate it instead of editing`, 'BUILTIN');
+      ? `"${key}" is a built-in script and cannot be deleted; duplicate it under a new name instead`
+      : `"${key}" is a built-in script; duplicate it instead of editing`, 'BUILTIN');
   }
   const origin = String(existing?.origin || '');
   if (origin.startsWith('plugin:')) {
-    throw err(`script "${key}" is managed by plugin "${origin.slice('plugin:'.length)}" — disable or uninstall the plugin instead`, 'PLUGIN');
+    throw err(`script "${key}" is managed by plugin "${origin.slice('plugin:'.length)}"; disable or uninstall the plugin instead`, 'PLUGIN');
   }
   if (!existing) throw err(`script not found: ${key}`, 'NOT_FOUND');
   return existing;
@@ -365,12 +365,12 @@ function applyFileRules(raw, key, source, sourceWin32) {
   const runtime = raw.runtime;
   if (win && runtime !== 'shell') throw err('sourceWin32 is only legal on the shell runtime', 'BAD_REQUEST');
   if (runtime === 'node' || runtime === 'python') {
-    if (!src.trim()) throw err(`runtime "${runtime}" needs a program — the source cannot be empty`, 'BAD_REQUEST');
+    if (!src.trim()) throw err(`runtime "${runtime}" needs a program; the source cannot be empty`, 'BAD_REQUEST');
     raw.file = sourceFileFor(key, runtime);
     return { def: raw.file, win32: null, source: src, sourceWin32: '' };
   }
   if (runtime === 'shell') {
-    if (win.trim() && !src.trim()) throw err('sourceWin32 needs a shell file — add the default source too', 'BAD_REQUEST');
+    if (win.trim() && !src.trim()) throw err('sourceWin32 needs a shell file; add the default source too', 'BAD_REQUEST');
     if (!src.trim()) { raw.file = null; return { def: null, win32: null, source: '', sourceWin32: '' }; }
     const def = sourceFileFor(key, 'shell');
     const w = win.trim() ? sourceFileFor(key, 'shell', { win32: true }) : null;
@@ -492,8 +492,8 @@ export async function deleteScript(key) {
     .filter((wf) => (wf.nodes || []).some((n) => n && n.kind === 'script' && n.key === key))
     .map((wf) => wf.name || wf.id);
   if (refs.length) {
-    throw err(`script "${key}" is used by saved workflow(s): ${refs.join(', ')} `
-      + '— delete or edit those first (archived rows count)', 'REFERENCED');
+    throw err(`script "${key}" is used by saved workflow(s): ${refs.join(', ')}`
+      + '; delete or edit those first (archived rows count)', 'REFERENCED');
   }
   const dir = requireUserDir();
   const { def, win32 } = platformNames(existing.file);

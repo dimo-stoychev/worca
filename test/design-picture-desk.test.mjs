@@ -8,7 +8,6 @@ import {
   closeSync, lstatSync, mkdirSync, mkdtempSync as makeTemp, openSync, readdirSync, readFileSync, renameSync, rmSync,
   statSync, symlinkSync, truncateSync, utimesSync, writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { encodePNG } from '../assets/promo-kit/tools/analyze.mjs';
@@ -16,6 +15,7 @@ import { designDir, designWorkDir, ensureDesignFolders, madeDir, picturesDir } f
 import { createPictureDesk, PICTURE_FAILED_ROWS, savePicture } from '../src/core/design/pictures.mjs';
 import { addPicture, listPictures } from '../src/core/design/store.mjs';
 import { ImagesError } from '../src/core/images.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-design-picture-desk-');
 // Test 3's folder outside the design: each one made is recorded and removed by its exact path.
@@ -78,7 +78,7 @@ test('2 start() clears what an earlier drive left: an old ask is never made or b
 });
 test('3 the ask file is an agent\'s: never followed, never read past 16 KiB, never used in a path', { skip: !POSIX }, async () => {
   const r = rig(); r.desk.start(); const P = picturesDir(D);
-  const out = join(mkdtempSync(join(tmpdir(), 'pic-out-')), 'outside.json');
+  const out = join(tmpDir('pic-out-'), 'outside.json');
   const outText = JSON.stringify({ v: 1, name: 'a', shape: 'wide', prompt: 'p', at: 't' }); writeFileSync(out, outText);
   symlinkSync(out, join(P, 'a.ask.json'));
   assert.equal(spawnSync('mkfifo', [join(P, 'b.ask.json')]).status, 0);

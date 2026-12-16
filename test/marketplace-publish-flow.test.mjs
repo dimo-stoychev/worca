@@ -7,7 +7,7 @@ import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, symlink } from 'node:fs/promises';
+import { rm, mkdir, writeFile, readFile, readdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -18,12 +18,13 @@ import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { writeMarketplaces } from '../src/core/marketplaces.mjs';
 import { stripHostCredentials } from '../src/core/host-credentials.mjs';
 import { exportWorkflowToMarketplace, _testing } from '../src/core/marketplace-publish.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 useGitSandbox(before, after);                                // empty global git config → commits as Worca
 const execFileP = promisify(execFile);
 const dirs = [];
-const tmp = async (p) => { const d = await mkdtemp(join(tmpdir(), p)); dirs.push(d); return d; };
+const tmp = async (p) => { const d = tmpDir(p); dirs.push(d); return d; };
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 afterEach(() => _testing.reset());
 

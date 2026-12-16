@@ -128,14 +128,8 @@ export async function checkTask(source, lookupTask) {
   }
 }
 
-/** The POST /api/run `source` a card's reference becomes. */
-export function runSourceOf(s) {
-  if (!s || s.type !== 'plugin') return null;
-  return {
-    type: 'plugin', plugin: s.plugin, sourceId: s.sourceId, taskId: s.taskId,
-    ...(s.profile ? { profile: s.profile } : {}), ...(s.inputs ? { inputs: s.inputs } : {}),
-  };
-}
+/** The POST /api/run `source` a card's reference becomes: pure, so it lives beside the card's Start body (05-2a Δ1). */
+export { runSourceOf } from '../../shared/run-card-body.mjs';
 
 /** A task as the model reads it (find_tasks rows / get_task): untrusted text, clipped. */
 export function shapeTask(t, { redact = (x) => x, withBody = false } = {}) {

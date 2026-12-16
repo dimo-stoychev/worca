@@ -40,7 +40,7 @@ const status = (done = [], flags = {}) => ({
   done: done.length, total: 9, claude: { bin: 'claude', hint: null }, hidden: false, welcomeSeen: false, setupFinished: true, ...flags,
 });
 
-async function boot({ onboarding = status(['claude']), projects = [], level = null, settingsError = null, width = null, holdOnboarding = null, settings = null, levelView = null } = {}) {
+async function boot({ onboarding = status(['claude']), projects = [], level = null, settingsError = null, width = null, holdOnboarding = null, settings = null, catalog = null } = {}) {
   // `level`: the server-rendered interface mode (docs/ui-levels.md); null = no attribute (gates nothing).
   const shellHtml = level ? html.replace('<html lang="en" data-theme="system">', `<html lang="en" data-theme="system" data-level="${level}">`) : html;
   const dom = trackDom(new JSDOM(shellHtml, { url: 'http://localhost:4317/', pretendToBeVisual: true }));
@@ -51,13 +51,14 @@ async function boot({ onboarding = status(['claude']), projects = [], level = nu
   }
   window.WebSocket = class { constructor() { this.readyState = 1; } send() {} close() {} addEventListener() {} };
   const posts = [];
-  const levelCalls = [];
+  const urls = [];
   let current = onboarding;
   // ob.hold: a promise a later GET waits on; ob.fail: the next GETs answer 500 with this error;
   // ob.down: the next GETs reject (the server is not answering at all).
   const ob = { hold: null, fail: null, down: null, gets: 0 };
   window.fetch = (u, init = {}) => {
     const url = String(u);
+    urls.push(url);
     const json = (body) => Promise.resolve({ ok: true, status: 200, json: async () => body });
     if (url.includes('/api/onboarding')) {
       if (init.method === 'POST') {
@@ -79,12 +80,9 @@ async function boot({ onboarding = status(['claude']), projects = [], level = nu
     if (settingsError && url.includes('/api/settings') && init.method === 'POST') return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: settingsError }) });
     // settings: what GET /api/settings answers (#1450's one-time notice reads modelRoles and roleDefaults).
     if (settings && url.includes('/api/settings') && init.method !== 'POST') return json(settings);
-    // levelView: a getter for the served WorcaLevelView; every worca-level call (read, ack, events) is logged in `levelCalls`.
-    if (levelView && url.includes('/api/worca-level')) {
-      levelCalls.push({ url, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
-      return url.includes('/events') ? Promise.resolve({ ok: true, status: 204, json: async () => ({}) }) : json(levelView());
-    }
     if (url.includes('/api/projects')) return json({ projects });
+    // catalog: the models GET /api/config lists (a fresh install has Claude Code's built-ins, which the guide's Models gate needs).
+    if (catalog && url.includes('/api/config')) return json({ config: { steps: {}, customModels: [] }, models: catalog, efforts: [] });
     // The setup assistant's load (a fresh boot opens it): minimal answers, so it paints its Check step.
     if (url.includes('/api/setup/detect')) return json({ checks: [{ id: 'claude', label: 'Claude Code', state: 'ok', line: 'Signed in.' }] });
     if (url.includes('/api/proxy/status')) return json({ settings: { enabled: false }, login: null, state: 'off' });
@@ -98,7 +96,7 @@ async function boot({ onboarding = status(['claude']), projects = [], level = nu
   window.localStorage.clear();
   await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);
   await settle();
-  return { window, doc: window.document, posts, ob, levelCalls, setStatus: (s) => { current = s; } };
+  return { window, doc: window.document, posts, urls, ob, setStatus: (s) => { current = s; } };
 }
 
 // ---- app.js wiring ----
@@ -110,8 +108,9 @@ test('boot: the pill mounts at the top of the sidebar and routes to the page (wh
   const pillHost = doc.querySelector('.nav').firstElementChild;
   assert.ok(pillHost && pillHost.classList.contains('gs-pill-host'), 'the pill host is the first child of the nav (New run has no row)');
   assert.equal(pillHost.nextElementSibling.dataset.nav, 'chat', 'right above Chat');
-  assert.equal(pillHost.querySelector('.gs-pill .nav-count').textContent, '1/9');
-  assert.equal(doc.querySelectorAll('.nav button[data-nav]').length, 14, 'the nav census (Chat, Design, Schedules, Team policy, Workflows, Requirements and the three Add-ons pages included; Running and History are one Runs item; Settings is in the account menu; New run is the top bar\'s button)');
+  assert.equal(pillHost.querySelector('.gs-pill').textContent, 'Finish setup');
+  assert.equal(pillHost.querySelector('.gs-pill .nav-count'), null);
+  assert.equal(doc.querySelectorAll('.nav button[data-nav]').length, 13, 'the nav census (Chat, Schedules, Team policy, Workflows, Requirements and the three Add-ons pages included; Running and History are one Runs item; Settings is in the account menu; New run is the top bar\'s button)');
   assert.equal(doc.getElementById('welcome-modal').classList.contains('hidden'), false, 'first visit to the home page (Chat): welcome up');
   assert.deepEqual(posts, [], 'showing the welcome writes nothing until a choice');
   click(window, doc.querySelector('#welcome-modal .ob-skip'));
@@ -223,10 +222,11 @@ test('Settings › Show again brings every How it works mark back, Workspaces in
   const seen = { chat: true, runs: true, stats: true, workspaces: true };
   const { doc, window, posts } = await boot({ onboarding: status(['claude'], { welcomeSeen: true, hidden: true, guidesSeen: seen, workspaceGuideSeen: true }) });
   const markOf = (id) => doc.getElementById(id)?.dataset.new;
+  const runsMark = () => doc.querySelector('[data-howto-slot="runs"] > .page-howto')?.dataset.new;
   window.location.hash = 'runs';
   window.dispatchEvent(new window.Event('hashchange'));
   await settle();
-  assert.equal(markOf('howto-btn'), 'false', 'precondition: Runs is seen');
+  assert.equal(runsMark(), 'false', 'precondition: Runs is seen');
   window.location.hash = 'workspaces';
   window.dispatchEvent(new window.Event('hashchange'));
   await settle();
@@ -242,7 +242,7 @@ test('Settings › Show again brings every How it works mark back, Workspaces in
   window.location.hash = 'runs';
   window.dispatchEvent(new window.Event('hashchange'));
   await settle();
-  assert.equal(markOf('howto-btn'), 'true', 'Runs mark is back');
+  assert.equal(runsMark(), 'true', 'Runs mark is back');
 });
 
 test('Connect Claude Code re-checks on open: a page that loaded while signed out does not keep saying so', async () => {
@@ -253,7 +253,7 @@ test('Connect Claude Code re-checks on open: a page that loaded while signed out
   await settle();
   click(window, doc.querySelector('.gs-tile[data-step="claude"]'));
   await settle();
-  const line = doc.getElementById('claude-setup-status');
+  const line = doc.getElementById('engine-setup-status');
   assert.match(line.textContent, /installed and signed in/);
   assert.match(line.className, /\bok\b/);
 });
@@ -266,10 +266,10 @@ test('Connect Claude Code › Check again: busy while it asks, a result line eve
   await settle();
   click(window, doc.querySelector('.gs-tile[data-step="claude"]'));
   await settle();
-  const box = doc.getElementById('claude-setup-status');
-  const btn = doc.getElementById('claude-setup-check');
-  const where = () => box.querySelector('.ob-claude-where')?.textContent;
-  const checked = () => box.querySelector('.ob-claude-checked')?.textContent;
+  const box = doc.getElementById('engine-setup-status');
+  const btn = doc.getElementById('engine-setup-check');
+  const where = () => box.querySelector('.ob-setup-where')?.textContent;
+  const checked = () => box.querySelector('.ob-setup-checked')?.textContent;
   assert.match(box.textContent, /not signed in yet/);
   assert.equal(where(), `Worca checked ${dir}. If your terminal is signed in, Worca may be running with a different HOME or CLAUDE_CONFIG_DIR.`);
   assert.equal(checked(), undefined, 'the check on open leaves no "Checked just now" line');
@@ -310,7 +310,7 @@ test('Connect Claude Code › Check again: busy while it asks, a result line eve
   assert.match(box.textContent, /installed and signed in/);
   assert.equal(checked(), 'Checked just now: signed in.');
   assert.equal(where(), undefined, 'signed in: no folder line');
-  click(window, doc.getElementById('claude-setup-close'));
+  click(window, doc.getElementById('engine-setup-close'));
   click(window, doc.querySelector('.gs-tile[data-step="claude"]'));
   await settle();
   assert.equal(checked(), undefined, 'opened again: no stale "Checked just now" line');
@@ -321,13 +321,13 @@ test('a tile guide: "Connect Claude Code" opens the setup dialog; "Chat" rings t
   click(window, doc.querySelector('.gs-pill'));
   await settle();
   click(window, doc.querySelector('.gs-tile[data-step="claude"]'));
-  const setup = doc.getElementById('claude-setup-modal');
+  const setup = doc.getElementById('engine-setup-modal');
   assert.equal(setup.classList.contains('hidden'), false);
-  assert.match(doc.getElementById('claude-setup-status').textContent, /not on the PATH/);
-  click(window, doc.getElementById('claude-setup-close'));
+  assert.match(doc.getElementById('engine-setup-status').textContent, /not on the PATH/);
+  click(window, doc.getElementById('engine-setup-close'));
   assert.equal(setup.classList.contains('hidden'), true);
   click(window, doc.querySelector('.gs-tile[data-step="claude"]'));       // open it again
-  dragOut(window, doc.getElementById('claude-setup-status'), setup);
+  dragOut(window, doc.getElementById('engine-setup-status'), setup);
   assert.equal(setup.classList.contains('hidden'), false, 'a selection dragged out of the status does not close it');
   backdropClick(window, setup);
   assert.equal(setup.classList.contains('hidden'), true, 'read-only: a backdrop click closes it');
@@ -466,12 +466,10 @@ test('a step above the interface mode asks to switch first (Not now leaves all a
       assert.equal(doc.querySelector('.guide-layer'), null, 'and starts no tour');
     } },
     { name: 'confirming switches the mode and starts the tour at its first real hop', run: async () => {
-      // Team steps are listed before Runner only in Expert mode (D-18): a Runner on a team sees them in Simple mode, in the folded list.
-      const runner = { top: false, level: { index: 2, name: 'Runner' }, nextLevel: null, ladder: [], runner: { realRuns: 3, of: 3, stepsDone: 6, stepsOf: 6 } };
-      const { doc, window } = await boot({ level: 'simple', levelView: () => runner, onboarding: status(['claude', 'project', 'teamPolicy'], { welcomeSeen: true }), projects: [{ name: 'p', path: '/tmp/p', key: 'p-00000001', exists: true }] });
+      const { doc, window } = await boot({ level: 'simple', onboarding: status(['claude', 'project', 'teamPolicy'], { welcomeSeen: true }), projects: [{ name: 'p', path: '/tmp/p', key: 'p-00000001', exists: true }] });
       click(window, doc.querySelector('.gs-pill'));
       await settle();
-      click(window, doc.querySelector('.gs-later-item[data-step="teamMetrics"]'));
+      click(window, doc.querySelector('.gs-tile[data-step="teamMetrics"]'));
       await settle();
       assert.equal(doc.getElementById('confirm-title').textContent, 'Switch to Expert?');
       click(window, doc.getElementById('confirm-ok'));
@@ -552,19 +550,19 @@ test('the project tour: the dialog opens on New (canvas AddNew), the guide rings
   assert.doesNotMatch(readFileSync(appPath, 'utf8'), /give the dialog that opens its folder/);
 });
 
-test('first start: a fresh install opens the setup assistant before the welcome; Set up later shows the welcome (AC-4.1)', async () => {
+test('first start: a fresh install opens the setup assistant before the welcome; Skip all shows the welcome (AC-4.1)', async () => {
   await checkRows([
-    { name: 'fresh: #setup-modal up, #welcome-modal hidden; Set up later closes it at once and shows the welcome', run: async () => {
+    { name: 'fresh: #setup-modal up, #welcome-modal hidden; Skip all closes it at once and shows the welcome', run: async () => {
       const { doc, window, posts } = await boot({ onboarding: status(['claude'], { fresh: true }) });
       assert.ok(doc.getElementById('setup-modal'), 'the assistant is up');
       assert.equal(doc.getElementById('welcome-modal').classList.contains('hidden'), true);
-      await until(() => doc.querySelector('#setup-modal .sa-check'));
-      click(window, doc.querySelector('#setup-modal .sa-later'));
+      await until(() => doc.querySelector('#setup-modal .sg-body[data-step="welcome"]'));
+      click(window, doc.querySelector('#setup-modal .sg-later'));
       await settle();
       assert.equal(doc.getElementById('setup-modal'), null);
       assert.equal(doc.querySelector('.discard-modal'), null, 'no Discard changes? question');
       assert.equal(doc.getElementById('welcome-modal').classList.contains('hidden'), false, 'the welcome follows');
-      assert.deepEqual(posts, [], 'Set up later writes nothing');
+      assert.deepEqual(posts, [], 'Skip all writes nothing');
     } },
     { name: 'a boot without fresh shows the welcome first, and no assistant', run: async () => {
       const { doc } = await boot();
@@ -609,19 +607,11 @@ test('role-defaults notice: a warn toast shown once with an empty role (never ov
   assert.equal(noticeToast(welcome.doc), null, 'the welcome is up: no notice over it');
 });
 
-test('fresh install: open -> setup done (earned) -> Start your first run -> at most 2 modal dialogs were ever opened before the first run, and no levels welcome exists (R-po-3)', async () => {
-  // The level the server serves: Curious from the first read (the wiring keeps only a view that holds a level), with its
-  // celebration only once setup is finished (earned on the ready screen).
-  let finished = false;
-  const curious = { index: 1, key: 'curious', name: 'Curious', hue: 235, avatar: '/img/curious.png', tagline: 't', description: 'd', hat: 'h', phrase: 'p', recap: 'r' };
-  const levelView = () => ({
-    count: 5, level: curious, setup: { finished, providerSignedIn: true, missing: finished ? [] : ['setup'] },
-    progress: null, next: [], nextLevel: { index: 2, key: 'runner', name: 'Runner' }, top: false, ladder: [{ index: 2, items: [{ label: '3 real runs', done: false }] }],
-    runner: { realRuns: 0, of: 3, stepsDone: 0, stepsOf: 6 },
-    welcome: { kind: 'new' },                                   // a server that still carries one: nothing may open for it
-    celebration: finished ? { ...curious, nextName: 'Runner' } : null, summary: null, nudge: null, modeSuggestion: null,
-  });
-  const { doc, window, levelCalls } = await boot({ onboarding: status(['claude'], { fresh: true }), levelView });
+// Claude Code's built-in models, as a fresh install's catalog lists them.
+const BUILT_IN = [{ id: 'claude-opus-5-5', label: 'Opus 5.5', custom: false }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', custom: false }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5', custom: false }];
+
+test('fresh install: open -> setup done -> Finish -> Chat, and at most 2 modal dialogs were ever opened before it (R-po-3)', async () => {
+  const { doc, window } = await boot({ onboarding: status(['claude'], { fresh: true }), catalog: BUILT_IN });
   const opened = new Set();
   const OPEN = '.viewer-modal:not(.hidden), dialog[open]';
   const watch = () => { for (const n of doc.querySelectorAll(OPEN)) opened.add(n); };
@@ -630,26 +620,55 @@ test('fresh install: open -> setup done (earned) -> Start your first run -> at m
   watch();
   try {
     assert.ok(doc.getElementById('setup-modal'), 'the assistant is up');
-    // Walk the assistant to its Finish: every step's Next, then Finish with nothing to apply.
-    for (let i = 0; i < 12 && !doc.querySelector('#setup-modal .sa-continue'); i++) {
-      const next = await until(() => doc.querySelector('#setup-modal .sa-next:not([disabled])'), 1500);
+    // Walk the guide to its Finish: every step's primary (Start, Continue, Apply or Finish), up to the ready screen's Finish.
+    for (let i = 0; i < 12 && !doc.querySelector('#setup-modal .sg-finish'); i++) {
+      const next = await until(() => doc.querySelector('#setup-modal .sg-primary:not([disabled])'), 1500);
       if (!next) break;
-      finished = finished || next.textContent === 'Finish';
       click(window, next);
       await settle();
     }
-    const go = await until(() => doc.querySelector('#setup-modal .sa-continue'));
+    const go = await until(() => doc.querySelector('#setup-modal .sg-finish'));
     assert.ok(go, 'the ready screen is up');
-    assert.equal(go.textContent, 'Start your first run');
+    assert.equal(go.textContent, 'Finish');
     click(window, go);
     await settle(12);
     watch();
     assert.equal(doc.getElementById('setup-modal'), null, 'the assistant closed');
-    assert.equal(window.location.hash, '#new', 'and it went to the first run');
+    assert.equal(window.location.hash, '#chat', 'and it went to Chat');
     assert.ok(opened.size <= 2, `${opened.size} modal dialogs were opened: ${[...opened].map((n) => n.id || n.className).join(', ')}`);
-    // The ready screen was the welcome: #welcome-modal never opens after it (D-11, R-po-3), not even on the #new route.
+    // The ready screen was the welcome: #welcome-modal never opens after it (D-11, R-po-3), not even on the #chat route.
     assert.ok(doc.getElementById('welcome-modal')?.classList.contains('hidden') ?? true, 'the first-run welcome stays closed');
-    assert.equal(doc.querySelector('[data-dialog^="welcome"]'), null, 'no levels welcome dialog');
-    assert.deepEqual(levelCalls.filter((c) => c.url.includes('/events')), [], 'no page-view event is posted');
   } finally { observer.disconnect(); }
+});
+
+test('fresh install with no provider signed in: the ready screen names it and Finish still goes to Chat (finishSetup)', async () => {
+  const { doc, window } = await boot({ onboarding: status(['claude'], { fresh: true, providerSignedIn: false }), catalog: BUILT_IN });
+  assert.ok(doc.getElementById('setup-modal'), 'the assistant is up');
+  for (let i = 0; i < 12 && !doc.querySelector('#setup-modal .sg-finish'); i++) {
+    const next = await until(() => doc.querySelector('#setup-modal .sg-primary:not([disabled])'), 1500);
+    if (!next) break;
+    click(window, next);
+    await settle();
+  }
+  const go = await until(() => doc.querySelector('#setup-modal .sg-finish'));
+  assert.ok(go, 'the ready screen is up');
+  assert.ok(doc.querySelector('#setup-modal p.sg-ready-missing'), 'the sign-in line shows');
+  assert.equal(go.textContent, 'Finish');
+  click(window, go);
+  await settle(12);
+  assert.equal(doc.getElementById('setup-modal'), null, 'the assistant closed');
+  assert.equal(window.location.hash, '#chat', 'a first start always ends on Chat');
+});
+
+test('boot asks nothing of /api/worca-level and #profile/level lands on Chat', async () => {
+  const { doc, window, urls } = await boot({ onboarding: status(['claude'], { welcomeSeen: true }) });
+  window.location.hash = '#profile/level';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await settle(12);
+  assert.deepEqual(urls.filter((u) => /\/api\/worca-level/.test(u)), []);
+  const shown = [...doc.querySelectorAll('section.view[data-view]')].filter((v) => !v.classList.contains('hidden')).map((v) => v.dataset.view);
+  assert.deepEqual(shown, ['chat']);
+  assert.equal(doc.getElementById('mode-suggest-host'), null);
+  assert.equal(doc.querySelector('.worca-dlg'), null);
+  assert.equal(doc.querySelector('[data-dialog^="welcome-level"]'), null);
 });

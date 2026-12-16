@@ -35,7 +35,7 @@ session.
 | One conversation (`shared`) | The steps run as consecutive turns of one conversation (`--resume`), so each step sees what the steps before it said and did. There is no main agent: each turn is the step itself, with its own model, effort and tools, its role and task in the turn's message. A reviewer then reads the implementer's reasoning, so its review is not independent (the inspector warns). The conversation never rotates. | Chosen per session in its settings (How it runs › One conversation). It needs only the Labs flag: every engine can resume a session |
 | Separate sessions | Every step starts its own harness session, exactly as without a session. The tray is drawn dashed and says why. | Anything else: the flag is off, the engine has no sub-agents, the gate is closed, the CLI is too old, the steps use different model endpoints, or the kill switch is set |
 
-A step's ×N task slices always run outside the session, one harness session each, and so does a role review. A session
+A step's ×N tasks always run outside the session, one harness session each, and so does a role review. A session
 that keeps a sub-agent dispatch from happening is switched to separate sessions for the rest of the run (see
 Troubleshooting). Worca promises nothing about the harness beyond this: the steps behave as they would on their own.
 
@@ -47,7 +47,7 @@ Troubleshooting). Worca promises nothing about the harness beyond this: the step
 | Codex | Separate sessions until its spikes (S10) pass | No live stream of a sub-agent's work |
 | Copilot CLI | Separate sessions until S10 passes | Reports no cost: tokens only, cost blank |
 | OpenCode | Separate sessions until S10 passes | A sub-agent's steps only after the turn |
-| Cursor, Gemini CLI, Goose, Qwen Code | Separate sessions | No sub-agents |
+| Cursor, Antigravity, Goose, Qwen Code | Separate sessions | No sub-agents |
 
 With the Labs flag on, a session set to One conversation runs as one conversation on every engine in this table.
 
@@ -61,17 +61,17 @@ With the Labs flag on, a session set to One conversation runs as one conversatio
   sessions. The run's audit trail gets one line: `Sessions disabled by WORCA_SESSIONS_DISABLE=1: every session runs as
   separate sessions.`
 - **The sub-agents gate** (`SESSION_SUBAGENTS_VERIFIED`, per engine). It opens for Claude only after the owner's Phase 0
-  spikes pass — in particular S3 (the run's deny rules and the host guard reach the sub-agents, on both measured CLI
-  versions) — and the S7b go/no-go passes (the reference pipeline, run with and without a session, keeps its quality).
+  spikes pass; in particular S3 (the run's deny rules and the host guard reach the sub-agents, on both measured CLI
+  versions); and the S7b go/no-go passes (the reference pipeline, run with and without a session, keeps its quality).
   Codex, Copilot and OpenCode follow after their own spike (S10).
-- The run-start notice under the Engine dropdown on New pipeline says, per session, how it will run: `2 steps share
+- The run-start notice under the Engine dropdown on New run says, per session, how it will run: `2 steps share
   one session (Refine Plan + Decompose).`, or the reason it runs as separate sessions.
 
 ## Limits
 
 - 2 to 4 steps (`MAX_SESSION_MEMBERS = 4`), all agent cards, consecutive: no other card runs between two of them. The
   validator names the rule a selection breaks.
-- ×N task slices and role reviews run outside the session (one harness session each); the run-start notice names the
+- ×N tasks and role reviews run outside the session (one harness session each); the run-start notice names the
   step whose tasks or reviews do.
 - One conversation has no main agent, so the three limits below are the sub-agents mode's only: each of its turns is
   the step's own spawn with the step's own flags, and the conversation never rotates.
@@ -228,5 +228,5 @@ Watchdog codes (the step fails with the `session_host` error class and is retrie
   `invalid`) and the gaps in `seq` (`seqGaps`). A torn last line comes from a crash mid-write; the rest of the file still
   reads.
 - **Sessions do not start.** The run log's first lines say, per session, how it runs and why (`session s_…: separate
-  sessions — <reason>`). Check the Labs flag, the engine, the Claude Code version (at least 2.1.281) and the kill
+  sessions; <reason>`). Check the Labs flag, the engine, the Claude Code version (at least 2.1.281) and the kill
   switch.

@@ -12,19 +12,18 @@
 // surfaces that DIRECTABLE was widened to end.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipelineRow } from './helpers/db-seed.mjs';
 import { writeStoreMeta, listAllPipelines } from '../src/core/artifacts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome;
 const WKEY = 'ws-abcd1234';
 const MEMBERS = ['/repos/worca-api', '/repos/worca-web', '/repos/worca-docs'];
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-wsscope-'));
+  home = tmpDir('worca-cc-wsscope-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();

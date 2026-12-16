@@ -6,13 +6,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, rm } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { TEAM, AUD, CERTS_URL, makeAccessKey, signAccessJwt, certsFetch } from './helpers/access-jwt.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PUBLIC = 'worca-01.example.com';
 const accessKey = makeAccessKey();
@@ -94,7 +94,7 @@ async function waitFor(pred, timeoutMs = 20000) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apiact-remote-'));
+  homeDir = tmpDir('worca-cc-apiact-remote-');
   process.env.WORCA_HOME = homeDir;
   process.env.HOME = homeDir;
   process.env.USERPROFILE = homeDir;
@@ -113,7 +113,7 @@ http.createServer((q, s) => s.end('ok')).listen(Number(process.env.PORT), '127.0
   RUN = { id: 'run', label: 'Run', kind: 'service', cmd: `${NODE} "${SRV}"`,
     env: [{ name: 'PORT', type: 'port', value: 'auto' }], openUrl: 'http://localhost:{PORT}', ready: { kind: 'port' } };
 
-  repo = await mkdtemp(join(tmpdir(), 'worca-cc-apiact-remote-repo-'));
+  repo = tmpDir('worca-cc-apiact-remote-repo-');
   git(repo, ['init', '-q', '-b', 'main']);
   git(repo, ['config', 'user.email', 't@t']);
   git(repo, ['config', 'user.name', 't']);

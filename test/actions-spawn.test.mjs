@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { shellArgv, spawnActionProcess, stopProcess, actionBaseEnv } from '../src/core/actions/spawn.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'process groups are POSIX' : false };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +27,7 @@ test('base env strips every Azure DevOps and Bitbucket credential', () => {
 });
 
 test('stop kills the whole process group (grandchild included)', POSIX, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'act-spawn-'));
+  const dir = tmpDir('act-spawn-');
   const pidFile = join(dir, 'gpid');
   const script = join(dir, 'tree.mjs');
   writeFileSync(script, `
@@ -44,7 +44,7 @@ test('stop kills the whole process group (grandchild included)', POSIX, async ()
 });
 
 test('streams stdout lines and the exit code', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'act-spawn-'));
+  const dir = tmpDir('act-spawn-');
   const f = join(dir, 'p.mjs');
   writeFileSync(f, 'console.log("one"); console.error("two"); process.exit(3);');
   const lines = [];

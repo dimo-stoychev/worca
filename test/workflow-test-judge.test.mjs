@@ -1,15 +1,15 @@
 // test/workflow-test-judge.test.mjs — the judge call (plans/workflow-tests-part4-plan.md D88–D91), on a fake helperCall: free.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { judgeCriterion, modelCall } from '../src/core/workflow-tests/judge.mjs';
 import { JUDGE_SYSTEM_PROMPT, judgeSystemPrompt, fenceTag, parseJudgeReply, proofFound, mockJudgement, clipText, judgePrompt, fenced, CHANGES_HEADING } from '../src/core/workflow-tests/judge-prompt.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home;
-before(async () => { home = await mkdtemp(join(tmpdir(), 'worca-cc-wftjudge-')); _resetForTests(); process.env.WORCA_HOME = home; });
+before(async () => { home = tmpDir('worca-cc-wftjudge-'); _resetForTests(); process.env.WORCA_HOME = home; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await rm(home, { recursive: true, force: true }); });
 
 const RESULT = '## Success metric\n\nCut export-related support tickets by 60% within one quarter, counted by the “Export” tag.\n\n## Risks\n\nLarge accounts.';

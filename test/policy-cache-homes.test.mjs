@@ -4,8 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { projectKey } from '../src/core/store.mjs';
@@ -14,9 +13,10 @@ import { writeTeamPolicyPrefs, readTeamPolicyPrefs } from '../src/core/config.mj
 import * as cache from '../src/core/policy/cache.mjs';
 import { createWorkspace } from '../src/core/workspaces.mjs';
 import { setTotalAck, readTotalAck } from '../src/core/policy/state.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const root = mkdtempSync(join(tmpdir(), 'homes-'));
+const root = tmpDir('homes-');
 after(() => rmSync(root, { recursive: true, force: true }));
 const dirOf = (n) => { const d = join(root, n); mkdirSync(d); return d; };
 const DOC = (v) => ({ schema: 1, fields: { 'cost.pipelineLimitUsd': { kind: 'soft', value: v } } });

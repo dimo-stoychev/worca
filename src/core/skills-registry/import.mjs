@@ -153,12 +153,12 @@ function copyTree(src, dest) {
 // a credential sits (its user, query or fragment). Fetches are shallow, with the plugin installs' posture.
 const GIT_URL_RE = /^(?:(?:https?|ssh|git|file):\/\/|(?!-)[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:)/;
 const GIT_REF_RE = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$/;
-const CREDENTIAL_IN_URL = 'git URL: a user name, query, password or token in the URL would be stored with the skill — use a credential helper or the GitHub App';
+const CREDENTIAL_IN_URL = 'git URL: a user name, query, password or token in the URL would be stored with the skill; use a credential helper or the GitHub App';
 const GIT_URL_SHAPE = 'git URL: use https://…, ssh://…, git@host:path or file://…';
-const GIT_URL_ESCAPED = 'git URL: no %-escape in the user name or host — git decodes it, so the URL would reach another host or carry a password';
-const GIT_URL_BRACKETS = 'git URL: a [ or ] only around an IPv6 address as the host — git reads a bracketed user name as the host';
-const GIT_URL_FILE_HOST = "git URL: a file:// URL names no host (file:///path) — git reads this machine's disk whatever host it names";
-const GIT_URL_ASCII = 'git URL: the user name and host must be plain ASCII — type an international host name in its xn-- form';
+const GIT_URL_ESCAPED = 'git URL: no %-escape in the user name or host; git decodes it, so the URL would reach another host or carry a password';
+const GIT_URL_BRACKETS = 'git URL: a [ or ] only around an IPv6 address as the host; git reads a bracketed user name as the host';
+const GIT_URL_FILE_HOST = "git URL: a file:// URL names no host (file:///path); git reads this machine's disk whatever host it names";
+const GIT_URL_ASCII = 'git URL: the user name and host must be plain ASCII; type an international host name in its xn-- form';
 const IPV6_HOST_RE = /^\[[0-9A-Fa-f:.]+\](?::\d*)?$/;
 const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 // A URL and a typed folder are capped before any pattern runs on them (a request body may hold 8 MB of either).
@@ -248,7 +248,7 @@ async function gitFetch({ url, ref, subdir, dest, scratch }) {
   const rows = (await git(['--git-dir', scratch, 'ls-tree', '-r', '-l', '-z', sha, ...(pick ? ['--', pick] : [])], 'latin1')).stdout
     .split('\0').filter(Boolean).map((row) => {
       const tab = row.indexOf('\t');
-      if (!row.startsWith(prefix, tab + 1)) fail(400, `git: folder "${pick}" lists files of another folder — git read its name as another spelling`);
+      if (!row.startsWith(prefix, tab + 1)) fail(400, `git: folder "${pick}" lists files of another folder; git read its name as another spelling`);
       const [mode, type, , size] = row.slice(0, tab).trim().split(/\s+/);
       return { mode, type, size: Number(size), path: row.slice(tab + 1 + prefix.length) };
     });
@@ -387,7 +387,7 @@ export async function updatePreview(name, { fetchGit = defaultFetchGit } = {}) {
   if (nameProblem) fail(400, nameProblem);
   const lib = readSkillLibrary();
   if (lib.newer) fail(409, 'the skill library needs a newer Worca');
-  if (lib.damaged) fail(409, 'the skill library file skills/library.json is damaged — fix it or remove it');
+  if (lib.damaged) fail(409, 'the skill library file skills/library.json is damaged; fix it or remove it');
   if (!Object.hasOwn(lib.skills, name)) fail(404, `no skill named "${name}" in the library`);
   const o = lib.skills[name].origin;
   const source = o?.kind === 'dir' ? { kind: 'dir', path: o.path }

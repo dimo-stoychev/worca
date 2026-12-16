@@ -42,9 +42,7 @@ const DEV82 = 'DROP TABLE automation_rules; DROP TABLE automation_events; DROP T
 const DEV84 = 'ALTER TABLE config_workflow_nodes DROP COLUMN roles;';
 const DEV85 = 'ALTER TABLE req_features DROP COLUMN early_start_reason;';
 const DEV86 = 'ALTER TABLE chat_conversations DROP COLUMN header_new_off;';
-const DEV87 = `ALTER TABLE pipelines DROP COLUMN pr_auto; ALTER TABLE workspaces DROP COLUMN settings_json;
-  ALTER TABLE shape_features DROP COLUMN pr_open; ALTER TABLE shape_features DROP COLUMN pr_slices;
-  ALTER TABLE shape_features DROP COLUMN pr_source; ALTER TABLE shape_features DROP COLUMN pr_outcome;`;
+const DEV87 = 'ALTER TABLE pipelines DROP COLUMN pr_auto; ALTER TABLE workspaces DROP COLUMN settings_json;';
 /** What a DB stamped at or below 81 lacks of dev's v82–v87 (the chat tables heal as INCREMENTAL_TABLES either way). */
 const DEV = `${DEV82} ${DEV83} ${DEV84} ${DEV85} ${DEV86} ${DEV87}`;
 const fromStamp = (sql, stamp, seed = '') => {

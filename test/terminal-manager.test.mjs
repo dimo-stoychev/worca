@@ -2,17 +2,17 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, renameSync, mkdirSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { TerminalManager, MAX_SESSIONS, REPLAY_CHARS } from '../src/core/terminal/manager.mjs';
 import { listAudit, getBlock, getSession } from '../src/core/terminal/store.mjs';
 import { pidAlive, winShellPid, parseMsysPs, msysPsFor, msysCommandPids } from '../src/core/terminal/pty.mjs';
 import { shellKind } from '../src/core/terminal/shell.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const work = mkdtempSync(join(tmpdir(), 'term-mgr-'));
+const work = tmpDir('term-mgr-');
 after(() => rmSync(work, { recursive: true, force: true }));
 const BASH = (() => { const r = spawnSync('/bin/sh', ['-c', 'command -v bash'], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; })();
 const pidFile = join(work, 'live.json');

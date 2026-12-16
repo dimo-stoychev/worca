@@ -368,6 +368,12 @@ test('15: what the page cannot know it does not claim: no engines, no "Not ready
   assert.ok(known.doc.querySelector('#models-list .mdl-fix[data-row="copilot"]'), 'the Providers payload replaces the name list');
 });
 
+test('15b: a not-ready head words the /api/engines cause (the page hands the rows on, not only ready names)', async () => {
+  const rows = ENGINE_NAMES.map((name) => ({ name, label: name, ready: name !== 'claude', ...(name === 'claude' ? { reason: 'Claude Code is not signed in', cause: 'signin' } : {}) }));
+  const { doc } = await boot({ hash: 'models', arms: [['GET', '/api/engines', ok({ engines: rows })]] });
+  assert.equal(toggle(doc, 'claude').querySelector('.mdl-st.off').textContent, 'Not signed in');
+});
+
 test('16: an open model the next read no longer lists closes its panel', async () => {
   let body = modelsBody();
   const { window, doc } = await boot({ hash: 'models', arms: [['GET', '/api/models', () => ok(body)]] });

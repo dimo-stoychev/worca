@@ -14,8 +14,6 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb } from '../src/core/db.mjs';
 import { enqueuePipelineCommand, claimPipelineCommand, reapPipelineCommands, discardPendingPipelineCommands } from '../src/core/pipeline-commands.mjs';
 import { RunHarness } from '../src/core/run-harness.mjs';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gitDir } from './helpers/git-dir.mjs';
 import { graphResumePoint } from './helpers/graph-templates.mjs';
@@ -23,6 +21,7 @@ import { projectKey } from '../src/core/store.mjs';
 import { addProject } from '../src/core/projects.mjs';
 import { createTicket, resumeTicketsFor } from '../src/core/scheduler.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
@@ -66,7 +65,7 @@ async function insertParked({ id, title, status = 'paused' }) {
     INSERT INTO pipelines (id, project_key, target, title, status, phase, cycle, started_at, updated_at, resume_point)
     VALUES (?, ?, 'project', ?, ?, 'plan', 1, ?, ?, ?)
   `).run(id, projectKey(dir), title, status, iso, iso,
-    JSON.stringify(graphResumePoint({ pipelineDir: mkdtempSync(join(tmpdir(), 'cli-stop-pdir-')) })));
+    JSON.stringify(graphResumePoint({ pipelineDir: tmpDir('cli-stop-pdir-') })));
 }
 
 const commandsOf = (pipelineId) => getDb().prepare(
@@ -222,14 +221,14 @@ test('pause refuses a paused run (points at resume) and both verbs refuse a done
       insertPipeline({ id: 'ddd10002', title: 'parked', status: 'paused' });
       const r = await run(['pause', 'ddd10002']);
       assert.equal(r.code, 1, r.stderr);
-      assert.match(r.stderr, /is "paused" — pause targets a live run — resume it with: worca resume ddd10002/);
+      assert.match(r.stderr, /is "paused": pause targets a live run; resume it with: worca resume ddd10002/);
     } },
     { name: 'a done run is refused for both verbs', run: async () => {
       insertPipeline({ id: 'ddd10003', title: 'finished run', status: 'done' });
       for (const verb of ['stop', 'pause']) {
         const r = await run([verb, 'ddd10003']);
         assert.equal(r.code, 1, r.stderr);
-        assert.match(r.stderr, new RegExp(`is "done" — ${verb} targets a live ${verb === 'stop' ? 'or paused ' : ''}run`));
+        assert.match(r.stderr, new RegExp(`is "done": ${verb} targets a live ${verb === 'stop' ? 'or paused ' : ''}run`));
       }
     } },
   ]);
@@ -264,7 +263,7 @@ test('stop refuses an INTERRUPTED run and points at resume — it stays resumabl
   await insertParked({ id: 'hhh10003', title: 'crashed', status: 'interrupted' });
   const r = await run(['stop', 'hhh10003']);
   assert.equal(r.code, 1, r.stderr);
-  assert.match(r.stderr, /is "interrupted" — stop targets a live or paused run — resume it with: worca resume hhh10003/);
+  assert.match(r.stderr, /is "interrupted": stop targets a live or paused run; resume it with: worca resume hhh10003/);
   const row = getDb().prepare('SELECT status, resume_point FROM pipelines WHERE id = ?').get('hhh10003');
   assert.equal(row.status, 'interrupted');
   assert.ok(row.resume_point);
@@ -292,10 +291,10 @@ test('stop a PAUSED run whose project is not registered here: refused, with how 
     INSERT INTO pipelines (id, project_key, target, title, status, phase, cycle, started_at, updated_at, resume_point)
     VALUES (?, ?, 'project', ?, 'paused', 'plan', 1, ?, ?, ?)
   `).run('hhh10006', projectKey(gitDir('cli-hhh10006')), 'unregistered', iso, iso,
-    JSON.stringify(graphResumePoint({ pipelineDir: mkdtempSync(join(tmpdir(), 'cli-stop-pdir-')) })));
+    JSON.stringify(graphResumePoint({ pipelineDir: tmpDir('cli-stop-pdir-') })));
   const r = await run(['stop', 'hhh10006']);
   assert.equal(r.code, 1, r.stderr);
-  assert.match(r.stderr, /not onboarded on this machine — register it \(worca add --path <project dir>\) or run this from the project directory/);
+  assert.match(r.stderr, /not onboarded on this machine; register it \(worca add --path <project dir>\) or run this from the project directory/);
   assert.equal(getDb().prepare('SELECT status FROM pipelines WHERE id = ?').get('hhh10006').status, 'paused');
 });
 
@@ -346,7 +345,7 @@ test('an ambiguous prefix fails cleanly and help prints the usage', async () => 
   assert.match(amb.stderr, /matches 2 runs/);
   const help = await run(['stop', 'help']);
   assert.equal(help.code, 0, help.stderr);
-  assert.match(help.stdout, /worca stop \| worca pause — control a run from the terminal/);
+  assert.match(help.stdout, /worca stop \| worca pause: control a run from the terminal/);
 });
 
 // ── the transport: owner claims and executes, the CLI reports from the ROW ───────
@@ -413,7 +412,7 @@ test('an unconfirmed command gets the honest enqueued line, exit 0', async () =>
   insertPipeline({ id: 'eee10003', title: 'nobody answers', status: 'running', ownerPid: process.pid, ownerHost: HOST, heartbeatAt: new Date().toISOString() });
   const r = await run(['stop', 'eee10003'], { WORCA_CONTROL_CONFIRM_MS: '700' });
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /enqueued — the run has not picked it up yet/);
+  assert.match(r.stdout, /enqueued; the run has not picked it up yet/);
   assert.equal(commandsOf('eee10003').length, 1, 'the command stays for the owner');
 });
 

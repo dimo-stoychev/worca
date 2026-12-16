@@ -1,11 +1,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionRegistry, reapOrphans, busyRunIdsFromPidFile } from '../src/core/actions/registry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const dir = mkdtempSync(join(tmpdir(), 'act-reg-'));
+const dir = tmpDir('act-reg-');
 const server = join(dir, 'srv.mjs');
 writeFileSync(server, `import http from 'node:http';
   http.createServer((q, s) => s.end('ok')).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('listening ' + process.env.PORT));`);

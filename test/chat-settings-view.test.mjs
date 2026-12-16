@@ -3,11 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { renderChatSettings, collectChatSettings, renderScriptToolsToggle, collectScriptToolsToggle, renderSuggestionsToggle, collectSuggestionsToggle, renderSummariesToggle, collectSummariesToggle, renderAskWebFields } from '../ui/public/chat-settings-view.mjs';
+import { renderChatSettings, collectChatSettings, renderScriptToolsToggle, collectScriptToolsToggle, renderSuggestionsToggle, collectSuggestionsToggle, renderSummariesToggle, collectSummariesToggle, renderAskWebFields, renderReplyToRunsToggle, collectReplyToRunsToggle, renderRunStartToggle, collectRunStartToggle } from '../ui/public/chat-settings-view.mjs';
 import { applyFlags } from '../ui/public/flags.mjs';
 import { readFileSync } from 'node:fs';
 import { checkRows } from './helpers/rows.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import * as chatSettings from '../ui/public/chat-settings-view.mjs';
+import { CARDS } from '../ui/public/settings-index.mjs';
 
 const doc = new JSDOM('<!doctype html><body></body>').window.document;
 
@@ -184,6 +186,64 @@ test('Summarise commands: on by default, a Beta chip, collects its value (#911)'
   assert.deepEqual(collectSummariesToggle(host), { summariseCommands: false });
   host.replaceChildren(renderSummariesToggle({ prefs: { summariseCommands: false } }, { doc }));
   assert.equal(host.querySelector('input.ask-summaries').checked, false);
+});
+
+test('Reply when a run asks or ends: on by default, no flag chip, its help line, collects its value', () => {
+  const doc = new JSDOM('<!doctype html><html><body></body></html>').window.document;
+  const host = doc.createElement('div');
+  host.append(renderReplyToRunsToggle({ prefs: {} }, { doc }));
+  const cb = host.querySelector('input.ask-run-replies#askRunReplies');
+  assert.ok(cb && cb.closest('label.switch-row'), 'a switch row holding the input');
+  assert.equal(cb.checked, true, 'an absent pref is ON');
+  assert.equal(host.querySelector('.switch-label').textContent.startsWith('Reply when a run asks or ends'), true);
+  assert.equal(host.querySelector('.flag-chip'), null, 'no Labs chip: the reply is no flag');
+  assert.equal(host.querySelector('.switch-label').dataset.flagChip, undefined);
+  assert.equal(host.querySelector('small.hint.drow-help').textContent,
+    'The chat answers by itself, in a sentence or two, when a run started from it asks a question, fails or finishes. Each reply is a paid model call.');
+  assert.deepEqual(collectReplyToRunsToggle(host), { replyToRuns: true });
+  cb.checked = false;
+  assert.deepEqual(collectReplyToRunsToggle(host), { replyToRuns: false });
+  host.replaceChildren(renderReplyToRunsToggle({ prefs: { replyToRuns: false } }, { doc }));
+  assert.equal(host.querySelector('input.ask-run-replies').checked, false, 'a stored false is OFF');
+  assert.deepEqual(collectReplyToRunsToggle(host), { replyToRuns: false });
+  assert.deepEqual(collectReplyToRunsToggle(doc.createElement('div')), { replyToRuns: true }, 'a host with no control means ON');
+});
+
+test('Start runs without asking (chat flow C1): on by default, no flag chip, its help line, collects runStart', () => {
+  const doc = new JSDOM('<!doctype html><html><body></body></html>').window.document;
+  const host = doc.createElement('div');
+  host.append(renderRunStartToggle({ prefs: {} }, { doc }));
+  const cb = host.querySelector('input.ask-run-start#askRunStart');
+  assert.ok(cb && cb.closest('label.switch-row'), 'a switch row holding the input');
+  assert.equal(cb.getAttribute('role'), 'switch');
+  assert.equal(cb.checked, true, 'an absent pref is ON (auto)');
+  assert.equal(host.querySelector('.switch-label').textContent, 'Start runs without asking');
+  assert.equal(host.querySelector('.flag-chip'), null, 'no Labs chip: the setting is no flag');
+  assert.equal(host.querySelector('small.hint.drow-help').textContent,
+    'The chat starts the work you ask for. It still shows a card first when it is unsure, when a card needs a choice from you, or when the chat read a web page.');
+  assert.deepEqual(collectRunStartToggle(host), { runStart: 'auto' });
+  cb.checked = false;
+  assert.deepEqual(collectRunStartToggle(host), { runStart: 'ask' });
+  host.replaceChildren(renderRunStartToggle({ prefs: { runStart: 'ask' } }, { doc }));
+  assert.equal(host.querySelector('input.ask-run-start').checked, false, 'a stored ask is OFF');
+  assert.deepEqual(collectRunStartToggle(host), { runStart: 'ask' });
+  host.replaceChildren(renderRunStartToggle({ prefs: { runStart: 'auto' } }, { doc }));
+  assert.equal(host.querySelector('input.ask-run-start').checked, true);
+  host.replaceChildren(renderRunStartToggle({ prefs: { runStart: 'sometimes' } }, { doc }));
+  assert.equal(host.querySelector('input.ask-run-start').checked, true, 'only ask turns it off, as chatPrefs reads it');
+  host.replaceChildren(renderRunStartToggle({}, { doc }));
+  assert.equal(host.querySelector('input.ask-run-start').checked, true, 'no prefs at all is ON');
+  assert.deepEqual(collectRunStartToggle(doc.createElement('div')), { runStart: 'auto' }, 'a host with no control means ON');
+  assert.deepEqual(collectRunStartToggle(null), { runStart: 'auto' });
+});
+
+test('Settings › Chat has no "Your role" row any more (plan 08, 08-4): no card, no search entry, no mount', () => {
+  const page = new JSDOM(readIndexHtml()).window.document;
+  assert.equal(page.getElementById('chat-role-card'), null);
+  assert.equal(page.getElementById('chatRoleHost'), null);
+  assert.equal(CARDS.some((c) => c.id === 'chat-role-card' || c.title === 'Your role'), false);
+  assert.equal('mountRoleSetting' in chatSettings, false);
+  assert.equal('ROLE_PICK_ID' in chatSettings, false);
 });
 
 // ── Settings › Chat › Chat checkouts ─────────────────────────────────────────────

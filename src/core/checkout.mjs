@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { dirname, basename, join, resolve, sep } from 'node:path';
 import { getDb, tx } from './db.mjs';
 import { worcaHome } from './projects.mjs';
-import { createWorktree, removeWorktree, worktreePathForBranch, snapshotWorktreePatch } from './worktree.mjs';
+import { checkoutNameIn, createWorktree, removeWorktree, worktreePathForBranch, snapshotWorktreePatch, runGitCapture } from './worktree.mjs';
 import { staleGitLockNote } from './git-lock.mjs';
 import { readRunManifest, writeRunManifest, updateRunManifest, rmGuarded, RETAIN_REASONS, liveRetainMembers } from './run-manifest.mjs';
 import { findPipelineRowById, retainedWorkFor, checkoutRecordsFor, readPrState, appendAuditById,
@@ -18,6 +18,7 @@ import { actionsSettings } from './settings.mjs';
 import { busyRunIdsFromPidFile, actionsPidFile } from './actions/registry.mjs';
 import { terminalPidFile } from './terminal/paths.mjs';
 import { gitAvailable } from './git-available.mjs';
+import { fastForwardTo } from './git-sync.mjs';
 import { TRY_STAYS_IN_COPY_TEXT } from '../shared/workflow-tests/project-text.mjs';
 
 const execFileP = promisify(execFile);
@@ -56,11 +57,13 @@ export function assertNotTestRow(row) {
 }
 
 /** A run on its source branch whose work was merged back: the hidden branch it committed on was
- *  fast-forwarded into the source and deleted, so it has no branch of its own to check out. */
-const branchOf = (br) => (br && br.sameAsSource === true && br.mergeBack?.merged === true ? { ...br, feature: null } : br);
+ *  fast-forwarded into the source and deleted, so it has no branch of its own to check out. Likewise a branch
+ *  dropped at teardown because the run never moved it (branchDeleted, 07-3 C14). */
+const branchOf = (br) => (br && ((br.sameAsSource === true && br.mergeBack?.merged === true) || br.branchDeleted) ? { ...br, feature: null } : br);
 
 /** Members of a run as { projectKey, projectName, projectDir, br } (br = the live branch record; a merged-back
- *  member's `feature` is null: Check out, Try it, the keep policy and the actions card see "no branch"). */
+ *  member's `feature` is null, and so is a dropped one's: Check out, Try it, the keep policy and the actions card see
+ *  "no branch"). */
 export function membersOfRow(row) {
   const wm = parse(row.workspace_meta);
   if (row.target === 'workspace' && wm?.branches) {
@@ -77,7 +80,7 @@ export function checkoutPathFor(row, member) {
   if (member.br?.worktreeDir) return resolve(member.br.worktreeDir);
   const mode = member.br?.runRootMode || parse(row.workspace_meta)?.runRootMode || 'legacy';
   return mode === 'detached'
-    ? join(worcaHome(), 'runs', row.id, 'repos', member.projectKey)
+    ? join(worcaHome(), 'runs', row.id, 'repos', checkoutNameIn(member.projectKey, member.projectDir))   // createWorktree's name (#411)
     : join(member.projectDir, '.worca-cc', 'worktrees', row.id);
 }
 
@@ -136,6 +139,10 @@ export async function checkoutRunUnderLock({ id, members = null, by = null, poli
       if (existsSync(target)) throw cerr(`${target} already exists and is not this run's checkout. Move or delete it, then try again.`, 'TARGET_EXISTS');
       if (!(await branchExists(m.projectDir, feature))) {
         const pushed = await branchPushedTo(m.projectDir, feature);
+        // A run on its source branch whose own branch is gone: its work landed on the source after a refused merge
+        // back (artifacts.mjs settleLandedMergeBack reads it as merged), so it has no branch, as membersOfRow says of
+        // a recorded merge back.
+        if (!pushed && m.br.sameAsSource === true) { out.push({ projectKey: m.projectKey, state: 'no-branch' }); continue; }
         if (!pushed || !(await restoreBranchFromRemote(m.projectDir, feature, pushed.remote))) {
           throw cerr(`The branch ${feature} no longer exists locally or on a remote.`, 'BRANCH_MISSING');
         }
@@ -321,11 +328,9 @@ function checkedOutRows() {
   return rows.map((row) => ({ row, rec: checkoutRecordsFor(row) })).filter((x) => x.rec);
 }
 
-export async function freeBranchCheckout({ projectDir, branch, busy = new Set(), stopServices = async () => {}, by = 'pr-watch' }) {
-  if (!projectDir || !branch) throw cerr('projectDir and branch are required', 'BAD_REQUEST');
-  if (branch === 'main' || branch === 'master') throw cerr('The default branch cannot be released.', 'MAIN_BRANCH');
-  const holder = await worktreePathForBranch(projectDir, branch);
-  if (!holder) return { released: false };
+/** Worca's own checkouts (never a linked folder) of `projectDir` that hold `branch` at `holder`: [{ row, rec }]. One
+ *  match is a checkout Worca provably owns; none or several leave the folder alone. */
+function ownedCheckoutsAt({ projectDir, branch, holder }) {
   const matches = [];
   for (const { row, rec } of checkedOutRows()) {
     for (const member of membersOfRow(row)) {
@@ -336,11 +341,73 @@ export async function freeBranchCheckout({ projectDir, branch, busy = new Set(),
       matches.push({ row, rec: held });
     }
   }
+  return matches;
+}
+
+/**
+ * A merge back's fast-forward (run-harness _mergeBack, pipeline-delete finishMergeBack): fastForwardTo in the project.
+ * When git refuses because `base` is checked out in Worca's own checkout of another run (a feature's earlier round,
+ * checked out to try it), it fast-forwards in that checkout, under that run's lock, with fastForwardTo's own guards
+ * (clean tree, --ff-only, nothing ignored overwritten): Worca's checkout never blocks Worca's merge back, and it then
+ * shows the new work. A checkout with a running action or an open terminal (`busy`) is left alone. The result is
+ * fastForwardTo's, plus `holder` (that run's id) whenever the folder was Worca's checkout. Never throws.
+ */
+export async function fastForwardSource({ projectDir, base, to, message = null, busy = null }) {
+  const r = await fastForwardTo(projectDir, { base, to, message });
+  if (r.ok || r.kind !== 'in-use' || !Array.isArray(r.paths) || r.paths.length !== 1) return r;
+  const holder = r.paths[0];
+  const owned = ownedCheckoutsAt({ projectDir, branch: base, holder });
+  if (owned.length !== 1) return r;
+  const id = owned[0].row.id;
+  if ((busy || busyRunIds()).has(id)) {
+    return { ...r, holder: id, error: `${base} is checked out in the local copy of run ${id}, which has a running action or an open terminal` };
+  }
+  return withLock(id, async () => {
+    // A Discard that took the lock first removed the checkout: the branch is free, so the plain fast-forward runs.
+    if (ownedCheckoutsAt({ projectDir, branch: base, holder }).length !== 1) return fastForwardTo(projectDir, { base, to, message });
+    const inCopy = await fastForwardTo(holder, { base, to, message });
+    return { ...inCopy, holder: id, ...(inCopy.ok || (Array.isArray(inCopy.paths) && inCopy.paths.length) ? {} : { paths: [holder] }) };
+  }).catch((e) => ({ ok: false, kind: 'failed', error: (e && e.message) || String(e), holder: id, paths: [holder] }));
+}
+
+export async function freeBranchCheckout({ projectDir, branch, busy = new Set(), stopServices = async () => {}, by = 'pr-watch' }) {
+  if (!projectDir || !branch) throw cerr('projectDir and branch are required', 'BAD_REQUEST');
+  if (branch === 'main' || branch === 'master') throw cerr('The default branch cannot be released.', 'MAIN_BRANCH');
+  const holder = await worktreePathForBranch(projectDir, branch);
+  if (!holder) return { released: false };
+  const matches = ownedCheckoutsAt({ projectDir, branch, holder });
   if (matches.length !== 1) throw cerr('The branch checkout is not uniquely owned by Worca.', matches.length ? 'AMBIGUOUS_HOLDER' : 'FOREIGN_HOLDER');
   const { row, rec } = matches[0];
   if (busy.has(row.id)) throw cerr('The branch checkout is in use by a live or finishing run.', 'BUSY');
   await discardCheckout({ id: row.id, members: [rec.projectKey], force: false, stopServices, by });
   return { released: true, runId: row.id, projectKey: rec.projectKey };
+}
+
+/**
+ * Archive's one-click path: a checkout with nothing uncommitted is released first (services stopped, folder
+ * removed, a linked folder only unlinked), so Archive never asks the person to Discard by hand. A checkout with
+ * uncommitted edits is left as it was and refused (RETAINED_WORKTREE): archive deletes the run folder, so a
+ * discard patch saved there would go with it. No checkout: a no-op. Call it OUTSIDE withRunLock (not re-entrant).
+ */
+export async function releaseCheckoutForArchive({ id, stopServices = async () => {}, by = null }) {
+  const row = findPipelineRowById(id);
+  // A live or test row is left to archivePipeline's own refusal; nothing is touched first.
+  if (!row || isTestRow(row) || retainedWorkFor(row) || !FINISHED.has(String(row.status || '').toLowerCase())) return { released: [] };
+  const recs = checkoutRecordsFor(row)?.members || [];
+  if (!recs.length) return { released: [] };
+  for (const rec of recs) {
+    if (rec.external || !existsSync(rec.worktreeDir)) continue;
+    const st = await runGitCapture(rec.worktreeDir, ['status', '--porcelain']);
+    if (!st.ok || st.stdout.trim()) {
+      throw cerr(`cannot archive: the checkout at ${rec.worktreeDir} has uncommitted changes; commit or discard them first`, 'RETAINED_WORKTREE');
+    }
+  }
+  const out = await discardCheckout({ id, force: false, stopServices, by });
+  // An edit landed between the check and the discard: its patch sits in the run folder archive would delete.
+  if (out.patches.length) {
+    throw cerr(`cannot archive: uncommitted changes were found and saved as ${out.patches.join(', ')}; copy them elsewhere before you archive again`, 'RETAINED_WORKTREE');
+  }
+  return { released: [...out.removed, ...out.unlinked] };
 }
 
 /** All live checkouts, oldest first: [{ runId, at, policy }]. */

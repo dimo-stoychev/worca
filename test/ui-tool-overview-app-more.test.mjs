@@ -142,3 +142,18 @@ test('in the real app: Context\'s actions are the chat panel\'s: one worktree re
   await a.settle(6);
   assert.equal(a.window.location.hash, '#projects/proj-alpha-abcd1234', 'openTopic: the topic\'s page');
 });
+
+test('in the real app: a run-pr-changed frame for a chat run refetches the Overview and draws the new PR (app.js frame fan-out and onRunPr dep)', async () => {
+  const { ok } = await import('./helpers/chat-panel-boot.mjs');
+  const { OVERVIEW } = await import('./helpers/tool-overview-boot.mjs');
+  const box = { value: OVERVIEW, gets: 0 };
+  const a = await boot({ more: (u) => (u.split('?')[0].endsWith(`/api/ask/threads/${TID}/overview`) ? (box.gets++, ok(box.value)) : null) });
+  a.dispatch({ type: 'hello', runs: [] });
+  await a.openOverview();
+  assert.ok(await until(() => a.rowsOf('prs').length === 1), JSON.stringify(a.rowsOf('prs')));
+  const before = box.gets;
+  box.value = { ...OVERVIEW, prs: [...OVERVIEW.prs, { url: 'https://github.com/o/r/pull/8', label: 'o/r#8', refKey: 'gh:o/r#8', title: 'First run', state: 'open', runId: 'r-1', source: 'run' }] };
+  a.dispatch({ type: 'run-pr-changed', pipelineId: 'aaaa0001', memberKey: null });
+  assert.ok(await until(() => a.rowsOf('prs').length === 2, 600), JSON.stringify(a.rowsOf('prs')));
+  assert.equal(box.gets, before + 1, 'one debounced refetch');
+});

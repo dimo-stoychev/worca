@@ -251,7 +251,7 @@
   </section>
 
   <!-- ── 2 · Framing: harness vs Worca ─────────────────────────────────── -->
-  <section class="single" data-label="Harness vs Worca" data-speaker-notes="Set the contrast: one agent, one loop, one person — versus pipelines for a project and a team.">
+  <section class="single" data-label="Harness vs Worca" data-speaker-notes="Set the contrast: one agent, one loop, one person, versus pipelines for a project and a team.">
     <div class="frame">
       <span class="kicker"><span class="dot"></span>The difference in one breath</span>
       <div class="vs">
@@ -273,15 +273,15 @@
   </section>
 
   <!-- ── 3 · 01 Human-on-the-Gates Autonomy ─────────────────────────────── -->
-  <section data-label="01 · Gates" data-speaker-notes="Hand an agent a whole feature — keep veto power where the risk lives. Off-hours runs are planned, not shipped.">
+  <section data-label="01 · Gates" data-speaker-notes="Hand an agent a whole feature; keep veto power where the risk lives. Off-hours runs are planned, not shipped.">
     <div class="frame">
       <span class="kicker"><span class="dot g"></span>01 · Gates</span>
       <h2>Human on the gates.<br><span class="dim">Not in the loop.</span></h2>
-      <p class="lead" data-step="1">Autonomous end-to-end — <b>you open the gates</b> that matter.</p>
+      <p class="lead" data-step="1">Autonomous end-to-end: <b>you open the gates</b> that matter.</p>
       <div data-step="2"><span class="tag">merge</span><span class="tag">spend &gt; $10</span><span class="tag">prod</span></div>
       <div data-step="3"><span class="tag future">off-hours runs · planned</span></div>
     </div>
-    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca — gates</span></div><div class="body">
+    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca: gates</span></div><div class="body">
         <svg viewBox="0 0 724 624">
           <!-- pipeline: plan → implement → review → [gate] → merge -->
           <line class="edge flow" x1="90" y1="312" x2="150" y2="312"/>
@@ -335,10 +335,10 @@
       <span class="kicker"><span class="dot"></span>02 · Graph engineering</span>
       <h2>Prompt engineering<br><span class="dim">→ graph engineering.</span></h2>
       <p class="lead" data-step="1">The work has a <b>shape</b> you can see, edit and version.</p>
-      <p class="lead" data-step="2">The graph <b>grows at runtime</b> — one agent per task.</p>
+      <p class="lead" data-step="2">The graph <b>grows at runtime</b>: one agent per task.</p>
       <div data-step="3"><span class="tag">deterministic</span><span class="tag">replayable</span><span class="tag">reusable</span></div>
     </div>
-    <div class="viz composer"><div class="chrome"><i></i><i></i><i></i><span>worca — workflow composer</span></div>
+    <div class="viz composer"><div class="chrome"><i></i><i></i><i></i><span>worca: workflow composer</span></div>
       <div class="ccanvas">
 
         <svg class="wires" viewBox="0 0 820 692" aria-hidden="true">
@@ -351,7 +351,7 @@
           <path d="M395 300 L424 300" fill="none" stroke="#B7B7BC" stroke-width="2.5" stroke-dasharray="7 8" marker-end="url(#arrSeq)"/>
           <path d="M600 300 L629 300" fill="none" stroke="#B7B7BC" stroke-width="2.5" stroke-dasharray="7 8" marker-end="url(#arrSeq)"/>
           <!-- step 1: feedback loop review → implement, drawn in the composer (✕ = editable) -->
-          <g data-step="1" data-tip="Loops are drawn in the composer: Review hands blocking findings back to Implement until clean. The ✕ is the edit handle — the shape is yours to change and version.">
+          <g data-step="1" data-tip="Loops are drawn in the composer: Review hands blocking findings back to Implement until clean. The ✕ is the edit handle; the shape is yours to change and version.">
             <path d="M766 261 C766 196, 546 196, 546 261" fill="none" stroke="#E6962A" stroke-width="2.5" stroke-dasharray="3 9" stroke-linecap="round" marker-end="url(#arrFb)"/>
             <circle cx="656" cy="212" r="12" fill="#fff" stroke="#E6962A" stroke-width="1.8"/>
             <path d="M652 208L660 216M660 208L652 216" stroke="#E6962A" stroke-width="2" stroke-linecap="round"/>
@@ -386,7 +386,7 @@
 
         <!-- step 2 · at runtime the engine REWRITES the implement step: one implementer per task,
              tasks parallel (stacked in the column), phases sequential. Count decided by the run. -->
-        <div class="cnode task" data-step="2" data-tip="At runtime a Decompose step splits the approved plan into phases and tasks; the engine rewrites the single Implement node into one implementer per task — tasks parallel, phases sequential, the count decided by the run. On a workspace run, plan, implement and review fan out once per member project the same way." style="left:424px; top:261px; --c:#EFA63C; --cbg:#FCEEDA">
+        <div class="cnode task" data-step="2" data-tip="At runtime a Decompose step splits the approved plan into phases and tasks; the engine rewrites the single Implement node into one implementer per task: tasks parallel, phases sequential, the count decided by the run. On a workspace run, plan, implement and review fan out once per member project the same way." style="left:424px; top:261px; --c:#EFA63C; --cbg:#FCEEDA">
           <div class="nic"><svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
           <div class="nmeta"><b>Implement</b><small>task: schema</small></div>
         </div>
@@ -407,15 +407,15 @@
   </section>
 
   <!-- ── 5 · 03 Auditable Costs & Per-Run Statistics ───────────────────── -->
-  <section data-label="03 · Costs" data-speaker-notes="Cost per step, per model, per run — a fact, not a surprise. Budgets stop the run before it overspends.">
+  <section data-label="03 · Costs" data-speaker-notes="Cost per step, per model, per run: a fact, not a surprise. Budgets stop the run before it overspends.">
     <div class="frame">
       <span class="kicker"><span class="dot a"></span>03 · Costs &amp; budgets</span>
       <h2>Every run<br>has a <span class="dim">price tag.</span></h2>
       <p class="lead" data-step="1">Per step. Per model. Per agent. <b>Before the invoice.</b></p>
       <p class="lead" data-step="2">Spot the step that burns <b>60% of the budget.</b></p>
-      <p class="lead" data-step="3">Set a budget — the run <b>stops itself.</b></p>
+      <p class="lead" data-step="3">Set a budget: the run <b>stops itself.</b></p>
     </div>
-    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca — run #142 · costs</span></div><div class="body">
+    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca: run #142 · costs</span></div><div class="body">
         <svg viewBox="0 0 724 624">
           <text class="mono" x="0" y="20">run #142 · $5.10 · 38 min</text>
           <line class="edge" x1="0" y1="520" x2="724" y2="520"/>
@@ -450,12 +450,12 @@
             <rect x="601" y="577" width="88" height="30" rx="15" fill="var(--field)"/>
             <text class="mono" x="645" y="598" text-anchor="middle" fill="var(--ink-2)" style="font-size:17px">local</text>
           </g>
-          <g data-step="2" data-tip="One step, 61% of the run. Swap its model, split it, or cache — and compare on the next run.">
+          <g data-step="2" data-tip="One step, 61% of the run. Swap its model, split it, or cache, and compare on the next run.">
             <rect x="180" y="170" width="90" height="350" rx="12" fill="var(--amber)"/>
             <rect x="140" y="80" width="170" height="52" rx="26" fill="var(--amber-bg)"/>
             <text x="225" y="114" text-anchor="middle" fill="var(--amber-ink)" font-size="24" font-weight="600">61%</text>
           </g>
-          <g data-step="3" data-tip="A per-run budget is a hard stop, enforced by the engine — not a suggestion to the model.">
+          <g data-step="3" data-tip="A per-run budget is a hard stop, enforced by the engine, not a suggestion to the model.">
             <line x1="0" y1="56" x2="724" y2="56" stroke="var(--red)" stroke-width="3" stroke-dasharray="14 10"/>
             <rect x="520" y="30" width="204" height="52" rx="26" fill="var(--red-bg)"/>
             <text x="622" y="64" text-anchor="middle" fill="var(--red-ink)" font-size="22" font-weight="600">budget $6.00</text>
@@ -471,11 +471,11 @@
     <div class="frame">
       <span class="kicker"><span class="dot p"></span>04 · Cloud · on-prem · local</span>
       <h2>Cloud. <span style="white-space:nowrap">On-prem.</span> Local.<br><span class="dim">One pipeline.</span></h2>
-      <p class="lead" data-step="1">Judgment is expensive — buy it <b>per token.</b></p>
-      <p class="lead" data-step="2">Bulk work — run <b>cheaper on-prem.</b></p>
-      <p class="lead" data-step="3">Chores are free — run them <b>locally.</b></p>
+      <p class="lead" data-step="1">Judgment is expensive: buy it <b>per token.</b></p>
+      <p class="lead" data-step="2">Bulk work: run <b>cheaper on-prem.</b></p>
+      <p class="lead" data-step="3">Chores are free: run them <b>locally.</b></p>
     </div>
-    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca — models</span></div><div class="body">
+    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca: models</span></div><div class="body">
         <svg viewBox="0 0 724 624">
           <!-- lanes -->
           <rect x="0" y="40"  width="724" height="150" rx="24" fill="var(--blue-bg)"/>
@@ -485,7 +485,7 @@
           <text x="30" y="270" fill="var(--violet-ink)" font-size="20" font-weight="600">🏢 ON-PREM</text>
           <text x="30" y="460" fill="var(--green-ink)" font-size="20" font-weight="600">💻 LOCAL</text>
           <!-- step 1 · cloud: complex reasoning -->
-          <g data-step="1" data-tip="A few thousand tokens that decide whether the run is any good — worth the premium price.">
+          <g data-step="1" data-tip="A few thousand tokens that decide whether the run is any good, worth the premium price.">
             <text class="mono" x="694" y="80" text-anchor="end" fill="var(--blue-ink)" font-size="19">complex reasoning</text>
             <rect class="node blue" x="60"  y="100" width="150" height="66" rx="18"/>
             <text x="135" y="141" text-anchor="middle">plan</text>
@@ -493,7 +493,7 @@
             <text x="320" y="141" text-anchor="middle">review</text>
           </g>
           <!-- step 2 · on-prem: bulk work -->
-          <g data-step="2" data-tip="The implement/fix loop dominated the bill on the previous slide — the volume goes to a model you host yourself.">
+          <g data-step="2" data-tip="The implement/fix loop dominated the bill on the previous slide; the volume goes to a model you host yourself.">
             <text class="mono" x="694" y="270" text-anchor="end" fill="var(--violet-ink)" font-size="19">bulk work</text>
             <rect class="node violet" x="60"  y="290" width="190" height="66" rx="18"/>
             <text x="155" y="331" text-anchor="middle">implement</text>
@@ -501,7 +501,7 @@
             <text x="410" y="331" text-anchor="middle">fix review findings</text>
           </g>
           <!-- step 3 · local: chores -->
-          <g data-step="3" data-tip="High volume, low stakes — and the test runner, not the model, is the judge.">
+          <g data-step="3" data-tip="High volume, low stakes, and the test runner, not the model, is the judge.">
             <text class="mono" x="694" y="460" text-anchor="end" fill="var(--green-ink)" font-size="19">chores</text>
             <rect class="node done" x="60"  y="480" width="130" height="66" rx="18"/>
             <text x="125" y="521" text-anchor="middle">tests</text>
@@ -520,7 +520,7 @@
     <div class="frame">
       <span class="kicker"><span class="dot b"></span>05 · Chat control</span>
       <h2>Runs live<br>where <span class="dim">the team talks.</span></h2>
-      <p class="lead" data-step="1">Start, question, nudge, approve — <b>from chat.</b></p>
+      <p class="lead" data-step="1">Start, question, nudge, approve: <b>from chat.</b></p>
       <p class="lead" data-step="2">Replies flow <b>back into the run.</b></p>
       <p class="lead" data-step="3">Not one laptop. <b>A shared, visible activity.</b></p>
       <div data-step="3"><span class="tag">Telegram</span><span class="tag">Slack</span><span class="tag">Discord</span><span class="tag">Teams</span></div>
@@ -528,7 +528,7 @@
     <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>#dev-pipelines</span></div><div class="body">
         <div class="chat">
           <div class="bubble" data-step="1" data-tip="A gate is a message. Nothing to open, nothing to poll."><span class="from">worca · #dev-pipelines</span>Run <b>#142</b> · review passed.<br>3 files, +212 −40.<span class="gate">🔒 gate: merge to dev?</span></div>
-          <div class="bubble me" data-step="2" data-tip="The reply is the approval — it is written to the run's audit trail with who and when.">approve</div>
+          <div class="bubble me" data-step="2" data-tip="The reply is the approval; it is written to the run's audit trail with who and when.">approve</div>
           <div class="bubble" data-step="3"><span class="from">worca</span>Merged. <b>$4.12</b> · 38 min.<span class="ok">✓ done</span></div>
         </div>
       </div>
@@ -537,23 +537,23 @@
   </section>
 
   <!-- ── 8 · 06 Project-Level Guardrails ───────────────────────────────── -->
-  <section data-label="06 · Guardrails" data-speaker-notes="Named guardrail sets (Permissive/Normal/Strict/own), picked per run — the seal on the run. Injected into every agent spawn as one --settings payload + scrubbed env. Repo/user settings can add rules, never remove. Set id recorded on the run.">
+  <section data-label="06 · Guardrails" data-speaker-notes="Named guardrail sets (Permissive/Normal/Strict/own), picked per run: the seal on the run. Injected into every agent spawn as one --settings payload + scrubbed env. Repo/user settings can add rules, never remove. Set id recorded on the run.">
     <div class="frame">
       <span class="kicker"><span class="dot r"></span>06 · Guardrails</span>
       <h2>Policy travels<br>with the run.<br><span class="dim">Not with the developer.</span></h2>
-      <p class="lead" data-step="1">Pick a guardrail set when you start — <b>Normal, Strict, or your own.</b></p>
-      <p class="lead" data-step="2">Every agent the run spawns gets <b>the same rules</b> — denies + scrubbed env.</p>
+      <p class="lead" data-step="1">Pick a guardrail set when you start: <b>Normal, Strict, or your own.</b></p>
+      <p class="lead" data-step="2">Every agent the run spawns gets <b>the same rules</b>: denies + scrubbed env.</p>
       <p class="lead" data-step="3">Lower scopes can <b>add rules, never remove them.</b> The set is on the run's record.</p>
     </div>
-    <div class="viz composer"><div class="chrome"><i></i><i></i><i></i><span>worca — run #142</span></div>
+    <div class="viz composer"><div class="chrome"><i></i><i></i><i></i><span>worca: run #142</span></div>
       <div class="ccanvas">
         <div class="pbox"><span class="lbl">run #142</span></div>
         <!-- step 1 · picking a set seals the run -->
-        <div class="pbox sealed" data-step="1" data-tip="Picked when you start the pipeline: Permissive, Normal, Strict, or a set your team defined — protected paths, denied commands, environment scrub."><span class="lbl">run #142</span>
+        <div class="pbox sealed" data-step="1" data-tip="Picked when you start the pipeline: Permissive, Normal, Strict, or a set your team defined: protected paths, denied commands, environment scrub."><span class="lbl">run #142</span>
           <div class="pseal"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6l7-3Z" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg><b>guardrails: strict</b></div>
         </div>
         <!-- step 2 · every agent the run spawns lives inside the seal -->
-        <div class="pag" data-step="2" data-tip="Each spawn gets the same --settings payload (permissions.deny, protected paths) and a scrubbed environment — planner, implementer, reviewer and fixer alike." style="left:110px; top:236px; --c:#8C7FD6; --cbg:#EAE6F8"><svg viewBox="0 0 24 24"><path d="M8 6h11M8 12h11M8 18h8" stroke-linecap="round"/><circle cx="4" cy="6" r="1.1"/><circle cx="4" cy="12" r="1.1"/><circle cx="4" cy="18" r="1.1"/></svg><i><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg></i><u>plan</u></div>
+        <div class="pag" data-step="2" data-tip="Each spawn gets the same --settings payload (permissions.deny, protected paths) and a scrubbed environment: planner, implementer, reviewer and fixer alike." style="left:110px; top:236px; --c:#8C7FD6; --cbg:#EAE6F8"><svg viewBox="0 0 24 24"><path d="M8 6h11M8 12h11M8 18h8" stroke-linecap="round"/><circle cx="4" cy="6" r="1.1"/><circle cx="4" cy="12" r="1.1"/><circle cx="4" cy="18" r="1.1"/></svg><i><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg></i><u>plan</u></div>
         <div class="pag" data-step="2" style="left:270px; top:236px; --c:#EFA63C; --cbg:#FCEEDA"><svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg><i><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg></i><u>implement</u></div>
         <div class="pag" data-step="2" style="left:430px; top:236px; --c:#5BA6CC; --cbg:#DEEFF7"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6l7-3Z" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg><i><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg></i><u>review</u></div>
         <div class="pag" data-step="2" style="left:590px; top:236px; --c:#E76A5A; --cbg:#FBE3E0"><svg viewBox="0 0 24 24"><path d="M14 4l6 6-9 9H5v-6l9-9Z" stroke-linejoin="round"/><path d="M12 6l6 6" stroke-linecap="round"/></svg><i><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg></i><u>fix</u></div>
@@ -567,8 +567,8 @@
             <line x1="626" y1="552" x2="594" y2="584" stroke="#E76A5A" stroke-width="3.5" stroke-linecap="round"/>
           </g>
         </svg>
-        <div class="pout" data-step="3" data-tip="Deny rules merge across scopes: a repo's .claude/settings.json can add restrictions to the run — never remove Worca's." style="left:60px; top:596px"><span class="add">+ add</span> repo settings</div>
-        <div class="pout" data-step="3" data-tip="Nothing lower in the stack — repo or user settings — can lift a rule the set injected. The set id is written to run.json and shown in History." style="left:460px; top:596px"><span class="no">✕ remove</span> ~/.claude</div>
+        <div class="pout" data-step="3" data-tip="Deny rules merge across scopes: a repo's .claude/settings.json can add restrictions to the run, never remove Worca's." style="left:60px; top:596px"><span class="add">+ add</span> repo settings</div>
+        <div class="pout" data-step="3" data-tip="Nothing lower in the stack (repo or user settings) can lift a rule the set injected. The set id is written to run.json and shown in History." style="left:460px; top:596px"><span class="no">✕ remove</span> ~/.claude</div>
       </div>
     </div>
     <img class="logo-sm" src="worca-logo.svg" alt="">
@@ -583,13 +583,13 @@
       <p class="lead" data-step="2">A bad run is discarded with <b>zero blast radius.</b></p>
       <p class="lead" data-step="3">Many runs, one repo, <b>no collisions.</b></p>
     </div>
-    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca — runs</span></div><div class="body">
+    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca: runs</span></div><div class="body">
         <svg viewBox="0 0 724 624">
           <!-- your repo -->
           <rect x="0" y="232" width="200" height="160" rx="24" fill="var(--panel)" stroke="var(--ink)" stroke-width="3"/>
           <text class="big" x="100" y="305" text-anchor="middle">your repo</text>
           <text class="small" x="100" y="345" text-anchor="middle">never touched</text>
-          <g data-step="1" data-tip="Each run is a git worktree on its own branch — the agent's shell cannot reach your checkout.">
+          <g data-step="1" data-tip="Each run is a git worktree on its own branch; the agent's shell cannot reach your checkout.">
             <path class="edge flow" d="M200 312 C300 312, 300 100, 420 100"/>
             <path class="edge flow" d="M200 312 H420"/>
             <path class="edge flow" d="M200 312 C300 312, 300 524, 420 524"/>
@@ -604,7 +604,7 @@
             <rect class="node red" x="420" y="272" width="280" height="80" rx="20"/>
             <text class="mono" x="560" y="320" text-anchor="middle" fill="var(--red-ink)">run #141 · discarded</text>
           </g>
-          <g data-step="3" data-tip="What comes back is a branch or a diff — reviewable, mergeable, yours to accept.">
+          <g data-step="3" data-tip="What comes back is a branch or a diff: reviewable, mergeable, yours to accept.">
             <path d="M420 524 C330 524, 330 392, 200 392" fill="none" stroke="var(--green)" stroke-width="4" marker-end="url(#arr)"/>
             <rect x="195" y="568" width="220" height="46" rx="23" fill="var(--green-bg)"/>
             <text class="mono" x="305" y="598" text-anchor="middle" fill="var(--green-ink)">← branch / diff</text>
@@ -617,7 +617,7 @@
   </section>
 
   <!-- ── 10 · 08 Ask Worca ─────────────────────────────────────────────── -->
-  <section data-label="08 · Chat" data-speaker-notes="A conversation over everything Worca knows — runs, logs, costs, diffs, definitions — grounded in run data.">
+  <section data-label="08 · Chat" data-speaker-notes="A conversation over everything Worca knows (runs, logs, costs, diffs, definitions), grounded in run data.">
     <div class="frame">
       <span class="kicker"><span class="dot g"></span>08 · Chat</span>
       <h2>Chat.<br><span class="dim">It was there.</span></h2>
@@ -625,12 +625,12 @@
       <p class="lead" data-step="2">Answers grounded in <b>actual run data.</b></p>
       <p class="lead" data-step="3">An audit trail you <b>actually use.</b></p>
     </div>
-    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca — chat</span></div><div class="body">
+    <div class="viz"><div class="chrome"><i></i><i></i><i></i><span>worca: chat</span></div><div class="body">
         <div class="ask">
           <div class="q" data-step="1">Why did the review step reject the plan?<span class="caret">▍</span></div>
-          <div class="a" data-step="2" data-tip="Every claim links to the artifact it came from — the review file, the run, the line.">Reviewer flagged <b>two blocking issues</b>: the migration had no rollback, and <b>guardrails/strict.json</b> protects <b>infra/**</b>.<br><span class="cite">run #142</span><span class="cite">review-cycle1.md · L14</span><span class="cite">$0.88</span></div>
+          <div class="a" data-step="2" data-tip="Every claim links to the artifact it came from: the review file, the run, the line.">Reviewer flagged <b>two blocking issues</b>: the migration had no rollback, and <b>guardrails/strict.json</b> protects <b>infra/**</b>.<br><span class="cite">run #142</span><span class="cite">review-cycle1.md · L14</span><span class="cite">$0.88</span></div>
           <div class="q" data-step="3">What did last night's run cost, and what changed?</div>
-          <div class="a" data-step="3"><b>$4.12</b> · 38 min · 3 files, +212 −40 — merged to dev at 07:12.<br><span class="cite">run #143</span><span class="cite">stats</span><span class="cite">diff</span></div>
+          <div class="a" data-step="3"><b>$4.12</b> · 38 min · 3 files, +212 −40, merged to dev at 07:12.<br><span class="cite">run #143</span><span class="cite">stats</span><span class="cite">diff</span></div>
         </div>
       </div>
     </div>
@@ -727,7 +727,7 @@
     h.textContent = "Deck engine didn’t load";
     var p = document.createElement("div");
     p.style.opacity = ".82";
-    p.textContent = "You’re viewing this deck as a lone file without its companion scripts. Ask your agent to publish this deck — you’ll get one self-contained .html that runs anywhere.";
+    p.textContent = "You’re viewing this deck as a lone file without its companion scripts. Ask your agent to publish this deck; you’ll get one self-contained .html that runs anywhere.";
     inner.appendChild(h); inner.appendChild(p); box.appendChild(inner);
     (document.body || document.documentElement).appendChild(box);
   }, 2200);

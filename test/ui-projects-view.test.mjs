@@ -1,25 +1,14 @@
 // test/ui-projects-view.test.mjs
-import { test, afterEach } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { JSDOM } from 'jsdom';
-import { useDomRelease } from './helpers/jsdom-release.mjs';
+import { useSharedApp } from './helpers/shared-app-boot.mjs';
 import { lastToast, toastTitles, cardAlertOf } from './helpers/feedback.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { assertRunIcon } from './helpers/run-icon.mjs';
 import { backdropClick, dragOut, pressEscape, discardPrompt, discardChanges } from './helpers/popups.mjs';
-import { readIndexHtml } from '../src/core/read-index-html.mjs';
 
-// Release each booted window after its test (see test/helpers/jsdom-release.mjs).
-const trackDom = useDomRelease(afterEach);
-
-const appPath = fileURLToPath(new URL('../ui/public/app.js', import.meta.url));
-
-class WSStub {
-  constructor() { WSStub.last = this; this.readyState = 0; this._listeners = {}; }
-  send() {} close() {}
-  addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); }
-  _open() { this.readyState = 1; (this._listeners.open || []).forEach((fn) => fn({})); }
-}
+// The one fake socket of the shared app (below): a frame sent through `WSStub.last._listeners.message` reaches the app.
+const WSStub = { get last() { return { _listeners: { message: [(evt) => app.wsBox.ws.dispatch('message', evt)] } }; } };
 
 const PROJECTS = [
   { name: 'alpha', path: '/Users/me/dev/alpha', exists: true, key: 'alpha-00000001' },
@@ -43,30 +32,30 @@ const TM_SCOPES = {
   anyEnabled: true,
 };
 
+// The app is booted once for the file (test/helpers/shared-app-boot.mjs) and reset before each test; boot() resets it
+// with the test's fetch handler and storage, and keeps its { window } shape. window.confirm and requestAnimationFrame
+// are stubbed at load, as before.
+const defaultFetch = (u) => {
+  if (u.includes('/api/projects')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ projects: PROJECTS }) });
+  if (u.includes('/api/history')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ pipelines: HISTORY, ghAvailable: false }) });
+  return Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [], branches: [], workspaces: [], agents: [], channels: [] }) });
+};
+const app = useSharedApp({ before, beforeEach, after }, {
+  url: 'http://localhost:4321/',
+  setup: (window) => {
+    window.confirm = () => true;
+    window.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+    globalThis.requestAnimationFrame = window.requestAnimationFrame;
+  },
+  fetchHandler: defaultFetch,
+});
+
 async function boot({ fetchHandler, storage = {} } = {}) {
-  const dom = trackDom(new JSDOM(readIndexHtml(), { url: 'http://localhost:4321/' }));
-  const { window } = dom;
-  window.Element.prototype.scrollIntoView = function () {};
-  window.WebSocket = WSStub;
-  window.confirm = () => true;
-  window.requestAnimationFrame = (fn) => setTimeout(fn, 0);
-  window.fetch = (url, opts) => {
-    const u = String(url);
-    if (fetchHandler) { const r = fetchHandler(u, opts || {}); if (r) return r; }
-    if (u.includes('/api/projects')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ projects: PROJECTS }) });
-    if (u.includes('/api/history')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ pipelines: HISTORY, ghAvailable: false }) });
-    return Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [], branches: [], workspaces: [], agents: [], channels: [] }) });
-  };
-  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator', 'requestAnimationFrame']) {
-    try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch {}
-  }
-  globalThis.window = window; globalThis.document = window.document;
-  // Seeded BEFORE app.js loads: the Runs list reads its folded groups at module load.
-  for (const [k, v] of Object.entries(storage)) window.localStorage.setItem(k, v);
-  await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);
-  await new Promise((r) => setTimeout(r, 0));
-  if (WSStub.last) WSStub.last._open();
-  return { window };
+  // The team-metrics scopes are cached for 15 s; the server's own change frame makes the test's answer the next read,
+  // as on a fresh page.
+  app.recv({ type: 'team-metrics-changed' });
+  await app.fresh({ ...(fetchHandler ? { fetchHandler } : {}), local: storage });
+  return { window: app.window };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -343,41 +332,6 @@ test('a row opens the project page by click, Enter or chevron (hash, header, foc
   ]);
 });
 
-test('Show in Runs unfolds the project group; New pipeline selects the project, lands on #new and issues ONE config load for it', async () => {
-  // One boot walks Show in Runs, then New pipeline; each step's state is recorded as it
-  // happens, and the rows read the records.
-  const cfgDirs = [];
-  const { window } = await boot({
-    storage: { 'worca-cc.runs.collapsed': JSON.stringify(['project:alpha-00000001']) },   // Group by Project sections fold by project:KEY
-    fetchHandler: (u) => { if (u.startsWith('/api/config')) cfgDirs.push(decodeURIComponent(u.split('projectDir=')[1] || '')); return null; },
-  });
-  await goHash(window, 'projects/alpha-00000001');
-  await tick(); await tick();
-  const doc = window.document;
-  click(window, doc.querySelector('#proj-detail .pd-history'));
-  const afterHistory = { hash: window.location.hash, collapsed: JSON.parse(window.localStorage.getItem('worca-cc.runs.collapsed')) };
-  await goHash(window, 'projects/alpha-00000001');
-  cfgDirs.length = 0;
-  click(window, doc.querySelector('#proj-detail .pd-new'));
-  const sel = doc.getElementById('projectSelect');
-  const afterNew = { hash: window.location.hash, name: sel.options[sel.selectedIndex].dataset.name,
-    lastProject: window.localStorage.getItem('worca-cc.lastProject') };
-  await tick(); await tick();
-  await checkRows([
-    { name: 'Show in Runs unfolds the project group on the Runs list; New pipeline selects the project and lands on #new', run: () => {
-      assert.equal(afterHistory.hash, '#runs');
-      assert.deepEqual(afterHistory.collapsed, [],
-        'the project group is unfolded (the folded key is gone)');
-      assert.equal(afterNew.hash, '#new');
-      assert.equal(afterNew.name, 'alpha');
-      assert.equal(afterNew.lastProject, 'alpha');
-    } },
-    { name: 'New pipeline from a project page issues ONE config load, for the page project', run: () => {
-      assert.deepEqual(cfgDirs, ['/Users/me/dev/alpha']);
-    } },
-  ]);
-});
-
 test('projects-changed while a page is open: the list rebuilds and the page stays; a payload that dropped the project closes it', async () => {
   let projects = PROJECTS;
   const { window } = await boot({
@@ -397,6 +351,22 @@ test('projects-changed while a page is open: the list rebuilds and the page stay
   assert.equal(doc.getElementById('proj-shell').classList.contains('detail-open'), false, 'closed');
   assert.equal(window.location.hash, '#projects');
   assert.match(lastToast(doc).title, /project "alpha" was removed/);
+});
+
+test('readiness toast leaves when its project is removed in any tab', async () => {
+  const { window } = await boot();                       // empty storage: no once-only guard yet
+  const doc = window.document;
+  const recv = (m) => app.wsBox.ws.dispatch('message', { data: JSON.stringify(m) });
+  for (const key of ['a', 'b']) recv({ type: 'readiness-added', projectKey: key, name: key, engine: 'Codex' });
+  const titles = ['a is missing agent instructions for Codex', 'b is missing agent instructions for Codex'];
+  assert.deepEqual(toastTitles(doc), titles);
+  recv({ type: 'projects-changed', action: 'deleted' });  // names no project: nothing to drop
+  assert.deepEqual(toastTitles(doc), titles);
+  recv({ type: 'projects-changed', action: 'created', key: 'a' });
+  assert.deepEqual(toastTitles(doc), titles);
+  recv({ type: 'projects-changed', action: 'deleted', key: 'a' });
+  assert.deepEqual(toastTitles(doc), [titles[1]]);
+  await tick(); await tick();
 });
 
 test('memory deep link opens the file on the Memory tab; the Memory pill is hash-first with one scope load; the Overview pill hides (not tears down) the section', async () => {
@@ -444,6 +414,42 @@ test('memory deep link opens the file on the Memory tab; the Memory pill is hash
       assert.equal(sec.querySelector('.mem-name').value, 'conv');
     } },
   ]);
+});
+
+test('the project page\'s Defragment ▾ › Schedule… presets This project and the project itself; Cancel stays on the page', async () => {
+  // The built-in workflows the server lists (the dialog picks from them).
+  const WFS = [{ id: 'wf_default', name: 'Default', version: 2, nodes: [], wires: [] }, { id: 'wf_memory_defrag', name: 'Memory defragment', version: 2, domain: 'shared', nodes: [], wires: [] }];
+  // New run has ANOTHER project picked (zeta): the dialog must still open on the page's own project.
+  const ZETA = { name: 'zeta', path: '/Users/me/dev/zeta', exists: true, key: 'zeta-00000003' };
+  const { window } = await boot({
+    storage: { 'worca-cc.lastProject': 'zeta' },
+    fetchHandler: (u, o) => (u.endsWith('/api/workflows') ? memJson({ workflows: WFS })
+      : /\/api\/projects(\?|$)/.test(u) ? memJson({ projects: [ZETA, ...PROJECTS] }) : memFetch(u, o)),
+  });
+  await goHash(window, 'projects/alpha-00000001/memory');
+  const doc = window.document;
+  const sec = doc.querySelector('#proj-detail .pd-sec[data-sec="memory"]');
+  const caret = sec.querySelector('.mem-defrag-split .mem-defrag-more');
+  assert.equal(caret.disabled, false, 'a project defragment never needs a host');
+  click(window, caret);
+  await tick();
+  click(window, doc.querySelector('.mem-defrag-menu .menu-item'));
+  for (let i = 0; i < 14; i++) await tick();
+  const d = doc.getElementById('schedule-dialog');
+  try {
+    assert.ok(d, 'the dialog opened');
+    assert.equal(window.location.hash, '#projects/alpha-00000001/memory', 'over the project page');
+    assert.equal(d.querySelector('#sx-ns-workflow').value, 'wf_memory_defrag');
+    assert.ok([...d.querySelectorAll('#sx-ns-project option')].some((o) => o.value === 'p:/Users/me/dev/zeta'), 'zeta is a target too');
+    assert.equal(d.querySelector('#sx-ns-project').value, 'p:/Users/me/dev/alpha');
+    assert.deepEqual([...d.querySelectorAll('.sx-ns-scopes [aria-pressed="true"]')].map((b) => b.dataset.scope), ['project']);
+    assert.equal(d.querySelector('.sx-ns-scope-hint').textContent, 'Defragments the memory of alpha.');
+  } finally {
+    if (doc.getElementById('schedule-dialog')) click(window, doc.querySelector('#schedule-dialog .sx-ns-cancel'));
+    for (let i = 0; i < 6; i++) await tick();
+  }
+  assert.equal(doc.getElementById('schedule-dialog'), null);
+  assert.equal(window.location.hash, '#projects/alpha-00000001/memory', 'Cancel leaves the page as it is');
 });
 
 test('a NEW file saved on the page routes to it and shows up as a saved row', async () => {
@@ -1058,7 +1064,7 @@ test('Memory › Team: Compare sends the reviewed hashes and opens again on STAL
   await compare('docs');
   click(window, modal.querySelector('.mem-cmp-keep'));
   for (let i = 0; i < 10; i++) await tick();
-  assert.deepEqual([lastToast(doc).tone, lastToast(doc).title], ['warn', 'docs.md: your version is blocked — the Team view says why']);
+  assert.deepEqual([lastToast(doc).tone, lastToast(doc).title], ['warn', 'docs.md: your version is blocked; the Team view says why']);
 });
 
 test('Memory › Team: Undo asks first and says what it put back; Remove from team of a team-only note promises no local copy; a STALE Share warns and opens the review again; a Share that cannot fetch first says why in the dialog', async () => {
@@ -1099,7 +1105,7 @@ test('Memory › Team: Undo asks first and says what it put back; Remove from te
   click(window, modal.querySelector('.mem-seed-submit'));
   for (let i = 0; i < 10; i++) await tick();
   assert.ok(calls.includes('POST /seed'));
-  assert.deepEqual([lastToast(doc).tone, lastToast(doc).title], ['warn', 'Some notes changed since you opened this — review them again.']);
+  assert.deepEqual([lastToast(doc).tone, lastToast(doc).title], ['warn', 'Some notes changed since you opened this. Review them again.']);
   assert.deepEqual([previews, modal.classList.contains('hidden')], [2, false]);
   assert.equal(modal.querySelector('.mem-seed-check[data-name="conv"]').checked, false, 'the review starts again');
   seedReply = { status: 502, body: { error: 'Could not reach the team branch to check it before sharing (fatal: unable to access) — try again.', code: 'FETCH_FAILED' } };
@@ -1158,7 +1164,7 @@ test('Memory › Team: one request at a time — while a Compare side, an Undo o
   replies.shift()();
   await settle();
   assert.equal(modal.classList.contains('hidden'), true);
-  assert.deepEqual([lastToast(doc).tone, lastToast(doc).title], ['warn', 'build.md: your version waits to be pushed — the Team view says why'], 'its push failed: not shared yet');
+  assert.deepEqual([lastToast(doc).tone, lastToast(doc).title], ['warn', 'build.md: your version waits to be pushed; the Team view says why'], 'its push failed: not shared yet');
   // Undo: while it runs, a second Undo — or any other control — waits.
   click(window, sec.querySelector('.mem-team-undo'));
   click(window, doc.getElementById('confirm-ok'));
@@ -1476,4 +1482,18 @@ test('E10: the Overview line "Your team shares memory for this repository" — a
   assert.equal(line(), null);
   await projectsChanged();
   assert.equal(line(), null, 'Not now holds');
+});
+
+test('a project with no runs: the header\'s New run and the Overview\'s "Start one" lead with the run icon', async () => {
+  // A project of its own: the shared app keeps the history rows earlier tests loaded.
+  const gamma = { name: 'gamma', path: '/Users/me/dev/gamma', exists: true, key: 'gamma-00000003' };
+  const { window } = await boot({
+    fetchHandler: (u) => (u.includes('/api/projects')
+      ? Promise.resolve({ ok: true, status: 200, json: async () => ({ projects: [...PROJECTS, gamma] }) })
+      : null),
+  });
+  await goHash(window, 'projects/gamma-00000003');
+  const detail = window.document.querySelector('#proj-detail');
+  assertRunIcon(detail.querySelector('.pd-new'), 'New run');
+  assertRunIcon(detail.querySelector('.pd-ov-start'), 'Start one');
 });

@@ -9,13 +9,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app, runs, STOPS_IN_FLIGHT } from '../ui/server.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, home, prevHome, seededProjectDir;
 
@@ -23,12 +23,12 @@ const del = (id) => fetch(
   `${base}/api/runs/${id}?projectDir=${encodeURIComponent(seededProjectDir)}`, { method: 'DELETE' });
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-archive-api-'));
+  home = tmpDir('worca-cc-archive-api-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home; // store.mjs appends '.worca-cc'
   _resetForTests();                                                 // DB singleton opens under this home
   // Any real directory works as a seed target: only its projectKey is used, and
   // the route never consults the projects registry.
-  seededProjectDir = await mkdtemp(join(tmpdir(), 'worca-cc-archive-proj-'));
+  seededProjectDir = tmpDir('worca-cc-archive-proj-');
   srv = appServer(app);
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;

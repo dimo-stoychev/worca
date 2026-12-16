@@ -21,20 +21,21 @@ export const WORKSPACE_SCAN_DEFAULT_MODELS = deepFreeze({
 export const FACTORY_MODELS = deepFreeze({
   steps: {
     planReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' },
-    requirementsReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' },
   },
   helpers: {
     secondOpinion: { model: 'claude-opus-5-5', effort: 'medium' },
-    memoryDefrag: { model: 'claude-sonnet-5' },
     workspaceScan: WORKSPACE_SCAN_DEFAULT_MODELS,
   },
 });
 
 /** The setting names the fallback warnings and the sign-in refusals use. */
 export const FACTORY_SETTING_LABELS = Object.freeze({
-  'steps.planReviewer': 'Plan Review', 'steps.requirementsReviewer': 'Requirements Review',
+  'steps.planReviewer': 'Plan Review',
   secondOpinion: 'Second-opinion reviewer', memoryDefrag: 'Memory defragment', workspaceScan: 'Workspace scan', care: 'Care',
 });
+
+/** A setting's name as the warnings print it; `care` reads "Effort" when the caller passes `{ effort: true }`. */
+export const factorySettingLabel = (setting, { effort = false } = {}) => (effort && setting === 'care' ? 'Effort' : FACTORY_SETTING_LABELS[setting] || setting);
 
 const SCAN_FANOUT_KEYS = new Set(['workspaceScanner', 'workspaceUsageMapper']);
 
@@ -42,7 +43,6 @@ const SCAN_FANOUT_KEYS = new Set(['workspaceScanner', 'workspaceUsageMapper']);
  *  @returns {{setting:string, pick:{model?:string, effort?:string, subagentModel?:string, subagentEffort?:string}}|null} */
 export function factoryNodePick(authoredKey, spec) {
   const scan = WORKSPACE_SCAN_DEFAULT_MODELS;
-  if (authoredKey === 'memoryDefragmenter') return { setting: 'memoryDefrag', pick: { model: FACTORY_MODELS.helpers.memoryDefrag.model } };
   if (SCAN_FANOUT_KEYS.has(authoredKey)) {
     return { setting: 'workspaceScan', pick: { model: scan.scanModel, effort: scan.scanEffort, subagentModel: scan.agentModel, subagentEffort: scan.agentEffort } };
   }
@@ -87,7 +87,7 @@ const labelOf = (labels, id) => (labels && typeof labels === 'object' && typeof 
 /** One run-log warning per setting whose factory default was dropped (resolveGraph `factoryNotes`), in note order.
  *  @param {Array<{setting:string, role?:string, wanted:{model:string}, used?:{model?:string, effort?:(string|null)}}>} notes
  *  @param {Record<string,string>} labels model id → catalog label */
-export function factoryFallbackLines(notes, labels) {
+export function factoryFallbackLines(notes, labels, { effort = false } = {}) {
   const out = [];
   const seen = new Set();
   for (const n of Array.isArray(notes) ? notes : []) {
@@ -96,7 +96,7 @@ export function factoryFallbackLines(notes, labels) {
     const used = n.used || {};
     let usedLabel = used.model ? labelOf(labels, used.model) : "Claude's default model";
     if (n.role) usedLabel += used.effort ? ` · ${used.effort}` : ' (same model and effort as the step)';
-    out.push(`${FACTORY_SETTING_LABELS[n.setting] || n.setting}: ${labelOf(labels, n.wanted?.model)} needs Claude Code sign-in; using ${usedLabel}`);
+    out.push(`${factorySettingLabel(n.setting, { effort })}: ${labelOf(labels, n.wanted?.model)} needs Claude Code sign-in; using ${usedLabel}`);
   }
   return out;
 }
@@ -125,11 +125,25 @@ function whereOf(b) {
  *  @param {Record<string,string>} labels model id → catalog label */
 export function signInRefusalText(blocked, labels) {
   const items = (Array.isArray(blocked) ? blocked : []).map((b) => `${whereOf(b)} names ${labelOf(labels, b.model)}`);
-  return `Claude Code isn't signed in, and ${items.join('; ')}, which ${items.length > 1 ? 'need' : 'needs'} it — pick a model routed through a provider on the Models page, or sign in (run \`claude\`, then /login)`;
+  return `Claude Code isn't signed in, and ${items.join('; ')}, which ${items.length > 1 ? 'need' : 'needs'} it; pick a model routed through a provider on the Models page, or sign in (run \`claude\`, then /login)`;
+}
+
+/** The step refusal's text (resolveGraph `roleUnset`), in the job refusal's words (model-roles.mjs roleUnsetMessage):
+ *  one sentence per role, naming its steps.
+ *  @param {Array<{node:string, role:string}>} list */
+export function roleUnsetRefusalText(list) {
+  const byRole = new Map();
+  for (const u of Array.isArray(list) ? list : []) {
+    const k = u && u.role ? u.role : 'everyday';
+    if (!byRole.has(k)) byRole.set(k, []);
+    if (!byRole.get(k).includes(u.node)) byRole.get(k).push(u.node);
+  }
+  return [...byRole].map(([role, steps]) => `Set the ${ROLE_LABELS[role] || role} role in Models › Jobs: ${steps.join(', ')} ${steps.length > 1 ? 'have' : 'has'} no model, because Claude Code isn't signed in and Worca's default needs it`)
+    .join('; ') + '. Or choose “Let Claude Code decide”.';
 }
 
 /** The factory defaults the Models page shows as "(default)" (the settings GET). */
 export function factoryModelsPayload() {
-  const { secondOpinion, memoryDefrag } = FACTORY_MODELS.helpers;
-  return { claude: { steps: FACTORY_MODELS.steps, helpers: { secondOpinion, memoryDefrag } } };
+  const { secondOpinion } = FACTORY_MODELS.helpers;
+  return { claude: { steps: FACTORY_MODELS.steps, helpers: { secondOpinion } } };
 }

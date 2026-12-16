@@ -6,9 +6,8 @@
 // and starting the event turn whose mock reply confirms; 400/409 for the wrong verb or state.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
@@ -16,6 +15,7 @@ import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { _resetForTests as closeDbForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -34,10 +34,10 @@ function gitInit(dir) {
 }
 
 before(async () => {
-  cwdSandbox = mkdtempSync(join(tmpdir(), 'worca-cc-askmcards-cwd-'));
+  cwdSandbox = tmpDir('worca-cc-askmcards-cwd-');
   gitInit(cwdSandbox);
   process.chdir(cwdSandbox);
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askmcards-'));
+  homeDir = tmpDir('worca-cc-askmcards-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -46,7 +46,7 @@ before(async () => {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;
   wsBase = `ws://127.0.0.1:${srv.address().port}/ws`;
-  projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-askmcards-proj-'));
+  projectDir = tmpDir('worca-cc-askmcards-proj-');
   gitInit(projectDir);
   const { addProject, listProjects } = await import('../src/core/projects.mjs');
   await addProject({ name: 'demo', path: projectDir });
@@ -166,7 +166,7 @@ test('metrics card apply flips the switch (applied + notice + event turn); decli
       const s = await snapshot(thread.id);
       const notice = s.messages.find((m) => m.role === 'user' && (m.blocks || []).some((b) => b.kind === 'notice' && b.synthetic));
       assert.ok(notice, 'the synthetic notice row exists');
-      assert.equal(notice.blocks[0].text, 'Applied — Turn "Include my runs" off for demo · "Include my runs" is now off');
+      assert.equal(notice.blocks[0].text, 'Applied: Turn "Include my runs" off for demo · "Include my runs" is now off');
       assert.match(notice.text, /^\[worca event\] metrics card card_[0-9a-f]{8} applied; "Turn 'Include my runs' off for demo"; 'Include my runs' is now off$/);
       assert.ok(frames(w.msgs, thread.id, 'ask-message').length >= 1, 'other tabs get the flipped message');
       w.ws.close();
@@ -188,7 +188,7 @@ test('metrics card apply flips the switch (applied + notice + event turn); decli
       assert.match(reply.text, /Declined — nothing changed\./);
       const s = await snapshot(thread.id);
       const notice = s.messages.find((m) => m.role === 'user' && (m.blocks || []).some((b) => b.kind === 'notice' && b.synthetic));
-      assert.equal(notice.blocks[0].text, 'Declined — Turn "Include my runs" off for demo');
+      assert.equal(notice.blocks[0].text, 'Declined: Turn "Include my runs" off for demo');
       assert.equal((await post(`/api/ask/threads/${thread.id}/cards/${card.id}`, { state: 'declined' })).status, 409);
     } },
   ]);
@@ -213,7 +213,7 @@ test('a failing apply fails the card with the error, still runs the event turn, 
         assert.match(reply.text, /The change failed/);
         const s = await snapshot(thread.id);
         const notice = s.messages.find((m) => m.role === 'user' && (m.blocks || []).some((b) => b.kind === 'notice' && b.synthetic));
-        assert.match(notice.blocks[0].text, /^Could not apply — Turn "Include my runs" off for demo: unknown projectKey/);
+        assert.match(notice.blocks[0].text, /^Could not apply \(Turn "Include my runs" off for demo\): unknown projectKey/);
       } finally {
         await addProject({ name: 'demo', path: projectDir });
       }

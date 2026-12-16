@@ -44,11 +44,11 @@ const skill = (o) => ({ source: 'library', plugin: null, description: '', frontm
 const SKILLS = [
   skill({ id: 'skill:library:db-migrations', name: 'db-migrations', description: 'Write, review and apply SQL migrations', files: 7,
     scripts: ['scripts/plan.py', 'scripts/apply.sh'], shellBlocks: 1, inSets: [{ id: 'billing', name: 'Billing' }],
-    origin: { kind: 'dir', path: '/Users/me/havn/.claude/skills/db-migrations' } }),
+    origin: { kind: 'dir', path: '/Users/me/shop/.claude/skills/db-migrations' } }),
   skill({ id: 'skill:library:frontend-design', name: 'frontend-design', description: 'Production-grade UI' }),
   skill({ id: 'skill:library:release-notes', name: 'release-notes', description: 'Draft release notes from merged PRs', files: 4,
     scripts: ['scripts/collect.sh'], shellBlocks: 2, updateAvailable: true, inSets: [{ id: 'billing', name: 'Billing' }, { id: 'general', name: 'General' }],
-    origin: { kind: 'git', url: 'https://github.com/havn/skills', ref: 'main', subdir: 'release-notes' } }),
+    origin: { kind: 'git', url: 'https://github.com/shop/skills', ref: 'main', subdir: 'release-notes' } }),
   skill({ id: 'skill:plugin:acme/broken', source: 'plugin', plugin: 'acme', name: 'broken', code: '3f9a1c2', valid: false,
     problems: ['SKILL.md has no frontmatter'] }),
   skill({ id: 'skill:plugin:acme/deploy-checklist', source: 'plugin', plugin: 'acme', name: 'deploy-checklist', description: 'Pre-deploy checks',
@@ -160,7 +160,7 @@ test('the Skills catalog: source and origin, badges, the counts line, In sets li
       const row = rowOf(host, 'skill:plugin:acme/deploy-checklist');
       assert.deepEqual(badges(row), ['bad:Declares hooks', 'n:acme']);
       assert.equal(row.querySelector('.cx-warn').textContent,
-        "declares hooks — they run shell commands outside Worca's guardrails when the skill is used");
+        "declares hooks; they run shell commands outside Worca's guardrails when the skill is used");
       assert.match(row.querySelector('.mk-meta').textContent, /^@ 3f9a1c2/);
       assert.equal(row.querySelector('[data-skill-add-to]').disabled, false);
     } },

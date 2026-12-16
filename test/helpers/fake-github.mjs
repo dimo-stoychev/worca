@@ -3,15 +3,15 @@
 // serves, .gitattributes export rules included). "No git" in P6 tests is P0's test/helpers/git-off.mjs withNoGit(t).
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpDir } from './tmp.mjs';
 
 const ID = ['-c', 'user.name=fake', '-c', 'user.email=fake@github', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false'];
 const STATUS = { A: 'added', M: 'modified', D: 'removed', R: 'renamed' };
 
 export async function fakeGithub() {
-  const root = mkdtempSync(join(tmpdir(), 'worca-gf-fakegh-'));
+  const root = tmpDir('worca-gf-fakegh-');
   const repos = new Map();                 // lower-cased 'owner/repo' → { full, bare, protect: Set<branch> }
   const calls = [];
   const once = { rate: null, fail: null, beforeRef: null };

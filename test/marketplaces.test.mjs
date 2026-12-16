@@ -4,8 +4,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { withNoGit } from './helpers/git-off.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -20,10 +19,11 @@ import { repoCacheDir, repoSlug } from '../src/core/plugin-repo.mjs';
 import { writePluginsLock, pluginsRoot } from '../src/core/plugins-lock.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { GithubError } from '../src/core/git-free/github.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const execFileP = promisify(execFile);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-mkt-'));
+const scratch = tmpDir('worca-cc-mkt-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 async function git(cwd, ...args) {
@@ -558,7 +558,7 @@ test('a hand-edited snapshot whose plugins is not a list reads as no plugins (G1
 });
 
 test('each snapshot plugin carries its own manifest notes; warnings stay as today; an older snapshot reads notes: [] (G14)', async () => {
-  const NOTE = 'plugins/ds/worca-cc-plugin.json: models[0] ("ds-stable"): env key "CLAUDE_CODE_SUBAGENT_MODEL" is reserved — ignored';
+  const NOTE = 'plugins/ds/worca-cc-plugin.json: models[0] ("ds-stable"): env key "CLAUDE_CODE_SUBAGENT_MODEL" is reserved; ignored';
   const root = join(scratch, 'noted');
   writeTree(root, {
     'worca-cc-marketplace.json': JSON.stringify({ name: 'noted market', plugins: ['plugins/clean', 'plugins/ds'] }),

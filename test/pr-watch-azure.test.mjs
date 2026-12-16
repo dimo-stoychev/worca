@@ -3,9 +3,9 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as az from '../src/core/pr/azure.mjs';
-import { prWatchSnapshot, prWatchJobLog, prWatchRerun, prWatchReply, prWatchComment, prChecks, PR_WATCH_LOG_BYTES,
+import { prWatchSnapshot, prWatchJobLog, prWatchReply, prWatchComment, prChecks, PR_WATCH_LOG_BYTES,
   _testing as gitInfo } from '../src/core/git-info.mjs';
-import { watchablePrUrl } from '../src/core/forge.mjs';
+import { forgeOfPrUrl } from '../src/core/forge.mjs';
 import { collectTriggers, buildFixTask } from '../src/core/pr-watch.mjs';
 import { withEnv } from './helpers/with-env.mjs';
 
@@ -93,14 +93,18 @@ const settledSnapshot = async (opts) => {
   assert.equal(snap.ok, true, snap.error);
   return snap.pr;
 };
-// Every build check re-run once already: what the watcher sees after its re-runs failed again.
-const rerunDone = (pr) => pr.contexts.filter((c) => c.type === 'check').map((c) => `rerun:check:${c.name}@${pr.headSha}`);
 
-test('watchablePrUrl takes github.com and Azure DevOps PRs only', () => {
-  assert.equal(watchablePrUrl(PR), true);
-  assert.equal(watchablePrUrl('https://acme.visualstudio.com/Shop/_git/api/pullrequest/3'), true);
-  assert.equal(watchablePrUrl('https://github.com/acme/app/pull/7'), true);
-  for (const bad of ['https://ghe.corp/acme/app/pull/7', 'https://gitlab.com/a/b/-/merge_requests/1', null]) assert.equal(watchablePrUrl(bad), false, String(bad));
+test('forgeOfPrUrl is the Watch gate: every forge with a watch client is named (github, Azure, Bitbucket Cloud, allow-listed Server)', () => {
+  assert.equal(forgeOfPrUrl(PR), 'azure');
+  assert.equal(forgeOfPrUrl('https://acme.visualstudio.com/Shop/_git/api/pullrequest/3'), 'azure');
+  assert.equal(forgeOfPrUrl('https://github.com/acme/app/pull/7'), 'github');
+  assert.equal(forgeOfPrUrl('https://bitbucket.org/acme/api/pull-requests/12'), 'bitbucket');
+  const prev = process.env.WORCA_BB_SERVER_HOSTS; process.env.WORCA_BB_SERVER_HOSTS = 'bbs.example.com';
+  try { assert.equal(forgeOfPrUrl('https://bbs.example.com/projects/PROJ/repos/api/pull-requests/7'), 'bitbucket-server', 'a Server PR on an allow-listed host'); }
+  finally { if (prev === undefined) delete process.env.WORCA_BB_SERVER_HOSTS; else process.env.WORCA_BB_SERVER_HOSTS = prev; }
+  // Not watchable: an unknown host's Server URL (not allow-listed), a GHE host, GitLab, nothing.
+  assert.equal(forgeOfPrUrl('https://bbs.example.com/projects/PROJ/repos/api/pull-requests/7'), null, 'Server host not allow-listed here');
+  for (const bad of ['https://ghe.corp/acme/app/pull/7', 'https://gitlab.com/a/b/-/merge_requests/1', null]) assert.equal(forgeOfPrUrl(bad), null, String(bad));
 });
 
 test('snapshot: PR facts, live base, policy checks, statuses, unresolved threads and rejecting votes in the watcher\'s shape', async () => {
@@ -113,12 +117,12 @@ test('snapshot: PR facts, live base, policy checks, statuses, unresolved threads
     author: { login: 'me@acme.com' }, mergeable: 'MERGEABLE', behindBy: 3,
     baseFailing: [], basePassing: [], basePending: [], baseSettled: true });
 
-  assert.deepEqual(contexts.map((c) => [c.type, c.databaseId ?? c.context, c.isRequired, c.conclusion ?? c.state, c.runId ?? null]), [
-    ['check', 900, true, 'FAILURE', EV(1)],
-    ['check', 901, false, 'SUCCESS', EV(2)],
-    ['status', 'No build', true, 'ERROR', null],
-    ['status', 'sec/scan', true, 'FAILURE', null],
-    ['status', 'ci/lint', false, 'FAILURE', null],     // the newest of its two posts; sec/scan is covered by its policy
+  assert.deepEqual(contexts.map((c) => [c.type, c.databaseId ?? c.context, c.isRequired, c.conclusion ?? c.state]), [
+    ['check', 900, true, 'FAILURE'],
+    ['check', 901, false, 'SUCCESS'],
+    ['status', 'No build', true, 'ERROR'],
+    ['status', 'sec/scan', true, 'FAILURE'],
+    ['status', 'ci/lint', false, 'FAILURE'],     // the newest of its two posts; sec/scan is covered by its policy
   ]);
   assert.equal(contexts[0].detailsUrl, 'https://dev.azure.com/acme/My%20Project/_build/results?buildId=900');
 
@@ -136,18 +140,14 @@ test('snapshot: PR facts, live base, policy checks, statuses, unresolved threads
   for (const c of f.calls) { assert.equal(c.method, 'GET'); assert.equal(token(c), 'read-pat'); }
 });
 
-test('a failed build is re-queued once before any fix; then the PR\'s own failures, comments and votes fire and dedupe', async () => {
+test('the PR\'s own failures, comments and votes fire at once (no re-queue of the build) and dedupe', async () => {
   const pr = await settledSnapshot();
-  const first = collectTriggers(pr, []);
-  assert.deepEqual(first.reruns, [{ runId: EV(1), keys: ['rerun:check:PR build@sha1'] }]);
-  assert.deepEqual(first.failures, []);
-
-  const t = collectTriggers(pr, rerunDone(pr));
+  const t = collectTriggers(pr, []);
   assert.equal(t.fire, true);
   assert.deepEqual(t.handledKeys, ['check:PR build@sha1', 'status:No build@sha1', 'status:sec/scan@sha1',
     'comment:5.1', 'comment:8.3', 'review:u-rev:-10', 'review:u-wait:-5']);
   assert.deepEqual(t.threads.map((x) => [x.nodeId, x.commentIds]), [[5, ['5.1']], [8, ['8.3']]]);
-  assert.equal(collectTriggers(pr, [...rerunDone(pr), ...t.handledKeys]).fire, false);
+  assert.equal(collectTriggers(pr, t.handledKeys).fire, false);
   const task = buildFixTask({ pr, triggers: t, logs: [{ databaseId: 900, text: 'error TS2322' }] });
   assert.match(task, /Failed check: PR build\n> error TS2322/);
   assert.match(task, /Review comment:\n> please rename/);
@@ -158,7 +158,7 @@ test('the base head: a check failing there too is skipped, one still running the
   const failingOnBase = await settledSnapshot({ baseBuilds: [{ def: 41, sourceVersion: 'base-live', status: 'completed', result: 'failed' }],
     baseStatuses: [{ id: 1, state: 'failed', context: { genre: 'sec', name: 'scan' } }] });
   assert.deepEqual([failingOnBase.baseFailing, failingOnBase.baseSettled], [['PR build', 'sec/scan'], true]);
-  const t = collectTriggers(failingOnBase, rerunDone(failingOnBase));
+  const t = collectTriggers(failingOnBase, []);
   assert.deepEqual(t.skipped, ['PR build', 'sec/scan']);
   assert.deepEqual(t.failures.map((f) => f.name || f.context), ['No build']);
   assert.match(buildFixTask({ pr: failingOnBase, triggers: t }), /Also failing on the base branch `main`, not this PR's to fix; leave them alone: PR build, sec\/scan\./);
@@ -169,14 +169,14 @@ test('the base head: a check failing there too is skipped, one still running the
     { def: 41, sourceVersion: 'base-older', status: 'completed', result: 'failed' },
   ] });
   assert.deepEqual([running.basePending, running.baseFailing, running.baseSettled], [['PR build'], [], false]);
-  const held = collectTriggers(running, rerunDone(running));
+  const held = collectTriggers(running, []);
   assert.ok(held.waitingOnBase.includes('PR build'));
   assert.deepEqual(held.failures, []);
 });
 
 test('behind its base, whose head passes the failing check: merge the base in first', async () => {
   const pr = await settledSnapshot({ behindCount: 4, baseBuilds: [{ def: 41, sourceVersion: 'base-live', status: 'completed', result: 'partiallySucceeded' }] });
-  const t = collectTriggers(pr, rerunDone(pr));
+  const t = collectTriggers(pr, []);
   assert.deepEqual(t.conflict, { base: 'main', baseSha: 'base-live', why: 'behind', checks: ['PR build'] });
   assert.deepEqual(t.handledKeys, ['behind:PR build']);
 });
@@ -282,20 +282,7 @@ test('git-info dispatches by the PR URL: Azure logs are redacted and tail-capped
   const gh = [];
   gitInfo.setRunner(async (cmd, args) => { gh.push([cmd, ...args]); return { ok: false, stdout: '', stderr: 'boom', code: 1 }; });
   assert.equal((await prWatchSnapshot({ projectDir: '/p', prUrl: 'https://github.com/acme/app/pull/7' })).ok, false);
-  await prWatchRerun({ projectDir: '/p', prUrl: 'https://github.com/acme/app/pull/7', runId: 55 });
   assert.ok(gh.some((a) => a[0] === 'gh' && a[1] === 'api'), 'a github.com snapshot still goes through gh');
-  assert.ok(gh.some((a) => a.join(' ').startsWith('gh run rerun 55 --failed')), 'a github.com re-run still goes through gh');
-}));
-
-test('re-run on Azure re-queues the build policy\'s evaluation with the write token', () => withEnv(ENV, async () => {
-  const f = fakeFetch([{ match: /\/policy\/evaluations\//, method: 'PATCH', reply: res(200, { status: 'queued' }) }]);
-  az._testing.setFetch(f);
-  assert.deepEqual(await prWatchRerun({ projectDir: '/p', prUrl: PR, runId: EV(1) }), { ok: true });
-  assert.equal(f.calls[0].url, `${API}/policy/evaluations/${EV(1)}?api-version=7.1-preview.1`);
-  assert.equal(token(f.calls[0]), 'write-pat');
-  assert.equal((await prWatchRerun({ projectDir: '/p', prUrl: PR, runId: '../x' })).ok, false);
-  az._testing.setFetch(fakeFetch([{ match: /./, reply: res(429, {}) }]));
-  assert.equal((await prWatchRerun({ projectDir: '/p', prUrl: PR, runId: EV(1) })).class, 'rate-limit');
 }));
 
 test('the PR card: Azure policies and votes become GitHub\'s merge verdict, base failures counted apart', () => withEnv(ENV, async () => {

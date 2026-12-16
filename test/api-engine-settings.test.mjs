@@ -3,12 +3,12 @@
 // and GET /api/run-defaults naming each step slot's source.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome, srv, base, projectDir;
@@ -17,7 +17,7 @@ const post = async (p, b) => { const r = await fetch(`${base}${p}`, { method: 'P
 const get = async (p) => { const r = await fetch(`${base}${p}`); return { status: r.status, body: await r.json() }; };
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-engset-home-'));
+  sandboxHome = tmpDir('worca-cc-engset-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -56,11 +56,11 @@ test('a model of the other engine, or an effort the engine lacks, is refused nam
   const wrong = await post('/api/settings', { stepModels: { codex: { reviewer: { model: 'claude-opus-5-5' } } } });
   assert.equal(wrong.status, 400);
   // #555: the error names the visible label; `field` keeps the slot.
-  assert.equal(wrong.body.error, '“Step models”: "claude-opus-5-5" runs on Claude Code — this slot picks a model OpenAI Codex can run.');
+  assert.equal(wrong.body.error, '“Step models”: "claude-opus-5-5" runs on Claude Code; this slot picks a model OpenAI Codex can run.');
   assert.equal(wrong.body.field, 'stepModels.codex.reviewer');
-  const effort = await post('/api/settings', { stepModels: { codex: { reviewer: { effort: 'max' } } } });
+  const effort = await post('/api/settings', { stepModels: { codex: { reviewer: { effort: 'none' } } } });
   assert.equal(effort.status, 400);
-  assert.equal(effort.body.error, '“Step models” must be one of minimal, low, medium, high.');
+  assert.equal(effort.body.error, '“Step models” must be one of minimal, low, medium, high, xhigh, max, ultra.');
   assert.equal(effort.body.field, 'stepModels.codex.reviewer.effort');
   const engine = await post('/api/settings', { stepModels: { gpt: {} } });
   assert.match(engine.body.error, /unknown engine "gpt"/);
@@ -76,7 +76,7 @@ test('POST /api/settings utilityModels: Codex helper slots; Claude ones are toda
   assert.equal(claude.body.error, 'Claude’s helper models are set in Title generation model, Auto workflow model, PR description model and Defragment model.');
   assert.equal(claude.body.field, 'utilityModels.claude');
   const wrong = await post('/api/settings', { utilityModels: { codex: { overview: { model: 'claude-opus-5-5' } } } });
-  assert.equal(wrong.body.error, '“Helper models”: "claude-opus-5-5" runs on Claude Code — this slot picks a model OpenAI Codex can run.');
+  assert.equal(wrong.body.error, '“Helper models”: "claude-opus-5-5" runs on Claude Code; this slot picks a model OpenAI Codex can run.');
   assert.equal(wrong.body.field, 'utilityModels.codex.overview');
   const job = await post('/api/settings', { utilityModels: { codex: { summary: { model: 'gpt-5.5' } } } });
   assert.equal(job.status, 400);
@@ -114,7 +114,7 @@ test('POST /api/settings requirementsInterview: stored per user, echoed with its
   reqFlagOn(t);
   const g = await get('/api/settings');
   assert.equal(g.body.requirementsInterview, null);
-  assert.match(g.body.requirementsInterviewDefault.model, /^claude-opus-/);
+  assert.equal(g.body.requirementsInterviewDefault.model, 'claude-sonnet-5-5', 'the Everyday tasks role\'s Worca default, no Opus built-in');
   assert.equal(g.body.requirementsInterviewDefault.effort, 'medium');
   const r = await post('/api/settings', { requirementsInterview: { model: g.body.requirementsInterviewDefault.model, effort: 'high' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -171,7 +171,7 @@ test('secondOpinionModel: GET carries it and the factory defaults; POST saves, c
   const g = await get('/api/settings');
   assert.equal(g.body.secondOpinionModel, null);
   assert.deepEqual(g.body.factoryModels.claude.helpers.secondOpinion, { model: 'claude-opus-5-5', effort: 'medium' });
-  assert.deepEqual(g.body.factoryModels.claude.helpers.memoryDefrag, { model: 'claude-sonnet-5' });
+  assert.equal(g.body.factoryModels.claude.helpers.memoryDefrag, undefined, 'no defragment factory model: the Quick jobs role');
   assert.deepEqual(g.body.factoryModels.claude.steps.planReviewer, { model: 'claude-sonnet-5-5', effort: 'medium' });
   const r = await post('/api/settings', { secondOpinionModel: { model: 'claude-sonnet-5', effort: 'high' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -200,7 +200,7 @@ test('#1450: GET /api/settings exposes roleDefaults and claudeAuth; GET /api/run
   const q = `/api/run-defaults?projectDir=${encodeURIComponent(projectDir)}`;
   let d = (await get(q)).body;
   assert.deepEqual(d.effectiveRoles.claude.deep, { model: 'claude-opus-5-5', source: 'worca-default' });
-  assert.deepEqual(d.effectiveRoles.codex.everyday, { model: 'gpt-6.1-sol', source: 'worca-default' });
+  assert.deepEqual(d.effectiveRoles.codex.everyday, { model: 'gpt-6.2-sol', source: 'worca-default' });
   assert.deepEqual(d.effectiveRoles.copilot.deep, { source: 'tool-decides' });
   const r = await post('/api/settings', { modelRoles: { claude: { deep: { cliDecides: true }, quick: { model: 'claude-haiku-4-5' } } } });
   assert.equal(r.status, 200, JSON.stringify(r.body));

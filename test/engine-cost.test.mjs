@@ -2,15 +2,14 @@
 // built-ins, and a Codex run hands codex its resolved model so a known model is priced.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { liveCostRates, CODEX_BUILTIN_MODELS } from '../src/core/config.mjs';
 import { CODEX_PRICES, estimateCodexCostUsd } from '../src/core/engines/codex.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { runOpts } from '../src/core/phases.mjs';
 import { fakeCodex } from './helpers/fake-codex.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
@@ -29,7 +28,7 @@ test('every Codex built-in has live rates and a non-null estimate', () => {
 test('a node spawn on codex carries its model to the adapter, which prices the turn', POSIX, async () => {
   const opts = runOpts({ projectDir: '/p', claudeOpts: { engine: 'codex', model: 'gpt-5.6-sol' } }, { role: 'r', prompt: 'P', systemPrompt: 'S', allowedTools: [] });
   assert.equal(opts.model, 'gpt-5.6-sol');
-  const dir = mkdtempSync(join(tmpdir(), 'worca-eng-cost-'));
+  const dir = tmpDir('worca-eng-cost-');
   dirs.push(dir);
   const codex = fakeCodex(dir, 'done');
   const events = [];

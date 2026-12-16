@@ -32,7 +32,7 @@ export async function metricsGitEnv(cwd) {
   return parseRemoteUrl(url) ? gitEnvFor('write', url, { asPerson: false }) : githubOnlyEnv('write', { repo: null, asPerson: false });
 }
 import { readTeamMetricsPrefs, writeTeamMetricsPrefs } from '../config.mjs';
-import { readWorkspace, listWorkspaces, isGitRepo } from '../workspaces.mjs';
+import { readWorkspace, listWorkspaces, isGitRepo, primeGitRepoFacts } from '../workspaces.mjs';
 import { withLock } from './lock.mjs';
 import { writeRunLedger, readRunLedger, sweepRunLedger } from './ledger.mjs';
 import { matchesWorkspace } from '../../shared/team-metrics/workspace-match.mjs';
@@ -48,7 +48,7 @@ export const FETCH_REFSPEC = `+refs/heads/${METRICS_BRANCH}:${REMOTE_REF}`;
 export const DISCOVERY_TTL_MS = 60 * 60_000;
 export const OUTBOX_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export const MAX_PUSH_ATTEMPTS = 5;
-export const PROTECTION_HINT = `exempt \`${METRICS_BRANCH}\` from branch protection in the repository rules — Worca pushes to it directly, without a pull request`;
+export const PROTECTION_HINT = `exempt \`${METRICS_BRANCH}\` from branch protection in the repository rules. Worca pushes to it directly, without a pull request`;
 export const MIN_GIT = '2.31'; // --path-format=absolute (prune), init -b in tests; documented in docs/team-metrics.md
 const README_TEXT = `# worca-metrics\n\nThis branch is written by Worca team metrics. Each file under \`.worca-metrics/runs/\` is one finished pipeline run (one JSON line). Do not edit it by hand and do not merge it into other branches. To stop recording for the whole team, delete this branch: \`git push origin --delete ${METRICS_BRANCH}\`.\n`;
 
@@ -713,7 +713,7 @@ export async function enableTeamMetrics(projectDir, { mode = 'here', attribution
   const { slug, hasOrigin, needsGit, repoInput } = await projectSlug(projectDir);
   if (needsGit) throw metricsError('GIT_MISSING', gitMissingMessage(slug));
   if (repoInput) throw metricsError('REPO_REQUIRED', 'type the GitHub repository (owner/name)');
-  if (!hasOrigin) throw metricsError('NO_ORIGIN', 'this project has no origin remote — team metrics push to origin, so there is nowhere to record');
+  if (!hasOrigin) throw metricsError('NO_ORIGIN', 'this project has no origin remote; team metrics push to origin, so there is nowhere to record');
   const delegate = mode === 'delegate' ? await validateDelegateTarget(delegateTo, slug) : null;
   const target = delegate?.slug ?? null;
   // §4.6b: "attribution follows the delegate". A marker branch is committed under the DELEGATE's
@@ -897,7 +897,7 @@ async function dropExpired(slug, files, now, prefs) {
     // A record written AFTER the deletion (a teammate's stale cache) gets its own 30 days.
     if (st && now - Math.max(st.mtimeMs, disabledMs) > OUTBOX_RETENTION_MS) {
       await rm(p, { force: true });
-      console.warn(`[worca] team metrics: dropped ${name} from the ${slug} outbox — the ${METRICS_BRANCH} branch is gone and the record is older than 30 days`);
+      console.warn(`[worca] team metrics: dropped ${name} from the ${slug} outbox; the ${METRICS_BRANCH} branch is gone and the record is older than 30 days`);
       const id = runIdOf(name);
       if (id) writeRunLedger(id, { state: 'skipped', slug, reason: 'expired', detail: 'branch deleted; outbox retention elapsed' });
     } else kept.push(name);
@@ -1162,7 +1162,7 @@ export async function pruneMetricsWorktreesFor(projectPath) {
         const owner = await findLocalRepoBySlug(slug).catch(() => null);
         if (owner) return;
         for (const file of await listOutbox(slug)) {
-          console.warn(`[worca] team metrics: dropped ${file} from the ${slug} outbox — the project that owned its worktree was removed and no local checkout can push it any more`);
+          console.warn(`[worca] team metrics: dropped ${file} from the ${slug} outbox; the project that owned its worktree was removed and no local checkout can push it any more`);
           const id = runIdOf(file);
           if (id) writeRunLedger(id, { state: 'skipped', slug, reason: 'project-removed' });
         }
@@ -1200,6 +1200,8 @@ async function countRuns(slug, projectDir) {
 
 /** Status for the Projects page cell and the scope list (§4.11). */
 export async function projectMetricsStatus(p, { discover = false, recordsBySink = new Map() } = {}) {
+  // isGitRepo / canonicalProjectRoot below are sync: their answers are read first without blocking the event loop.
+  if (p?.exists && p.path) await primeGitRepoFacts([p.path]);
   const prefs = await prefsFor(p.path, { discover }) || {};
   const status = {
     key: p.key, name: p.name, path: p.path, exists: p.exists,

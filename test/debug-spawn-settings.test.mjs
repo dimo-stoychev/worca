@@ -5,8 +5,7 @@
 // only — it never writes process.env.
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   settingsFile, debugSpawnEnabled, setDebugSpawnEnabled, effectiveDebugSpawn,
@@ -14,11 +13,12 @@ import {
 } from '../src/core/settings.mjs';
 import { debugSpawnEnabled as gateEnabled } from '../src/core/claude-runner.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, prevProfile, prevGate;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-debug-spawn-'));
+  home = tmpDir('worca-debug-spawn-');
   prevHome = process.env.HOME; prevProfile = process.env.USERPROFILE; prevGate = process.env.WORCA_DEBUG_SPAWN;
   process.env.HOME = home; process.env.USERPROFILE = home;
 });

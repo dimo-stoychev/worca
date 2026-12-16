@@ -58,9 +58,9 @@ import { removeReadBundle, stageReadBundle } from './read-bundle.mjs';
 import { closeBuildRow } from './recover.mjs';
 import { createSemaphore } from './semaphore.mjs';
 import { makeSound, readSoundManifest, removeSound } from './sound.mjs';
-import { designDenyRules, designSpawnOptions, resolveDesignModel } from './spawn-options.mjs';
+import { DESIGN_MAX_TURNS, designDenyRules, designSpawnOptions, resolveDesignModel } from './spawn-options.mjs';
 import {
-  OPEN_BUILD_STATUSES, addPicture, createAgent, createBuild, getBuild, getDesign, latestBuild, listAgents, listPictures,
+  CONTINUABLE_BUILD_STATUSES, OPEN_BUILD_STATUSES, addPicture, createAgent, createBuild, getBuild, getDesign, latestBuild, listAgents, listPictures,
   requireDesign, updateAgent, updateBuild,
 } from './store.mjs';
 import { createWorkWatcher } from './watch.mjs';
@@ -72,14 +72,13 @@ const MAX_PLAN_ERRORS = 20;
 const LOST_SESSION_RE = /No conversation found/i;
 /** The line an adapter logs when the session it was told to resume is gone and it starts a fresh one on the same
  *  prompt (Gemini, Qwen, OpenCode, Cursor): on a resumed spawn that outcome is a lost session (L8.30). */
-const FRESH_START_RE = /^\[worca\] [a-z]+: (session|chat) .* is gone — starting a fresh one$/;
+const FRESH_START_RE = /^\[worca\] [a-z]+: (session|chat) .* is gone(?:;| —) starting a fresh one$/;
 /** Error classes that hit every agent alike: the whole build pauses (L2.7). */
 const HALT_CLASSES = new Set(['usage_limit', 'auth', 'quota', 'model']);
 /** Transient error classes: that agent resumes once after `retryDelayMs` (L2.7). */
 const RETRY_CLASSES = new Set(['rate_limit', 'network']);
 const TERMINAL_AGENT = new Set(['done', 'stopped', 'error', 'interrupted']);
-/** Build statuses a Continue picks up; `done` too, but only with reason `partial`. */
-const CONTINUABLE = new Set(['paused', 'interrupted', 'stopped', 'error']);
+const CONTINUABLE = new Set(CONTINUABLE_BUILD_STATUSES);
 /** Section statuses a Continue with no `sections` field selects again. */
 const UNFINISHED = new Set(['writing', 'stopped', 'failed', 'planned']);
 const ERROR_MAX = 300;
@@ -1140,7 +1139,8 @@ export class DesignBuild extends EventEmitter {
    * A lead stage on the round's one lead row (L2.1): a Continue re-enters on the same row and session (`waiting` on
    * its question file), never a second lead; otherwise the row is created before the first spawn. `read` checks the
    * file the stage writes; an invalid one gets one resume with its errors (`fixPrompt`).
-   * @returns {Promise<{ failed: 'lead-failed' }|{ agent: object, check: { ok: boolean, errors: string[] } }>}
+   * A lead the CLI stopped at its turn limit fails the round `turn-limit`, any other failure `lead-failed`.
+   * @returns {Promise<{ failed: 'lead-failed'|'turn-limit' }|{ agent: object, check: { ok: boolean, errors: string[] } }>}
    */
   async _leadStage({ stage, firstPrompt, read, fixPrompt }) {
     let agent = this._agents.find((a) => a.role === 'lead');
@@ -1163,7 +1163,7 @@ export class DesignBuild extends EventEmitter {
     }
     if (outcome !== 'done') {
       if (outcome === 'failed') this._endAgent(agent, 'error');
-      return { failed: 'lead-failed' };
+      return { failed: agent.atTurnLimit ? 'turn-limit' : 'lead-failed' };
     }
     return { agent, check };
   }
@@ -1177,7 +1177,7 @@ export class DesignBuild extends EventEmitter {
 
   /** The lead writes the shared files and plan.json; an invalid plan (a document's brand.md too) gets one resume with
    *  its errors. A document whose look is worca's gets the fonts before any builder starts.
-   *  @returns {Promise<null|'lead-failed'|'plan-invalid'>} null once a valid plan is held */
+   *  @returns {Promise<null|'lead-failed'|'turn-limit'|'plan-invalid'>} null once a valid plan is held */
   async _leadPass() {
     const r = await this._leadStage({
       stage: 'plan', firstPrompt: (a) => this._leadPlanPrompt(a), read: () => this._readLeadPlan(), fixPrompt: planFixPrompt,
@@ -1193,7 +1193,7 @@ export class DesignBuild extends EventEmitter {
   /** A change round's lead (stage `change`, C-3): round.json, checked by `validateRound` against the plan held, one
    *  resume with its errors, then applied (`_applyRound`). The lead row goes `done` only once the round's files are
    *  written, so a later drive re-enters this stage only while the round is unapplied (L2.37).
-   *  @returns {Promise<null|'lead-failed'|'plan-invalid'>} null once the round is applied */
+   *  @returns {Promise<null|'lead-failed'|'turn-limit'|'plan-invalid'>} null once the round is applied */
   async _leadChange() {
     const r = await this._leadStage({
       stage: 'change', firstPrompt: (a) => this._leadChangePrompt(a), read: () => this._readRound(), fixPrompt: roundFixPrompt,
@@ -1827,7 +1827,9 @@ export class DesignBuild extends EventEmitter {
    * One agent's session, process after process, until it is done, failed or halted (L2.7, L2.9, L2.31). A lost
    * session starts fresh once from `restart` (default `agent.firstPrompt`), and a second loss fails the agent: a resume
    * the CLI refuses (`_lostSession`), or one the adapter restarted fresh on the same prompt (`restarted`, L8.30), which
-   * carries no task. A transient error resumes once. A process
+   * carries no task. A transient error resumes once. A process the CLI stopped at its turn limit fails, named so
+   * (`agent.error`, `agent.atTurnLimit`), and is never resumed here: the limit is a backstop against a loop, and a
+   * resume of its own would double it; a person's Continue resumes it (#1707). A process
    * that ends with a valid ask file asks the person: while the agent has rounds left (`ASK_ROUNDS`) it waits for the
    * answer and the session resumes with it (L2.8); past them it gets one "no more questions" resume, and asking again
    * fails it, the file removed (L2.9). The file goes, and `asks` moves, only once a process shows it received that
@@ -1849,6 +1851,7 @@ export class DesignBuild extends EventEmitter {
     let owed = regrow;
     let held = slotHeld;
     let ask = this._readAsk(agent);
+    agent.atTurnLimit = false;
     /** The question `prompt` answers ('answered') or closes ('last'), its file still on disk until a process shows it
      *  received the prompt; null once taken. */
     let taken = null;
@@ -1902,6 +1905,11 @@ export class DesignBuild extends EventEmitter {
         }
       }
       if (outcome.err) {
+        if (outcome.subtype === 'error_max_turns') {
+          agent.error = `Stopped at its ${DESIGN_MAX_TURNS[`${agent.role}:${stage}`]}-turn limit`;
+          agent.atTurnLimit = true;
+          return 'failed';
+        }
         const message = messageOf(outcome.err);
         const c = classifyError(outcome.err);
         if (HALT_CLASSES.has(c)) { this._halt('paused', c); return keepQuestion(); }

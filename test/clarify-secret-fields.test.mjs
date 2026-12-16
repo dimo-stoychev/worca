@@ -5,10 +5,10 @@
 // script children of this run.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runClarifierExecution } from '../src/core/graph/executor.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const META = JSON.parse(await readFile(new URL('../agents/deckOutputs.meta.json', import.meta.url), 'utf8'));
 const GEN = 'Generate narration audio (ElevenLabs)';
@@ -19,14 +19,14 @@ const dirs = [];
 after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
 const prevHome = {};
 before(async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-secret-home-'));
+  const home = tmpDir('worca-secret-home-');
   dirs.push(home);
   for (const k of ['HOME', 'USERPROFILE']) { prevHome[k] = process.env[k]; process.env[k] = home; }
 });
 after(() => { for (const [k, v] of Object.entries(prevHome)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
 
 async function ctxFor({ askImpl }) {
-  const pipelineDir = await mkdtemp(join(tmpdir(), 'worca-cc-secret-'));
+  const pipelineDir = tmpDir('worca-cc-secret-');
   dirs.push(pipelineDir);
   const secretEnv = {};
   return {

@@ -3,9 +3,9 @@
 // Chrome its `thumb` stays null: `WORCA_CHROME=none` keeps a real Chrome from starting inside `npm test`.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const prevChrome = process.env.WORCA_CHROME;
 process.env.WORCA_CHROME = 'none';
@@ -22,7 +22,7 @@ const { seedDone } = await import('./helpers/design-export-seed.mjs');
 // First: the server's thumbnail maker remembers a Chrome lookup that found none for a minute, so the row that has a
 // (fake) Chrome runs before any listing under `WORCA_CHROME=none`.
 test('in the real server: listing a finished design renders its thumbnail, sends design-thumb and serves the PNG', { skip: process.platform === 'win32' && 'the fake Chrome is a sh script' }, async () => {
-  const bin = mkdtempSync(join(tmpdir(), 'worca-fake-chrome-'));
+  const bin = tmpDir('worca-fake-chrome-');
   const fake = join(bin, 'chrome');
   writeFileSync(fake, '#!/bin/sh\nfor a in "$@"; do case "$a" in --screenshot=*) printf PNG > "${a#--screenshot=}";; esac; done\n');
   chmodSync(fake, 0o755);

@@ -3,6 +3,7 @@
 // find the run id and the in-flight node, pause / stop / kill, and look for
 // harness processes left behind in the sandbox.
 import { spawn, spawnSync } from 'node:child_process';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SUBTRACT_TASK } from './checks.mjs';
 import { waitFor, sleep } from './sandbox.mjs';
@@ -97,5 +98,5 @@ export function promptOf(tap) {
   return v != null && !String(v).startsWith('--') ? String(v) : String(tap.stdin || '');
 }
 
-export const BASELINE_REPO = process.env.LIVE_BASELINE_REPO || '/Users/sdjukic/dev/worca-cc-baseline';
+export const BASELINE_REPO = process.env.LIVE_BASELINE_REPO || join(homedir(), 'dev', 'worca-cc-baseline');
 export const baselineCli = () => join(BASELINE_REPO, 'src', 'cli', 'worca-cc.mjs');

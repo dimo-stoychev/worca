@@ -1,5 +1,5 @@
 // test/ui-chat-origin.test.mjs — a chat a chat integration opened wears its platform's mark before its title, in every
-// chat list (Chats column, chat home Recent chats, side column Recent chats); an app chat wears none.
+// chat list (Chats column, side column Recent chats); an app chat wears none.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -7,7 +7,6 @@ import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { originMark, originLabel, ORIGIN_MARKS } from '../ui/public/chat-origin.mjs';
 import { buildChatsModel, chatRow } from '../ui/public/chats-list.mjs';
 import { renderRunsList } from '../ui/public/runs-list.mjs';
-import { buildChatsList } from '../ui/public/chat/home-lists.mjs';
 
 const trackDom = useDomRelease(afterEach);
 const docOf = () => trackDom(new JSDOM('<!doctype html><body></body>')).window.document;
@@ -65,16 +64,4 @@ test('Chats column: the row model carries origin and the row draws the mark firs
   assert.equal(titleOf('a').textContent, 'Chat a');
   assert.equal(titleOf('b').querySelector('.chat-origin'), null);
   assert.equal(titleOf('c').querySelector('.chat-origin').dataset.platform, 'other');
-});
-
-test('chat home Recent chats: the mark sits first in the row title', () => {
-  const doc = docOf();
-  const ul = buildChatsList(doc, [
-    { id: 'ask_00000001', title: 'From Slack', updatedAt: '2026-11-03T11:00:00Z', origin: from('slack') },
-    { id: 'ask_00000002', title: 'App', updatedAt: '2026-11-03T11:00:00Z', origin: null },
-  ], { onOpen: () => {}, now: NOW });
-  const [a, b] = [...ul.querySelectorAll('.chat-home-chat-t')];
-  assert.equal(a.firstChild.getAttribute('aria-label'), 'From Slack');
-  assert.equal(a.textContent, 'From Slack');
-  assert.equal(b.querySelector('.chat-origin'), null);
 });

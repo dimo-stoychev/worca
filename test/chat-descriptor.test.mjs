@@ -13,7 +13,7 @@ test('the engines with a chat descriptor are the Ask engines, in engine order', 
   assert.deepEqual(CHAT_ENGINES, ASK_ENGINES);
   assert.deepEqual([...CHAT_ENGINE_NAMES], ASK_ENGINES);
   assert.deepEqual(listEngines().filter((a) => a.chat && a.chat.lockdown()).map((a) => a.name), ASK_ENGINES.filter((e) => e !== 'claude'));
-  assert.deepEqual(ASK_ENGINES, ['claude', 'codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen']);
+  assert.deepEqual(ASK_ENGINES, ['claude', 'codex', 'copilot', 'goose', 'opencode', 'qwen']);
   // Cursor: wired, off — a descriptor without a lockdown, its flag unverified, not an Ask engine.
   assert.ok(chatDescriptor('cursor'));
   assert.equal(chatDescriptor('cursor').lockdown(), null);
@@ -38,7 +38,7 @@ test('every descriptor: a lockdown, a not-ready code and docs link, attachments 
     for (const k of ['cli', 'attachments', 'composerBinary', 'webOff']) assert.ok(d.prompt[k], `${d.engine} prompt.${k}`);
   }
   assert.equal(typeof chatDescriptor('qwen').selfTest, 'function');
-  assert.equal(typeof chatDescriptor('gemini').selfTest, 'function');
+  assert.equal(chatDescriptor('gemini'), null, 'Antigravity (AGY) has no chat descriptor');
   for (const e of ['goose', 'opencode', 'cursor']) assert.equal(typeof chatDescriptor(e).selfTest, 'function', e);
   assert.deepEqual(chatDescriptor('goose').metaTools, ['load_skill']);
   assert.equal(chatDescriptor('codex').selfTest, null, 'Codex and Copilot lock down by verified flags alone');
@@ -51,14 +51,14 @@ test('Codex and Copilot keep their words', () => {
   assert.equal(codex.notReady.prefix, "OpenAI Codex isn't ready");
   assert.equal(codex.notReady.setupLabel, 'OpenAI Codex setup');
   assert.equal(codex.notReady.flag, 'codexSetup');
-  assert.equal(codex.shellTrippedMessage, 'OpenAI Codex tried to run a shell command although its shell was switched off — worca stopped the turn.');
+  assert.equal(codex.shellTrippedMessage, 'OpenAI Codex tried to run a shell command although its shell was switched off; worca stopped the turn.');
   assert.equal(codex.suggestionModel, 'gpt-5.6-luna');
   assert.equal(codex.titles, true);
   const copilot = chatDescriptor('copilot');
   assert.equal(copilot.notReady.docsUrl, 'https://github.com/worca-org/worca/blob/dev/docs/models.md#github-copilot-cli');
   assert.equal(copilot.notReady.flag, 'copilotSetup');
   assert.equal(copilot.noLockdownMessage, 'Chat on Copilot is unavailable: this copilot cannot be locked down for a chat. Use a Claude chat.');
-  assert.equal(copilot.shellTrippedMessage, 'GitHub Copilot tried to run a shell command although it was given none — worca stopped the turn.');
+  assert.equal(copilot.shellTrippedMessage, 'GitHub Copilot tried to run a shell command although it was given none; worca stopped the turn.');
   assert.equal(copilot.suggestionModel, 'gpt-5-mini');
   assert.equal(chatCostCapRefusal(codex, 'nope', () => false), "A per-turn cost cap is set, and worca has no price for nope, so it cannot keep this turn under it. Set the model's price on the Models page, pick a priced model, or turn the cap off (Settings › Chat).");
   assert.equal(chatCostCapRefusal(codex, 'gpt-5.5', () => true), null);
@@ -68,14 +68,14 @@ test('Codex and Copilot keep their words', () => {
 test('what a chat takes, by engine', () => {
   assert.equal(chatAttachRefusal({ engine: 'claude', kind: 'binary', pdf: true }), null);
   assert.equal(chatAttachRefusal({ engine: 'codex', kind: 'image' }), null);
-  assert.equal(chatAttachRefusal({ engine: 'codex', kind: 'binary', pdf: true }), 'an OpenAI Codex chat cannot view PDFs (Claude Code, GitHub Copilot, Gemini CLI, OpenCode or Qwen Code chats can)');
+  assert.equal(chatAttachRefusal({ engine: 'codex', kind: 'binary', pdf: true }), 'an OpenAI Codex chat cannot view PDFs (Claude Code, GitHub Copilot, OpenCode or Qwen Code chats can)');
   assert.equal(chatAttachRefusal({ engine: 'goose', kind: 'image' }), null);
-  assert.equal(chatAttachRefusal({ engine: 'goose', kind: 'binary', pdf: true }), 'a Goose chat cannot view PDFs (Claude Code, GitHub Copilot, Gemini CLI, OpenCode or Qwen Code chats can)');
-  for (const engine of ['copilot', 'gemini', 'opencode', 'qwen']) {
+  assert.equal(chatAttachRefusal({ engine: 'goose', kind: 'binary', pdf: true }), 'a Goose chat cannot view PDFs (Claude Code, GitHub Copilot, OpenCode or Qwen Code chats can)');
+  for (const engine of ['copilot', 'opencode', 'qwen']) {
     assert.equal(chatAttachRefusal({ engine, kind: 'image' }), null, engine);
     assert.equal(chatAttachRefusal({ engine, kind: 'binary', pdf: true }), null, engine);
   }
-  for (const engine of ['copilot', 'gemini', 'qwen']) assert.equal(chatAttachRefusal({ engine, kind: 'text' }), null, engine);
+  for (const engine of ['copilot', 'qwen']) assert.equal(chatAttachRefusal({ engine, kind: 'text' }), null, engine);
 });
 
 test('chatEngineGate: the turn gate\'s checks, in its order, without a turn (#943)', async () => {

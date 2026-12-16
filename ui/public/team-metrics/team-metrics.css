@@ -287,4 +287,3 @@ button.tl-tile[aria-pressed="true"]{border-color:var(--ink);}
 .chart-card .card-head .select-sm{padding-left:10px;padding-right:30px;font-size:12px;line-height:1.3;}
 .tm-route-list{list-style:none;padding:0;margin:8px 0 0;} .tm-route-list li.failed{color:var(--red-ink);}
 .tm-route-list .tm-stderr{white-space:pre-wrap;margin:4px 0 0;}
-

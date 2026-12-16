@@ -4,14 +4,14 @@
 // survival on the shared read-modify-write object.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   settingsFile, listGlobalModels, addGlobalModel, updateGlobalModel, removeGlobalModel,
 } from '../src/core/settings.mjs';
 import { EFFORTS } from '../src/core/model-env.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // Sandbox the home so settingsFile() resolves into a temp dir. These tests
 // never open the DB, so (unlike settings.test.mjs) no WORCA_HOME/db handling
@@ -19,7 +19,7 @@ import { checkRows } from './helpers/rows.mjs';
 // read/write guard requires WORCA_TEST_ALLOW_HOME_FALLBACK once HOME is
 // sandboxed (same contract as settings.test.mjs).
 async function withSandbox(fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-models-'));
+  const home = tmpDir('worca-cc-models-');
   const prev = {
     HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE,
     WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK,

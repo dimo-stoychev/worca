@@ -48,7 +48,7 @@ function crafted(alphaDir) {
     sets: [{ id: 'billing', name: 'Billing', group: 'set', routes: [], skills: 4, started: 1 }, { id: 'team-acme-platform-9333', name: 'Team · acme/platform', group: 'team', routes: [], skills: 1, started: 0 }],
   };
 }
-const RENAMED = 'set Billing loads as `billing-set:` here — a Claude Code plugin named billing is installed';
+const RENAMED = 'set Billing loads as `billing-set:` here; a Claude Code plugin named billing is installed';
 
 test('a run mounts its target\'s set skills, one plugin per set, before the first spawn; the opt-out holds; run.json, state and the audit say so', async () => {
   const { dir, set } = await fixture();

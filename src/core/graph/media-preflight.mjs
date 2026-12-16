@@ -58,7 +58,7 @@ export async function mediaToolProblems(nodeCtx, { mocked = false, tools = null,
   for (const tool of ['chrome', 'ffmpeg']) {
     if (!needs.has(tool) || found[tool]()) continue;
     const who = needs.get(tool).map((n) => `"${n}"`).join(', ');
-    lines.push(`${who} need${needs.get(tool).length === 1 ? 's' : ''} ${TOOL_LABEL[tool]} — none found on this machine. ${hints[tool] || ''}`.trimEnd());
+    lines.push(`${who} need${needs.get(tool).length === 1 ? 's' : ''} ${TOOL_LABEL[tool]}: none found on this machine. ${hints[tool] || ''}`.trimEnd());
   }
   return lines;
 }

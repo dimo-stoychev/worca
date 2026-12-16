@@ -8,18 +8,17 @@
 // rowToState -> state.subAgents) that History reconstructs the live view from.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { upsertSubAgent, listSubAgents, readPipeline, readPipelineByKey } from '../src/core/artifacts.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-subagent-persist-'));
+  const dir = tmpDir('worca-cc-subagent-persist-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -31,7 +30,7 @@ after(async () => {
 });
 
 test('upsertSubAgent inserts a running record; listSubAgents returns the camelCase shape', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-sa-proj-'));
+  const proj = tmpDir('worca-cc-sa-proj-');
   const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
 
   upsertSubAgent(pid, {
@@ -51,7 +50,7 @@ test('upsertSubAgent inserts a running record; listSubAgents returns the camelCa
 });
 
 test('idempotent upsert: telemetry and status-only finish updates keep one row and never null a COALESCE-guarded column (label, started_at, duration/tokens/cost, uiPhase, subagentType, runModel)', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-sa-proj-'));
+  const proj = tmpDir('worca-cc-sa-proj-');
   const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
 
   // Spawn carries label + startedAt + uiPhase + subagentType + runModel; a later
@@ -123,7 +122,7 @@ test('idempotent upsert: telemetry and status-only finish updates keep one row a
 });
 
 test('listSubAgents orders by (started_at, id)', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-sa-proj-'));
+  const proj = tmpDir('worca-cc-sa-proj-');
   const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
   // Insert out of order; same started_at for two rows to exercise the id tiebreak.
   upsertSubAgent(pid, { id: 'toolu_z', status: 'running', startedAt: '2026-06-07T00:00:05Z' });
@@ -137,7 +136,7 @@ test('listSubAgents orders by (started_at, id)', async () => {
 test('readPipelineByKey exposes state.subAgents: camelCase records in (started_at,id) order, [] when none', async () => {
   // readPipeline(dir, id) is readPipelineByKey(projectKey(dir), id) — the same path
   // all 3 detail endpoints use: rowToState -> listSubAgents.
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-sa-rts-proj-'));
+  const proj = tmpDir('worca-cc-sa-rts-proj-');
   const { id: pid, key } = await seedPipeline(proj, { title: 'Demo', status: 'done',
     startedAt: '2026-06-07T00:00:00Z' });
   const { id: barePid, key: bareKey } = await seedPipeline(proj, { title: 'Bare', status: 'done',
@@ -178,7 +177,7 @@ test('readPipelineByKey exposes state.subAgents: camelCase records in (started_a
 });
 
 test('sub_agents FK cascades on pipeline delete', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-sa-proj-'));
+  const proj = tmpDir('worca-cc-sa-proj-');
   const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
   upsertSubAgent(pid, { id: 'toolu_fk', status: 'running', startedAt: '2026-06-07T00:00:01Z' });
   assert.equal(listSubAgents(pid).length, 1, 'seeded one sub-agent');

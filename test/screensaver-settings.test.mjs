@@ -1,16 +1,16 @@
 // test/screensaver-settings.test.mjs — the Settings › Appearance screensaver setting { enabled, idleMinutes }.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { screensaverSettings, setScreensaver, assertScreensaverInput, SCREENSAVER_IDLE_MINUTES, DEFAULT_SCREENSAVER,
   settingsFile, readSettings, SETTINGS_POST_KEYS } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-screensaver-'));
+  home = tmpDir('worca-screensaver-');
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = home; }
   mkdirSync(join(home, '.worca-cc'), { recursive: true });
 });

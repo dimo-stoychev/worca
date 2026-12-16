@@ -18,16 +18,16 @@ export const WORK_GUIDES = {
       ] },
       { id: 'cards', title: 'Suggested changes are cards', paras: [
         'When Chat proposes something, it shows a card. Nothing changes until you apply it.',
-        'A run card offers Start run to begin now, or Schedule… to begin later.',
+        'A run card offers Start to begin now, or Advanced to change it in New run first.',
       ] },
       { id: 'home', title: 'The Chat home', paras: [
-        'Most quick-action tiles only set up the composer, and you still press send. Add project opens the Add project dialog, and Track a run and Explain a diff ask you to pick a run first.',
+        'The tabs under the composer (Build, Review, Design, Automate) hold cards. A card only sets up the composer, and you still press send. More actions opens Add project and the Readiness check, and Track a run and Explain a diff ask you to pick a run first.',
         'Pin the chats you return to, and archive the ones you are done with.',
       ] },
     ],
     controls: [
-      { label: 'Start run', file: 'ui/public/ask-panel.mjs' },
-      { label: 'Schedule…', file: 'ui/public/ask-panel.mjs', find: "'Schedule…')" },
+      { label: 'Start', file: 'ui/public/chat/run-proposal-card.mjs', find: ": 'Start';" },
+      { label: 'Advanced', file: 'ui/public/chat/run-proposal-card.mjs', find: "'Advanced')" },
     ],
   },
 
@@ -36,11 +36,11 @@ export const WORK_GUIDES = {
     tour: null,
     steps: [
       { id: 'library', title: 'Your designs', paras: [
-        'Design opens on “What should we design?” with your newest designs under it. Show all designs lists every one, and Search designs finds one by name or kind.',
-        'Describe what you want, attach a logo or notes, and send.',
+        'Designs start on the Chat home, from its Design tab. Your designs opens your newest designs under its cards. More designs shows ten more, and Search designs finds one by name or kind.',
+        'Pick a card, describe what you want, attach a logo or notes, and send.',
       ] },
       { id: 'kinds', title: 'Pick a kind', paras: [
-        'A design is a Web page, a Presentation, a Pitch deck, a Video or a Document.',
+        'The Design tab has a card for each kind: Page, Presentation, Pitch deck, Video and Document.',
         'You can pick a project too. Worca reads its brand to match the look, and never writes to the project.',
       ] },
       { id: 'build', title: 'How it is built', paras: [
@@ -52,8 +52,8 @@ export const WORK_GUIDES = {
       ] },
     ],
     controls: [
-      { label: 'What should we design?', file: 'ui/public/design/studio.mjs' },
-      { label: 'Show all designs', file: 'ui/public/design/designs-grid.mjs' },
+      { label: 'Your designs', file: 'ui/public/chat/home-features.mjs' },
+      { label: 'More designs', file: 'ui/public/design/designs-grid.mjs' },
       { label: 'Search designs', file: 'ui/public/design/designs-grid.mjs' },
       { label: 'Rename', file: 'ui/public/design/library.mjs' },
       { label: 'Delete', file: 'ui/public/design/library.mjs' },
@@ -73,7 +73,7 @@ export const WORK_GUIDES = {
       ], art: {
         kind: 'sample',
         caption: 'Made-up examples, not yours.',
-        items: ['Add a dark mode — Needs you', 'Fix the checkout total — Running', 'Rename the Web shop footer — Recent'],
+        items: ['Add a dark mode: Needs you', 'Fix the checkout total: Running', 'Rename the Web shop footer: Recent'],
       } },
       { id: 'page', title: 'A run’s page', paras: [
         'Open a run for its status line, what it has cost, the changes it made and the workflow graph with each agent’s step.',
@@ -120,10 +120,10 @@ export const WORK_GUIDES = {
     steps: [
       { id: 'what', title: 'Runs that start later', paras: [
         'A schedule starts a run for you at a time you pick, once or on a repeat.',
-        'Press Schedule a run to make one. Schedules show from the Advanced level up.',
+        'Press New schedule to make one. Schedules show from the Advanced level up.',
       ] },
-      { id: 'tabs', title: 'Three tabs', paras: [
-        'Activity is what your schedules did: started, completed, missed, failed, skipped and paused runs, with an All, Unread and Problems filter. Once holds one-time schedules. Repeating holds the ones that come back, such as every Monday.',
+      { id: 'page', title: 'One page', paras: [
+        'Needs you lists what went wrong and waits for you. At a time lists the runs that wait for a clock time; One after another lists the runs that wait for the run before them. Done lists what already ran, newest first, with an unread dot until you read it; Load more shows older runs. Any day opens a month and shows one day\'s starts.',
       ] },
       { id: 'limit', title: 'An honest limit', paras: [
         'A scheduled run starts only while Worca is running and your machine is awake.',
@@ -131,10 +131,13 @@ export const WORK_GUIDES = {
       ] },
     ],
     controls: [
-      { label: 'Schedule a run', file: 'ui/public/scheduled-runs/schedules.html' },
-      { label: 'Activity', file: 'ui/public/scheduled-runs/schedules.html' },
-      { label: 'Once', file: 'ui/public/scheduled-runs/schedules.html' },
-      { label: 'Repeating', file: 'ui/public/scheduled-runs/schedules.html' },
+      { label: 'New schedule', file: 'ui/public/scheduled-runs/schedules.html' },
+      { label: 'Any day', file: 'ui/public/scheduled-runs/schedules.html' },
+      { label: 'Done', file: 'ui/public/schedules-view.mjs' },
+      { label: 'Load more', file: 'ui/public/schedules-view.mjs' },
+      { label: 'Needs you', file: 'ui/public/schedules-view.mjs' },
+      { label: 'At a time', file: 'ui/public/schedules-view.mjs' },
+      { label: 'One after another', file: 'ui/public/schedules-view.mjs' },
     ],
   },
 
@@ -149,7 +152,7 @@ export const WORK_GUIDES = {
         'Pick a date range, then switch between Overview, By person and Cost.',
       ] },
       { id: 'filters', title: 'Filters', paras: [
-        'Filter by cost tag or by person to narrow the numbers.',
+        'Filter by a tag or by person to narrow the numbers.',
         'Runs without that tag, or from someone else, are left out of the totals you see.',
       ] },
       { id: 'export', title: 'Take it with you', paras: [

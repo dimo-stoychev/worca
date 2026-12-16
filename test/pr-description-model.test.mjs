@@ -5,14 +5,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // The settings tier: sandbox HOME (settings.json lives under HOME, not WORCA_HOME).
 let home, srv, base, prev;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-prdescmodel-'));
+  home = tmpDir('worca-cc-prdescmodel-');
   prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; delete process.env.WORCA_HOME;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -35,8 +35,8 @@ test('settings: prDescriptionModel round-trips through the API, validates BEFORE
   assert.equal(prDescriptionModel(), '');
   let j = await get();
   assert.equal(j.prDescriptionModel, '');
-  assert.deepEqual(j.prDescriptionModelEffective, { model: 'claude-sonnet-5', source: 'default' },
-    'the default is Sonnet-class — not Haiku, not the run model');
+  assert.deepEqual(j.prDescriptionModelEffective, { model: 'claude-haiku-5-5', source: 'default' },
+    'the default is the Quick jobs role\'s Worca default — never the run model');
   let r = await post({ prDescriptionModel: 'CLAUDE-OPUS-5-5' });
   assert.equal(r.status, 200);
   j = await r.json();
@@ -52,9 +52,9 @@ test('settings: prDescriptionModel round-trips through the API, validates BEFORE
   r = await post({ prDescriptionModel: '' });
   j = await r.json();
   assert.equal(j.prDescriptionModel, '');
-  assert.deepEqual(j.prDescriptionModelEffective, { model: 'claude-sonnet-5', source: 'default' });
+  assert.deepEqual(j.prDescriptionModelEffective, { model: 'claude-haiku-5-5', source: 'default' });
   // A POST naming no SETTINGS_POST_KEYS key clears root — pin that this key is not such a POST.
-  const rootDir = await mkdtemp(join(tmpdir(), 'worca-cc-prdescmodel-root-'));
+  const rootDir = tmpDir('worca-cc-prdescmodel-root-');
   try {
     assert.equal((await (await post({ root: rootDir })).json()).root, rootDir);
     await post({ prDescriptionModel: 'claude-opus-5-5' });
@@ -80,7 +80,7 @@ test('settings: prDescriptionModel round-trips through the API, validates BEFORE
   try {
     const j = await get();
     assert.equal(j.prDescriptionModel, 'gone-model');
-    assert.deepEqual(j.prDescriptionModelEffective, { model: 'claude-sonnet-5', source: 'default' });
+    assert.deepEqual(j.prDescriptionModelEffective, { model: 'claude-haiku-5-5', source: 'default' });
   } finally {
     await post({ prDescriptionModel: '' });
   }

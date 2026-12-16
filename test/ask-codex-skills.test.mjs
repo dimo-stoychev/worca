@@ -4,8 +4,7 @@
 // `<set slug>-<name>`, in the prompt, the notices and the picker preview alike. The codex spawn itself is unchanged.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createAskTurn } from '../src/core/ask/turn.mjs';
@@ -15,11 +14,12 @@ import { askFileRoots, defaultFileDeps } from '../src/core/ask/file-deps.mjs';
 import { buildMcpConfig } from '../src/core/ask/spawn.mjs';
 import { codexSkillNames, renderCodexSkillsSection } from '../src/core/ask/prompt.mjs';
 import { askMcpPreview, askMcpJoinNotice } from '../src/core/ask/mcp.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const home = useTempHome(after);
 // settings.json lives under $HOME/.worca-cc (the Ask slot, the Ask caps): HOME is a scratch dir too.
 const prevHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const scratchHome = mkdtempSync(join(tmpdir(), 'worca-codex-skills-home-'));
+const scratchHome = tmpDir('worca-codex-skills-home-');
 process.env.HOME = scratchHome; process.env.USERPROFILE = scratchHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {
   for (const [k, v] of [['HOME', prevHome.HOME], ['USERPROFILE', prevHome.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prevHome.ALLOW]]) {

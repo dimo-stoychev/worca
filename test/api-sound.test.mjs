@@ -5,12 +5,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { resetBrokerClient } from '../src/core/broker-client.mjs';
 import { soundState } from '../src/core/sound.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 /** ElevenLabs' older 32-hex key shape (A3's KEY): only the key argument of redactKey masks it. */
 const KEY = '5f1c9e2ab7d04c3e8a6b1d9f0e2acdef';
@@ -35,8 +34,8 @@ const patch = (path, body) => jfetch(path, { method: 'PATCH', headers: { 'Conten
 before(async () => {
   // Mock mode (D18): listVoices answers six built-in voices and voiceSample a silent WAV, no fetch.
   process.env.WORCA_MOCK = '1';
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apisound-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apisound-whome-'));
+  homeDir = tmpDir('worca-cc-apisound-home-');
+  worcaHomeDir = tmpDir('worca-cc-apisound-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = worcaHomeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   delete process.env.WORCA_BROKER_URL;

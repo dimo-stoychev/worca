@@ -10,9 +10,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { WebSocket } from 'ws';
 import { _resetForTests } from '../src/core/db.mjs';
 import { createDesign, getBuild, getDesign, listAgents } from '../src/core/design/store.mjs';
@@ -20,6 +18,7 @@ import { routeTable } from '../tools/express-routes.mjs';
 import { routesFromStack } from '../tools/parity/routes.mjs';
 import { waitUntil } from './helpers/design-fixture.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ADA = 'ada@example.com';
 const BOB = 'bob@example.com';
@@ -109,7 +108,7 @@ async function adaDesign(title) {
 
 before(async () => {
   for (const k of SAVED_KEYS) saved[k] = process.env[k];
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-design-owner-'));
+  homeDir = tmpDir('worca-design-owner-');
   Object.assign(process.env, ENV, { WORCA_HOME: homeDir });
   for (const k of DROPPED) delete process.env[k];
   _resetForTests();

@@ -6,9 +6,7 @@
 // pipelines.resume_point.guardrailsId pins ONLY — there are no project refs.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import {
   BUILTIN_GUARDRAIL_SET_IDS, isBuiltinGuardrailSetId, listBuiltinGuardrailSets,
@@ -17,10 +15,11 @@ import {
 } from '../src/core/guardrail-store.mjs';
 import { GUARDRAIL_PRESETS, sanitizeGuardrails } from '../src/core/guardrails.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-grdb-'));
+  const dir = tmpDir('worca-cc-grdb-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;

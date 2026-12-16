@@ -131,7 +131,7 @@ export function paramEditorHook({
       rows: param.type === 'code' ? 8 : 3,
       highlight,
       expandable: true,
-      title: ctx.subject ? `${ctx.subject} — ${label}` : label,
+      title: ctx.subject ? `${ctx.subject}: ${label}` : label,
       caption: PARAMS_CAPTION,
       lint: isCommand ? lintShell : null,
       onLint: isCommand && onLint ? () => onLint(param) : null,

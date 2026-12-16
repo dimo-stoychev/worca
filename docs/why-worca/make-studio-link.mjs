@@ -39,7 +39,7 @@ async function loadScript(path) {
   return ctx.window.__NARRATION;
 }
 
-const script = await loadScript(file).catch((e) => { err("✗ couldn't read " + file + " — " + e.message); process.exit(1); });
+const script = await loadScript(file).catch((e) => { err("✗ couldn't read " + file + ": " + e.message); process.exit(1); });
 if (!script || !Array.isArray(script.slides)) {
   err("✗ no __NARRATION.slides found in " + basename(file));
   process.exit(1);

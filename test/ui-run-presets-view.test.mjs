@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { renderPresetsList, presetScopeLabel, PRESETS_EMPTY_TEXT } from '../ui/public/run-presets-view.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
 
 const NOW = Date.parse('2026-10-16T12:00:00Z');
 const preset = (over = {}) => ({ id: 'rp_aaaaaaaaaaaa', name: 'Quick fix', scope: { kind: 'global', ref: null },
@@ -31,6 +32,9 @@ test('a card names the preset, its scope, workflow and engine; each button calls
   assert.match(cards[0].textContent, /Quick fix.*Any project.*Default · OpenAI Codex · Updated 2 d ago/);
   assert.match(cards[1].textContent, /Only api/);
   assert.equal(cards[1].querySelector('.preset-gone'), null);
+  const [use, ...rest] = cards[0].querySelectorAll('button');
+  assertRunIcon(use, 'Use');
+  for (const b of rest) assertNoRunIcon(b);
   for (const b of cards[0].querySelectorAll('button')) b.click();
   assert.deepEqual(calls.map((c) => c[0]), ['use', 'rename', 'duplicate', 'scope', 'delete']);
 });

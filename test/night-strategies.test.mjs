@@ -117,9 +117,19 @@ test('an analysis choice outside the options is replaced by the best-scored one 
   assert.match(d.rationale, /which is not an option/);
 });
 
-test('planRule (small runs B4, D18): a Split with open objections waits; none open approves with approveEach false', () => {
-  const split = (challenge) => ({ kind: 'plan', id: 'plan-outline-n_plan-1', plan: { round: 1, check: { ok: true, passed: 9, total: 9, items: [] },
-    outline: { why: 'w', slices: [{ title: 'A' }, { title: 'B' }], leftOut: [] }, smallRuns: true, challenge } });
-  assert.equal(planRule(split({ roles: [], challenger: true, rounds: 1, open: 2 })), null);
-  assert.deepEqual(planRule(split({ roles: [], challenger: true, rounds: 1, open: 0 })).payload, { decision: 'approve', approveEach: false });
+// Plan 08 (08-11): planRule is the rule a run that is not a Shaper run always had, without its outline and concern arms.
+// A caller's `shaped` changes nothing: what only a Shaper run answered now waits for a person.
+test('planRule is the classic rule only: a Requirements hold, attached requirements or a failed check wait, shaped or not', () => {
+  const PASS = { ok: true, passed: 8, total: 8, items: [] };
+  const plan = (fields = {}) => ({ kind: 'plan', id: 'plan-n_refine-1', plan: { file: 'plan.md', round: 1, check: PASS, ...fields } });
+  const waits = [
+    plan({ criteria: PASS, decisions: [] }),
+    plan({ attached: { features: [{ seq: 1, id: 'f1', title: 'Feature' }] } }),
+    plan({ check: { ok: false, passed: 3, total: 8, items: [] }, revisable: true }),
+    plan({ coverage: { ok: false, passed: 7, total: 8, items: [] }, revisable: true }),
+  ];
+  for (const q of waits) for (const opts of [undefined, { shaped: true }]) assert.equal(planRule(q, opts), null, JSON.stringify([q.plan, opts]));
+  const clean = { payload: { decision: 'approve' }, flagged: false, reason: "the plan's shape check passed", ask: 'plan' };
+  assert.deepEqual(planRule(plan(), { shaped: true }), clean);
+  assert.deepEqual(planRule(plan()), clean);
 });

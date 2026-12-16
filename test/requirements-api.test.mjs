@@ -2,13 +2,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; let srv; let base; let prev; let projKey; let projDir;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-req-api-'));
+  home = tmpDir('worca-req-api-');
   prev = {};
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_FLAGS', 'WORCA_MOCK', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = join(home, 'worca-home');
@@ -81,7 +81,7 @@ test('the whole flow in mock mode, with frames', async () => {
     assert.equal(row.latestRun, null);
     assert.ok(listed.lookCostUsd === null || typeof listed.lookCostUsd === 'number');
     assert.equal(listed.interview.default.engine, 'claude');
-    assert.match(listed.interview.default.model, /^claude-opus-/);
+    assert.match(listed.interview.default.model, /^claude-sonnet-5-5$/);
     assert.ok(listed.interview.default.label && listed.interview.default.label.length > 0);
     assert.equal(listed.interview.default.effort, 'medium');
     assert.equal(listed.interview.fallbackReason, null);

@@ -1,0 +1,714 @@
+{
+  "stepper": {
+    "version": 2,
+    "graph": {
+      "nodes": [
+        {
+          "id": "n_task",
+          "kind": "task",
+          "key": null,
+          "label": "Task",
+          "x": 60,
+          "y": 198,
+          "ports": {
+            "inputs": [],
+            "outputs": [
+              {
+                "id": "task",
+                "type": "md",
+                "when": "always"
+              }
+            ],
+            "await": false
+          }
+        },
+        {
+          "id": "n_refiner",
+          "kind": "agent",
+          "key": "refiner",
+          "label": "Refine Plan",
+          "x": 360,
+          "y": 198,
+          "color": "green",
+          "icon": "<path d=\"M12 3v3M12 18v3M4.5 7.5l2 1M17.5 15.5l2 1M4.5 16.5l2-1M17.5 8.5l2-1\" stroke-linecap=\"round\"/><path d=\"M12 8.2l1.2 2.6L16 12l-2.8 1.2L12 15.8l-1.2-2.6L8 12l2.8-1.2L12 8.2Z\" stroke-linejoin=\"round\"/>",
+          "progressStage": "plan",
+          "ports": {
+            "inputs": [
+              {
+                "id": "plan",
+                "type": "md",
+                "required": true,
+                "loop": false,
+                "expands": false
+              },
+              {
+                "id": "revise",
+                "type": "md",
+                "required": false,
+                "loop": true,
+                "expands": false
+              },
+              {
+                "id": "findings",
+                "type": "md",
+                "required": false,
+                "loop": false,
+                "expands": false
+              }
+            ],
+            "outputs": [
+              {
+                "id": "plan",
+                "type": "md",
+                "when": "clean"
+              },
+              {
+                "id": "revise",
+                "type": "md",
+                "when": "blocking"
+              }
+            ],
+            "await": true
+          }
+        },
+        {
+          "id": "n_decomposer",
+          "kind": "agent",
+          "key": "decomposer",
+          "label": "Decompose",
+          "x": 660,
+          "y": 198,
+          "color": "blue",
+          "icon": "<path d=\"M12 3v6M12 9l-5 5M12 9l5 5M5 14h2M17 14h2M6 18h2M16 18h2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+          "progressStage": "build",
+          "ports": {
+            "inputs": [
+              {
+                "id": "plan",
+                "type": "md",
+                "required": true,
+                "loop": false,
+                "expands": false
+              }
+            ],
+            "outputs": [
+              {
+                "id": "tasks",
+                "type": "json",
+                "when": "always"
+              }
+            ],
+            "await": true
+          }
+        },
+        {
+          "id": "n_implementer",
+          "kind": "agent",
+          "key": "implementer",
+          "label": "Implementation",
+          "x": 960,
+          "y": 198,
+          "color": "peach",
+          "icon": "<path d=\"M9 8l-4 4 4 4M15 8l4 4-4 4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+          "progressStage": "build",
+          "ports": {
+            "inputs": [
+              {
+                "id": "fix",
+                "type": "md",
+                "required": false,
+                "loop": true,
+                "expands": false
+              },
+              {
+                "id": "task",
+                "type": "json",
+                "required": false,
+                "loop": false,
+                "expands": true
+              },
+              {
+                "id": "plan",
+                "type": "md",
+                "required": true,
+                "loop": false,
+                "expands": false
+              }
+            ],
+            "outputs": [
+              {
+                "id": "done",
+                "type": "void",
+                "when": "always"
+              }
+            ],
+            "await": true
+          }
+        },
+        {
+          "id": "n_reviewer",
+          "kind": "agent",
+          "key": "reviewer",
+          "label": "Review Implementation",
+          "x": 1260,
+          "y": 198,
+          "color": "blue",
+          "icon": "<path d=\"M12 3l7 3v5c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6l7-3Z\" stroke-linejoin=\"round\"/><path d=\"M9 12l2 2 4-4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+          "progressStage": "review",
+          "ports": {
+            "inputs": [
+              {
+                "id": "plan",
+                "type": "md",
+                "required": true,
+                "loop": false,
+                "expands": false
+              },
+              {
+                "id": "done",
+                "type": "void",
+                "required": false,
+                "loop": false,
+                "expands": false
+              }
+            ],
+            "outputs": [
+              {
+                "id": "review",
+                "type": "md",
+                "when": "blocking"
+              },
+              {
+                "id": "pass",
+                "type": "void",
+                "when": "clean"
+              }
+            ],
+            "await": true
+          }
+        },
+        {
+          "id": "n_end",
+          "kind": "end",
+          "key": null,
+          "label": "End",
+          "x": 1560,
+          "y": 198,
+          "ports": {
+            "inputs": [
+              {
+                "id": "result",
+                "type": "any",
+                "required": true,
+                "loop": false,
+                "expands": false
+              }
+            ],
+            "outputs": [],
+            "await": false
+          }
+        }
+      ],
+      "wires": [
+        {
+          "id": "w1",
+          "from": {
+            "node": "n_task",
+            "port": "task"
+          },
+          "to": {
+            "node": "n_refiner",
+            "port": "plan"
+          },
+          "loop": false
+        },
+        {
+          "id": "w2",
+          "from": {
+            "node": "n_refiner",
+            "port": "plan"
+          },
+          "to": {
+            "node": "n_decomposer",
+            "port": "plan"
+          },
+          "loop": false
+        },
+        {
+          "id": "w3",
+          "from": {
+            "node": "n_decomposer",
+            "port": "tasks"
+          },
+          "to": {
+            "node": "n_implementer",
+            "port": "task"
+          },
+          "loop": false
+        },
+        {
+          "id": "w4",
+          "from": {
+            "node": "n_refiner",
+            "port": "plan"
+          },
+          "to": {
+            "node": "n_implementer",
+            "port": "plan"
+          },
+          "loop": false
+        },
+        {
+          "id": "w5",
+          "from": {
+            "node": "n_refiner",
+            "port": "plan"
+          },
+          "to": {
+            "node": "n_reviewer",
+            "port": "plan"
+          },
+          "loop": false
+        },
+        {
+          "id": "w6",
+          "from": {
+            "node": "n_implementer",
+            "port": "done"
+          },
+          "to": {
+            "node": "n_reviewer",
+            "port": "done"
+          },
+          "loop": false
+        },
+        {
+          "id": "w7",
+          "from": {
+            "node": "n_refiner",
+            "port": "revise"
+          },
+          "to": {
+            "node": "n_refiner",
+            "port": "revise"
+          },
+          "loop": true,
+          "maxCycles": 2
+        },
+        {
+          "id": "w8",
+          "from": {
+            "node": "n_reviewer",
+            "port": "review"
+          },
+          "to": {
+            "node": "n_implementer",
+            "port": "fix"
+          },
+          "loop": true,
+          "maxCycles": 3
+        },
+        {
+          "id": "w9",
+          "from": {
+            "node": "n_reviewer",
+            "port": "pass"
+          },
+          "to": {
+            "node": "n_end",
+            "port": "result"
+          },
+          "loop": false
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "executionId": "x:preflight:1",
+      "nodeId": "preflight",
+      "kind": "cycle",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:00:00.000Z",
+      "trigger": {
+        "wireIds": [],
+        "freshPorts": []
+      }
+    },
+    {
+      "executionId": "x:n_task:1",
+      "nodeId": "n_task",
+      "kind": "cycle",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:01:00.000Z",
+      "trigger": {
+        "wireIds": [],
+        "freshPorts": []
+      }
+    },
+    {
+      "executionId": "x:n_refiner:1",
+      "nodeId": "n_refiner",
+      "kind": "cycle",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:02:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w1"
+        ],
+        "freshPorts": [
+          "plan"
+        ]
+      }
+    },
+    {
+      "executionId": "x:n_refiner:2",
+      "nodeId": "n_refiner",
+      "kind": "cycle",
+      "ordinal": 2,
+      "cycle": 2,
+      "status": "done",
+      "startedAt": "2026-11-20T10:03:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w7"
+        ],
+        "freshPorts": [
+          "revise"
+        ]
+      }
+    },
+    {
+      "executionId": "x:n_decomposer:1",
+      "nodeId": "n_decomposer",
+      "kind": "cycle",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:04:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w2"
+        ],
+        "freshPorts": [
+          "plan"
+        ]
+      }
+    },
+    {
+      "executionId": "x:n_implementer:1:p1t1",
+      "nodeId": "n_implementer",
+      "kind": "task",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:05:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w3",
+          "w4"
+        ],
+        "freshPorts": [
+          "task",
+          "plan"
+        ]
+      },
+      "parentExecutionId": "x:n_implementer:1",
+      "taskId": "p1t1",
+      "phaseOrdinal": 1,
+      "taskIndex": 1,
+      "taskTotal": 3
+    },
+    {
+      "executionId": "x:n_implementer:1:p1t2",
+      "nodeId": "n_implementer",
+      "kind": "task",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:06:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w3",
+          "w4"
+        ],
+        "freshPorts": [
+          "task",
+          "plan"
+        ]
+      },
+      "parentExecutionId": "x:n_implementer:1",
+      "taskId": "p1t2",
+      "phaseOrdinal": 1,
+      "taskIndex": 2,
+      "taskTotal": 3
+    },
+    {
+      "executionId": "x:n_implementer:1:p1t3",
+      "nodeId": "n_implementer",
+      "kind": "task",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:07:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w3",
+          "w4"
+        ],
+        "freshPorts": [
+          "task",
+          "plan"
+        ]
+      },
+      "parentExecutionId": "x:n_implementer:1",
+      "taskId": "p1t3",
+      "phaseOrdinal": 1,
+      "taskIndex": 3,
+      "taskTotal": 3
+    },
+    {
+      "executionId": "x:n_implementer:1:p2t1",
+      "nodeId": "n_implementer",
+      "kind": "task",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:08:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w3",
+          "w4"
+        ],
+        "freshPorts": [
+          "task",
+          "plan"
+        ]
+      },
+      "parentExecutionId": "x:n_implementer:1",
+      "taskId": "p2t1",
+      "phaseOrdinal": 2,
+      "taskIndex": 1,
+      "taskTotal": 1
+    },
+    {
+      "executionId": "x:n_implementer:1:p3t1",
+      "nodeId": "n_implementer",
+      "kind": "task",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:09:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w3",
+          "w4"
+        ],
+        "freshPorts": [
+          "task",
+          "plan"
+        ]
+      },
+      "parentExecutionId": "x:n_implementer:1",
+      "taskId": "p3t1",
+      "phaseOrdinal": 3,
+      "taskIndex": 1,
+      "taskTotal": 1
+    },
+    {
+      "executionId": "x:n_implementer:1:p4t1",
+      "nodeId": "n_implementer",
+      "kind": "task",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:10:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w3",
+          "w4"
+        ],
+        "freshPorts": [
+          "task",
+          "plan"
+        ]
+      },
+      "parentExecutionId": "x:n_implementer:1",
+      "taskId": "p4t1",
+      "phaseOrdinal": 4,
+      "taskIndex": 1,
+      "taskTotal": 1
+    },
+    {
+      "executionId": "x:n_implementer:1:p5t1",
+      "nodeId": "n_implementer",
+      "kind": "task",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:11:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w3",
+          "w4"
+        ],
+        "freshPorts": [
+          "task",
+          "plan"
+        ]
+      },
+      "parentExecutionId": "x:n_implementer:1",
+      "taskId": "p5t1",
+      "phaseOrdinal": 5,
+      "taskIndex": 1,
+      "taskTotal": 1
+    },
+    {
+      "executionId": "x:n_implementer:1:p6t1",
+      "nodeId": "n_implementer",
+      "kind": "task",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:12:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w3",
+          "w4"
+        ],
+        "freshPorts": [
+          "task",
+          "plan"
+        ]
+      },
+      "parentExecutionId": "x:n_implementer:1",
+      "taskId": "p6t1",
+      "phaseOrdinal": 6,
+      "taskIndex": 1,
+      "taskTotal": 1
+    },
+    {
+      "executionId": "x:n_reviewer:1",
+      "nodeId": "n_reviewer",
+      "kind": "cycle",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:13:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w5",
+          "w6"
+        ],
+        "freshPorts": [
+          "plan",
+          "done"
+        ]
+      }
+    },
+    {
+      "executionId": "x:n_implementer:2",
+      "nodeId": "n_implementer",
+      "kind": "cycle",
+      "ordinal": 2,
+      "cycle": 2,
+      "status": "done",
+      "startedAt": "2026-11-20T10:14:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w8"
+        ],
+        "freshPorts": [
+          "fix"
+        ]
+      }
+    },
+    {
+      "executionId": "x:n_reviewer:2",
+      "nodeId": "n_reviewer",
+      "kind": "cycle",
+      "ordinal": 2,
+      "cycle": 2,
+      "status": "done",
+      "startedAt": "2026-11-20T10:15:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w6"
+        ],
+        "freshPorts": [
+          "done"
+        ]
+      }
+    },
+    {
+      "executionId": "x:n_implementer:3",
+      "nodeId": "n_implementer",
+      "kind": "cycle",
+      "ordinal": 3,
+      "cycle": 3,
+      "status": "done",
+      "startedAt": "2026-11-20T10:16:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w8"
+        ],
+        "freshPorts": [
+          "fix"
+        ]
+      }
+    },
+    {
+      "executionId": "x:n_reviewer:3",
+      "nodeId": "n_reviewer",
+      "kind": "cycle",
+      "ordinal": 3,
+      "cycle": 3,
+      "status": "done",
+      "startedAt": "2026-11-20T10:17:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w6"
+        ],
+        "freshPorts": [
+          "done"
+        ]
+      }
+    },
+    {
+      "executionId": "x:n_end:1",
+      "nodeId": "n_end",
+      "kind": "cycle",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:18:00.000Z",
+      "trigger": {
+        "wireIds": [
+          "w9"
+        ],
+        "freshPorts": [
+          "result"
+        ]
+      }
+    },
+    {
+      "executionId": "x:done:1",
+      "nodeId": "done",
+      "kind": "cycle",
+      "ordinal": 1,
+      "cycle": 1,
+      "status": "done",
+      "startedAt": "2026-11-20T10:19:00.000Z",
+      "trigger": {
+        "wireIds": [],
+        "freshPorts": []
+      }
+    }
+  ]
+}

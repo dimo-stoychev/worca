@@ -6,13 +6,13 @@
 // settings.json lives under HOME: HOME sandboxed, the runner's HOME guard lifted.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { setWorkspaceScanPick } from '../src/core/workspaces.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -39,7 +39,7 @@ async function untilSettled(runId, ms = 60000) {
 }
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-wsm-home-'));
+  sandboxHome = tmpDir('worca-cc-wsm-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -70,10 +70,10 @@ test('workspaceScan settings: unset + default pair, round trip, 400 on a bad pic
     { name: 'GET /api/settings: workspaceScan unset + the default pair', run: async () => {
       const j = await (await fetch(`${base}/api/settings`)).json();
       assert.equal(j.workspaceScan, null);
-      assert.deepEqual(j.workspaceScanDefault, { scanModel: 'claude-sonnet-5', scanEffort: 'medium', agentModel: 'sonnet', agentEffort: 'medium' });
+      assert.deepEqual(j.workspaceScanDefault, { scanModel: 'claude-sonnet-5-5', scanEffort: 'medium', agentModel: 'sonnet', agentEffort: 'medium' });
     } },
     { name: 'POST /api/settings workspaceScan: round trip, 400 on a bad pick (nothing written), null clears, root untouched', run: async () => {
-      const root = await mkdtemp(join(tmpdir(), 'worca-cc-wsm-root-'));
+      const root = tmpDir('worca-cc-wsm-root-');
       created.push(root);
       assert.equal((await (await post('/api/settings', { root })).json()).root, root);
       const ok = await (await post('/api/settings', { workspaceScan: PICK })).json();
@@ -203,4 +203,46 @@ test('a STALE saved pick (its model left the catalog) answers 428; an explicit p
   const done = await untilSettled(runId);
   assert.equal(done.status, 'done');
   assert.deepEqual(pickOf(done), ['claude-opus-5-5', 'high', 'opus', 'xhigh']);
+});
+
+test('\'Let Claude Code decide\' as the Everyday tasks role: a pick-less workspace re-scans with no scan model; the project agents keep the sonnet alias', async () => {
+  const role = await post('/api/settings', { modelRoles: { claude: { everyday: { cliDecides: true } } } });
+  assert.equal(role.status, 200, await role.clone().text());
+  try {
+    const a = await freshRepo();
+    const b = await freshRepo();
+    const { workspace } = await (await post('/api/workspaces', { name: 'CLI Decides', projectPaths: [a, b] })).json();
+    const req = await post(`/api/workspaces/${workspace.id}/scan`, {});
+    assert.ok(req.ok, `the role covers the scan: no 428 (got ${req.status})`);
+    const done = await untilSettled((await req.json()).runId);
+    assert.equal(done.status, 'done');
+    const [model, , subModel, subEffort] = pickOf(done);
+    assert.equal(model || null, null, 'no model flag: Claude Code decides (never the factory claude-sonnet-5)');
+    assert.deepEqual([subModel, subEffort], ['sonnet', 'medium'], 'the project agents keep the default alias');
+    assert.equal((await (await fetch(`${base}/api/workspaces/${workspace.id}`)).json()).workspace.scanModels, null, 'nothing stored');
+  } finally {
+    await post('/api/settings', { modelRoles: { claude: { everyday: null } } });
+  }
+});
+
+test('signed out + an empty Everyday tasks role: a scan answers 409 model-role-unset (before the pick-a-model ask), no run starts', async () => {
+  const { _setRoleAuthForTests, _resetRoleAuthForTests } = await import('../src/core/config.mjs');
+  const a = await freshRepo();
+  const b = await freshRepo();
+  const { workspace } = await (await post('/api/workspaces', { name: 'Signed Out Empty Role', projectPaths: [a, b] })).json();
+  const before = runs.size;
+  _setRoleAuthForTests('signed-out');
+  try {
+    for (const [what, r] of [
+      ['re-scan', await post(`/api/workspaces/${workspace.id}/scan`, {})],
+      ['create scan', await post('/api/workspaces/scan', { name: 'Signed Out Create', projectPaths: [await freshRepo(), await freshRepo()] })],
+    ]) {
+      const body = await r.json();
+      assert.equal(r.status, 409, `${what}: ${JSON.stringify(body)}`);
+      assert.equal(body.code, 'model-role-unset', what);
+      assert.equal(body.role, 'everyday', what);
+      assert.match(body.error, /^Set the Everyday tasks role in Models › Jobs: Workspace scan has no model, because Claude Code isn't signed in/, what);
+    }
+    assert.equal(runs.size, before, 'no run registered');
+  } finally { _resetRoleAuthForTests(); }
 });

@@ -315,7 +315,7 @@ export function renderSkillMemberRow(doc, ctx, set, m) {
   line.appendChild(sourceChip(doc, m));
   main.appendChild(line);
   main.appendChild(h(doc, 'p', 'mk-meta', [m.description, missing ? '' : ctx.skillCountsText(m)].filter(Boolean).join(' · ')));
-  if (m.hooks) main.appendChild(clipped(doc, 'p', 'mk-meta cx-warn', ctx.hooksText.replace(/^declares hooks — /, 'It declares hooks — ')));
+  if (m.hooks) main.appendChild(clipped(doc, 'p', 'mk-meta cx-warn', ctx.hooksText.replace(/^declares hooks(;| —) /, 'It declares hooks; ')));
   const acts = h(doc, 'div', 'drow-control cx-acts');
   if (!missing) acts.appendChild(button(doc, 'btn btn-sm', 'View SKILL.md', { skillMd: m.skillId }));
   if (!team) acts.appendChild(moreButton(doc, `More for ${m.name || m.qualifiedName}`, [['Remove from set', { skillRemove: m.skillId }, true]], `${set.id}:${m.skillId}`));

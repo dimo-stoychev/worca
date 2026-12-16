@@ -9,9 +9,8 @@
 // test timeout instead of outliving it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { withDeadline } from '../scripts/workspace-map-io.mjs';
@@ -26,13 +25,14 @@ import { realAgentMetas } from './helpers/graph-ports.mjs';
 import resynth from '../scripts/workspace-map-resynth.mjs';
 import { STORED_MAP_FILE } from '../src/core/workspace-map/join.mjs';
 import { sampleMap } from './helpers/wsmap-stored.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // A card runs for real whatever the mock flag says (none declares a mock); keep the envelope honest.
 delete process.env.WORCA_MOCK;
 delete process.env.ORCH_MOCK;
 
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 
 const REG = loadScriptRegistry({ scriptsDir: DEFAULT_SCRIPTS_DIR, userScriptsDir: null, includePlugins: false, agentKeys: realAgentMetas().map((m) => m.key) });

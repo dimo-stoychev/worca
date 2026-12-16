@@ -80,7 +80,7 @@ export function createSpeechAssets({ dir, fetch: f = globalThis.fetch, libs = SP
     try {
       r = await f(url, { redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) });
     } catch (err) {
-      throw new SpeechAssetError(`could not download ${url} — ${err && err.message ? err.message : err}`);
+      throw new SpeechAssetError(`could not download ${url}: ${err && err.message ? err.message : err}`);
     }
     if (r.status === 404) throw new SpeechAssetError('not found', 404);
     if (!r.ok || !r.body) throw new SpeechAssetError(`download of ${url} answered ${r.status}`);
@@ -105,7 +105,7 @@ export function createSpeechAssets({ dir, fetch: f = globalThis.fetch, libs = SP
       fs.renameSync(tmp, dest);
     } catch (err) {
       fs.rmSync(tmp, { force: true });
-      throw err instanceof SpeechAssetError ? err : new SpeechAssetError(`could not download ${url} — ${err && err.message ? err.message : err}`);
+      throw err instanceof SpeechAssetError ? err : new SpeechAssetError(`could not download ${url}: ${err && err.message ? err.message : err}`);
     }
   }
 
@@ -164,7 +164,7 @@ export function createSpeechAssets({ dir, fetch: f = globalThis.fetch, libs = SP
 
   /** Remove every downloaded file (the next mic use downloads again). Refused mid-download. */
   function clear() {
-    if (inflight.size) throw new SpeechAssetError('a speech model is downloading — try again when it finishes', 409);
+    if (inflight.size) throw new SpeechAssetError('a speech model is downloading; try again when it finishes', 409);
     const bytes = size();
     fs.rmSync(dir, { recursive: true, force: true });
     return bytes;

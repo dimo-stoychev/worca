@@ -7,6 +7,7 @@ import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { PROBE_DEBOUNCE_MS, defaultAddMode, filesLabel, detectModel } from '../ui/public/project-add.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
+import { CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_LABELS, CHAT_SOURCE_BRANCH_INFO } from '../src/shared/chat-source-branch.mjs';
 
 const trackDom = useDomRelease(afterEach);
 const appPath = fileURLToPath(new URL('../ui/public/app.js', import.meta.url));
@@ -687,4 +688,108 @@ test('New: a late refusal for a name the user changed while Create was in flight
   click(window, $(doc, '#proj-add-save')); await tick(); await tick();
   assert.deepEqual(calls.filter((c) => c.u.endsWith('/api/projects/create') && !c.body.dryRun).map((c) => c.body.name), ['site', 'site2']);
   assert.equal($(doc, '#project-add-modal').classList.contains('hidden'), true);
+});
+
+// ── Chat runs: source branch ───────────────────────────────────────────────────
+const sbField = (doc) => $(doc, '#proj-add-source-branch-field');
+const sbSelect = (doc) => $(doc, '#proj-add-source-branch');
+const change = (window, node, patch) => { Object.assign(node, patch); node.dispatchEvent(new window.Event('change', { bubbles: true })); };
+const createRoute = (b) => (b.dryRun ? json(200, { ok: true, root: '/w/p' }) : json(201, { project: { key: 'p-00000001', name: b.name, path: `/w/p/${b.name}` }, projects: [], root: '/w/p' }));
+
+test('the source-branch field reads the shared label and options and preselects Auto (HEAD)', async () => {
+  const { window, doc } = await boot({ create: createRoute });
+  await openAdd(window, doc);
+  assert.equal(sbField(doc).querySelector('label').textContent, CHAT_SOURCE_BRANCH_SETTING);
+  assert.equal(sbField(doc).querySelector('label').getAttribute('for'), 'proj-add-source-branch');
+  assert.deepEqual([...sbSelect(doc).options].map((o) => [o.value, o.textContent]), Object.entries(CHAT_SOURCE_BRANCH_LABELS));
+  assert.equal(sbSelect(doc).value, 'current');
+  assert.equal($(doc, '#proj-add-fixed-branch').hidden, true, 'the Fixed branch name shows only under Fixed branch');
+  assert.ok(sbSelect(doc).closest('.select-wrap'));
+  assert.equal(sbField(doc).querySelector('small.hint').textContent, CHAT_SOURCE_BRANCH_INFO);
+  assert.ok(sbField(doc).hasAttribute('data-needs-git'));
+  assert.ok($(doc, '#proj-add-git-row').compareDocumentPosition(sbField(doc)) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'under the Use git row');
+  assert.ok($(doc, '#proj-add-clone-pane').compareDocumentPosition(sbField(doc)) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'under the clone fields too');
+});
+
+test('the source-branch field hides for New without Use git and a no-git Folder, shows with Use git on and for a git Folder', async () => {
+  const { window, doc } = await boot({ create: createRoute, probe: (p) => json(200, PROBES[p]) });
+  await openAdd(window, doc);
+  assert.equal(sbField(doc).hidden, false, 'New opens with Use git on');
+  change(window, $(doc, '#proj-add-git'), { checked: false });
+  assert.equal(sbField(doc).hidden, true);
+  change(window, $(doc, '#proj-add-git'), { checked: true });
+  assert.equal(sbField(doc).hidden, false);
+  click(window, $(doc, '#proj-add-tab-folder'));
+  assert.equal(sbField(doc).hidden, true, 'a Folder pane with no path yet');
+  type(window, $(doc, '#proj-add-path'), '/x/tax'); await settle();
+  assert.equal(sbField(doc).hidden, true, 'a folder without git');
+  change(window, $(doc, '#proj-add-git'), { checked: true });
+  assert.equal(sbField(doc).hidden, false, 'it becomes a git project');
+  change(window, $(doc, '#proj-add-git'), { checked: false });
+  assert.equal(sbField(doc).hidden, true);
+  type(window, $(doc, '#proj-add-path'), '/x/repo'); await settle();
+  assert.equal(sbField(doc).hidden, false, 'a repository');
+  type(window, $(doc, '#proj-add-path'), '/x/gone'); await settle();
+  assert.equal(sbField(doc).hidden, true, 'not found');
+  type(window, $(doc, '#proj-add-path'), '/x/repo'); await settle();
+  type(window, $(doc, '#proj-add-path'), ''); await settle();
+  assert.equal(sbField(doc).hidden, true, 'an emptied path');
+  click(window, $(doc, '#proj-add-tab-clone'));
+  assert.equal(sbField(doc).hidden, false, 'a clone is a git project');
+});
+
+test('New with Chat decides posts chatSourceBranch: decide; the default, or a pick hidden by Use git off, posts no key', async () => {
+  const { window, doc, calls } = await boot({ create: createRoute });
+  const posted = () => calls.filter((c) => c.u.endsWith('/api/projects/create') && !c.body.dryRun).map((c) => c.body);
+  const add = async (name, { pick = null, useGit = true } = {}) => {
+    await openAdd(window, doc);
+    type(window, $(doc, '#proj-add-name'), name);
+    if (pick) change(window, sbSelect(doc), { value: pick });
+    if (!useGit) change(window, $(doc, '#proj-add-git'), { checked: false });
+    click(window, $(doc, '#proj-add-save')); await tick(); await tick();
+  };
+  await add('picked', { pick: 'decide' });
+  await add('plain');
+  await add('nogit', { pick: 'require', useGit: false });
+  assert.deepEqual(posted(), [{ name: 'picked', useGit: true, chatSourceBranch: 'decide' }, { name: 'plain', useGit: true }, { name: 'nogit' }]);
+  assert.ok(calls.filter((c) => c.body?.dryRun).every((c) => !('chatSourceBranch' in c.body)), 'the dry run carries no pick');
+});
+
+test('a git Folder posts its source-branch pick, also when Add runs the probe itself', async () => {
+  const { window, doc, calls } = await boot({ probe: (p) => json(200, PROBES[p]) });
+  await openAdd(window, doc);
+  click(window, $(doc, '#proj-add-tab-folder'));
+  type(window, $(doc, '#proj-add-path'), '/x/repo'); await settle();
+  change(window, sbSelect(doc), { value: 'require' });
+  type(window, $(doc, '#proj-add-name'), 'repo');
+  type(window, $(doc, '#proj-add-path'), '/x/repo');
+  click(window, $(doc, '#proj-add-save')); await tick(); await tick(); await tick();
+  assert.deepEqual(calls.filter((c) => c.u.endsWith('/api/projects') && c.method === 'POST').map((c) => c.body),
+    [{ name: 'repo', path: '/x/repo', chatSourceBranch: 'require' }]);
+});
+
+test('the dialog reopens at Auto (HEAD)', async () => {
+  const { window, doc } = await boot({ create: createRoute });
+  await openAdd(window, doc);
+  change(window, sbSelect(doc), { value: 'require' });
+  $(doc, '#proj-add-cancel').click(); await tick();
+  const discard = $(doc, 'dialog.discard-modal .discard-go');
+  if (discard) { discard.click(); await tick(); }
+  await openAdd(window, doc);
+  assert.equal(sbSelect(doc).value, 'current');
+});
+
+test('Fixed branch shows its name input and posts both keys; Auto (HEAD) again posts none', async () => {
+  const { window, doc, calls } = await boot({ create: createRoute });
+  const posted = () => calls.filter((c) => c.u.endsWith('/api/projects/create') && !c.body.dryRun).map((c) => c.body);
+  await openAdd(window, doc);
+  type(window, $(doc, '#proj-add-name'), 'fx');
+  change(window, sbSelect(doc), { value: 'fixed' });
+  assert.equal($(doc, '#proj-add-fixed-branch').hidden, false);
+  type(window, $(doc, '#proj-add-fixed-branch'), 'release/x');
+  click(window, $(doc, '#proj-add-save')); await tick(); await tick();
+  assert.deepEqual(posted(), [{ name: 'fx', useGit: true, chatSourceBranch: 'fixed', chatSourceBranchFixed: 'release/x' }]);
+  await openAdd(window, doc);
+  assert.equal($(doc, '#proj-add-fixed-branch').hidden, true, 'reopens hidden and empty');
+  assert.equal($(doc, '#proj-add-fixed-branch').value, '');
 });

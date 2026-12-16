@@ -7,7 +7,7 @@ import { TRUST_BADGE, NOT_CHECKED, trustLine, exactLine } from '../../../src/sha
 
 const HINT = 'Write each one as a short sentence that is true of a good result. Worca reads the result, answers yes or no for each sentence, and says why.';
 const HINT_PROJECT = 'Write each one as a short sentence that is true of a good result. Worca reads what changed, answers yes or no for each sentence, and says why.';
-const JUDGE_HINT = 'Worca suggests an AI model that this workflow does not use to write, so it does not mark its own work. Changing it starts the trust tests for these criteria again. After each model: who pays for its checks, as far as Worca can tell.';
+const JUDGE_HINT = 'Unless you pick a model, this example follows your Deep thinking role, avoiding a model this workflow uses to write, so it does not mark its own work. Once it has checked this example, it keeps that model while the model stays ready. Changing the model starts the trust tests for these criteria again. After each model: who pays for its checks, as far as Worca can tell.';
 // P4-M2: the undrawn states' words.
 const PLACEHOLDER = 'A sentence that is true of a good result';
 const SAVE_FIRST = 'Save the example first. Then Worca can check this criterion.';
@@ -23,7 +23,7 @@ const CONFIRM_WHY = 'so Worca knows it judges it your way.';
 export function renderCriteriaSection(doc, draft, { models = { models: [], suggested: null }, trust = {}, onConfirm = null, onSwitch = () => {},
   onAddExact = null, project = false } = {}) {
   const list = (draft.criteria || []).map((c) => ({ ...c }));
-  let judge = draft.judge || (models.suggested ? { model: models.suggested.id } : null);
+  let judge = draft.judge || null;   // null: the example follows the Deep thinking role (the server's followed judge)
   const sect = el(doc, 'div', 'wft-sect wft-crit-sect');
   const lines = el(doc, 'div', 'wft-lines wft-crit-lines');
   // Task 22 fix round 1: Confirm 4 results and Fix it wait (all of them) while the one pressed is out: one round at a time.
@@ -96,6 +96,11 @@ export function renderCriteriaSection(doc, draft, { models = { models: [], sugge
   const sel = el(doc, 'select');
   sel.id = 'wft-judge';
   const sugg = models.suggested && models.suggested.suggested ? models.suggested.id : null;
+  // The first option: no model of its own, the example follows the Deep thinking role (what the server checks with).
+  const follow = el(doc, 'option', '', `Follows Deep thinking · ${models.suggested ? models.suggested.label || models.suggested.id
+    : models.refusal && models.refusal.message ? models.refusal.message : 'no model yet'}`);
+  follow.value = '';
+  sel.append(follow);
   for (const m of models.models || []) {
     // P4-Q17, P4-M2: who pays for its checks after each model's name, then the suggestion.
     const o = el(doc, 'option', '', [m.label, m.pays, m.id === sugg ? 'suggested' : null].filter(Boolean).join(' · '));
@@ -104,8 +109,8 @@ export function renderCriteriaSection(doc, draft, { models = { models: [], sugge
   }
   // A saved model that left the list (hidden since) stays picked, under its id, rather than switching silently.
   if (judge && ![...sel.options].some((o) => o.value === judge.model)) { const o = el(doc, 'option', '', judge.model); o.value = judge.model; sel.append(o); }
-  if (judge) sel.value = judge.model;
-  sel.addEventListener('change', () => { judge = { model: sel.value }; });
+  sel.value = judge ? judge.model : '';
+  sel.addEventListener('change', () => { judge = sel.value ? { model: sel.value } : null; });
   const wrap = el(doc, 'div', 'select-wrap');
   wrap.append(sel);
   const hint = el(doc, 'p', 'wft-grp-hint', project ? HINT_PROJECT : HINT);

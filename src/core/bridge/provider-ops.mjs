@@ -31,6 +31,7 @@ import { routeUpstream } from '../broker-routing.mjs';
 import { resolveBillTo } from '../billing.mjs';
 import { harnessesOf } from '../../shared/connections.mjs';
 import { opencodeModelIds } from '../engines/opencode.mjs';
+import { agyModels } from '../engines/gemini.mjs';
 
 export { copilotCatalogId };
 
@@ -103,7 +104,7 @@ export async function beginCopilotLogin({ fetch: f } = {}) {
 export async function pollCopilotLogin(deviceCode, { fetch: f } = {}) {
   sweepSessions();
   const s = sessions.get(deviceCode);
-  if (!s) return { error: 'unknown or expired sign-in session — start again' };
+  if (!s) return { error: 'unknown or expired sign-in session; start again' };
   const eh = s.enterpriseHost;
   const r = await pollDeviceFlow(deviceCode, { fetch: f, enterpriseHost: eh });
   if (r.pending) { if (r.interval) s.interval = r.interval; return { pending: true, interval: s.interval }; }
@@ -118,7 +119,7 @@ export async function pollCopilotLogin(deviceCode, { fetch: f } = {}) {
   } catch (err) {
     // Nothing is stored on a refusal; the token was never kept, so it is not a "stored token" that "failed".
     if (err && err.code === 'AUTH') return { error: copilotRefusalText({ host: eh || 'github.com', status: err.status, login, github: err.github, via: 'sign-in' }) };
-    return { error: err && err.code === 'EXCHANGE' ? `signed in as ${login || 'GitHub user'}, but the account has no Copilot access — ${err.message}` : (err.message || String(err)) };
+    return { error: err && err.code === 'EXCHANGE' ? `signed in as ${login || 'GitHub user'}, but the account has no Copilot access: ${err.message}` : (err.message || String(err)) };
   }
   try {
     // Re-checks the host where the token is committed: the person may have changed it since the sign-in began.
@@ -129,12 +130,12 @@ export async function pollCopilotLogin(deviceCode, { fetch: f } = {}) {
   return { ok: true, login };
 }
 
-/** Sign out of Copilot: forget the token, drop the cached exchange. */
-export async function copilotLogout() {
+/** Sign out of Copilot: forget the token, drop the cached exchange. `agreedSignOut`: see settings.mjs updateProvider. */
+export async function copilotLogout({ agreedSignOut } = {}) {
   const cfg = providerConfig('copilot');
   const tok = resolveProviderSecret(cfg.githubToken, process.env, 'providers.copilot.githubToken');
+  await clearCopilotSignIn({ agreedSignOut });
   if (tok) invalidateCopilotToken(tok, { enterpriseHost: safeAccountHost(cfg) });
-  await clearCopilotSignIn();
 }
 
 /** The config's token-cache host: null for github.com and for a ghe-com block without a usable host (never throws). */
@@ -244,7 +245,10 @@ async function brokerProviders(all, person) {
   return out;
 }
 
-/** Patch a provider from the UI/CLI; masked key echoes are dropped ("keep"). */
+/**
+ * Patch a provider from the UI/CLI; masked key echoes are dropped ("keep"). A copilot patch may carry
+ * `agreedSignOut`, which is not stored: the sign-in this write may drop (settings.mjs updateProvider).
+ */
 export async function patchProvider(name, patch = {}) {
   if (!UPSTREAM_PROVIDERS.includes(name)) throw new Error(`unknown provider ${JSON.stringify(name)}`);
   const p = { ...patch };
@@ -252,8 +256,9 @@ export async function patchProvider(name, patch = {}) {
   // Credential broker: keys are per person, on the key page; worca stores none.
   if (brokerEnabled() && ['apiKey', 'githubToken'].some((k) => typeof p[k] === 'string' && p[k].trim())) refuseWithBroker('store a provider key');
   if (name !== 'copilot') return updateProvider(name, p);
+  const { agreedSignOut, ...fields } = p;
   const was = providerConfig('copilot');
-  const out = await updateProvider(name, p);
+  const out = await updateProvider(name, fields, { agreedSignOut });
   // A host change signs out (settings drops the token): evict the exchanged token it held. Memory only —
   // the cache is keyed by host, so it could never be reused on the new one.
   const oldTok = resolveProviderSecret(was.githubToken, process.env, 'providers.copilot.githubToken');
@@ -422,7 +427,7 @@ export async function endpointModelsForImport({ baseUrl, apiKey: entryKey = '', 
   const base = endpointBase(baseUrl || p.baseUrl);
   const ownKey = typeof entryKey === 'string' ? entryKey.trim() : '';
   if (ownKey && brokerEnabled()) refuseWithBroker('store a model key');
-  if (ownKey && modelEnvRef(ownKey) && !resolveProviderSecret(ownKey, process.env, null)) throw new Error(`${ownKey} is not set in worca's environment — export it where worca starts`);
+  if (ownKey && modelEnvRef(ownKey) && !resolveProviderSecret(ownKey, process.env, null)) throw new Error(`${ownKey} is not set in worca's environment; export it where worca starts`);
   let out;
   const route = brokerEnabled() ? routeUpstream({ provider: 'openai', baseUrl: base }, { slots: (await brokerInfo()).slots || [] }) : null;
   if (route && route.error) throw new Error(route.error);
@@ -604,6 +609,64 @@ export async function importOpencodeModels(ids, { add = addGlobalModel } = {}) {
   return { created, updated: [], skipped };
 }
 
+// ── Antigravity (AGY): models from `agy models` ─────────────────────────────
+
+function agyVendorOf(id) {
+  const lc = String(id || '').toLowerCase();
+  if (lc.startsWith('claude-')) return 'Anthropic';
+  if (lc.startsWith('gemini-')) return 'Google';
+  if (lc.startsWith('gpt-')) return 'OpenAI';
+  return 'Antigravity';
+}
+
+/** The models `agy models` lists, each with `inCatalog` (the Add-model sheet marks the ones already there). */
+export async function geminiModelsForImport({ listModels: list = agyModels } = {}) {
+  const rows = await list();
+  const have = new Set(listGlobalModels().map((m) => m.id.toLowerCase()));
+  return rows.map((m) => ({
+    id: m.id,
+    provider: agyVendorOf(m.id),
+    name: m.name || m.id,
+    catalogId: m.id,
+    inCatalog: have.has(m.id.toLowerCase()),
+  }));
+}
+
+function catalogEntryForGeminiModel(m) {
+  return { id: m.id, label: `${m.name || m.id} (AGY)`, engine: 'gemini' };
+}
+
+/**
+ * Import Antigravity (`agy models`) entries into the catalog under the `gemini` engine slot.
+ * @param {string[]} ids
+ * @param {{add?: (entry: object) => Promise<unknown>, listModels?: () => Promise<Array<{id:string, name:string}>>}} [deps]
+ * @returns {Promise<{created:string[], updated:string[], skipped:Array<{id:string, why:string}>}>}
+ */
+export async function importGeminiModels(ids, { add = addGlobalModel, listModels: list = agyModels } = {}) {
+  const wanted = new Set((Array.isArray(ids) ? ids : []).map((s) => String(s).trim()).filter(Boolean));
+  if (!wanted.size) throw new Error('pick at least one model to import');
+  const rows = await geminiModelsForImport({ listModels: list });
+  const byId = new Map(rows.map((m) => [m.id, m]));
+  const created = []; const skipped = [];
+  for (const id of wanted) {
+    const m = byId.get(id);
+    if (!m) { skipped.push({ id, why: 'your agy CLI does not list it' }); continue; }
+    const entry = catalogEntryForGeminiModel(m);
+    const current = m.inCatalog ? listGlobalModels().find((x) => x.id.toLowerCase() === entry.id.toLowerCase()) : null;
+    if (current) {
+      if (current.engine !== 'gemini') skipped.push({ id, why: `"${current.id}" already exists and is not an Antigravity (AGY) model` });
+      continue;
+    }
+    try {
+      await add(entry);
+      created.push(entry.id);
+    } catch (err) {
+      skipped.push({ id, why: String((err && err.message) || err) });
+    }
+  }
+  return { created, updated: [], skipped };
+}
+
 // ── OpenRouter: the key's own limits ────────────────────────────────────────
 
 const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -667,7 +730,7 @@ export function formatOpenRouterKeyInfo(info) {
  * @returns {Promise<{ok:true, models?:number, openrouter:object, detail:string}|{ok:false, message:string}>}
  */
 async function testOpenRouterKey(base, key, f) {
-  if (!key) return { ok: false, message: 'no API key configured — OpenRouter lists models without one, but every call needs it' };
+  if (!key) return { ok: false, message: 'no API key configured; OpenRouter lists models without one, but every call needs it' };
   try {
     const r = await f(`${base}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
     if (r.status === 401 || r.status === 403) return { ok: false, message: `authentication failed (${r.status})` };
@@ -675,10 +738,10 @@ async function testOpenRouterKey(base, key, f) {
     const j = await r.json().catch(() => null);
     const n = j && Array.isArray(j.data) ? j.data.length : undefined;
     const info = await openRouterKeyInfo(base, key, { fetch: f });
-    if (!info) return { ok: false, message: 'authentication failed — OpenRouter did not accept the key (its /key check failed)' };
+    if (!info) return { ok: false, message: 'authentication failed; OpenRouter did not accept the key (its /key check failed)' };
     return { ok: true, ...(n !== undefined ? { models: n } : {}), openrouter: info, detail: formatOpenRouterKeyInfo(info) };
   } catch (err) {
-    return { ok: false, message: `endpoint unreachable — ${err && err.message ? err.message : String(err)}` };
+    return { ok: false, message: `endpoint unreachable: ${err && err.message ? err.message : String(err)}` };
   }
 }
 
@@ -737,6 +800,6 @@ export async function testProviderConnection(name, { fetch: f = globalThis.fetch
     const n = j && Array.isArray(j.data) ? j.data.length : undefined;
     return { ok: true, ...(n !== undefined ? { models: n } : {}) };
   } catch (err) {
-    return { ok: false, message: `endpoint unreachable — ${err && err.message ? err.message : String(err)}` };
+    return { ok: false, message: `endpoint unreachable: ${err && err.message ? err.message : String(err)}` };
   }
 }

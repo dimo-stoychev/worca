@@ -2,7 +2,7 @@
 // The guides are hop objects in app.js's "// ── Guides ──" section: NAV(view, …) rings
 // `.nav button[data-nav="<view>"]` (NAV('new', …) rings the Runs page's #runs-new, which app.js draws in #runs-new-slot: New run has
 // no sidebar row); every other hop carries `target:` — a string, an array
-// of fallbacks, a helper call (`on('.rd-facts')`) or a named list (`card`). A hop whose
+// of fallbacks, a helper call (`on('.rov-nums')`) or a named list (`card`). A hop whose
 // target never shows "gives up" (guide-spot), so a renamed selector kills a tour silently.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

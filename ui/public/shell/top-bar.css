@@ -9,7 +9,7 @@
    HOUSE RULE: no comment inside a rule body and no closing brace in a comment. */
 .main-col{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;}
 .main-row{flex:1;min-width:0;min-height:0;display:flex;position:relative;}
-.topnav{flex:none;height:48px;display:grid;grid-template-columns:minmax(32px,1fr) minmax(240px,440px) minmax(max-content,1fr);
+.topnav{flex:none;height:var(--topnav-h);display:grid;grid-template-columns:minmax(32px,1fr) minmax(240px,440px) minmax(max-content,1fr);
   align-items:center;gap:12px;padding:0 16px 0 12px;background:var(--panel);border-bottom:1px solid var(--line);}
 .topnav-l{display:flex;align-items:center;gap:6px;min-width:0;}
 .topnav-c{display:flex;justify-content:center;min-width:0;}
@@ -21,10 +21,9 @@
 .side-toggle .side-toggle-fill,.side-toggle[aria-expanded="false"] .side-toggle-line{display:none;}
 .side-toggle[aria-expanded="false"] .side-toggle-fill{display:inline;}
 /* Activity (#topnav-activity, activity-menu.mjs): an outlined pill with one badge, the amber
-   Needs-you count in the Runs badge's colours, else the running count in blue. Its popover
-   hangs fixed under it (side-flyout.mjs 'down') at the sidebar popups' layer, 43: three tabs,
-   rows that are links (a status dot, the title, the time on the right, a muted line under it),
-   and a footer. */
+   Needs-you count in the Runs badge's colours, else a neutral count of new activity. Its panel
+   hangs fixed under it (side-flyout.mjs 'down') at the sidebar popups' layer, 43: Needs you (dense
+   rows that are links), Recent (quieter lines) and a footer link. */
 .topnav-act{flex:none;white-space:nowrap;}
 .topnav-act[aria-expanded="true"]{background:var(--hover);color:var(--ink);}
 .topnav-act:has(> .topnav-badge:not([hidden])){padding-right:6px;}
@@ -32,29 +31,30 @@
 .topnav-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;
   border-radius:var(--r-xs);background:var(--field);color:var(--ink-2);font:600 var(--fs-caption)/1 var(--sans);font-variant-numeric:tabular-nums;}
 .topnav-badge[data-tone="need"]{background:var(--amber-bg);color:var(--amber-ink-strong);}
-.topnav-badge[data-tone="run"]{background:var(--blue-bg);color:var(--blue-ink-strong);}
 .topnav-badge[hidden]{display:none;}
 .activity-pop{position:fixed;z-index:43;display:flex;flex-direction:column;width:440px;max-height:min(560px,calc(100vh - 72px));
   overflow:hidden;border:1px solid var(--line);border-radius:var(--r-card);background:var(--panel);box-shadow:var(--shadow-pop);}
 .activity-pop[hidden]{display:none;}
-.activity-tabs{flex:none;padding:0 16px;}
-.activity-tab-n{font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums;}
-.activity-panel{flex:1 1 auto;min-height:0;overflow-y:auto;padding:6px;}
-.activity-glabel{padding:10px 10px 4px;font-size:var(--fs-caption);font-weight:500;line-height:14px;color:var(--ink-3);}
-.activity-row{display:grid;grid-template-columns:8px minmax(0,1fr);align-items:start;column-gap:12px;padding:9px 10px;
-  border-radius:var(--r-sm);color:var(--ink);text-decoration:none;}
-.activity-row:hover{background:var(--hover);}
-.activity-row:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
-.activity-dot{width:8px;height:8px;margin-top:6px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--seq);}
-.activity-dot[data-tone="need"]{background:var(--amber);box-shadow:none;}
-.activity-dot[data-tone="run"]{background:var(--blue);box-shadow:none;}
-.activity-row-main{display:flex;flex-direction:column;min-width:0;}
-.activity-row-top{display:flex;align-items:baseline;gap:8px;min-width:0;}
-.activity-row-title{min-width:0;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.activity-row-time{flex:none;margin-left:auto;font-size:12px;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums;}
-.activity-row-sub{font-size:12px;line-height:17px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.activity-empty{margin:0;padding:18px 10px;font-size:13px;color:var(--ink-2);text-align:center;}
-.activity-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 8px 8px 16px;
+.activity-sec{flex:0 1 auto;min-height:0;overflow-y:auto;padding:6px;}
+.activity-sec-h{margin:0;padding:6px 10px 4px;font-size:var(--fs-caption);font-weight:600;line-height:14px;color:var(--ink-3);}
+.activity-row{display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px 10px;border-radius:var(--r-sm);color:var(--ink);text-decoration:none;}
+.activity-row:hover,.activity-recent-row:hover{background:var(--hover);}
+.activity-row:focus-visible,.activity-recent-row:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
+.activity-row-top{display:flex;align-items:center;gap:8px;min-width:0;}
+.activity-row-title{min-width:0;flex:1 1 auto;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.activity-pill{flex:none;max-width:60%;height:18px;padding:0 6px;box-sizing:border-box;border-radius:var(--r-xs);background:var(--field);color:var(--ink-2);
+  font:500 var(--fs-caption)/18px var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.activity-pill[data-tone="need"]{background:var(--amber-bg);color:var(--amber-ink-strong);}
+.activity-row-sub{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12px;line-height:17px;color:var(--ink-2);white-space:nowrap;}
+.activity-row-project{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.activity-row-meta{flex:none;margin-left:auto;font-family:var(--mono);font-variant-numeric:tabular-nums;}
+.activity-sec.is-recent{border-top:1px solid var(--line);color:var(--ink-2);}
+.activity-recent-row{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 10px;border-radius:var(--r-sm);color:var(--ink-2);font-size:12px;text-decoration:none;}
+.activity-recent-ic{flex:none;color:var(--ink-3);}
+.activity-recent-t{min-width:0;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.activity-recent-time{flex:none;font-variant-numeric:tabular-nums;color:var(--ink-2);}
+.activity-empty{margin:0;padding:12px 10px;font-size:13px;color:var(--ink-2);text-align:center;}
+.activity-foot{flex:none;display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:8px 8px 8px 16px;
   border-top:1px solid var(--line);}
 .activity-foot-link{font-size:13px;font-weight:500;color:var(--ink-2);text-decoration:none;}
 .activity-foot-link:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px;}

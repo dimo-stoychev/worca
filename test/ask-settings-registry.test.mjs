@@ -18,7 +18,6 @@ function applyBody(s, body) {
   const [[key, v]] = Object.entries(body);
   if (key === 'schedule') { for (const [k, x] of Object.entries(v)) { if (x === null || x === '') delete s[SCHED[k]]; else s[SCHED[k]] = x; } return; }
   if (key === 'sync') { s.sync = { ...(s.sync || {}) }; for (const [k, x] of Object.entries(v)) { if (x === null) delete s.sync[k]; else s.sync[k] = x; } return; }
-  if (key === 'chat' && 'sourceBranch' in v) { s.chat = { ...(s.chat || {}) }; if (v.sourceBranch === null) delete s.chat.sourceBranch; else s.chat.sourceBranch = v.sourceBranch; return; }
   if (key === 'chat') { s.chat = { ...(s.chat || {}), notify: { ...((s.chat || {}).notify || {}), ...v.notify } }; return; }
   if (key === 'workspaceScan') { if (v) s.workspaces = { scan: v }; else delete s.workspaces; return; }
   if (key === 'theme') { if (v === '' || v === 'system') delete s.theme; else s.theme = v; return; }
@@ -161,7 +160,7 @@ test('revert: writes raw.before only while the value still equals raw.after (R6)
       const { reg, s, bodies } = setup();
       const { card } = await reg.apply({ id: 'theme', scope: 'user', value: 'dark' });
       s.theme = 'light';
-      assert.deepEqual(await reg.revert(card), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+      assert.deepEqual(await reg.revert(card), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
       assert.equal(bodies.length, 1);
     } },
     { name: 'project: back to inherited', run: async () => {
@@ -185,26 +184,15 @@ test('every user setting writes exactly one known POST key — never an empty bo
   }
 });
 
-test('chat.sourceBranch is a Runs choice that writes exactly { chat: { sourceBranch } }', async () => {
-  const { reg, bodies, s } = setup();
-  const def = reg.defsFor('user').find((d) => d.id === 'chat.sourceBranch');
-  assert.equal(def.group, 'Runs');
-  assert.equal(def.label, 'Chat runs: source branch');
-  assert.equal(def.dflt, 'ask');
-  assert.deepEqual(def.body('current'), { chat: { sourceBranch: 'current' } });
-  assert.deepEqual(def.body(null), { chat: { sourceBranch: null } });
-  const row = (await reg.list({ scope: 'user', query: 'chat.sourceBranch' })).settings[0];
-  assert.equal(row.value, 'Ask me on the card (default)');
-  assert.deepEqual(['current', 'ask', 'require'].map(def.fmt), ['Current (checked out)', 'Ask me on the card', 'Only when the chat names one']);
-  const r = await reg.apply({ id: 'chat.sourceBranch', scope: 'user', value: 'require' });
-  assert.deepEqual(bodies, [{ chat: { sourceBranch: 'require' } }]);
-  assert.equal(r.card.before, 'Ask me on the card (default)'); assert.equal(r.card.after, 'Only when the chat names one');
-  assert.equal(s.chat.sourceBranch, 'require');
-  await reg.apply({ id: 'chat.sourceBranch', scope: 'user', value: null });
-  assert.equal((await reg.list({ scope: 'user', query: 'chat.sourceBranch' })).settings[0].value, 'Ask me on the card (default)');
-  const bad = await reg.check({ id: 'chat.sourceBranch', scope: 'user', value: 'x' });
-  assert.equal(bad.ok, false);
-  assert.match(bad.error, /chat\.sourceBranch must be one of current \| ask \| require/);
+test('chat.sourceBranch is project-only: no user setting, and a user-scope change says to use scope "project"', async () => {
+  const { reg, bodies } = setup({ projectIds: ['chat.sourceBranch'] });
+  assert.equal(reg.defsFor('user').find((d) => d.id === 'chat.sourceBranch'), undefined);
+  for (const act of ['check', 'apply']) {
+    const r = await reg[act]({ id: 'chat.sourceBranch', scope: 'user', value: 'require' });
+    assert.equal(r.ok, false, act);
+    assert.match(r.error, /set per project: scope "project"/);
+  }
+  assert.deepEqual(bodies, []);
 });
 
 test('chat.sourceBranch at project scope: listed with the same label and written through applyProject', async () => {
@@ -212,8 +200,23 @@ test('chat.sourceBranch at project scope: listed with the same label and written
   const row = (await reg.list({ scope: 'project', projectKey: PROJECT.key })).settings.find((r) => r.id === 'chat.sourceBranch');
   assert.equal(row.label, 'Chat runs: source branch');
   assert.equal(row.group, 'Runs');
+  const def = reg.defsFor('project').find((d) => d.id === 'chat.sourceBranch');
+  assert.deepEqual(['current', 'require', 'decide', 'fixed'].map(def.fmt), ['Auto (HEAD)', 'Chat asks me', 'Chat decides', 'Fixed branch']);
+  assert.equal(def.allowed, '"current" | "require" | "decide" | "fixed"');
   await reg.apply({ id: 'chat.sourceBranch', scope: 'project', projectKey: PROJECT.key, value: 'current' });
   assert.deepEqual(patches, [[PROJECT.key, { 'chat.sourceBranch': 'current' }]]);
+});
+
+test('chat.sourceBranchFixed is a project-only Runs setting; fixed before its branch is refused with the write-rule sentence', async () => {
+  const { reg, patches } = setup({ projectIds: ['chat.sourceBranch', 'chat.sourceBranchFixed'] });
+  const row = (await reg.list({ scope: 'project', projectKey: PROJECT.key })).settings.find((r) => r.id === 'chat.sourceBranchFixed');
+  assert.equal(row.label, 'Chat runs: fixed branch');
+  assert.equal(row.group, 'Runs');
+  const def = reg.defsFor('project').find((d) => d.id === 'chat.sourceBranchFixed');
+  assert.equal(def.allowed, 'a branch name, local or on the remote');
+  assert.equal(reg.defsFor('user').some((d) => d.id === 'chat.sourceBranchFixed'), false);
+  await reg.apply({ id: 'chat.sourceBranchFixed', scope: 'project', projectKey: PROJECT.key, value: 'release/x' });
+  assert.deepEqual(patches.at(-1), [PROJECT.key, { 'chat.sourceBranchFixed': 'release/x' }]);
 });
 
 test('updateCheck is a default-on General boolean that writes exactly { updateCheck }', () => {
@@ -252,16 +255,25 @@ test('receipt helpers: the card shape, its context line, the actor, the same-val
   assert.equal(chatActionSummary(card), 'Run (Fix login): Running → Paused');
   assert.equal(chatActionSummary({ type: 'run-stop', title: 'Fix login' }), 'Stop Fix login');
   assert.equal(chatActionSummary({ type: 'pull-request', title: 'Fix login', result: { url: 'https://x/pull/1' } }), 'Pull request for Fix login: https://x/pull/1');
-  assert.equal(chatActionSummary({ type: 'ship', title: 'Charts' }), 'Ship Charts');
-  assert.equal(chatActionSummary({ type: 'ship', title: 'Charts', result: { mode: 'one' } }), 'Ship Charts: shipped as one PR');
+  // Plan 08 (08-8a): the old Shaper's Ship, Route and requirement-change cards have no summary line any more.
+  for (const c of [{ type: 'ship', title: 'Charts', result: { mode: 'one' } }, { type: 'route', text: 'x', result: { verb: 'save' } }, { type: 'req-change', requirement: 'R-po-2', to: 'two' }]) assert.equal(chatActionSummary(c), '', c.type);
   // Shaper s5: the round number is the one taken at Start (result.round), never landing.target.round
   const round = { type: 'changes', landing: { kind: 'round', title: 'Changes to Run 2 · same branch, same PR', target: { round: 2 } } };
   assert.equal(chatActionSummary(round), 'Changes to Run 2 · same branch, same PR');
   assert.equal(chatActionSummary({ ...round, result: { round: 3, pr: 41 } }), 'Changes to Run 2 · same branch, same PR: Round 3 started');
   assert.equal(chatActionSummary({ type: 'changes', landing: { kind: 'next-plan', title: "Changes to Charts · into Run 3's plan" }, result: { index: 3 } }),
     "Changes to Charts · into Run 3's plan: Added to Run 3's plan");
-  assert.equal(chatActionSummary({ type: 'route', text: 'make the legend smaller' }), 'Where does this go: make the legend smaller');
-  assert.equal(chatActionSummary({ type: 'route', text: 'x', result: { verb: 'save' } }), 'Where does this go: x: Saved for the next checkpoint');
+  // Plan 04 C8: a stopped run sequence's card reads its head while proposed, then the answer and the member's title.
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed' }), '“Invites” failed');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'not-started' }), '“Invites” could not start');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed', result: { verb: 'retry', at: 'x' } }), 'Retried: Invites');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Billing data', reason: 'stopped', result: { verb: 'cancel' } }), 'Canceled the rest: Billing data');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed', result: { verb: 'none' } }), 'No longer stopped: Invites');
+  // Chat flow C15: a growth stop's head, Plan again reads "Planning again", Build anyway "Building anyway".
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Plan: X', reason: 'open-plans', grow: true }), '“Plan: X” has plans with open points');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Plan: X', reason: 'no-plans', grow: true, result: { verb: 'retry' } }), 'Planning again: Plan: X');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Plan: X', reason: 'open-plans', grow: true, result: { verb: 'build' } }), 'Building anyway: Plan: X');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed', result: { verb: 'bogus' } }), '“Invites” failed');
   assert.throws(() => receiptCard({ kind: 'nope' }), /unknown receipt kind/);
   assert.equal(askActorFor('ada@example.com'), 'ada@example.com via worca chat');
   assert.equal(askActorFor('local'), 'worca chat');
@@ -306,7 +318,7 @@ test('revert: a project no longer registered is CHANGED_SINCE, nothing written (
   const { reg, patches } = setup();
   const card = receiptCard({ kind: 'setting', label: 'Turn limit', target: { settingId: 'askMaxTurns', scope: 'project', projectKey: 'gone-00000000', title: 'gone' },
     before: '400 (inherited)', after: '20', raw: { before: null, after: 20 } });
-  assert.deepEqual(await reg.revert(card), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — the project is no longer registered' });
+  assert.deepEqual(await reg.revert(card), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: the project is no longer registered' });
   assert.deepEqual(patches, []);
 });
 
@@ -526,6 +538,21 @@ test('team memory (1a): the project defs leave out the memory.team opt-in and la
   assert.equal(cap.ok, true, cap.error);
   // The exclusion matches memory.team and memory.team.* only: the cap beside it is a per-project setting, not "published".
   assert.match((await reg.check({ id: 'memory.teamMaxFiles', scope: 'user', value: 7 })).error, /^unknown setting "memory\.teamMaxFiles".*\(it is set per project: scope "project"\)$/);
+});
+
+test('chat flow C1: chat.runStart is excluded from the chat — not listed, never changed, and the model is told so', async () => {
+  const row = SETTING_EXCLUSIONS.find((e) => e.match.includes('chat.runStart'));
+  assert.deepEqual(row && { match: row.match, what: row.what }, { match: ['chat.runStart'], what: 'Whether the chat starts runs without asking' });
+  assert.equal(typeof row.why, 'string');
+  const { reg } = setup({ settings: { chat: { runStart: 'ask' } } });
+  const out = await reg.list({ scope: 'user' });
+  assert.equal(out.settings.some((r) => r.id.startsWith('chat.runStart')), false, 'not listed');
+  assert.ok(out.excluded.includes('Whether the chat starts runs without asking'), 'the exclusion is told to the model');
+  for (const value of ['auto', 'ask']) {
+    const refused = await reg.check({ id: 'chat.runStart', scope: 'user', value });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.error, `chat.runStart is not changed from the chat: ${row.why}`);
+  }
 });
 
 test('extra: chatLinksInPanel is excluded from the chat', () => {

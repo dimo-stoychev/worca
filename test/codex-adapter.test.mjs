@@ -3,8 +3,7 @@
 // estimation from cumulative usage, error classification, and the spawn path.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   buildCodexArgs, tomlString, createCodexNormalizer, estimateCodexCostUsd, classifyCodexError,
@@ -13,12 +12,13 @@ import {
 import { EVENT_TYPES } from '../src/core/engines/events.mjs';
 import { fakeCodex as fakeCodexBin } from './helpers/fake-codex.mjs';
 import { CAPABILITY_KEYS } from '../src/core/engines/capabilities.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const FIX = new URL('./fixtures/codex/', import.meta.url);
 const frames = (name) => readFileSync(new URL(name, FIX), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-codex-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-codex-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 function replay(name, opts = {}) {
@@ -196,8 +196,14 @@ test('classifyCodexError maps the codex failure texts', () => {
   assert.equal(classifyCodexError(new Error('401 Unauthorized')), 'auth');
   assert.equal(classifyCodexError(new Error('Not logged in. Run codex login')), 'auth');
   assert.equal(classifyCodexError(new Error("You've hit your usage limit. Try again at 6pm")), 'usage_limit');
+  assert.equal(classifyCodexError(new Error('Usage limit reached. Try again at Dec 13th, 2026 12:08 AM.')), 'usage_limit');
   assert.equal(classifyCodexError(new Error('429 Too Many Requests')), 'rate_limit');
   assert.equal(classifyCodexError(new Error('stream error: ECONNRESET')), 'network');
+  assert.equal(classifyCodexError(new Error('Reconnecting... 1/5 (stream disconnected before completion: error sending request)')), 'network');
+  assert.equal(classifyCodexError(new Error('HTTP 502 Bad Gateway')), 'network');
+  assert.equal(classifyCodexError(new Error('request timed out')), 'network');
+  assert.equal(classifyCodexError(new Error('403 The model `gpt-9` does not exist or you do not have access to it')), 'model');
+  assert.equal(classifyCodexError(new Error('model_not_found: gpt-9')), 'model');
   assert.equal(classifyCodexError(new Error("The 'x' model is not supported when using Codex with a ChatGPT account.")), null);
   assert.equal(classifyCodexError(Object.assign(new Error('x'), { errorClass: 'quota' })), 'quota', 'a stamped class wins');
 });
@@ -313,7 +319,7 @@ test('runCodexProcess: a stderr tracing line does not hide the usage limit the t
   const f = fakeCodex(dir, { fixture: join(dir, 'limit.jsonl'), code: 1, stderr: 'ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines' });
   const err = await runCodexProcess({ cwd: dir, bin: f.bin, prompt: 'P', onEvent: () => {}, usageDir: dir }).then(() => null, (e) => e);
   assert.equal(err.errorClass, 'usage_limit');
-  assert.ok(err.message.startsWith(`${f.bin}: ${limit} — `), err.message);
+  assert.ok(err.message.startsWith(`${f.bin}: ${limit}: `), err.message);
   assert.match(err.message, /apply_patch verification failed/, 'the stderr detail stays after it');
 });
 
@@ -321,9 +327,12 @@ test('codexPreflight: signed in passes; signed out and a missing binary refuse; 
   const dir = tmp();
   const bin = (name, body) => { const p = join(dir, name); writeFileSync(p, `#!/bin/sh\n${body}\n`); chmodSync(p, 0o755); return p; };
   assert.deepEqual(await codexPreflight({ bin: bin('in', 'echo "Logged in using ChatGPT" 1>&2') }), {});
-  assert.match((await codexPreflight({ bin: bin('out', 'echo "Not logged in"; exit 1') })).refusal, /is not signed in — run `codex login`/);
-  assert.match((await codexPreflight({ bin: join(dir, 'no-such-codex') })).refusal, /cannot run .*no-such-codex \(ENOENT\) — install codex, or point WORCA_CODEX_BIN at it/);
+  assert.match((await codexPreflight({ bin: bin('out', 'echo "Not logged in"; exit 1') })).refusal, /is not signed in; run `codex login`/);
+  assert.match((await codexPreflight({ bin: join(dir, 'no-such-codex') })).refusal, /cannot run .*no-such-codex \(ENOENT\): install codex, or point WORCA_CODEX_BIN at it/);
   assert.match((await codexPreflight({ bin: bin('mute', 'exit 0') })).warning, /could not tell whether/);
+  // The cause words the refusal short in the pickers (harness-state.mjs).
+  assert.equal((await codexPreflight({ bin: bin('out2', 'echo "Not logged in"; exit 1') })).cause, 'signin');
+  assert.equal((await codexPreflight({ bin: join(dir, 'no-such-codex') })).cause, 'missing');
 });
 
 test('read-only sandbox: --sandbox read-only, the shell off and no writable dirs; resume rides -c; unknown modes never pass', () => {
@@ -337,7 +346,7 @@ test('read-only sandbox: --sandbox read-only, the shell off and no writable dirs
 });
 
 test('a read-only codex spawn (a utility job over untrusted input) gets a scrubbed env; a node spawn keeps the host env', { skip: process.platform === 'win32' }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-codex-env-'));
+  const dir = tmpDir('worca-codex-env-');
   const keys = { AWS_SECRET_ACCESS_KEY: 'aws-secret', ANTHROPIC_API_KEY: 'anthropic-secret', OPENAI_API_KEY: 'openai-key' };
   const prev = Object.fromEntries(Object.keys(keys).map((k) => [k, process.env[k]]));
   Object.assign(process.env, keys);
@@ -349,11 +358,20 @@ test('a read-only codex spawn (a utility job over untrusted input) gets a scrubb
     assert.equal(env.ANTHROPIC_API_KEY, undefined);
     assert.equal(env.OPENAI_API_KEY, 'openai-key', 'codex keeps its own sign-in');
     assert.ok(env.PATH && env.HOME, 'the base env survives');
-    const rw = fakeCodexBin(mkdtempSync(join(tmpdir(), 'worca-codex-env-rw-')), 'ok');
+    const rw = fakeCodexBin(tmpDir('worca-codex-env-rw-'), 'ok');
     await runCodexProcess({ cwd: dir, bin: rw.bin, prompt: 'P', usageDir: dir });
     assert.equal(rw.env().AWS_SECRET_ACCESS_KEY, 'aws-secret', 'an agent node spawn is unchanged (its guardrails decide)');
   } finally {
     for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a reasoning item is a thinking event; an empty one is dropped', () => {
+  const n = createCodexNormalizer();
+  assert.deepEqual(n.push({ type: 'item.completed', item: { id: 'item_0', type: 'reasoning', text: '**Reading a.txt**' } }),
+    [{ type: 'thinking', text: '**Reading a.txt**', parentId: null, messageId: 'item_0' }]);
+  assert.deepEqual(n.push({ type: 'item.completed', item: { id: 'item_1', type: 'reasoning', text: ' ' } }), []);
+  assert.deepEqual(n.push({ type: 'item.started', item: { id: 'item_2', type: 'reasoning', text: 'x' } }), [], 'only a completed item');
+  assert.equal(n.finish().text, '', 'reasoning is never the answer');
 });

@@ -2,10 +2,9 @@
 // and the writeJsonAtomic hooks it relies on (src/core/json-atomic.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, statSync, chmodSync, symlinkSync, mkdirSync, writeFileSync } from 'node:fs';
+import { rmSync, readFileSync, readdirSync, statSync, chmodSync, symlinkSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pbkdf2 } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { writeJsonAtomic } from '../src/core/json-atomic.mjs';
 import { ntHash } from '../src/core/ntlm.mjs';
@@ -15,12 +14,13 @@ import {
   proxyState, stateLine, STATE_TEXT, upstreamEnv, loginView, parseAccount, ownerAclArgs, windowsAccount,
   proxyLoginFile, ProxyLoginError, PROXY_LOGIN_FILE,
 } from '../src/core/proxy-credentials.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = process.platform !== 'win32';
 const PW = 'Pässw0rd!🙂';
 
 function tempHome(t) {
-  const home = mkdtempSync(join(tmpdir(), 'worca-proxy-login-'));
+  const home = tmpDir('worca-proxy-login-');
   t.after(() => rmSync(home, { recursive: true, force: true }));
   return home;
 }
@@ -313,8 +313,8 @@ test('save, read and mark print neither the password nor the hash', async (t) =>
   assert.ok(!seen.includes(ntHash(PW).toString('hex')));
 });
 
-// ── secretVault on: the NT hash is a vault reference (owner login.ntHash), resolved on read ──────────────────────
-test('flag on: the saved login holds a vault reference; read, mark, re-save and clear keep one entry at most', async (t) => {
+// ── vault on: the NT hash is a vault reference (owner login.ntHash), resolved on read ──────────────────────
+test('vault on: the saved login holds a vault reference; read, mark, re-save and clear keep one entry at most', async (t) => {
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const { isVaultRef, VAULT_MESSAGES } = await import('../src/core/secrets/refs.mjs');
   const { clearSettingsVaultReader } = await import('../src/core/secrets/settings-resolver.mjs');
@@ -348,7 +348,7 @@ test('flag on: the saved login holds a vault reference; read, mark, re-save and 
   });
 });
 
-test('flag on: a save and a clear release the entry of a login file that fails the owner-only check', { skip: process.platform === 'win32' }, async (t) => {
+test('vault on: a save and a clear release the entry of a login file that fails the owner-only check', { skip: process.platform === 'win32' }, async (t) => {
   const { chmodSync } = await import('node:fs');
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const home = tempHome(t);

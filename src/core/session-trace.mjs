@@ -471,21 +471,21 @@ export function sessionAuditLine(rec, summary = {}) {
       const mode = rec.mode ?? summary.mode;
       return `Session ${sid} "${rec.label ?? summary.label}" (${engineLabel(rec.engine ?? summary.engine)}, ${MODE_WORDS[mode] ?? mode}): opened for ${members.length} steps.`;
     }
-    case 'degrade': return `Session ${sid}: runs as separate sessions — ${rec.reason}.`;
+    case 'degrade': return `Session ${sid}: runs as separate sessions: ${rec.reason}.`;
     case 'rotate': return `Session ${sid}: rotated to a fresh host session (${rec.reason}; epoch ${(rec.fromEpoch ?? rec.hostEpoch) + 1}).`;
     case 'restart': return `Session ${sid}: restarted fresh (${rec.reason}).`;
     case 'resume': {                                          // no host yet (paused before its first init, or separate): never "null" (v5)
       const host = rec.hostSessionId ?? summary.hostSessionId;
       return host == null ? `Session ${sid}: resumed after ${rec.after}.` : `Session ${sid}: resumed host session ${host} after ${rec.after}.`;
     }
-    case 'watchdog': return rec.level === 'error' ? `Session ${sid}: dispatch ${rec.dispatchId} failed — ${rec.code}.` : null;
+    case 'watchdog': return rec.level === 'error' ? `Session ${sid}: dispatch ${rec.dispatchId} failed: ${rec.code}.` : null;
     case 'reconcile': {
       if (rec.ok !== false) return null;
       const c = (Array.isArray(rec.checks) ? rec.checks : []).find((x) => x?.ok === false) || {};
-      return `Session ${sid}: cost reconcile mismatch on ${rec.turnId} — harness ${usd(c.harnessUsd)} vs ${c.method} ${usd(c.otherUsd)} (the harness figure is booked).`;
+      return `Session ${sid}: cost reconcile mismatch on ${rec.turnId}: harness ${usd(c.harnessUsd)} vs ${c.method} ${usd(c.otherUsd)} (the harness figure is booked).`;
     }
     case 'close':
-      return `Session ${sid}: closed — ${rec.turns} turns, ${rec.dispatches} dispatches, ${usd(rec.costUsd)}, ${rec.rotations} rotations, ${rec.restarts} restarts, reconciled ${rec.reconciled ? 'yes' : 'no'}.`;
+      return `Session ${sid}: closed: ${rec.turns} turns, ${rec.dispatches} dispatches, ${usd(rec.costUsd)}, ${rec.rotations} rotations, ${rec.restarts} restarts, reconciled ${rec.reconciled ? 'yes' : 'no'}.`;
     default: return null;
   }
 }

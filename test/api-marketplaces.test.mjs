@@ -9,12 +9,13 @@ import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { readMarketplaces, writeMarketplaces } from '../src/core/marketplaces.mjs';
 import { readPluginsLock, writePluginsLock } from '../src/core/plugins-lock.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const run = promisify(execFile);
@@ -39,7 +40,7 @@ after(async () => {
 
 // fixture: a marketplace repo with two depth-2 plugins
 async function makeMarketRepo() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-mktrepo-'));
+  const dir = tmpDir('worca-cc-mktrepo-');
   const plug = (name) => JSON.stringify({
     name, version: '0.1.0', description: `${name} fixture`,
     taskSources: [{ id: 'main', displayName: name, module: './index.mjs',

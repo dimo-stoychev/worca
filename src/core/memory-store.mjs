@@ -181,12 +181,12 @@ async function writableScopeDir(root, scope) {
   const [realRoot, realDir] = await Promise.all([realpath(root), realpath(dir)]);
   const rel = relative(realRoot, realDir);
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    throw new MemoryError('EESCAPE', `memory: ${dir} resolves to ${realDir}, outside the memory store — refusing to write`);
+    throw new MemoryError('EESCAPE', `memory: ${dir} resolves to ${realDir}, outside the memory store; refusing to write`);
   }
   return dir;
 }
 function assertName(name) {
-  if (!isValidMemoryName(name)) throw new MemoryError('ENAME', `memory: invalid name ${JSON.stringify(name)} — letters, digits, ".", "_" and "-" only, no extension`);
+  if (!isValidMemoryName(name)) throw new MemoryError('ENAME', `memory: invalid name ${JSON.stringify(name)}; letters, digits, ".", "_" and "-" only, no extension`);
 }
 
 // ── held files (security evaluation 2026-10-21, E5) ───────────────────────────
@@ -404,21 +404,20 @@ export const MEMORY_BLOCK_INTRO =
   'defect class a review had to flag that will recur here. Never: procedures or extra checks for agents to run (those go in a ' +
   'role prompt), run summaries or progress notes, restatements ' +
   'of code or structure you can read, one-off task facts, anything already in CLAUDE.md / ' +
-  'CONTRIBUTING / README, machine paths or secrets, unverified guesses. Budget: at most 1–2 files per run; ' +
+  'CONTRIBUTING / README, machine paths or secrets, unverified guesses. ' +
+  'A limit of the current run or its workflow (its fixed steps or instructions, such as a slice count) is not a project convention: never write it as a note. Budget: at most 1–2 files per run; ' +
   'prefer EDITING an existing file over adding one; give `paths` whenever the rule is file-specific and `roles` (agent ' +
   'keys, e.g. `reviewer`) when only some agents need it; keep a file ' +
   'under ~8 KB. One topic per file (`<topic>.md`); ' +
   'keep the frontmatter: `name` (the filename stem), `description` (one line: when it is worth reading), ' +
   'optional `paths` and `roles` (comma-separated); worca stamps `source` and `updated`. To remove a file, empty it.';
-/** The one clause a Memory defragment run reads instead (its writes ARE the store's new content: no proposal). */
+/**
+ * Only a run in a sandbox (text P) keeps the proposal clause. A Memory defragment run (F) and an ordinary local run (L)
+ * read DIRECT_CLAUSE instead: their writes ARE the store's new content, synced back after each execution, no proposal.
+ */
 const PROPOSAL_CLAUSE = 'what you write there is a proposal a person approves (this run keeps its starting notes)';
 const DIRECT_CLAUSE = 'worca syncs them back to its store after your turn';
 
-/**
- * @param {Array<{label:string, dir:string}>} sections  one per mounted scope, in mount order
- * @param {{engine?:string}} [o]  an engine other than Claude does not load `.claude/rules`: its intro says to read them
- * @returns {string} the block with one trailing newline; byte-stable for identical input
- */
 /** The intro on an engine that does not load `.claude/rules` (codex): the agent reads the files itself. */
 export const MEMORY_BLOCK_INTRO_READ = MEMORY_BLOCK_INTRO.replace(
   /^Durable rules, preferences and traps kept across runs and chats\. .*? if you are one\)\. /,
@@ -426,6 +425,27 @@ export const MEMORY_BLOCK_INTRO_READ = MEMORY_BLOCK_INTRO.replace(
   'read the files in the directories below whose `description` fits your task (a file with `paths` applies when you work on a ' +
   'matching file). ',
 ).replace('is Claude Code\'s own and a write there is refused as a sensitive path, so never write there', 'is a read-only copy, so never write there');
+
+// Text L (an ordinary local run) is F with two more changes. The budget counts the whole run, and the run's earlier
+// notes sit in the writable copy, which nothing loads. An agent that reads its notes from files reads the read-only
+// copy: from the writable one it would read what this run wrote too. Literal replaces, each target present once in
+// its base (test/memory-store.test.mjs pins that): a drifted target would be a silent no-op.
+const BUDGET_CLAUSE = 'Budget: at most 1–2 files per run; ';
+const BUDGET_CLAUSE_LOCAL = 'Budget: at most 1–2 files for the whole run; the notes this run already wrote are in the ' +
+  'directories below, not loaded: look there before adding a file; ';
+const READ_PLACE = 'read the files in the directories below if you are one';
+const READ_PLACE_LOCAL = 'read the files under the cwd\'s `.claude/rules/worca` if you are one';
+// That folder's `.gitignore` is `*`: a search skips it, and some engines' file tools honour git-ignore by default.
+const READ_PLACE_FILES = 'read the files in the directories below whose `description` fits your task';
+const READ_PLACE_FILES_LOCAL = 'read the files under the cwd\'s `.claude/rules/worca` whose `description` fits your task; ' +
+  'list that folder by its path, it is git-ignored and a search skips it; if you cannot list it, read the files in the ' +
+  'directories below instead';
+const localIntro = (intro, place, placeLocal) =>
+  intro.replace(PROPOSAL_CLAUSE, DIRECT_CLAUSE).replace(BUDGET_CLAUSE, BUDGET_CLAUSE_LOCAL).replace(place, placeLocal);
+/** Text L's intro for Claude Code: its Explore and Plan sub-agents read the read-only copy. */
+export const MEMORY_BLOCK_INTRO_LOCAL = localIntro(MEMORY_BLOCK_INTRO, READ_PLACE, READ_PLACE_LOCAL);
+/** Text L's intro for an engine that does not load `.claude/rules`: it reads the read-only copy, the dirs below as fallback. */
+export const MEMORY_BLOCK_INTRO_READ_LOCAL = localIntro(MEMORY_BLOCK_INTRO_READ, READ_PLACE_FILES, READ_PLACE_FILES_LOCAL);
 
 /**
  * Set (or, value null, drop) ONE extra frontmatter key of an existing note — team memory's tracked-copy marker. Not a
@@ -465,9 +485,18 @@ export function memoryBlockTeamSentence(teamDir, { engine = 'claude' } = {}) {
     'the same name into the matching Project directory below — it then replaces the team version for everyone.';
 }
 
-export function renderMemoryBlock(sections, { engine = 'claude', teamDir = null, direct = false } = {}) {
-  const base = engine && engine !== 'claude' ? MEMORY_BLOCK_INTRO_READ : MEMORY_BLOCK_INTRO;
-  const intro = direct ? base.replace(PROPOSAL_CLAUSE, DIRECT_CLAUSE) : base;
+/**
+ * @param {Array<{label:string, dir:string}>} sections  one per mounted scope, in mount order
+ * @param {{engine?:string, teamDir?:string|null, direct?:boolean, local?:boolean}} [o]  an engine other than Claude does
+ *   not load `.claude/rules`: its intro says to read them. `direct` = text F (a defragment run), else P (a run in a
+ *   sandbox); `local` = text L (an ordinary local run), and then `direct` changes nothing.
+ * @returns {string} the block with one trailing newline; byte-stable for identical input
+ */
+export function renderMemoryBlock(sections, { engine = 'claude', teamDir = null, direct = false, local = false } = {}) {
+  const reads = engine && engine !== 'claude';
+  const base = reads ? MEMORY_BLOCK_INTRO_READ : MEMORY_BLOCK_INTRO;
+  const intro = local ? (reads ? MEMORY_BLOCK_INTRO_READ_LOCAL : MEMORY_BLOCK_INTRO_LOCAL)
+    : direct ? base.replace(PROPOSAL_CLAUSE, DIRECT_CLAUSE) : base;
   const lines = [MEMORY_BLOCK_HEADING, teamDir ? `${intro}${memoryBlockTeamSentence(flattenLine(teamDir), { engine })}` : intro];
   for (const s of sections || []) lines.push(`${flattenLine(s.label)} — ${s.dir}:`);
   return `${lines.join('\n')}\n`;
@@ -482,10 +511,10 @@ const names = (list) => `${list.slice(0, 3).map((e) => `${e.name}.md`).join(', '
 /**
  * Pure. `entries` are listMemory rows, `state` the scope's .state counters, `caps` memoryCaps()
  * (a caps object without `defrag` falls back to the defaults 10 / 30 / 60 % / 16 384).
- * fresh = no files. overdue = writes at 2× the threshold, any file over the hard cap, or the
- * always-on bytes at 2× their threshold. due = writes ≥ threshold, files ≥ threshold, bytes ≥
- * bytesPct % of maxFilesPerScope × soft cap, any oversized (soft) or fence-less file, or the
- * always-on bytes ≥ `defrag.alwaysOnBytes`.
+ * fresh = no files. overdue = writes at 2× the threshold, any file over the hard cap, a full scope
+ * (maxFilesPerScope files or more: runs cannot add notes), or the always-on bytes at 2× their
+ * threshold. due = writes ≥ threshold, files ≥ threshold, bytes ≥ bytesPct % of maxFilesPerScope ×
+ * soft cap, any oversized (soft) or fence-less file, or the always-on bytes ≥ `defrag.alwaysOnBytes`.
  * Native rules: every file WITHOUT `paths` is loaded into every agent's context at launch —
  * `alwaysOnBytes` is that cost (the figure the old 4 KB index cap used to bound). A path-scoped
  * file costs nothing until a matching file is read, so it is excluded from it.
@@ -519,10 +548,14 @@ export function memoryHealth(entries, state, caps) {
   // A store write (any writer) newer than the last failure means the path works again; the COUNT
   // stays as a reason until a defragment resets it. A count with no timestamp is still loud.
   const failing = failedWrites > 0 && !(st.lastWriteAt && st.lastFailedAt && st.lastWriteAt > st.lastFailedAt);
+  // At maxFilesPerScope files writeMemory refuses every NEW note (edits and emptying still land), whoever writes: a
+  // signal that lasts, where a refused run write only reads `failing` until the next store write.
+  const full = files >= maxFiles;
   const fileReasons = [];
   if (files > 0) {
     if (writes >= T.writes) fileReasons.push(`${plural(writes, 'memory write')} since the last defragment (due at ${T.writes})`);
     if (files >= T.files) fileReasons.push(`${plural(files, 'file')} in this scope (due at ${T.files})`);
+    if (full) fileReasons.push(`scope is full (${files} of ${maxFiles} files): runs cannot add notes until a defragment`);
     if (overBudget) fileReasons.push(`${pct}% of the scope's byte budget in use (due at ${T.bytesPct}%)`);
     if (oversized.length) fileReasons.push(`${plural(oversized.length, 'file')} over the ${soft}-byte soft cap: ${names(oversized)}`);
     if (overHard.length) fileReasons.push(`${plural(overHard.length, 'file')} over the ${hard}-byte hard cap — runs cannot update them: ${names(overHard)}`);
@@ -536,7 +569,7 @@ export function memoryHealth(entries, state, caps) {
   }
   const level = failing ? 'failing'
     : files === 0 ? 'fresh'
-    : (writes >= 2 * T.writes || overHard.length || alwaysOnBytes >= 2 * T.alwaysOnBytes) ? 'overdue'
+    : (writes >= 2 * T.writes || overHard.length || full || alwaysOnBytes >= 2 * T.alwaysOnBytes) ? 'overdue'
     : fileReasons.length ? 'due' : 'ok';
   return {
     files, bytes, oversized: oversized.length, overHard: overHard.length, invalidFrontmatter: invalid.length,

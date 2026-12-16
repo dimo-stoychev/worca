@@ -4,10 +4,7 @@
 // remembers what policy added (a local removal is never undone).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { setPipelineCostLimitUsd, setAskMaxBudgetUsd, setAskWeb } from '../src/core/settings.mjs';
 import { setHumanInLoop, setActiveWorkflow } from '../src/core/config.mjs';
@@ -15,18 +12,19 @@ import { writePluginsLock } from '../src/core/plugins-lock.mjs';
 import { readMarketplaces, writeMarketplaces } from '../src/core/marketplaces.mjs';
 import { localSnapshot, installedPluginsMap, pluginRequirements, blockedPluginFindings, marketplaceSeedCandidates, seedPolicyMarketplaces, WORCA_VERSION } from '../src/core/policy/local.mjs';
 import { normalizePolicyDoc } from '../src/core/policy/registry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome; const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-policy-local-'));
+  sandboxHome = tmpDir('worca-policy-local-');
   for (const k of ['HOME', 'USERPROFILE']) { prevEnv[k] = process.env[k]; process.env[k] = sandboxHome; }
 });
 after(async () => {
   for (const k of ['HOME', 'USERPROFILE']) { if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
   await rm(sandboxHome, { recursive: true, force: true });
 });
-const proj = mkdtempSync(join(tmpdir(), 'worca-policy-local-proj-'));
+const proj = tmpDir('worca-policy-local-proj-');
 
 test('localSnapshot: `set` means the developer stored a value; project keys need a project', async () => {
   let s = localSnapshot(null);
@@ -110,15 +108,14 @@ test('localSnapshot: night.* rows carry the developer layers only', async () => 
   await setNightMode(null);
 });
 
-test('localSnapshot: pr.open and pr.slices are set only when the project stored one', async () => {
+test('localSnapshot: pr.open is set only when the project stored one; pr.slices is gone (plan 08)', async () => {
   const { writeProjectSettings } = await import('../src/core/settings-cascade.mjs');
   let s = localSnapshot(proj);
   assert.deepEqual(s['pr.open'], { value: null, set: false });
-  assert.deepEqual(s['pr.slices'], { value: null, set: false });
+  assert.equal('pr.slices' in s, false);
   assert.equal(localSnapshot(null)['pr.open'], undefined);
   writeProjectSettings(proj, { 'pr.open': 'draft' });
   s = localSnapshot(proj);
   assert.deepEqual(s['pr.open'], { value: 'draft', set: true });
-  assert.deepEqual(s['pr.slices'], { value: null, set: false });
   writeProjectSettings(proj, { 'pr.open': null });
 });

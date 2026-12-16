@@ -1,13 +1,13 @@
-// test/ui-activity-model.test.mjs — the top bar's Activity model (ui/public/activity-model.mjs):
-// Needs you is the Runs badge's own rule (runs-list.mjs countNeedsYou), Running the sidebar's live runs less those,
-// Scheduled groups one-off tickets and series by their next start, and the button's one badge.
+// test/ui-activity-model.test.mjs — the top bar's Activity model (ui/public/activity-model.mjs): Needs you is the Runs
+// badge's own rule (runs-list.mjs countNeedsYou) as dense rows, Recent lists what ran or finished lately, and the
+// button's one badge is the amber Needs you count, else a neutral count of new activity.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countNeedsYou, rowTime } from '../ui/public/runs-list.mjs';
+import { countNeedsYou } from '../ui/public/runs-list.mjs';
+import { fmtUsd } from '../ui/public/graph/run-decor.mjs';
 import {
-  activityModel, activityCounts, badgeState, firstTab, schedTime, schedDayGroup, ACTIVITY_TABS, SCHED_GROUPS,
+  activityModel, activityCounts, badgeState, recentItems, relTime, schedTime, schedDayGroup, RECENT_MAX, SEEN_KEY, SECTION_EMPTY,
 } from '../ui/public/activity-model.mjs';
-import { checkRows } from './helpers/rows.mjs';
 
 const NOW = Date.UTC(2026, 9, 8, 14, 15);            // Thu Oct 8 2026, 14:15 UTC
 const utc = (d, h, m) => new Date(Date.UTC(2026, 9, d, h, m)).toISOString();
@@ -42,172 +42,127 @@ const RUNS = {
   active: [LIVE.ask1, LIVE.pausing1, LIVE.run1, LIVE.start1, liveIt('scan1', { title: 'Scan workspace', groupName: 'Platform' })],
 };
 
-test('Needs you holds exactly what the Runs badge counts; Running is the sidebar\'s live runs that do not need you', () => {
-  const m = activityModel({ ...RUNS, now: NOW, tz: 'UTC' });
-  assert.equal(m.counts.needs, countNeedsYou(RUNS), 'the same number as the sidebar Runs badge');
-  assert.equal(m.needs.length, m.counts.needs);
-  assert.deepEqual(m.needs.map((r) => r.key), ['live:ask1', 'live:paused1', 'hist:worca-2/p9', 'live:fail1'],
-    'the Runs list order: questions, pauses (newest first), failures');
-  assert.deepEqual(m.needs.map((r) => r.sub), ['Rollouts · Plan review', 'worca-cc · Paused', 'worca-cc · Paused', 'Employee project · Tester failed']);
+
+test('Needs you holds exactly what the Runs badge counts, in the Runs list order, as dense rows', () => {
+  const m = activityModel({ ...RUNS, now: NOW });
+  assert.equal(m.counts.needs, countNeedsYou(RUNS));
+  assert.deepEqual(m.needs.map((r) => r.key), ['live:ask1', 'live:paused1', 'hist:worca-2/p9', 'live:fail1']);
   assert.deepEqual(m.needs.map((r) => r.href), ['#running/ask1', '#running/paused1', '#history/worca-2/p9', '#running/fail1']);
-  assert.deepEqual(m.running.map((r) => r.key), ['live:pausing1', 'live:run1', 'live:start1', 'live:scan1'],
-    'a workspace scan runs too; the question is under Needs you');
-  assert.deepEqual(m.running.map((r) => r.sub),
-    ['Employee project · Pausing', 'Employee project · Running · Implement', 'Employee project · Starting', 'Platform · Running']);
-  assert.deepEqual(m.running.map((r) => r.href), ['#running/pausing1', '#running/run1', '#running/start1', '#running/scan1']);
-  assert.equal(m.counts.running, 4);
-  assert.deepEqual([...new Set([...m.needs, ...m.running].map((r) => r.tone))], ['need', 'run']);
-  assert.equal(m.running[1].time, rowTime(loc(8, 12, 34), NOW), 'the start time, as on the Runs list');
-  // The light items the badge reads on every frame give the same two numbers; with nothing needing
-  // you, Running is every live run — the sidebar's grey Runs number.
-  const light = {
-    live: RUNS.live.map(({ runId, pipelineId, status, ask, unread }) => ({ runId, pipelineId, status, ask: ask != null, unread })),
-    history: RUNS.history.map(({ id, status }) => ({ id, status })),
-    active: RUNS.active.map(({ runId }) => ({ runId })),
-  };
-  assert.deepEqual(activityCounts(light), { needs: countNeedsYou(light), running: 4 });
-  assert.equal(countNeedsYou(light), 4);
-  assert.deepEqual(activityCounts({ active: light.active }), { needs: 0, running: light.active.length });
+  assert.deepEqual(m.needs.map((r) => r.project), ['Rollouts', 'worca-cc', 'worca-cc', 'Employee project']);
+  assert.deepEqual(m.needs.map((r) => r.pill.text), ['Plan review', 'Paused', 'Paused', 'Tester failed']);
+  assert.ok(m.needs.every((r) => r.pill.tone === 'need' && r.kind === 'run'));
+  assert.equal(m.needs.length, m.counts.needs);
 });
 
-test('badge: the Needs you number (amber) over the running number, hidden at zero; the tooltip names both', async () => {
-  await checkRows([
-    { name: 'needs you wins', run: () => assert.deepEqual(badgeState({ needs: 4, running: 2 }), { tone: 'need', n: 4, title: '4 need you · 2 running' }) },
-    { name: 'one needs you', run: () => assert.deepEqual(badgeState({ needs: 1, running: 0 }), { tone: 'need', n: 1, title: '1 needs you · 0 running' }) },
-    { name: 'running only', run: () => assert.deepEqual(badgeState({ needs: 0, running: 3 }), { tone: 'run', n: 3, title: '0 need you · 3 running' }) },
-    { name: 'nothing: hidden, no tooltip', run: () => assert.deepEqual(badgeState({ needs: 0, running: 0 }), { tone: '', n: 0, title: '' }) },
-    { name: 'first non-empty tab, else Needs you', run: () => {
-      assert.deepEqual(ACTIVITY_TABS, ['needs', 'running', 'scheduled']);
-      assert.equal(firstTab({ needs: 2, running: 1, scheduled: 4 }), 'needs');
-      assert.equal(firstTab({ needs: 0, running: 1, scheduled: 4 }), 'running');
-      assert.equal(firstTab({ needs: 0, running: 0, scheduled: 4 }), 'scheduled');
-      assert.equal(firstTab({ needs: 0, running: 0, scheduled: null }), 'needs', 'not loaded yet');
-      assert.equal(firstTab({ needs: 0, running: 0, scheduled: 0 }), 'needs');
-    } },
-  ]);
-});
-
-const ticket = (id, extra = {}) => ({ id, scheduleId: null, title: id, status: 'scheduled', projectKey: 'billing', after: null, ...extra });
-const series = (id, extra = {}) => ({ id, title: id, status: 'active', projectKey: 'billing', sentence: 'Every day at 02:00', nextRunAt: null, ...extra });
-const SCHED = {
-  tickets: [
-    ticket('later1', { runAt: utc(19, 6, 0) }),
-    ticket('today2', { runAt: utc(8, 22, 0) }),
-    ticket('missed1', { status: 'missed', runAt: utc(7, 9, 0) }),
-    ticket('today1', { runAt: utc(8, 13, 0), queued: true }),
-    ticket('after1', { runAt: '9999-12-31T00:00:00.000Z', after: { kind: 'pipeline', id: 'p5', title: 'Add rate limiter', status: 'running' } }),
-    ticket('occ1', { scheduleId: 'nightly', runAt: utc(9, 2, 0) }),
-    ticket('firing1', { status: 'firing', runAt: utc(8, 14, 0) }),
-  ],
-  schedules: [
-    series('nightly', { nextRunAt: utc(9, 2, 0) }),
-    series('paused1', { status: 'paused' }),
-    series('weekly', { nextRunAt: utc(12, 6, 0), sentence: 'Every Monday at 06:00', projectKey: 'shared-lib' }),
-    series('sat', { nextRunAt: utc(10, 9, 0) }),
-    series('ended1', { status: 'ended' }),
-  ],
-};
-
-test('Scheduled: one-off tickets and series, grouped Missed · Today · Tomorrow · This week · Later · After a run, by next start', () => {
-  const m = activityModel({ ...SCHED, now: NOW, tz: 'UTC' });
-  assert.deepEqual(SCHED_GROUPS.map(([, label]) => label), ['Missed', 'Today', 'Tomorrow', 'This week', 'Later', 'After a run']);
-  const g = m.scheduled.groups;
-  assert.deepEqual(g.map((x) => x.label), ['Missed', 'Today', 'Tomorrow', 'This week', 'Later', 'After a run']);
-  assert.deepEqual(g.map((x) => x.rows.map((r) => r.title)),
-    [['missed1'], ['today1', 'today2'], ['nightly'], ['sat'], ['weekly', 'later1', 'paused1'], ['after1']],
-    'a series stands for its own occurrences; firing and ended ones are not listed');
-  assert.deepEqual(g.map((x) => x.rows.map((r) => r.time)),
-    [['Wed 09:00'], ['Thu 13:00', 'Thu 22:00'], ['Fri 02:00'], ['Sat 09:00'], ['Mon 06:00', 'Mon Oct 19, 06:00', 'Paused'], ['Waiting']]);
-  assert.deepEqual(g.flatMap((x) => x.rows.map((r) => r.href)),
-    ['#schedules/once', '#schedules/once', '#schedules/once', '#schedules/repeating', '#schedules/repeating',
-      '#schedules/repeating', '#schedules/once', '#schedules/repeating', '#schedules/once']);
-  assert.equal(g[3].rows[0].sub, 'billing · Every day at 02:00');
-  assert.equal(g[4].rows[0].sub, 'shared-lib · Every Monday at 06:00');
-  assert.equal(g[1].rows[0].sub, 'billing · Once');
-  assert.equal(g[5].rows[0].sub, 'billing · After ‘Add rate limiter’');
-  assert.deepEqual(g.map((x) => x.rows[0].tone), ['need', 'idle', 'idle', 'idle', 'idle', 'idle'], 'a missed run is amber');
-  assert.equal(m.counts.scheduled, 9, 'the count is the rows listed');
-  assert.equal(m.counts.scheduled, g.reduce((n, x) => n + x.rows.length, 0));
-});
-
-test('Scheduled before the first load has no rows and no number; the place comes from placeOf; the time zone is honoured', async () => {
-  await checkRows([
-    { name: 'not loaded', run: () => {
-      const m = activityModel({ now: NOW, tz: 'UTC' });
-      assert.deepEqual(m.scheduled, { loaded: false, total: 0, groups: [] });
-      assert.equal(m.counts.scheduled, null);
-      const empty = activityModel({ tickets: [], schedules: [], now: NOW, tz: 'UTC' });
-      assert.equal(empty.counts.scheduled, 0);
-      assert.equal(empty.scheduled.loaded, true);
-    } },
-    { name: 'placeOf names the project', run: () => {
-      const m = activityModel({ tickets: [ticket('t', { runAt: utc(8, 22, 0) })], schedules: [], now: NOW, tz: 'UTC', placeOf: (x) => `P:${x.projectKey}` });
-      assert.equal(m.scheduled.groups[0].rows[0].sub, 'P:billing · Once');
-    } },
-    { name: 'a missed after-ticket has no time (its runAt is the sentinel)', run: () => {
-      const m = activityModel({ tickets: [ticket('a', { status: 'missed', runAt: '9999-12-31T00:00:00.000Z', after: { kind: 'ticket', id: 'x', title: null } })], schedules: [], now: NOW, tz: 'UTC' });
-      assert.deepEqual(m.scheduled.groups.map((x) => [x.label, x.rows[0].time, x.rows[0].sub]), [['Missed', '', 'billing · After ‘the run before it’']]);
-    } },
-    { name: 'Tokyo: 20:00 UTC on Thursday is Friday 05:00, tomorrow', run: () => {
-      const ms = Date.parse(utc(8, 20, 0));
-      assert.equal(schedDayGroup(ms, NOW, 'Asia/Tokyo'), 'tomorrow');
-      assert.equal(schedTime(ms, NOW, 'Asia/Tokyo'), 'Fri 05:00');
-      assert.equal(schedDayGroup(ms, NOW, 'UTC'), 'today');
-    } },
-    { name: 'This week ends on Sunday', run: () => {
-      assert.equal(schedDayGroup(Date.parse(utc(11, 23, 0)), NOW, 'UTC'), 'week');
-      assert.equal(schedDayGroup(Date.parse(utc(12, 0, 30)), NOW, 'UTC'), 'later');
-      const sat = Date.UTC(2026, 9, 10, 12, 0);
-      assert.equal(schedDayGroup(Date.parse(utc(12, 6, 0)), sat, 'UTC'), 'later', 'Saturday: Monday is next week');
-      assert.equal(schedDayGroup(Date.parse(utc(11, 6, 0)), sat, 'UTC'), 'tomorrow');
-    } },
-  ]);
-});
-
-test('Scheduled day edges: midnight is the zone\'s, not UTC\'s; a week with a DST change keeps its days', async () => {
-  const NY = 'America/New_York';                     // UTC-4 in October: NOW is Thu 10:15 there
-  const B = 'Europe/Berlin';                         // leaves summer time on Sun Oct 25 2026, 03:00 → 02:00
-  await checkRows([
-    { name: 'New York: Thu 23:59 is today, Fri 00:01 tomorrow (both Friday in UTC)', run: () => {
-      assert.equal(schedDayGroup(Date.parse('2026-10-09T03:59:00Z'), NOW, NY), 'today');
-      assert.equal(schedTime(Date.parse('2026-10-09T03:59:00Z'), NOW, NY), 'Thu 23:59');
-      assert.equal(schedDayGroup(Date.parse('2026-10-09T04:01:00Z'), NOW, NY), 'tomorrow');
-      assert.equal(schedTime(Date.parse('2026-10-09T04:01:00Z'), NOW, NY), 'Fri 00:01');
-    } },
-    { name: 'now at 23:59: a start two minutes on is tomorrow, one a minute ago is today', run: () => {
-      const late = Date.parse('2026-10-09T03:59:00Z');
-      assert.equal(schedDayGroup(Date.parse('2026-10-09T04:01:00Z'), late, NY), 'tomorrow');
-      assert.equal(schedDayGroup(Date.parse('2026-10-09T03:58:00Z'), late, NY), 'today');
-    } },
-    { name: 'Berlin, the week of the change: Sun 23:30 is this week, Mon 00:30 later (a 25-hour Sunday)', run: () => {
-      const thu = Date.UTC(2026, 9, 22, 12, 0);      // Thu Oct 22, 14:00 in Berlin (UTC+2)
-      assert.equal(schedDayGroup(Date.parse('2026-10-25T22:30:00Z'), thu, B), 'week');
-      assert.equal(schedTime(Date.parse('2026-10-25T22:30:00Z'), thu, B), 'Sun 23:30');
-      assert.equal(schedDayGroup(Date.parse('2026-10-25T23:30:00Z'), thu, B), 'later');
-      assert.equal(schedTime(Date.parse('2026-10-25T23:30:00Z'), thu, B), 'Mon 00:30');
-      assert.equal(schedDayGroup(Date.parse('2026-10-22T22:30:00Z'), thu, B), 'tomorrow', 'Fri 00:30 CEST is Thursday in UTC');
-    } },
-  ]);
+test('unknown cost: no money in the meta; a known cost uses fmtUsd', () => {
+  const live = [liveIt('a', { ask: { kind: 'workflow', step: 'Plan' }, cost: null }), liveIt('b', { ask: { kind: 'workflow', step: 'Plan' }, cost: 1.5 }),
+    liveIt('c', { ask: { kind: 'workflow', step: 'Plan' }, cost: 0.004 })];
+  const m = activityModel({ live, now: NOW });
+  const by = Object.fromEntries(m.needs.map((r) => [r.key, r]));
+  assert.ok(!/\$/.test(by['live:a'].meta), by['live:a'].meta);
+  assert.ok(by['live:b'].meta.endsWith(` · ${fmtUsd(1.5)}`), by['live:b'].meta);
+  assert.ok(by['live:c'].meta.endsWith('<$0.01'));
+  assert.ok(by['live:a'].meta.length > 0, 'the time stays');
 });
 
 const D = (id, status, waiting = 0) => ({ designId: id, title: `T ${id}`, status, waiting });
-test('design rows: Running while live, Needs you while a question waits or it is paused', () => {
-  const m = activityModel({ live: [], history: [], active: [], now: NOW, tz: 'UTC', designs: [D('d1', 'building'), D('d2', 'planning'), D('d3', 'integrating'), D('d4', 'building', 2), D('d5', 'building', 1), D('d6', 'paused')] });
-  assert.deepEqual(m.running.map((r) => [r.kind, r.key, r.href, r.sub, r.tone]), [
-    ['design', 'design:d1', '#design/d1', 'Design · Building', 'run'], ['design', 'design:d2', '#design/d2', 'Design · Building', 'run'], ['design', 'design:d3', '#design/d3', 'Design · Building', 'run']]);
-  assert.deepEqual(m.needs.map((r) => [r.key, r.sub, r.tone]), [
-    ['design:d4', 'Design · 2 questions', 'need'], ['design:d5', 'Design · 1 question', 'need'], ['design:d6', 'Design · Paused', 'need']]);
-  assert.deepEqual([m.counts.needs, m.counts.running], [3, 3]);
-});
-test('design rows come after run rows; a finished design is not listed; the Runs badge never counts them', () => {
-  const input = { ...RUNS, designs: [D('d1', 'building', 1), D('d2', 'building'), D('d3', 'done')] };
-  const m = activityModel({ ...input, now: NOW, tz: 'UTC' });
-  assert.equal(m.needs.at(-1).key, 'design:d1'); assert.equal(m.running.at(-1).key, 'design:d2');
-  assert.equal(m.needs.some((r) => r.key === 'design:d3') || m.running.some((r) => r.key === 'design:d3'), false);
-  assert.equal(countNeedsYou(input), countNeedsYou(RUNS));
+test('design rows: Needs you while a question waits or it is paused; a live build is only Recent; the Runs badge never counts them', () => {
+  const designs = [D('d1', 'building'), D('d4', 'building', 2), D('d5', 'building', 1), D('d6', 'paused'), D('d3', 'done')];
+  const m = activityModel({ now: NOW, designs });
+  assert.deepEqual(m.needs.map((r) => [r.kind, r.key, r.href, r.pill.text]), [
+    ['design', 'design:d4', '#design/d4', '2 questions'], ['design', 'design:d5', '#design/d5', '1 question'], ['design', 'design:d6', '#design/d6', 'Paused']]);
+  assert.deepEqual(m.recent.map((r) => [r.key, r.icon, r.text, r.time]), [['design:d1', 'design', 'T d1 building', '']]);
   const base = activityCounts(RUNS);
-  assert.deepEqual(activityCounts(input), { needs: base.needs + 1, running: base.running + 1 });
+  assert.deepEqual(activityCounts({ ...RUNS, designs }).needs, base.needs + 3);
+  assert.equal(countNeedsYou({ ...RUNS, designs }), countNeedsYou(RUNS));
 });
-test('a paused design with a question waiting names the question', () => {
-  assert.deepEqual(activityModel({ now: NOW, tz: 'UTC', designs: [D('d7', 'paused', 1)] }).needs.map((r) => r.sub), ['Design · 1 question']);
+
+const finished = (id, status, minAgo, extra = {}) => histIt(id, { status, mtime: new Date(NOW - minAgo * 60000).toISOString(), ...extra });
+test('recent: newest first; verbs by status; archived and still-running History rows are out; needs keys are excluded', () => {
+  const history = [finished('h1', 'done', 30), finished('h2', 'failed', 5), finished('h3', 'stopped', 90), finished('h4', 'done', 1, { archived: true }),
+    finished('h5', 'running', 2), finished('h6', 'paused', 3)];
+  const active = [liveIt('r1', { startedAt: new Date(NOW - 10 * 60000).toISOString() })];
+  const items = recentItems({ active, history, now: NOW, needsKeys: new Set(['hist:worca-2/h2']) });
+  assert.deepEqual(items.map((x) => [x.key, x.icon, x.text]), [
+    ['live:r1', 'run', 'r1 started'], ['hist:worca-2/h1', 'check', 'h1 finished'], ['hist:worca-2/h3', 'stop', 'h3 stopped']]);
+  assert.ok(items.every((x, i) => i === 0 || items[i - 1].ms >= x.ms));
+  const all = recentItems({ history, now: NOW });
+  assert.equal(all.find((x) => x.key === 'hist:worca-2/h2').icon, 'alert');
+  assert.equal(all.find((x) => x.key === 'hist:worca-2/h2').text, 'h2 failed');
+});
+
+test('recent: at most RECENT_MAX shown, fresh counts all newer than seenAt; a run under Needs you is not repeated', () => {
+  const history = Array.from({ length: 7 }, (_, i) => finished(`h${i}`, 'done', i + 1));
+  assert.equal(RECENT_MAX, 4);
+  const m = activityModel({ history, now: NOW, seenAt: NOW - 5.5 * 60000 });
+  assert.equal(m.recent.length, 4);
+  assert.equal(m.counts.fresh, 5, 'h0..h4 are newer than the marker');
+  assert.deepEqual(m.recent.map((r) => r.time), ['1m', '2m', '3m', '4m']);
+  assert.equal(activityModel({ history, now: NOW, seenAt: null }).counts.fresh, 0, 'no marker: nothing counts as new');
+  assert.equal(activityModel({ history, now: NOW, seenAt: NOW }).counts.fresh, 0);
+  const needy = activityModel({ ...RUNS, now: NOW });
+  const keys = new Set(needy.needs.map((r) => r.key));
+  assert.ok(needy.recent.every((r) => !keys.has(r.key)));
+});
+
+test('relTime edges', () => {
+  const t = (s) => relTime(NOW - s * 1000, NOW);
+  assert.equal(t(59), 'now');
+  assert.equal(t(60), '1m');
+  assert.equal(t(59 * 60), '59m');
+  assert.equal(t(60 * 60), '1h');
+  assert.equal(t(23 * 3600), '23h');
+  assert.equal(t(47 * 3600), 'yesterday');
+  assert.equal(t(49 * 3600), '2d');
+  assert.equal(relTime(NaN, NOW), '');
+  assert.equal(relTime(NOW + 5000, NOW), 'now');
+});
+
+test('badge: the amber needs count, else the neutral fresh count, hidden at 0, 99+ capped', () => {
+  assert.deepEqual(badgeState({ needs: 2, fresh: 5 }), { tone: 'need', n: 2, text: '2', title: '2 need you' });
+  assert.equal(badgeState({ needs: 1 }).title, '1 needs you');
+  assert.deepEqual(badgeState({ needs: 0, fresh: 3 }), { tone: '', n: 3, text: '3', title: '3 new' });
+  assert.deepEqual(badgeState({}), { tone: '', n: 0, text: '0', title: '' });
+  assert.equal(badgeState({ needs: 120 }).text, '99+');
+  assert.equal(badgeState({ fresh: 100 }).text, '99+');
+  assert.equal(badgeState({ fresh: 99 }).text, '99');
+});
+
+test('constants', () => {
+  assert.equal(SEEN_KEY, 'worca-cc.activity.seenAt');
+  assert.deepEqual(SECTION_EMPTY, { needs: 'Nothing needs you', recent: 'Nothing yet' });
+});
+
+test('schedTime / schedDayGroup stay exported for their own callers', () => {
+  assert.equal(schedTime(Date.UTC(2026, 9, 9, 2, 0), NOW, 'UTC'), 'Fri 02:00');
+  assert.equal(schedDayGroup(Date.UTC(2026, 9, 9, 2, 0), NOW, 'UTC'), 'tomorrow');
+  assert.equal(schedDayGroup(Date.UTC(2026, 9, 7, 2, 0), NOW, 'UTC'), 'today');
+});
+
+test('Needs you lists a stopped run sequence once: a row that opens its group page, the stop\'s head under it; the count agrees', () => {
+  // Plan 04 Δ1: whatever the small-runs flag (app.js passes the sequences always).
+  const stop = { position: 1, title: 'Invites', reason: 'failed', waiting: 2, alsoSkips: [], ticketId: 't1' };
+  const seq = { id: 'seq_0a1b2c3d', kind: 'sequence', title: 'Onboarding', projectKey: 'worca-2', planning: null, state: 'stopped', stop,
+    members: [{ position: 1, title: 'Invites', pipelineId: 'p8', ticketId: 't1', status: 'error' }] };
+  const src = { ...RUNS, groups: [seq, { ...seq, id: 'seq_2', stop: null }] };
+  const m = activityModel({ ...src, now: NOW, tz: 'UTC' });
+  const rows = m.needs.filter((r) => r.key.startsWith('group:'));
+  assert.deepEqual(rows, [{ kind: 'group', key: 'group:seq_0a1b2c3d', href: '#group/seq_0a1b2c3d', title: 'Onboarding',
+    project: 'worca-2', pill: { text: 'Stopped', tone: 'need' }, meta: '“Invites” failed' }]);
+  assert.equal(m.counts.needs, countNeedsYou(RUNS) + 1);
+  assert.equal(m.counts.needs, countNeedsYou(src), 'the same number as the sidebar Runs badge');
+  assert.deepEqual(activityCounts(src), { needs: countNeedsYou(src), running: 4 });
+  // The stopped member already counted on its own (a live failure): the sequence adds nothing.
+  const counted = { ...src, live: [...RUNS.live, liveIt('fail9', { pipelineId: 'p8', status: 'error', unread: true })] };
+  assert.equal(activityModel({ ...counted, now: NOW, tz: 'UTC' }).needs.filter((r) => r.kind === 'group').length, 0);
+  assert.equal(activityCounts(counted).needs, countNeedsYou(counted));
+});
+
+test('a growing sequence\'s growth stop (chat flow C15) says its one sentence under the row, never "… failed"', () => {
+  const stop = { position: 1, title: 'Plan accounts', reason: 'no-plans', waiting: 0, alsoSkips: [], ticketId: 't1' };
+  const seq = { id: 'seq_0b1c2d3e', kind: 'sequence', title: 'Accounts', projectKey: 'worca-2', planning: null, state: 'stopped', stop,
+    grow: { state: 'failed', reason: 'no-plans', text: 'its plan index is missing.' },
+    members: [{ position: 1, title: 'Plan accounts', pipelineId: 'pg1', ticketId: 't1', status: 'done', plans: true }] };
+  const row = activityModel({ ...RUNS, groups: [seq], now: NOW, tz: 'UTC' }).needs.find((r) => r.key === 'group:seq_0b1c2d3e');
+  assert.equal(row.meta, '“Plan accounts” wrote no plans: its plan index is missing.');
 });

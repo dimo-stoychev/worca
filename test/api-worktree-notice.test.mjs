@@ -2,13 +2,13 @@
 // Get the diff (read-only, a linked folder too) and Apply to branch.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm, realpath, chmod } from 'node:fs/promises';
+import { writeFile, rm, realpath, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { _resetForTests } from '../src/core/db.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const prev = { WORCA_HOME: process.env.WORCA_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
 const created = [];
@@ -18,7 +18,7 @@ const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 const POSIX = { skip: process.platform === 'win32' ? 'hook scripts are POSIX shell' : false };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wtn-home-'));
+  homeDir = tmpDir('worca-cc-wtn-home-');
   process.env.WORCA_HOME = homeDir;
   process.env.HOME = homeDir;
   process.env.USERPROFILE = homeDir;
@@ -71,7 +71,7 @@ test('Get the diff: a checkout\'s uncommitted changes as a patch; the folder\'s 
 
 test('Get the diff works on a linked folder (the person\'s own clone) without staging anything', async () => {
   const { id, key } = await doneRun('worca-cc/linked1');
-  const mine = await mkdtemp(join(tmpdir(), 'worca-cc-wtn-mine-'));
+  const mine = tmpDir('worca-cc-wtn-mine-');
   created.push(mine);
   await rm(mine, { recursive: true });
   git(repo, ['worktree', 'add', '-q', mine, 'worca-cc/linked1']);   // the branch lives in "their" folder
@@ -155,7 +155,7 @@ test('Apply to branch: 404 for an unknown run, 400 without a scope, 200 empty wh
 
 test('Get the diff of a linked folder switched off the run\'s branch: only its uncommitted work, never the run\'s commits reversed', async () => {
   const { id, key } = await doneRun('worca-cc/linked2');
-  const mine = await mkdtemp(join(tmpdir(), 'worca-cc-wtn-mine-'));
+  const mine = tmpDir('worca-cc-wtn-mine-');
   created.push(mine);
   await rm(mine, { recursive: true });
   git(repo, ['worktree', 'add', '-q', mine, 'worca-cc/linked2']);

@@ -122,6 +122,7 @@ function harnessGroup(doc, g) {
   sect.append(head);
   if (g.open) {
     const body = el(doc, 'div', 'mdl-grp-body');
+    if (g.emptyText) body.append(el(doc, 'div', 'mdl-note', g.emptyText));
     for (const s of g.subs) {
       body.append(subHead(doc, g.engine, s));
       if (s.note) body.append(el(doc, 'div', 'mdl-note', s.note));
@@ -144,7 +145,7 @@ function harnessGroup(doc, g) {
  *       div.mdl-grp-head: button.row-btn.mdl-grp-toggle[aria-expanded] (chevron icon, harness markTile lg, span.mdl-grp-title,
  *         span.badge for nBuilt (> 0), customText, hiddenText; span.badge.slate "Default"; span.badge.blue "Beta";
  *         span.mdl-st.<tone> when state), button.btn.btn-quiet.btn-sm.btn-icon.mdl-grp-more[aria-label="More for <name>"] (icon more)
- *       div.mdl-grp-body only when open; per sub: div.mdl-sub-h[data-sub] (name, span.badge count, span.mdl-st.<tone>
+ *       div.mdl-grp-body only when open: div.mdl-note with emptyText when set, then per sub: div.mdl-sub-h[data-sub] (name, span.badge count, span.mdl-st.<tone>
  *         when state, button.btn.btn-sm.mdl-fix[data-row] with state.fix when fixRow; on the built-in sub the switch
  *         row: makeSwitch label "Hide built-in models", ariaLabel hide.ariaLabel, checked hide.on, inputClass
  *         'mv-hide-builtin', data { engine }), div.mdl-note when note,

@@ -104,7 +104,7 @@ const KEY_ALLOW = new Set([
   'src/core/engines/mock.mjs',     // MOCK_WRITER_ROLES: the offline mock's role table
   'src/core/graph/seed-templates.mjs',
   'src/core/graph/builtin-workflows.mjs',
-  'src/core/graph/executor.mjs',   // PERSPECTIVE_AGENT_KEYS: the planner/refiner prompts carry the Shape Perspectives block (data)
+  'src/core/graph/build-plan-workflow.mjs',   // the shipped Build a plan graph (plan 03 C8): data, like the seeds
   'src/core/automation-templates.mjs',   // #711's ready-made workflow graphs (data, like seed-templates)
   'src/core/auto/recipes.mjs',   // Auto recipes: prompt + mock data (D23 — the ONE Auto module that may name agents)
 ]);

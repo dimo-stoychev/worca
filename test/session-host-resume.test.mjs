@@ -59,7 +59,7 @@ test('REVIEW FOCUS 1 / C29 — a failed re-dispatch after a pause goes through r
   assert.ok(impl[1].briefPrompt.startsWith(COLD_REDISPATCH_HEADER), 'the header survived the failed attempt');
   const audit = (await readPipeline(o2.projectDir, o2.state.id)).auditMarkdown;
   assert.doesNotMatch(audit, /Resume fallback/);
-  assert.match(audit, /dispatch d:x:n_impl:1:a2 failed — SESSION_HOST_NO_DISPATCH/);
+  assert.match(audit, /dispatch d:x:n_impl:1:a2 failed: SESSION_HOST_NO_DISPATCH/);
 });
 
 test('C43 / minor 9 — a pause during the epoch\'s FIRST dispatch keeps the host id', { timeout: 120000 }, async () => {

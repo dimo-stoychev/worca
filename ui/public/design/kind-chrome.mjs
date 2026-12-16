@@ -32,6 +32,9 @@ export function createKindChrome({ doc, wrap, kind, post, openRailFrame, colorOf
   // A video's one film bar and its mode: `run` only over the run doc with nothing live (L7.22), `build` otherwise.
   let film = null;
   let filmMode = 'build';
+  let lastT = null;
+  // What `restore` queued for the next run doc's `ready`.
+  let queued = null;
   // A video's sound: one player for the stage's life, whether the run doc on screen has sound and whether it is muted
   // (kept here too, since the bar is made later), and the newest doc's load, so an older one lands nowhere.
   const player = kind === 'video' && typeof loadTracks === 'function' && typeof fileUrl === 'function'
@@ -147,6 +150,7 @@ export function createKindChrome({ doc, wrap, kind, post, openRailFrame, colorOf
   function onFilmMessage(msg) {
     if (!film || filmMode !== 'run') return;
     if (msg.t === 'time') {
+      if (Number.isFinite(msg.at)) lastT = msg.at;
       film.setTime({ t: msg.at, playing: msg.playing, dur: msg.dur });
       if (sound.on) player.onTime({ t: msg.at, playing: msg.playing, dur: msg.dur });
     } else if (msg.t === 'visible' && typeof msg.id === 'string') film.setVisible(msg.id);
@@ -203,6 +207,7 @@ export function createKindChrome({ doc, wrap, kind, post, openRailFrame, colorOf
       visibleId = null;
       // A new doc's film waits at 0, paused, and what it said at boot came before its `ready`: start the bar there.
       film?.setTime({ t: 0, playing: false });
+      lastT = 0;
       film?.setVisible(null);
       // A new doc plays nothing of the last one's sound; a run doc then loads its own tracks.
       if (player) {
@@ -212,8 +217,24 @@ export function createKindChrome({ doc, wrap, kind, post, openRailFrame, colorOf
         if (msg.mode === 'run') void loadSound(loadSeq);
       }
       fresh = msg.mode === 'run';
+      // What the person left comes back with the run doc: a deck goes to its slide, a film seeks and never plays.
+      const q = msg.mode === 'run' ? queued : null;
+      queued = null;
+      if (q) {
+        if (kind === 'video' && Number.isFinite(q.filmT)) post('seek', { at: q.filmT });
+        else if (kind !== 'video' && Number.isInteger(q.slide) && q.slide >= 0) post('goto', { index: q.slide });
+      }
       if (fresh) syncRail();
       else if (msg.mode === 'build' && lastBoard) postBoard();
+    },
+    /** The slide in view and the film's time, as the run doc last said them (null where there is none). */
+    viewState() {
+      const i = view?.docMode === 'run' && runIds && visibleId !== null ? runIds.indexOf(visibleId) : -1;
+      return { slide: i >= 0 && kind !== 'video' ? i : null, filmT: kind === 'video' && filmMode === 'run' && lastT !== null ? lastT : null };
+    },
+    /** Put a slide or a film time back: it is sent with the next run doc's `ready` (a build doc's `ready` forgets it). */
+    restore({ slide = null, filmT = null } = {}) {
+      queued = destroyed ? null : { slide, filmT };
     },
     /** The person picks elements: a film playing over the run doc stops, and its sound at once. */
     pause() {

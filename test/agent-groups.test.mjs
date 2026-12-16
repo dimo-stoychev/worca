@@ -2,14 +2,14 @@
 // group is recorded in a per-owner file and the next server boot reaps the ones a dead owner left.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createGroupTracker, reapAgentGroups, reapAgentGroupsAtBoot, agentGroupsDir, processStartTicks } from '../src/core/agent-groups.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const fresh = () => mkdtempSync(join(tmpdir(), 'agent-groups-'));
+const fresh = () => tmpDir('agent-groups-');
 const DEAD = 999999;
 
 test('reapAgentGroupsAtBoot logs one line when it stopped groups, nothing otherwise, and never throws', async () => {

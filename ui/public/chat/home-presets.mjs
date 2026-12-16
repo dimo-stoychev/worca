@@ -2,6 +2,7 @@
 // viewer's presets pinned to New run's current target, then Any project ones, at most HOME_PRESETS_MAX; a click
 // opens New run with the preset applied (the app's usePreset, Settings › Presets' Use path).
 import { presetSetupSummary } from '../run-presets-names.mjs';
+import { setRunButton } from '../icons.mjs';
 
 export const HOME_PRESETS_MAX = 6;
 
@@ -28,7 +29,8 @@ export function createHomePresets({ doc, onUse, onMore }) {
     row.replaceChildren();
     el.hidden = shown.length === 0;
     for (const p of shown) {
-      const b = h('button', 'chat-home-preset', p.name);
+      const b = h('button', 'chat-home-preset');
+      setRunButton(b, p.name);
       b.type = 'button';
       b.dataset.preset = p.id;
       const scope = p.scope.kind === 'global' ? 'Any project' : p.scope.kind === 'workspace' ? 'Only this workspace' : 'Only this project';

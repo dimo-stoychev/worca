@@ -140,7 +140,7 @@ export function addDiffComment({
   storeKey, pipelineId, patchText, project = null, path, side, line, body, author, authorName = null,
 } = {}) {
   if (patchText == null || String(patchText) === '') {
-    throw new DiffCommentError('this run has no stored diff — comments cannot be created on it');
+    throw new DiffCommentError('this run has no stored diff; comments cannot be created on it');
   }
   if (!COMMENT_AUTHORS.includes(author)) throw new DiffCommentError('author must be "user" or "ask"');
   const text = cleanBody(body);
@@ -178,7 +178,7 @@ export function addDiffComment({
 export function addDiffCommentReply({ parentId, body, author, authorName = null } = {}) {
   const parent = getDiffComment(parentId);
   if (!parent) throw new DiffCommentError('comment not found');
-  if (parent.parentId) throw new DiffCommentError('replies cannot be nested — reply to the thread\'s first comment');
+  if (parent.parentId) throw new DiffCommentError('replies cannot be nested; reply to the thread\'s first comment');
   if (!COMMENT_AUTHORS.includes(author)) throw new DiffCommentError('author must be "user" or "ask"');
   const text = cleanBody(body);
   const id = newCommentId();
@@ -200,7 +200,7 @@ export function addDiffCommentReply({ parentId, body, author, authorName = null 
 export function setDiffCommentResolved(id, resolved = true) {
   const before = getDiffComment(id);
   if (!before) return null;
-  if (before.parentId) throw new DiffCommentError('replies cannot be resolved on their own — resolve the thread\'s first comment');
+  if (before.parentId) throw new DiffCommentError('replies cannot be resolved on their own; resolve the thread\'s first comment');
   const on = resolved !== false;
   getDb();
   prepare('UPDATE diff_comments SET resolved = ?, resolved_at = ? WHERE id = ? OR parent_id = ?')

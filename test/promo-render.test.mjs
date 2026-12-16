@@ -5,17 +5,17 @@
 // install hint for the host OS. Offline: every kit tool is injected.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import promoRender, { youtubeChapters, youtubeMarkdown, firstParagraph } from '../scripts/promo-render.mjs';
 import { loadScriptRegistry, DEFAULT_SCRIPTS_DIR } from '../src/core/script-registry.mjs';
 import { runPluginScriptCases } from '../src/core/plugin-script-cases.mjs';
 import { apiFor } from './helpers/promo-fixtures.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 
 const SILENT = {

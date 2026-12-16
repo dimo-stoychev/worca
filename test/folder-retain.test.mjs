@@ -1,8 +1,7 @@
 // test/folder-retain.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { sweepRunRoots } from '../src/core/worktree.mjs';
@@ -12,11 +11,12 @@ import { archivePipeline, discardRetainedWorktrees } from '../src/core/pipeline-
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { getDb } from '../src/core/db.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), `worca-retain-${p}-`)); dirs.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(`worca-retain-${p}-`); dirs.push(d); return d; };
 function folderRoot(id) {
   const root = join(worcaHome(), 'runs', id); const copyDir = join(root, 'repos', 'site-00000001');
   mkdirSync(copyDir, { recursive: true }); writeFileSync(join(copyDir, 'x.txt'), 'x\n');

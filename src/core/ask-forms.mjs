@@ -73,7 +73,7 @@ export async function prepareFormAsk({ agentMeta, payload, cwd, pipelineDir, ask
   if (!def) {
     const known = Object.keys(forms);
     return { ok: false, errors: [{ path: 'form', code: 'unknown-field',
-      message: `unknown form "${id}" — this agent declares ${known.length ? known.join(', ') : 'none'}` }] };
+      message: `unknown form "${id}"; this agent declares ${known.length ? known.join(', ') : 'none'}` }] };
   }
   const data = payload?.data === undefined ? {} : payload.data;
   // Gate 1 admits only a form with both object schemas; a def grafted past the

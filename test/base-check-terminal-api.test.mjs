@@ -5,14 +5,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { writeStoreMeta, findPipelineRowById } from '../src/core/artifacts.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { g, GITCONFIG, world as makeWorld, teammatePush, commitOnFeat } from './helpers/base-world.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ENV_KEYS = ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_TERMINAL_PTY', 'SHELL', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'WORCA_RUN_ROOT'];
 const prev = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -36,7 +36,7 @@ function req(method, p, body, headers = { host: `127.0.0.1:${port}` }) {
 }
 
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'base-check-term-'));
+  root = tmpDir('base-check-term-');
   await writeFile(join(root, 'gitconfig'), GITCONFIG);
   Object.assign(process.env, { WORCA_HOME: join(root, 'home'), HOME: root, USERPROFILE: root, WORCA_TERMINAL_PTY: '0',
     SHELL: '/bin/bash', GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1', WORCA_RUN_ROOT: 'legacy' });

@@ -11,13 +11,13 @@ import { sessionsReport } from '../core/session-trace.mjs';
 import { resolveRunRef } from './runs.mjs';
 import { formatSessionsReport, manifestLabelOf } from './render.mjs';
 
-export const SESSIONS_HELP = `worca sessions — a run's sessions, turn by turn
+export const SESSIONS_HELP = `worca sessions: a run's sessions, turn by turn
 
 Usage:
   worca sessions <id>             One block per session: host, turns, cost split, reconcile (any unique id prefix)
   worca sessions <id> --json      The report as JSON (the same as GET /api/runs/<id>/sessions)
 
-Reads come straight from the run's session traces — no Worca server needs to be up.
+Reads come straight from the run's session traces; no Worca server needs to be up.
 `;
 
 export async function cmdSessions(rest, { out, c, fail }) {

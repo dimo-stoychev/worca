@@ -177,7 +177,7 @@ test('linear on long single-line input (ReDoS guard); an over-size text is refus
 
 test('everyday note text stays clean (relative paths through a home folder, elided and test values, logins, code); provider tokens, second pairs and encoded keys are flagged', () => {
   for (const s of [
-    'Edit app/src/main/java/com/havngroup/home/MainActivity.kt and lib/features/home/home_page.dart.',
+    'Edit app/src/main/java/com/shopgroup/home/MainActivity.kt and lib/features/home/home_page.dart.',
     'GET https://shop.test/home/banners; ASP.NET Views/Users/Index.cshtml', 'Next: app/[locale]/home/page.tsx',
     '#GH_TOKEN=github_pat_...', '#ANTHROPIC_API_KEY=sk-ant-...     # Console key', 'SLACK_BOT_TOKEN=xoxb-...', 'API_KEY=[REDACTED]',
     'Authorization: Bearer eyJhbGciOi...', 'Tests need it: JWT_SECRET=test-secret npm test', 'Repro: GITHUB_TOKEN=invalid gh api /user',

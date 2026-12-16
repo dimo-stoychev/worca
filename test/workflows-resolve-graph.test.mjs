@@ -1,7 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { setNodeModel, setWireCycles, setStep } from '../src/core/config.mjs';
@@ -11,9 +10,10 @@ import {
   writeGraphWorkflow, readWorkflow, resolveGraph, workspaceVariants, workflowNodeDefaults,
   setWorkflowNodeDefaults, assertRunnableWorkflow,
 } from '../src/core/workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-rg-'));
+const projectDir = tmpDir('worca-cc-rg-');
 const REG = () => loadAgentRegistry(undefined, { userAgentsDir: null });
 const GRAPH = (over = {}) => ({
   name: 'RG', domain: 'coding',
@@ -83,11 +83,11 @@ test('refusals: unknown key, un-ported sidecar, placeable:false', async () => {
   const ghost = GRAPH();
   ghost.nodes = ghost.nodes.map((n) => (n.id === 'n_plan' ? { ...n, key: 'ghost' } : n));
   const { id } = await writeGraphWorkflow({ ...ghost, id: 'wf_ghost' });
-  await assert.rejects(() => resolveGraph(projectDir, id, REG()), /unknown agent "ghost" — no such key in the registry/);
+  await assert.rejects(() => resolveGraph(projectDir, id, REG()), /unknown agent "ghost"; no such key in the registry/);
   const legacy = { ...REG(), planner: { ...REG().planner, inputs: undefined, outputs: undefined } };
   const { id: id2 } = await writeGraphWorkflow({ ...GRAPH(), id: 'wf_legacy' });
   await assert.rejects(() => resolveGraph(projectDir, id2, legacy),
-    /agent "planner" has no v2 ports — port its sidecar to metaVersion 2/);
+    /agent "planner" has no v2 ports; port its sidecar to metaVersion 2/);
   const scanner = GRAPH();
   scanner.nodes = scanner.nodes.map((n) => (n.id === 'n_plan' ? { ...n, key: 'workspaceScanner' } : n));
   const { id: id3 } = await writeGraphWorkflow({ ...scanner, id: 'wf_scanner' });
@@ -143,7 +143,7 @@ test('workflowNodeDefaults / setWorkflowNodeDefaults on a v2 row rewrite graph.n
 
 /** A script layer with one node-runtime script; `passAt` and a required `cmd` param. */
 function scriptLayer() {
-  const sdir = mkdtempSync(join(tmpdir(), 'worca-rg-scripts-'));
+  const sdir = tmpDir('worca-rg-scripts-');
   writeFileSync(join(sdir, 'runTests.mjs'), 'export default async () => ({ summary: "ok" });\n');
   writeFileSync(join(sdir, 'runTests.meta.json'), JSON.stringify({
     key: 'runTests', metaVersion: 2, runtime: 'node', file: 'runTests.mjs', timeoutMs: 20000,
@@ -201,7 +201,7 @@ test('resolveGraph: a script node resolves to a script ctx (merged params, timeo
 test('resolveGraph: an unknown script key throws the registry sentence; the run gate validates with scripts', async () => {
   const { scripts } = scriptLayer();
   const { id } = await writeGraphWorkflow({ ...SCRIPT_GRAPH({ params: { cmd: 'x' } }), id: 'wf_rg_script3' });
-  await assert.rejects(resolveGraph(projectDir, id, REG(), undefined, { scripts: {} }), { message: 'unknown script "runTests" — no such key in the registry' });
+  await assert.rejects(resolveGraph(projectDir, id, REG(), undefined, { scripts: {} }), { message: 'unknown script "runTests"; no such key in the registry' });
   await assert.rejects(assertRunnableWorkflow(id, { registry: REG(), scripts: {} }), (e) => e.code === 'INVALID_GRAPH' && /unknown script "runTests"/.test(e.message));
   const live = await assertRunnableWorkflow(id, { registry: REG(), scripts });
   assert.equal(live.id, id);
@@ -219,12 +219,25 @@ test('no silent fallbacks: a Codex run records the dropped winning node pick as 
   const over = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_impl: { model: 'gpt-5.5' } } } });
   assert.equal(over.nodes.n_impl.model, 'gpt-5.5');
   assert.equal('wanted' in over.nodes.n_impl, false, 'a dropped lower layer under a winning runnable one is no drop');
-  const eff = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_rev: { effort: 'max' } } } });
-  assert.deepEqual(eff.nodes.n_rev.wanted, { effort: 'max', source: 'run' }, 'an effort-only pick the engine lacks');
+  const eff = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_rev: { effort: 'none' } } } });
+  assert.deepEqual(eff.nodes.n_rev.wanted, { effort: 'none', source: 'run' }, 'an effort-only pick the engine lacks');
   await setNodeModel(projectDir, id, 'n_plan', { model: 'claude-opus-5-5' });
   const proj = await resolveGraph(projectDir, id, REG(), undefined, codex);
   assert.deepEqual(proj.nodes.n_plan.wanted, { model: 'claude-opus-5-5', source: 'project' });
   const claude = await resolveGraph(projectDir, id, REG(), undefined, { overlay: { nodes: { n_rev: { model: 'claude-haiku-4-5' } } } });
   assert.deepEqual(Object.values(claude.nodes).filter((nc) => 'wanted' in nc), [], 'a Claude run drops nothing');
   assert.equal(claude.nodes.n_plan.model, 'claude-opus-5-5');
+});
+
+test('08-9: resolveGraph takes no per-run graph change and no role fill (both options are ignored)', async () => {
+  const { id } = await writeGraphWorkflow({ ...GRAPH(), id: 'wf_rg_nofill' });
+  const plain = await resolveGraph(projectDir, id, REG());
+  const asked = await resolveGraph(projectDir, id, REG(), undefined, {
+    transform: () => { throw new Error('a transform ran'); },
+    roleFill: { source: 'care', roles: { deep: 'quick', everyday: 'quick', quick: 'quick' } },
+  });
+  assert.equal(asked.fillNotes, undefined, 'no fill notes');
+  assert.deepEqual(asked.template, plain.template, 'the template is the workflow as stored');
+  assert.deepEqual(Object.fromEntries(Object.entries(asked.nodes).map(([k, n]) => [k, [n.model, n.effort, n.modelSource]])),
+    Object.fromEntries(Object.entries(plain.nodes).map(([k, n]) => [k, [n.model, n.effort, n.modelSource]])), 'every node resolves as without the options');
 });

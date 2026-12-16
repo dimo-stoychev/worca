@@ -5,14 +5,14 @@
 // HOME is pinned to a temp dir: settings.json (networkProxy) lives under HOME, never WORCA_HOME.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import net from 'node:net';
 import { startFakeUpstream } from './helpers/fake-upstream-proxy.mjs';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { _resetForTests as closeDbForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -39,8 +39,8 @@ async function withAgent(fn) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askproxy-'));
-  osHome = await mkdtemp(join(tmpdir(), 'worca-cc-askproxy-os-'));   // settings.json lives under the OS home
+  homeDir = tmpDir('worca-cc-askproxy-');
+  osHome = tmpDir('worca-cc-askproxy-os-');   // settings.json lives under the OS home
   for (const k of ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_MOCK', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME', ...PROXY_ENV]) prevEnv[k] = process.env[k];
   for (const k of PROXY_ENV) delete process.env[k];
   delete process.env.WORCA_AGENT_USER; delete process.env.WORCA_AGENT_HOME;

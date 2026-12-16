@@ -3,9 +3,7 @@
 // diff_comments.sent_run_id, stamped on the FIRST state event and never at launch.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
@@ -16,6 +14,7 @@ import {
   setPendingCardComments, peekPendingCardComments, clearPendingCardComments, stampSentRunId,
   onDiffCommentsChanged,
 } from '../src/core/diff-comments.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -24,7 +23,7 @@ const UUID_A = '3f2a9c01-1111-4222-8333-444455556666';
 const UUID_B = 'aaaaaaaa-1111-4222-8333-444455556666';
 
 async function seedComment() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-dcl-'));
+  const dir = tmpDir('worca-dcl-');
   const run = await seedPipeline(dir, { title: 'Run', status: 'done' });
   await writeFile(join(run.dir, 'diff-patch.patch'), PATCH, 'utf8');
   const c = addDiffComment({ storeKey: run.key, pipelineId: run.id, patchText: PATCH,
@@ -76,7 +75,7 @@ test('stampSentRunId writes the real run\'s pipeline id, scoped to the launched 
     } },
     { name: 'stampSentRunId is scoped to the launched run\'s store and pokes the comment\'s own run', run: async () => {
       const { run, c, projectDir } = await seedComment();
-      const otherDir = mkdtempSync(join(tmpdir(), 'worca-dcl-other-'));
+      const otherDir = tmpDir('worca-dcl-other-');
       const other = await seedPipeline(otherDir, { title: 'Elsewhere', status: 'done' });
       const seen = [];
       const off = onDiffCommentsChanged((e) => seen.push(e));

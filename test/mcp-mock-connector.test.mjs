@@ -3,10 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createConnectorHandler, parseArgs, listedTool, MOCK_CONNECTOR_PATH, NOT_SENT } from '../src/core/mcp/mock-connector.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('tools/list offers the recorded tools; a names-only record gets an open schema', () => {
   const log = [];
@@ -43,7 +43,7 @@ test('every call, reads included, is written down and answered "Not sent: this i
 });
 
 test('as a process: stdio lines in, answers out, the call in the log file', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-mockconn-'));
+  const dir = tmpDir('worca-mockconn-');
   try {
     const tools = join(dir, 'tools.json');
     const log = join(dir, 'calls.ndjson');

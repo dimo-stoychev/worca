@@ -1,0 +1,109 @@
+/* ---------- Running detail: the run page's header (run page restyle plan 3): the header row and the state line ---------- */
+/* The row reads the tool group, Run after, the run's state buttons, then ⋯ (runs.html). Product controls at their product
+   sizes (S6); narrow is the rd container under 760px (S2). Tokens only (S7); every radius a token or 0. */
+
+/* C3: the tool panel's strip as one joined group of three icons (Terminal, Browser, Files; Design when it shows). The
+   icons draw the edge themselves: a 32px bordered box is 30px inside, so neighbours overlap by 1px and one divider
+   shows. No `display` on the group here: .tool-icons sets it (terminal-pane.css). */
+:is(.rd,.hd) .rd-bar-end > .tool-icons{gap:0;}
+:is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon-overview{display:none;}
+:is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]{background:var(--panel);border-color:var(--line-2);color:var(--ink);
+  border-top-left-radius:0;border-bottom-left-radius:0;border-top-right-radius:0;border-bottom-right-radius:0;}
+:is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]:hover:not(:disabled){background-color:var(--btn-hover);}
+:is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind][aria-pressed="true"]{background:var(--hover);}
+:is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]:not([hidden]){border-top-left-radius:var(--r-sm);border-bottom-left-radius:var(--r-sm);}
+:is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]:not([hidden]) ~ .tool-icon[data-tool-kind]:not([hidden]){margin-left:-1px;
+  border-left-color:var(--line);border-top-left-radius:0;border-bottom-left-radius:0;}
+:is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]:last-child{border-top-right-radius:var(--r-sm);border-bottom-right-radius:var(--r-sm);}
+/* A focused icon is lifted, so its right neighbour does not paint over the ring. */
+:is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon:focus-visible{position:relative;z-index:1;}
+/* The group shows at every width: when the title row has no room, the controls wrap under the title (run-card.css). */
+
+/* D5: Stop is a plain .btn with a red glyph (the svg is fill="currentColor"). */
+:is(.rd-stop,.hd-stop) > svg{color:var(--red-ink);}
+
+/* Run page restyle 10 (C6): the finished run's buttons (the Try it step, the pull request control, Report) between Stop
+   and ⋯. One row that gives way (C13): the group shrinks, (0,2,0) beating .rd-bar-end > *'s flex:none while its nowrap
+   still inherits, and a worded button cuts with "…"; the caret never shrinks. The slot keeps its own cap (.rd-pr-slot),
+   which now resolves against the header (rd-bar). [hidden] hides the group (the global rule). */
+.rd-bar-end > .rd-bar-result{display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;}
+.rd-bar-result > .rd-pr-slot,.rd-bar-result > .rd-head-btn:not(.btn-icon),.rd-bar-result .rd-pr-split,.rd-bar-result .rd-pr-split > [data-rd-cta]{min-width:0;}
+.rd-bar-result .rd-pr-split{max-width:100%;}
+.rd-bar-result > .rd-head-btn > span:not(.ic),.rd-bar-result .rd-pr-split > [data-rd-cta] > span:not(.ic){min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.rd-bar-result .rd-pr-more{flex:none;}
+
+/* C4: the state line under the title. After the mark, the word and the step: the facts (" · project · started …") and
+   the chips (the person, the run's kind). One line cut with "…": the facts give way first, then the step, then the word
+   (run-card.css). white-space:pre keeps the facts' leading space. */
+.run-state-facts{flex:0 1000 auto;min-width:0;white-space:pre;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2);}
+.run-state-chips{flex:none;display:inline-flex;align-items:center;gap:6px;margin-left:8px;}
+.run-state-chips:empty{display:none;}
+/* D7: the Overview reads as drawn (mark, word, project, time): the step and the reason hide while it is the open tab. */
+:is(.rd,.hd):has(:is(.rd-tab,.hd-tab).active[data-sec="overview"]) .run-state-step{display:none;}
+
+/* Run page restyle 11 (C9): the Memory tab's one card (plan 2's shell, S13; no corner of its own), one row per note per
+   execution: two columns from 872px of content, else one (the path is cut first). The count line wraps under the
+   title: five parts do not fit a 360px panel (.rov-count is flex:none and nowrap). A row is the product's Row button
+   (.row-btn sets the width, the hover fill, the corner and the ring): an <a> when it opens a note, a <div> when it
+   opens nothing. It pulls out by its padding, as .rov-row does. */
+.rmem > .rov-card-head{flex-wrap:wrap;row-gap:4px;}
+.rmem .rov-count{flex:0 1 auto;min-width:0;white-space:normal;}
+.rmem-list{list-style:none;margin:12px 0 0;padding:0;min-width:0;columns:420px 2;column-gap:32px;}
+.rmem-list > li{border-top:1px solid var(--line);break-inside:avoid;}
+.rmem-row{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 8px;margin:0 -8px;width:calc(100% + 16px);text-decoration:none;color:inherit;}
+.rmem-path{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--mono);font-size:var(--fs-body);color:var(--ink);}
+.rmem-state{flex:none;white-space:nowrap;font-size:var(--fs-meta);color:var(--ink-2);}
+/* --red-ink fails on the row's grey hover in light; the strong ink holds 4.5:1 there (ui-theme-tokens PAIRS). */
+.rmem-state.is-bad{color:var(--red-ink-strong);}
+.rmem-agent{flex:none;font-size:var(--fs-meta);color:var(--ink-2);}
+
+/* Run page restyle 11 (C9, Q14): the live Q&A count while questions wait. (0,2,0) beats .rd-tab-badge; the open tab's
+   blue count (.rd-tab.active .rd-tab-badge, 0,3,0) still wins (D9). --amber-ink is 3.90:1 on --amber-bg in light; the
+   strong ink is a checked 4.5 pair. */
+.rd-tab-badge.is-attn{background:var(--amber-bg);color:var(--amber-ink-strong);}
+
+/* Run page restyle 12 (C10-C12): the Live workflow card, the Overview's last card (plan 2's shell, S13; no corner of its
+   own). The glance's 22px gap less 6px is the sheet's 16px card gap (12px narrow). Its head is one wrapping row, centred: a
+   baseline row would lift a row whose only shown child is the switch above the title (about-update.css). The title and
+   the status share one baseline at the left; the link and the switch sit at the right. Narrow (S2), the title and the
+   status stack beside the switch. */
+.rov-card.rwf{margin-top:-6px;}
+.rwf-head{align-items:center;flex-wrap:wrap;gap:8px 16px;}
+.rwf-titles{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0;}
+.rwf-status{min-width:0;font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--ink-2);overflow-wrap:anywhere;}
+.rwf-acts{flex:none;display:flex;align-items:center;gap:16px;}
+/* Its links: the row that needs you's (.rov-need .rov-link), the chevron in its own span. */
+.rwf .rov-link{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;font-size:var(--fs-body);font-weight:600;color:var(--blue-ink-strong);text-decoration:underline;text-underline-offset:2px;cursor:pointer;}
+.rwf .rov-link:hover{color:var(--ink);}
+.rwf .rov-link:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:var(--r-sm);}
+/* The well: the product's graph well (run-flow-decor.css), its margin reset. The whole graph fills 300px, the static
+   host's height (graph/run-hosts.mjs STATIC_HOST_H): fill, border and dots as they are, and a graph wider than the well
+   at 0.3× scrolls sideways (the host widens itself). */
+.rwf-body{margin-top:14px;}
+.rwf-well{margin:0;}
+.rwf[data-view="whole"] .rwf-well{height:300px;}
+/* The step view: 260px of the running step alone, crisp (D17): no fill, no border, no blur. The dotted ground is the
+   well's ::before, under the host, faded as drawn (radial, closest-side, clear to 60%). The graph fades in a 20px band at
+   the edges: a mask on the WELL, never on .gv-stage, as a masked element is the backdrop root of the cards inside it and
+   their glass would stop blurring the dots. A mask reads only alpha, so --ink stands in for black. */
+.rwf[data-view="step"] .rwf-well{height:260px;overflow:hidden;background:none;border:0;
+  -webkit-mask-image:linear-gradient(to right, transparent, var(--ink) 20px, var(--ink) calc(100% - 20px), transparent),linear-gradient(to bottom, transparent, var(--ink) 20px, var(--ink) calc(100% - 20px), transparent);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right, transparent, var(--ink) 20px, var(--ink) calc(100% - 20px), transparent),linear-gradient(to bottom, transparent, var(--ink) 20px, var(--ink) calc(100% - 20px), transparent);
+  mask-composite:intersect;}
+.rwf[data-view="step"] .rwf-well::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle, var(--line-2) 1.1px, transparent 1.1px);background-size:22px 22px;
+  -webkit-mask-image:radial-gradient(closest-side, var(--ink) 60%, transparent);mask-image:radial-gradient(closest-side, var(--ink) 60%, transparent);}
+/* The camera glides when the work moves on, over a mount already placed: the first fit after a mount jumps. */
+.rwf[data-view="step"] .rwf-well[data-placed] .gv-world{transition:transform .7s cubic-bezier(.4,0,.2,1);}
+@media (prefers-reduced-motion: reduce){ .rwf[data-view="step"] .rwf-well[data-placed] .gv-world{transition:none;} }
+/* The step view's foot: "After … · next …", then its link to the whole pipeline. */
+.rwf-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;margin-top:4px;}
+.rwf-caption{flex:1 1 auto;min-width:0;font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--ink-2);overflow-wrap:anywhere;}
+.rwf-foot > .rov-link{flex:none;}
+@container rd (max-width: 759.98px){
+  .rov-card.rwf{padding:20px;margin-top:-10px;}
+  .rwf-head{flex-wrap:nowrap;gap:12px;}
+  .rwf-titles{flex:1 1 0;flex-direction:column;align-items:flex-start;gap:0;}
+}
+/* Touch: the product's 40px targets (D16). */
+@media (pointer:coarse){ .rwf .rov-link{min-height:40px;} }

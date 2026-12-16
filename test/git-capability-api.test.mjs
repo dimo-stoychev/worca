@@ -1,17 +1,17 @@
 // test/git-capability-api.test.mjs — the server's git exposure, in-process (flags-api.test.mjs's harness).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { checkRows } from './helpers/rows.mjs';
 import { _testing as cap } from '../src/core/git-available.mjs';
 import { readServerSource } from '../src/core/read-server-source.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, srv, base, prev;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-p0-gitapi-'));
+  home = tmpDir('worca-p0-gitapi-');
   prev = {};
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_GIT']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = join(home, 'worca-home');
@@ -79,7 +79,7 @@ test('git exposure: shell, hello, frame, settings, GET /api/git', async () => {
         assert.ok(at('\npreflightDeps();\n') < at('\nawait gitState();\n'), 'right after the dependency check');
         assert.ok(at('\nawait gitState();\n') < at('if (isMain) {'), 'at module scope, before the isMain boot');
         const main = src.slice(at('if (isMain) {'));
-        for (const later of ['seedBuiltinMarketplace();', 'bootMaintenance({', 'server.listen(PORT', 'startTeamMetricsBackground(']) assert.ok(main.includes(later), later);
+        for (const later of ['seedBuiltinMarketplace();', 'bootMaintenance(', 'server.listen(PORT', 'startTeamMetricsBackground(']) assert.ok(main.includes(later), later);
       } },
     ]);
   } finally { ws.close(); }

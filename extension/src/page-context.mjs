@@ -18,7 +18,7 @@ const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 function actionLine(action) {
   if (!action || !action.runId) return null;
   const where = action.workspaceId ? `workspace ${oneLine(action.workspaceId)}` : action.projectKey ? `project ${oneLine(action.projectKey)}` : 'a project';
-  return `worca run: ${clip(oneLine(action.runTitle || action.runId), TITLE_MAX)} (run id ${oneLine(action.runId)}, ${where}) — this page is served by that run's dev server (${clip(oneLine(action.url), 300)})`;
+  return `worca run: ${clip(oneLine(action.runTitle || action.runId), TITLE_MAX)} (run id ${oneLine(action.runId)}, ${where}); this page is served by that run's dev server (${clip(oneLine(action.url), 300)})`;
 }
 
 export function pageContextMarkdown({ url, title, selection, action = null }) {

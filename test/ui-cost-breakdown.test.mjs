@@ -1,14 +1,19 @@
 // test/ui-cost-breakdown.test.mjs — the run cost broken into agents, Away mode, Auto workflow and the
-// run title: the header cost's panel and the run card's cost tile (in the Overview tab), on the run page and
+// run title: the header cost's panel and the run card's Cost numeral (in the Overview tab), on the run page and
 // on the History run page. History boot + fixtures: helpers/history-detail-boot.mjs (its generic boot()
 // also drives the run page through the socket it captures).
-import { test } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { boot, settle, go, bootDetail, openDetail, DETAIL, PROJECT, secOf, click } from './helpers/history-detail-boot.mjs';
+import { settle, go, openDetail, DETAIL, PROJECT, secOf, click, detailOn, historyFetch } from './helpers/history-detail-boot.mjs';
 import { runCostBreakdown } from '../src/shared/cost/breakdown.mjs';
 import { costBreakdownEl, costSummaryText, awayTotalText } from '../ui/public/cost-breakdown.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { useSharedApp } from './helpers/shared-app-boot.mjs';
+
+const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: historyFetch() });
+const boot = detailOn(app).page;
+const bootDetail = detailOn(app).detail;
 
 // Task 6's fixture: $3.3319 in all, $0.12 of it two Away mode reviews; one more review stopped (≥$0.0234)
 // and two agent turns a pause cut off (≥$0.31) — both lower bounds, apart from every total.
@@ -36,9 +41,10 @@ const EXPECTED_ROWS = [
   ['Stopped reviews', '≥$0.02', '1 review · not in total'],
   ['Stopped agent turns', '≥$0.31', '2 turns · not in total'],
 ];
+/** [value, label] of the card's cost: the Progress card's Cost numeral (run page restyle run 06). */
 const glanceCost = (scope) => {
-  const tile = [...scope.querySelectorAll('.rd-facts .rd-stats > div')].find((t) => /\$/.test(t.querySelector('b').textContent));
-  return tile ? [tile.querySelector('b').textContent, tile.querySelector('span').textContent] : null;
+  const num = scope.querySelector('.rov-lead .rov-num[data-num="cost"]');
+  return num ? [num.querySelector(':scope > dd.rov-num-v').dataset.text, num.querySelector(':scope > dt').textContent] : null;
 };
 
 // --- the run page: boot, hello, one run; frames through the socket the boot captured ---------------
@@ -161,20 +167,20 @@ test('run page: agent turns a pause cut off open the breakdown even with no Away
   assert.doesNotMatch(rd.textContent, /incl\./, 'cut turns are no Away mode share');
   go(window, 'running/r1');
   await settle(window, 6);
-  assert.deepEqual(glanceCost(rd.querySelector('.rd-glance')), ['$1.00', 'cost']);
+  assert.deepEqual(glanceCost(rd.querySelector('.rd-glance')), ['$1.00', 'Cost']);
 });
 
 // --- the run page and the History run page ------------------------------------------------------
 const histDetail = (steps) => ({ ...DETAIL, state: { ...DETAIL.state, steps, totalCostUsd: TOTAL } });
 
-test('run page and History: the header cost opens the same breakdown; the card\'s cost tile carries the Away mode share', async () => {
+test('run page and History: the header cost opens the same breakdown; the card\'s Cost numeral carries the Away mode share', async () => {
   await checkRows([
-    { name: 'run page: the card\'s cost tile (in the Overview tab) carries the Away mode share', run: async () => {
+    { name: 'run page: the card\'s Cost numeral (in the Overview tab) carries the Away mode share', run: async () => {
       const ctx = await bootRun();
       const { rd } = ctx;
       const card = rd.querySelector('.rd-sec[data-sec="overview"] .rd-glance');
       assert.ok(card, 'the run card is the Overview tab\'s body');
-      assert.deepEqual(glanceCost(card), ['$3.33', 'incl. $0.12 Away mode']);
+      assert.deepEqual(glanceCost(card), ['$3.33', 'Cost · incl. $0.12 Away mode']);
       assert.equal(rd.querySelector('.hd-ov-card-cost'), null, 'no Overview stat cards any more');
     } },
     { name: 'History: the header cost opens the same breakdown; the card carries the share', run: async () => {
@@ -197,7 +203,7 @@ test('run page and History: the header cost opens the same breakdown; the card\'
       assert.equal(pop.hidden, true);
       assert.equal(ctx.window.location.hash, hash);
       assert.equal(secOf(doc, 'overview').querySelector('.hd-ov-card-cost'), null, 'no Overview stat cards any more');
-      assert.deepEqual(glanceCost(secOf(doc, 'overview').querySelector('.hd-glance')), ['$3.33', 'incl. $0.12 Away mode']);
+      assert.deepEqual(glanceCost(secOf(doc, 'overview').querySelector('.hd-glance')), ['$3.33', 'Cost · incl. $0.12 Away mode']);
     } },
   ]);
 });
@@ -214,14 +220,14 @@ test('an old run (no shares kept), live or History: plain cost, no panel, no \'i
       const pop = rd.querySelector('.rd-header > .cost-pop');
       assert.ok(!pop || (pop.hidden && !pop.childElementCount), 'no panel content');
       assert.doesNotMatch(rd.textContent, /incl\.|NaN|undefined/);
-      assert.deepEqual(glanceCost(rd.querySelector('.rd-sec[data-sec="overview"] .rd-glance')), ['$3.33', 'cost']);
+      assert.deepEqual(glanceCost(rd.querySelector('.rd-sec[data-sec="overview"] .rd-glance')), ['$3.33', 'Cost']);
     } },
     { name: 'History, an old run: the plain cost and no "incl." anywhere', run: async () => {
       const ctx = await bootDetail({ detail: histDetail(OLD_STEPS()) });
       await openDetail(ctx, 'details/overview');
       const doc = ctx.window.document;
       assert.equal(doc.querySelector('#hist-detail .hd-meta .hd-cost').tagName, 'SPAN');
-      assert.deepEqual(glanceCost(secOf(doc, 'overview').querySelector('.hd-glance')), ['$3.33', 'cost']);
+      assert.deepEqual(glanceCost(secOf(doc, 'overview').querySelector('.hd-glance')), ['$3.33', 'Cost']);
       assert.doesNotMatch(doc.querySelector('#hist-detail').textContent, /incl\.|NaN|undefined/);
     } },
   ]);
@@ -239,25 +245,26 @@ test('awayTotalText: booked reviews, else the stopped reviews\' lower bound apar
 });
 
 // One level: no "Answered for you" on the History run page either (so no per-ask model or review cost, no summed
-// heading); the card's away note keeps the counts, the Q&A tab lists each answer with its reason.
-test('History: the card\'s away note counts the stored answers; no "Answered for you" section, no review cost', async () => {
+// heading); the row that needs you keeps the counts (run 07, case 15), the Q&A tab lists each answer with its reason.
+test('History: the row that needs you counts the stored answers; no "Answered for you" section, no review cost', async () => {
   const decisions = [
     { questionId: 'c-1', kind: 'clarify', at: '2026-01-01T14:02:00', choice: 'Redis', strategy: 'analysis', model: null,
       reviewId: 'night-decider-ab12cd34', reviewStatus: 'finished', costUsd: 0.05, tokens: 900, executionId: 'n_plan:1', flagged: false, rationale: 'r',
       questions: [{ id: 'store', question: 'Which store?', choice: 'Redis', strategy: 'analysis', confidence: 80, flagged: false, rationale: 'fits' }] },
     { questionId: 'gate-w-2', kind: 'gate', at: '2026-01-01T14:52:00', choice: 'continue', strategy: 'rule', flagged: false, rationale: 'r' },
   ];
-  const ctx = await bootDetail({ detail: histDetail(STEPS()),
-    arms: (url) => (url.includes('/api/night-decisions') ? Promise.resolve({ ok: true, status: 200, json: async () => ({ decisions }) }) : null) });
+  const ctx = await bootDetail({ detail: { ...histDetail(STEPS()), awayAnswers: decisions } });
   await openDetail(ctx, '');
   await settle(ctx.window, 4);
   const hd = ctx.window.document.querySelector('#hist-detail');
   assert.equal(hd.querySelector('.hd-night-sec'), null);
   assert.equal(hd.querySelector('.rd-na'), null);
-  const note = secOf(ctx.window.document, 'overview').querySelector('.rd-sheet .rd-away-note');
+  const note = secOf(ctx.window.document, 'overview').querySelector('.rd-sheet .rov-lead > .rov-need');
   assert.equal(note.hidden, false);
-  assert.equal(note.querySelector('.rd-away-note-text').textContent, 'Away mode: 2 answers while you were away — nothing to check.');
-  assert.doesNotMatch(note.textContent, /\$/, 'the note names no cost');
+  assert.equal(note.dataset.need, 'away');
+  assert.equal(note.querySelector('.rov-need-text').textContent, 'Away mode: 2 answers while you were away, nothing to check.');
+  assert.equal(note.querySelector('.rov-need-ic').dataset.icon, 'info', 'nothing to check: no warning');
+  assert.doesNotMatch(note.textContent, /\$/, 'the row names no cost');
 });
 
 test('a run on an engine that reports no cost: Agents reads "cost unknown", the Total is worca\'s own calls', () => {
@@ -292,10 +299,12 @@ test('cost unknown, never $0.00: a Cursor run on the run page and in History; a 
       assert.match(rd.querySelector('.rd-meta .rd-cost').title, /Cursor reports no cost/);
       assert.equal(rd.querySelector('.hd-ov-card-cost'), null, 'no Overview stat cards any more');
       assert.doesNotMatch(rd.querySelector('.rd-meta').textContent, /\$0\.00/);
+      assert.equal(glanceCost(rd.querySelector('.rd-glance')), null, 'no Cost numeral');
     } },
     { name: 'run page, Codex with 0: $0.00 as today', run: async () => {
       const rd = await runPage('codex');
       assert.equal(rd.querySelector('.rd-meta .rd-cost').textContent, '$0.00');
+      assert.deepEqual(glanceCost(rd.querySelector('.rd-glance')), ['$0.00', 'Cost']);
     } },
     { name: 'History, Cursor: the header reads cost unknown', run: async () => {
       const ctx = await bootDetail({ detail: { ...DETAIL, state: { ...DETAIL.state, steps: OLD_STEPS(), totalCostUsd: 0, runEngine: 'cursor' } } });
@@ -303,6 +312,7 @@ test('cost unknown, never $0.00: a Cursor run on the run page and in History; a 
       const doc = ctx.window.document;
       assert.equal(doc.querySelector('#hist-detail .hd-meta .hd-cost').textContent, 'cost unknown');
       assert.doesNotMatch(doc.querySelector('#hist-detail .hd-meta').textContent, /\$0\.00/);
+      assert.equal(glanceCost(doc.querySelector('#hist-detail .hd-glance')), null, 'no Cost numeral');
     } },
     { name: 'History, a reporting engine with no cost number: no header cost', run: async () => {
       const ctx = await bootDetail({ detail: { ...DETAIL, state: { ...DETAIL.state, steps: OLD_STEPS(), totalCostUsd: undefined, runEngine: 'codex' } } });

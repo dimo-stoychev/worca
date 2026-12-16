@@ -11,11 +11,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, writeFile, readFile, rm, cp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, readFile, rm, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const run = promisify(execFile);
 const KIT = fileURLToPath(new URL('../assets/deck-kit/', import.meta.url));
@@ -23,7 +23,7 @@ const KIT = fileURLToPath(new URL('../assets/deck-kit/', import.meta.url));
 /** A deck in the shape the contract prescribes: one inline <style>, a local
  *  @font-face, a local background image, and the kit scripts beside it. */
 async function deckDir() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-standalone-'));
+  const dir = tmpDir('worca-standalone-');
   for (const f of ['deck-stage.js', 'deck-enhance.js', 'deck-export.js', 'build-standalone.mjs']) {
     await cp(join(KIT, f), join(dir, f));
   }

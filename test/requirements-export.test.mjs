@@ -771,3 +771,14 @@ test("A6.1: the feature's export view carries the origin and the import's Histor
   const w = await exportView(getFeature(f.seq), listTurns(f.seq), d);
   assert.deepEqual(w.history.map((x) => [x.action, 'linked' in x]), [['updated', false], ['imported', true]], "the import's own turn kind; an export's entry is A6's");
 });
+
+test("export ops run in 60 s, or the source's longer timeoutMs (never a shorter one)", async () => {
+  for (const [declared, expected] of [[90_000, 90_000], [45_000, 60_000], [null, 60_000]]) {
+    reset();
+    const asked = [];
+    const d2 = { ...d, sourceTimeoutMs: (plugin, sourceId) => { asked.push([plugin, sourceId]); return declared; } };
+    await exportOptions(SCOPE, { plugin: 'jira-source', sourceId: 'jira', profile: 'acme' }, d2);
+    assert.equal(seen.find((c) => c.op === 'exportOptions').timeoutMs, expected, `declared ${declared}`);
+    assert.deepEqual(asked, [['jira-source', 'jira']]);
+  }
+});

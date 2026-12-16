@@ -4,14 +4,14 @@
 // tolerance, same normalization. The legacy readers are untouched; this pins that.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { classifyAskPayload, readAskFile, readQuestionsFile } from '../src/core/protocol.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
-async function tmp() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-askpay-')); dirs.push(d); return d; }
+async function tmp() { const d = tmpDir('worca-cc-askpay-'); dirs.push(d); return d; }
 after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
 
 test('classifyAskPayload: the legacy questions shape (caps/blanks, empty list, wins over a form key)', async () => {

@@ -1,0 +1,21 @@
+/* ---------- Running detail: the breadcrumb and the facts block (plan 08, slice 08-2: moved out of shape/shape-it.css) ---------- */
+/* Run 3 (D6): the breadcrumb at the bar's left (split layout only). */
+.rd-crumbs{display:flex;align-items:center;gap:4px;min-width:0;font-size:var(--fs-meta);color:var(--ink-2);}
+.rd-crumbs[hidden]{display:none;}
+.rd-crumb{min-width:0;max-width:24ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit;text-decoration:none;}
+a.rd-crumb:hover{color:var(--ink);text-decoration:underline;}
+.rd-crumb[aria-current="page"]{color:var(--ink);}
+.rd-crumb-sep{display:inline-flex;flex:none;color:var(--ink-3);}
+/* Run 3 (D8): the facts block — 12px labels in one column, 13px values; label over value in a narrow card. */
+.rd-kv{container:rd-kv / inline-size;margin:0;display:flex;flex-direction:column;}
+.rd-kv-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:baseline;padding:8px 0;}
+/* Divided rows: a line above every shown row but the first shown one (a hidden first row takes no line with it). */
+.rd-kv-row:not([hidden]) ~ .rd-kv-row{border-top:1px solid var(--line);}
+.rd-kv-row[hidden]{display:none;}
+.rd-kv-k{font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--ink-2);white-space:nowrap;}   /* one line, always */
+.rd-kv-v{margin:0;min-width:0;font-size:var(--fs-body);line-height:var(--lh-body);color:var(--ink);display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;overflow-wrap:anywhere;}
+/* A quiet button that leads a value (Add to group…, the branch chip) pulls back by its padding and border, so its text
+   sits on the value column like Project's; its hover fill still shows. Trailing Add/Edit buttons keep their place. */
+.rd-kv-v > .btn-sm.btn-quiet:first-child{margin-inline-start:-11px;}
+@container rd-kv (max-width:420px){.rd-kv-row{grid-template-columns:minmax(0,1fr);gap:2px;}}
+.rd-kv:not(:has(> .rd-kv-row:not([hidden]))){display:none;}

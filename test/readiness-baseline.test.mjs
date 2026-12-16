@@ -1,10 +1,10 @@
 // test/readiness-baseline.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { conflictShare, fmtShare, deadCode, parityTimings, featureNames, movedByFeature, largestFiles, codeFiles } from '../tools/readiness/baseline.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('deadCode counts a top-level name used nowhere else, not one used in another file or as a call', () => {
   const files = [
@@ -33,7 +33,7 @@ test('movedByFeature groups route files and parts per feature folder with line c
 });
 
 test('codeFiles lists ui/routes recursively: the area files and the indexes', () => {
-  const d = mkdtempSync(join(tmpdir(), 'rb-code-'));
+  const d = tmpDir('rb-code-');
   const put = (p, s) => { mkdirSync(join(d, p, '..'), { recursive: true }); writeFileSync(join(d, p), s); };
   put('ui/server.mjs', 's\n'); put('ui/routes/index.mjs', 'i\n'); put('ui/routes/chat/index.mjs', 'c\n'); put('ui/routes/chat/ask.mjs', 'a\n');
   assert.deepEqual(codeFiles(d).map((f) => f.path), ['ui/server.mjs', 'ui/routes/chat/ask.mjs', 'ui/routes/chat/index.mjs', 'ui/routes/index.mjs']);
@@ -46,7 +46,7 @@ test('parityTimings maps a/b medians to dev/migrated', () => {
 });
 
 test('largestFiles ranks ui/ code files by lines and skips minified bundles, vendored files and other top dirs', () => {
-  const d = mkdtempSync(join(tmpdir(), 'readiness-largest-'));
+  const d = tmpDir('readiness-largest-');
   const put = (p, n) => { mkdirSync(join(d, p, '..'), { recursive: true }); writeFileSync(join(d, p), 'x\n'.repeat(n)); };
   put('ui/server.mjs', 5); put('ui/public/a.css', 3); put('ui/public/c4/dagre.min.js', 50); put('ui/public/vendor/v.js', 40); put('src/big.mjs', 30);
   assert.deepEqual(largestFiles(d, 10), [{ path: 'ui/server.mjs', lines: 5 }, { path: 'ui/public/a.css', lines: 3 }]);

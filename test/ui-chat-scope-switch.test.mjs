@@ -12,10 +12,10 @@ afterEach(() => { for (const d of doms.splice(0)) d.window.close(); _resetChatEx
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const TID = 'ask_00000001';
 const CANDS = [
-  { projectKey: 'havn-and-00000001', name: 'Havn Android', path: '/Users/me/Develop/havn-android', displayPath: '~/Develop/havn-android', vcs: 'git' },
-  { projectKey: 'havn-ios-00000002', name: 'Havn IOS', path: 'C:\\Users\\me\\Develop\\Havn', vcs: 'none' },
+  { projectKey: 'shop-and-00000001', name: 'Shop Android', path: '/Users/me/Develop/shop-android', displayPath: '~/Develop/shop-android', vcs: 'git' },
+  { projectKey: 'shop-ios-00000002', name: 'Shop IOS', path: 'C:\\Users\\me\\Develop\\Shop', vcs: 'none' },
 ];
-const BLOCK = { kind: 'card', id: 'card_00000009', state: 'proposed', card: { type: 'scope-switch', candidates: CANDS, reason: 'Both Havn apps have a booking screen.' } };
+const BLOCK = { kind: 'card', id: 'card_00000009', state: 'proposed', card: { type: 'scope-switch', candidates: CANDS, reason: 'Both Shop apps have a booking screen.' } };
 function ctxOf({ post = async () => ({}) } = {}) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>');
   doms.push(dom);
@@ -32,17 +32,17 @@ test('proposed: heading outside, the question and its reason, the candidates the
   assert.ok(el.matches('section.chat-rc-q.chat-q'));
   assert.equal(el.querySelector('.chat-rc-q-head').textContent, 'Your turn: pick a project');
   assert.equal(el.querySelector('.qtext-t').textContent, 'Which project is this for?');
-  assert.equal(el.querySelector('.qwhy').textContent, 'Both Havn apps have a booking screen.');
+  assert.equal(el.querySelector('.qwhy').textContent, 'Both Shop apps have a booking screen.');
   const opts = [...el.querySelectorAll('.qopt')];
   assert.deepEqual(opts.map((o) => [o.dataset.key, o.querySelector('.chat-q-opt-label').textContent, o.querySelector('.kind-chip').className, o.querySelector('.kind-chip').textContent, o.querySelector('.chat-q-opt-sub')?.textContent ?? null]), [
-    ['A', 'Havn Android', 'kind-chip kind-git', 'Git', '~/Develop/havn-android'],
-    ['B', 'Havn IOS', 'kind-chip kind-folder', 'Folder', 'C:\\Users\\me\\Develop\\Havn'],
+    ['A', 'Shop Android', 'kind-chip kind-git', 'Git', '~/Develop/shop-android'],
+    ['B', 'Shop IOS', 'kind-chip kind-folder', 'Folder', 'C:\\Users\\me\\Develop\\Shop'],
     ['C', 'Continue without project', 'kind-chip kind-none', 'No project', null],
   ]);
   const go = el.querySelector('[data-qpanel-submit]');
   assert.deepEqual([el.querySelector('.qanswered').textContent, go.textContent, go.disabled], ['0 of 1 answered', 'Switch', true]);
   opts[0].click();
-  assert.deepEqual([el.querySelector('.qanswered').textContent, go.textContent], ['1 of 1 answered', 'Switch to Havn Android']);
+  assert.deepEqual([el.querySelector('.qanswered').textContent, go.textContent], ['1 of 1 answered', 'Switch to Shop Android']);
   opts[2].click();
   assert.equal(go.textContent, 'Continue');
   const three = buildScopeSwitchCard({ ...BLOCK, card: { ...BLOCK.card, candidates: [...CANDS, { projectKey: 'c-00000003', name: 'C', path: '/c' }, { projectKey: 'd-00000004', name: 'D', path: '/d' }], reason: '' } }, ctx).el;
@@ -50,7 +50,7 @@ test('proposed: heading outside, the question and its reason, the candidates the
   assert.equal(three.querySelector('.qwhy'), null, 'no reason, no line');
   const mixed = buildScopeSwitchCard({ ...BLOCK, card: { ...BLOCK.card, candidates: [{ name: 'No key', path: '/n' }, 'k-00000005', ...CANDS, { projectKey: 'c-00000003', name: 'C', path: '/c' }] } }, ctx).el;
   assert.deepEqual([...mixed.querySelectorAll('.qopt')].map((o) => [o.dataset.value, o.querySelector('.chat-q-opt-label').textContent, o.querySelector('.chat-q-opt-sub')?.textContent ?? null]), [
-    ['k-00000005', 'k-00000005', null], ['havn-and-00000001', 'Havn Android', '~/Develop/havn-android'], ['havn-ios-00000002', 'Havn IOS', 'C:\\Users\\me\\Develop\\Havn'], ['none', 'Continue without project', null],
+    ['k-00000005', 'k-00000005', null], ['shop-and-00000001', 'Shop Android', '~/Develop/shop-android'], ['shop-ios-00000002', 'Shop IOS', 'C:\\Users\\me\\Develop\\Shop'], ['none', 'Continue without project', null],
   ], 'a row without a key is dropped, a bare key is its own name, then at most 3 kept (U14)');
 });
 
@@ -60,7 +60,7 @@ test('the answer posts { choice } on the card route; the composer gets the focus
       const { ctx, posts, said, focused } = ctxOf();
       const { el } = buildScopeSwitchCard(BLOCK, ctx);
       el.querySelectorAll('.qopt')[1].click(); el.querySelector('[data-qpanel-submit]').click(); await tick();
-      assert.deepEqual([posts, said, focused()], [[{ choice: 'havn-ios-00000002' }], ['Switched to Havn IOS'], 1]);
+      assert.deepEqual([posts, said, focused()], [[{ choice: 'shop-ios-00000002' }], ['Switched to Shop IOS'], 1]);
     } },
     { name: 'none', run: async () => {
       const { ctx, posts, said } = ctxOf();
@@ -80,7 +80,7 @@ test('the answer posts { choice } on the card route; the composer gets the focus
 test('answered (canvas SwitchAsk, B9): the card stays — the pick marked, no footer; a closed card, or one answered without a choice, reads Not answered', () => {
   const { ctx } = ctxOf();
   const answered = (choice) => buildScopeSwitchCard({ ...BLOCK, state: 'answered', card: { ...BLOCK.card, ...(choice ? { choice } : {}) } }, ctx).el;
-  const pick = answered('havn-and-00000001');
+  const pick = answered('shop-and-00000001');
   assert.ok(pick.matches('section.chat-rc-q.chat-q.is-answered'));
   assert.deepEqual([...pick.querySelectorAll('.qopt')].map((o) => o.getAttribute('aria-pressed')), ['true', 'false', 'false']);
   assert.equal(pick.querySelector('.qpanel-foot'), null);
@@ -103,7 +103,7 @@ test('registered as scope-switch: inside the panel a proposed block renders the 
     storage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     fetchHandler: (url, opts) => {
       if (url === `/api/ask/threads/${TID}` && (opts.method || 'GET') === 'GET') return { ok: true, status: 200, json: async () => snap };
-      if (url === `/api/ask/threads/${TID}/cards/card_00000009`) return { ok: true, status: 200, json: async () => ({ block: { ...BLOCK, state: 'answered', card: { ...BLOCK.card, choice: 'havn-and-00000001' } } }) };
+      if (url === `/api/ask/threads/${TID}/cards/card_00000009`) return { ok: true, status: 200, json: async () => ({ block: { ...BLOCK, state: 'answered', card: { ...BLOCK.card, choice: 'shop-and-00000001' } } }) };
       return { ok: true, status: 200, json: async () => ({}) };
     },
   });
@@ -116,7 +116,7 @@ test('registered as scope-switch: inside the panel a proposed block renders the 
   card.querySelector('[data-qpanel-submit]').click();
   for (let i = 0; i < 3; i++) await ctx.tick();
   const post = ctx.fetchCalls.find((c) => c.url === `/api/ask/threads/${TID}/cards/card_00000009`);
-  assert.deepEqual([post.opts.method, JSON.parse(post.opts.body)], ['POST', { choice: 'havn-and-00000001' }]);
+  assert.deepEqual([post.opts.method, JSON.parse(post.opts.body)], ['POST', { choice: 'shop-and-00000001' }]);
   assert.equal(ctx.doc.activeElement, ctx.doc.querySelector('textarea.ask-input'));
   ctx.panel.destroy();
 });

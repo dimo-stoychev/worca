@@ -5,15 +5,14 @@
 // (§7.6). Mirrors test/subagent-mock.test.mjs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(async () => { await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });
-async function tmp() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-skill-mock-')); dirs.push(d); return d; }
+async function tmp() { const d = tmpDir('worca-cc-skill-mock-'); dirs.push(d); return d; }
 
 // §7.6: run the mock's events through the REAL capture so the labels a mock run
 // produces are pinned end to end (this is what `npm run smoke` surfaces offline).

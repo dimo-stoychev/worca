@@ -5,14 +5,14 @@
 // python-less machine is a supported configuration, not a broken one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runScriptExecution } from '../src/core/graph/script-runner.mjs';
 import { loadScriptRegistry } from '../src/core/script-registry.mjs';
 import { probePython } from '../src/core/graph/python-probe.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REG = loadScriptRegistry({ userScriptsDir: null });
 const META = REG.deckBundle;
@@ -28,7 +28,7 @@ const META = REG.deckBundle;
 const KIT_SRC = `/* usage:\n *   <script src="deck-stage.js"></script>\n */\nwindow.__kit = 1;\n`;
 
 async function fixtureDeck() {
-  const pdir = await mkdtemp(join(tmpdir(), 'worca-deckbundle-'));
+  const pdir = tmpDir('worca-deckbundle-');
   const deck = join(pdir, 'deck');
   await mkdir(deck, { recursive: true });
   await writeFile(join(deck, 'deck-stage.js'), KIT_SRC, 'utf8');

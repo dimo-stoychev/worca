@@ -208,6 +208,12 @@ export function createProxy({ allow, policy = null, log = () => {}, limits = {},
     for (const e of emitters) e.once('close', release);
     return release;
   };
+  // The proxy's own agent for a plain-HTTP request it relays direct. Never http.globalAgent: inside worca,
+  // useEnvProxy() (env-proxy.mjs) may install the process-global proxy from HTTP_PROXY, and that is this very
+  // proxy. A relay through the global agent came back in here as a new request for the same host, over and over
+  // until maxConnections, and the client got a 502 ("<host> did not answer"): every allowed http:// upstream (the
+  // credential broker's private URL) failed while CONNECT tunnels (net.connect) worked. A fresh Agent has no proxy.
+  const ownAgent = new http.Agent({ keepAlive: false });
   const permits = policy ? (host) => decide(host, policy).ok : (host) => isAllowed(host, allow);
   const say = (line) => { try { log(line); } catch { /* a logger must not take the proxy down */ } };
   const verdict = (ok, method, target) => say(`${new Date().toISOString()} ${ok ? 'ALLOW' : 'DENY'} ${method} ${target}`);
@@ -282,7 +288,7 @@ export function createProxy({ allow, policy = null, log = () => {}, limits = {},
     if (connector && connector.route(host) === 'upstream') { connector.forward(req, res, { host, port, url }); return; }
     const up = http.request({ host, port, method: req.method, path: url.pathname + url.search,
       headers: connector ? withoutProxyHeaders(req.headers) : req.headers, timeout: L.connectTimeoutMs,
-      ...(connector && connector.directAgent ? { agent: connector.directAgent } : {}) });
+      agent: connector && connector.directAgent ? connector.directAgent : ownAgent });
     up.on('timeout', () => up.destroy(new Error('upstream timeout')));
     up.on('error', () => {
       if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }).end(`bad gateway: ${host} did not answer\n`);

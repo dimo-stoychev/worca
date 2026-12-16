@@ -1,19 +1,18 @@
 // test/folder-copy.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, chmodSync, symlinkSync,
-  readlinkSync, rmSync, utimesSync, renameSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, chmodSync, symlinkSync, readlinkSync, rmSync, utimesSync, renameSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { copyFolder, checkFolderSize, folderCopyLimits, sizeLabel, scanChanges, buildChangesPatch,
   writeChangesFiles, readChangesFile, readFolderManifest, folderCopyRoot, openRegular } from '../src/core/folder-copy.mjs';
 import { folderFiles } from '../src/core/project-kind.mjs';
 import { withFlipper } from './helpers/folder-flipper.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), `worca-fcopy-${p}-`)); dirs.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(`worca-fcopy-${p}-`); dirs.push(d); return d; };
 const posix = process.platform !== 'win32';
 /** `promise`, or `blocked` once `ms` pass; the timer is cleared either way, so it never holds the process after the test. */
 const within = (promise, ms, blocked) => {

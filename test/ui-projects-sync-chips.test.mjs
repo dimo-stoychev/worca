@@ -231,6 +231,25 @@ test('a row Sync POSTs by key, repaints, and does not open the project page', as
   }
 });
 
+test('a refused row Sync raises a toast that leaves with its project', async (t) => {
+  const ctx = await boot({ post: () => { throw new Error('offline'); } });
+  const timers = useAppTimers(t);
+  try {
+    await go(ctx.window, timers, 'projects');
+    const slot = () => ctx.doc.querySelector('.proj-sync[data-key="k1"]');
+    await waitFor(timers, () => settled(slot()));
+    click(ctx.window, slot().querySelector('button'));
+    const toast = () => ctx.doc.querySelector('#toasts > .toast.err');
+    await waitFor(timers, toast);
+    assert.equal(toast().querySelector('.tt').textContent, 'Sync failed');
+    assert.equal(toast().dataset.subject, 'project:k1');
+    ctx.recv({ type: 'projects-changed', action: 'deleted', key: 'k1' });
+    assert.equal(toast(), null);
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
 test('Sync all POSTs /api/sync/all {mode:ff} and Check origin now POSTs {mode:fetch}; both paint from the answer', async (t) => {
   // Each row boots with its own /api/sync/all answer.
   await checkRows([

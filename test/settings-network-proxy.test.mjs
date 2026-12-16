@@ -2,17 +2,17 @@
 // networkProxy.enabled and its migration from the old Labs flag): the setter that PUT /api/proxy/settings uses.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { writeFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NETWORK_PROXY_AUTH, networkProxySettings, setNetworkProxy, assertNetworkProxyInput, readSettings, previewNetworkProxy, mergeNetworkProxy,
   migrateLegacyProxyFlag, migrateCorporateProxyFlag, networkProxyEnabled, settingsFile, watchSettingsFile, readSettingsStrict } from '../src/core/settings.mjs';
 import { AUTH_MODES, fixedPortOf } from '../src/core/upstream-proxy.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-netproxy-'));
+  home = tmpDir('worca-netproxy-');
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = home; }
 });
 after(async () => {

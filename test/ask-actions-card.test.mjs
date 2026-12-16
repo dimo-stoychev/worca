@@ -5,8 +5,7 @@
 // and the card route over WORCA_MOCK — decline, apply a project config, apply stacks, a refusal.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -19,6 +18,7 @@ import { normalizeProjectActions } from '../src/core/actions/model.mjs';
 import { ActionRegistry, readActionsState } from '../src/core/actions/registry.mjs';
 import { redactAskText } from '../src/core/ask/redact.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -150,7 +150,7 @@ test('event and notice text: applied carries the detail, failed the error; conte
     '[worca event] actions card card_1 applied; "Set up actions for web (worca context)"; 2 actions saved');
   assert.equal(actionsEventPrompt({ cardId: 'card_1', state: 'declined', card }), '[worca event] actions card card_1 declined; "Set up actions for web (worca context)"');
   assert.match(actionsEventPrompt({ cardId: 'card_1', state: 'failed', card, result: { error: 'bad' } }), /failed: bad;/);
-  assert.equal(actionsNoticeText({ state: 'applied', card, result: { detail: '2 actions saved' } }), 'Applied — Set up actions for web [worca context] · 2 actions saved');
+  assert.equal(actionsNoticeText({ state: 'applied', card, result: { detail: '2 actions saved' } }), 'Applied: Set up actions for web [worca context] · 2 actions saved');
 });
 
 // ── the tools ────────────────────────────────────────────────────────────────
@@ -190,7 +190,7 @@ test('tools: five Actions tools with the bundle, none without; nothing starts, s
 // ── the registry's state file (read from another process) ─────────────────────
 
 test('state file: an instance with its status, ports and log tail; a dead server reads as nothing running', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-act-state-'));
+  const dir = tmpDir('worca-act-state-');
   try {
     const stateFile = join(dir, 'state.json');
     const reg = new ActionRegistry({ pidFile: join(dir, 'live.json'), stateFile });
@@ -249,7 +249,7 @@ function freshRepo() {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askact-'));
+  homeDir = tmpDir('worca-cc-askact-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -306,7 +306,7 @@ test('route: decline stores nothing; apply stores the project config through the
       assert.equal((await post(`/api/ask/threads/${d.threadId}/cards/${d.cardId}`, { state: 'started' })).status, 400);
       let r = await post(`/api/ask/threads/${d.threadId}/cards/${d.cardId}`, { state: 'declined' });
       assert.equal((await r.json()).block.state, 'declined');
-      assert.deepEqual(await waitFor(async () => { const n = await noticeOf(d.threadId); return n.length ? n : null; }), ['Declined — Set up actions for p']);
+      assert.deepEqual(await waitFor(async () => { const n = await noticeOf(d.threadId); return n.length ? n : null; }), ['Declined: Set up actions for p']);
       assert.deepEqual((await storedActions(project.key)).actions, []);
 
       const a = await seedCard({ kind: 'project', summary: 'Set up actions for p', projectKey: project.key, change: { projectKey: project.key, config } });
@@ -318,7 +318,7 @@ test('route: decline stores nothing; apply stores the project config through the
       const saved = await storedActions(project.key);
       assert.equal(saved.setup, 'npm ci');
       assert.deepEqual(saved.actions.map((x) => x.id), ['run', 'test']);
-      assert.deepEqual(await waitFor(async () => { const n = await noticeOf(a.threadId); return n.length ? n : null; }), ['Applied — Set up actions for p · 2 actions and a setup command saved']);
+      assert.deepEqual(await waitFor(async () => { const n = await noticeOf(a.threadId); return n.length ? n : null; }), ['Applied: Set up actions for p · 2 actions and a setup command saved']);
       assert.equal((await post(`/api/ask/threads/${a.threadId}/cards/${a.cardId}`, { state: 'applied' })).status, 409, 'applied once');
     } },
     { name: 'route: a stack card is applied against the members\' current actions; a stale one fails and stores nothing', run: async () => {

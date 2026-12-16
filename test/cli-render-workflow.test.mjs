@@ -24,7 +24,7 @@ test('formatWorkflowProposal: an unmatched proposal renders every part; a matche
   await checkRows([
     { name: 'formatWorkflowProposal renders header, reasoning, stages with tuning, loops, warnings and cost', run: async () => {
       const lines = formatWorkflowProposal({ round: 2, name: 'Quick and careful', reasoning: 'small task', match: null, manifest, order: ['n_plan', 'n_impl', 'n_rev'], warnings: ['web review has nowhere to loop'], costUsd: 0.034 });
-      assert.equal(lines[0], '? Auto proposes a workflow · round 2  (no saved workflow has this shape — Accept saves it as "Quick and careful")');
+      assert.equal(lines[0], '? Auto proposes a workflow · round 2  (no saved workflow has this shape; Accept saves it as "Quick and careful")');
       assert.equal(lines[1], '  small task');
       assert.equal(lines[2], '  stages: Plan (claude-opus-5-5 · high) → Implement ⤴ → Review (claude-sonnet-5)');
       assert.equal(lines[3], '  loop: Review → Implement (max 3 cycles)');
@@ -35,11 +35,11 @@ test('formatWorkflowProposal: an unmatched proposal renders every part; a matche
     { name: 'a matched proposal names the saved workflow and the ignored overrides; empty parts are omitted', run: async () => {
       const lines = formatWorkflowProposal({ round: 1, name: 'x', match: { id: 'wf_quick-fix', name: 'Quick Fix' }, manifest: { graph: { nodes: [], wires: [] } }, ignoredProjectOverrides: true });
       assert.deepEqual(lines, [
-        '? Auto proposes a workflow · round 1  (same shape as your saved workflow "Quick Fix" — Accept reuses it)',
+        '? Auto proposes a workflow · round 1  (same shape as your saved workflow "Quick Fix"; Accept reuses it)',
         '  stages: ',
         '  note: this project\'s saved settings for that workflow are not applied to Auto runs',
       ]);
-      assert.deepEqual(formatWorkflowProposal(null), ['? Auto proposes a workflow · round 1  (no saved workflow has this shape — Accept saves it as "")', '  stages: ']);
+      assert.deepEqual(formatWorkflowProposal(null), ['? Auto proposes a workflow · round 1  (no saved workflow has this shape; Accept saves it as "")', '  stages: ']);
     } },
   ]);
 });

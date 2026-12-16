@@ -6,22 +6,22 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { recordArtifact } from '../src/core/artifacts.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, srv, base, prevHome, proj, key, id, dir, wsId, wsKey;
 const WS_KEY = 'wks-team-a-00000001';
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-p6-art-'));
+  homeDir = tmpDir('worca-p6-art-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-p6-art-proj-'));
+  proj = tmpDir('worca-p6-art-proj-');
   ({ id, key, dir } = await seedPipeline(proj, { title: 'A', status: 'done' }));
   // Indexed artifacts: one plain file, a basename COLLISION across two dirs, and
   // a stored path with a `..` segment that must never be served.

@@ -5,7 +5,7 @@
 /** The first post, before any progress. */
 export const WORKING = '⏳ Working on it… this message will update.';
 /** A status message whose turn a restart ended. */
-export const INTERRUPTED = '⏹️ Interrupted — send your message again.';
+export const INTERRUPTED = '⏹️ Interrupted; send your message again.';
 /** A finished reply with nothing to show (no text, no card). */
 export const DONE_EMPTY = '✅ Done.';
 /** One progress edit at most this often, and only when the text changed (Discord allows ~5 edits per 5 s). */

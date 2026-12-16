@@ -1,6 +1,6 @@
-// test/ui-design-library.test.mjs — what library.mjs still owns: a tile's words (tileTime, tileMeta, kindWord), the kind
-// buttons, a new design's title (titleFromBrief), the gear's Pictures row and the chat head's More (Rename, Delete). The
-// tiles themselves: test/ui-design-grid.test.mjs; the design start that makes a design: test/ui-design-studio.test.mjs.
+// test/ui-design-library.test.mjs — what library.mjs still owns: a tile's words (tileTime, tileMeta, kindWord), a new
+// design's title (titleFromBrief), the gear's Pictures row and the chat head's More (Rename, Delete). The tiles
+// themselves: test/ui-design-grid.test.mjs; startDesign, which makes a design: test/ui-design-engine-gate.test.mjs.
 // Plain DOM in jsdom, with a fake fetch; nothing here reaches a server.
 
 import { test, afterEach } from 'node:test';
@@ -8,8 +8,6 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { checkRows } from './helpers/rows.mjs';
-import { cssRules } from './helpers/css-rules.mjs';
-import { readStyleCss } from '../src/core/read-style-css.mjs';
 import { tileTime, tileMeta, designMoreMenu, kindWord, titleFromBrief } from '../ui/public/design/library.mjs';
 import { createPicturesRow } from '../ui/public/design/composer-settings.mjs';
 
@@ -30,7 +28,7 @@ const DESIGN = { id: 'd_000000000001', title: 'Apsida landing page', kind: 'web'
 // calls records {method, url}, plus body only when the request has one.
 // `answers` replaces what confirm and prompt resolve, one per call in order; `deleteAnswers` and `patchAnswers` are the
 // [status, body] replies of DELETE and PATCH, one per call, then 200.
-function rigMore({ live = false, answers = null, prompts: promptAnswers = null, deleteAnswers = [], patchAnswers = [] } = {}) {
+function rigMore({ live = false, answers = null, prompts: promptAnswers = null, deleteAnswers = [], patchAnswers = [], onDeleted = false } = {}) {
   const dom = trackDom(new JSDOM('<!doctype html><html><body><div class="chat-head"></div></body></html>', { url: 'http://localhost/' }));
   const win = dom.window;
   const doc = win.document;
@@ -42,6 +40,7 @@ function rigMore({ live = false, answers = null, prompts: promptAnswers = null, 
   const prompted = [];
   const navs = [];
   const renamed = [];
+  const forgot = [];
   async function fetch(url, init = {}) {
     const method = String(init.method ?? 'GET').toUpperCase();
     calls.push({ method, url, ...(init.body != null ? { body: JSON.parse(init.body) } : {}) });
@@ -62,10 +61,12 @@ function rigMore({ live = false, answers = null, prompts: promptAnswers = null, 
     navigate: (hash) => { navs.push(hash); },
     buildLive: () => live,
     onRenamed: (row) => { renamed.push(row); },
+    onForget: (id) => { forgot.push(id); },
+    onDeleted: onDeleted ? () => { forgot.push('deleted'); } : null,
   });
   made.push(more);
   const items = () => [...doc.querySelectorAll('.menu .menu-item')];
-  return { more, doc, win, button, calls, confirms, prompted, navs, renamed, items, tick: flush };
+  return { more, doc, win, button, calls, confirms, prompted, navs, renamed, forgot, items, tick: flush };
 }
 
 const NOW = new Date(2026, 10, 5, 14, 0).getTime();   // Thursday
@@ -241,12 +242,6 @@ test('titleFromBrief: first line, first sentence, at most 60 chars at a word', a
     ['Hiring all-hands:\nfor the team', 'Hiring all-hands'], ['  ', ''],
   ].map(([t, want]) => ({ name: t, run: () => assert.equal(titleFromBrief(t), want) })));
 });
-test('the kind buttons are equal grid columns that wrap on a narrow screen: a centred row that spills cuts its first one off out of reach', () => {
-  // The p6t1 browser pass at 390 px: four chips in one centred row overflowed both sides of the design start.
-  const rules = cssRules(readStyleCss()).filter((r) => r.sel === '.dz-kinds' && !r.media);
-  // Equal grid columns (auto-fit) wrap into rows of equal buttons: one size whatever the word, never spilling.
-  assert.ok(rules.some((r) => /(^|;)display:grid(;|$)/.test(r.body) && /grid-template-columns:repeat\(auto-fit,minmax\(140px,1fr\)\)/.test(r.body)), rules.map((r) => r.body).join(' | '));
-});
 test('Pictures not set up, its key missing, or under the broker: Set up leads to the Providers row; no answer, no row', async () => {
   for (const images of [{ configured: false, settable: true, model: '' }, { configured: false, settable: true, keyMissing: true, model: 'gpt-image-2.6-flare' },
     { configured: false, settable: false, model: '' }]) {
@@ -284,4 +279,13 @@ test('the Pictures row paints only the newest answer and says when what it shows
   assert.equal(await fourth, false, 'the same answer changes nothing');
   const model = pics.el.querySelector('.dz-pics-model');
   assert.deepEqual([pics.ready(), model.textContent, model.title], [true, 'gpt-image-2.6-flare', 'gpt-image-2.6-flare']);
+});
+
+test('More: a 2xx Delete forgets the design before onDeleted; a refused one forgets nothing', async () => {
+  const ok = rigMore({ onDeleted: true });
+  ok.button.click(); ok.items()[1].click(); await ok.tick(); await ok.tick();
+  assert.deepEqual(ok.forgot, ['d_000000000001', 'deleted']);
+  const no = rigMore({ answers: [true, false], deleteAnswers: [[409, { error: 'running' }]] });
+  no.button.click(); no.items()[1].click(); await no.tick(); await no.tick();
+  assert.deepEqual(no.forgot, []);
 });

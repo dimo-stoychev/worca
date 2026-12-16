@@ -1,23 +1,22 @@
 // test/workflow-export-cli.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join, resolve, dirname } from 'node:path';
+import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
 
 const home = useTempHome(after);
 const created = [];
-const scratchCwd = mkdtempSync(join(tmpdir(), 'worca-cc-wfx-cwd-'));
+const scratchCwd = tmpDir('worca-cc-wfx-cwd-');
 created.push(scratchCwd);
 async function freshDir(prefix) {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const dir = tmpDir(prefix);
   created.push(dir);
   return dir;
 }

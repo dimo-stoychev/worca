@@ -5,17 +5,17 @@
 // code runs, and no instance data exists at this point.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { buildInstallInventory } from '../src/core/plugin-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 const scratch = [];
 function mkDir(files) {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-askinv-'));
+  const dir = tmpDir('worca-cc-askinv-');
   scratch.push(dir);
   for (const [rel, text] of Object.entries(files)) {
     const abs = join(dir, ...rel.split('/'));

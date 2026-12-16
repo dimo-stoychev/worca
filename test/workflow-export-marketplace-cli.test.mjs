@@ -6,18 +6,18 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { writeMarketplaces } from '../src/core/marketplaces.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
 const STUB = pathToFileURL(resolve(__dirname, 'helpers', 'marketplace-publish-stub.mjs')).href;
 const home = useTempHome(after);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-mkt-cli-'));
+const scratch = tmpDir('worca-cc-mkt-cli-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' }).trim();
 let bare;

@@ -17,24 +17,56 @@ permissions:
   contents: read
 
 jobs:
-  # A 4-way split of every tier: tools/test.mjs balances test/*.mjs by
-  # test/timings.json, one runner each. A single runner took ~17 of a ~21-minute release.
+  # A release commit changes only the version (worca-release Step 4), and its parent is a dev commit
+  # ci.yml already tested in full: three Node versions, the slow tier, the UI proofs. When both hold,
+  # the release publishes on that verdict instead of running the suite again (~15 minutes saved).
+  # A parent whose CI is still running is waited for; a parent whose CI FAILED stops the release.
+  # Anything else (more than the version changed, no dev run on the parent) runs `test` below.
+  ci-verdict:
+    name: dev CI on the tagged code
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.verdict.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Reuse dev CI's verdict when the tag changes only the version
+        id: verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/release-ci-verdict.mjs
+
+  # The fallback: an 8-way split of every tier (tools/test.mjs balances test/*.mjs by
+  # test/timings.json, one runner each), run only when ci-verdict cannot reuse dev CI.
   # Nothing publishes unless every shard passes on the tagged commit.
-  # .nvmrc's Node, like every dev CI job, so a release re-runs the suite dev already passed. The
-  # floor and the newest LTS are caught by ci.yml's fast-test matrix.
+  # .nvmrc's Node, like every dev CI job. The floor and the newest LTS are caught by ci.yml's
+  # fast-test matrix.
   test:
-    name: npm test (${{ matrix.shard }}/4)
+    name: npm test (${{ matrix.shard }}/8)
+    needs: ci-verdict
+    if: ${{ needs.ci-verdict.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: "npm"
@@ -45,11 +77,17 @@ jobs:
       # No build step for the tests: plain Node ESM plus a vanilla HTML/CSS/JS frontend (the extension is built at pack time).
       - name: Run tests
         env:
-          WORCA_TEST_SHARD: ${{ matrix.shard }}/4
+          WORCA_TEST_SHARD: ${{ matrix.shard }}/8
+          # A depth-1 tag checkout has no base for test/suite-guard.test.mjs; the tagged commit was judged on dev.
+          WORCA_SUITE_GUARD_BASE: none
         run: npm test
 
+  # Publishes on dev CI's verdict (test skipped) or on the release's own green shards, never otherwise.
+  # The jobs after this one test their direct dependency's result: a skipped `test` upstream would
+  # otherwise skip them too (GitHub's default success() reads every ancestor).
   build-and-publish:
-    needs: test
+    needs: [ci-verdict, test]
+    if: ${{ !cancelled() && needs.ci-verdict.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.ci-verdict.outputs.reuse == 'true')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -60,7 +98,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           registry-url: "https://registry.npmjs.org"
@@ -125,6 +163,7 @@ jobs:
   # GHCR with the tags docker-image.yml derives from the npm dist-tag, signed.
   image:
     needs: build-and-publish
+    if: ${{ !cancelled() && needs.build-and-publish.result == 'success' }}
     uses: ./.github/workflows/docker-image.yml
     permissions:
       contents: read
@@ -138,6 +177,7 @@ jobs:
 
   release:
     needs: [build-and-publish, image]
+    if: ${{ !cancelled() && needs.build-and-publish.result == 'success' && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -146,7 +186,7 @@ jobs:
 
       # .nvmrc's Node like the tests: this job only builds the extension zips.
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: "npm"
@@ -226,6 +266,7 @@ jobs:
   # See docs/RELEASING.md §8.
   notify-platform:
     needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

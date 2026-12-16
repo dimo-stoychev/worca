@@ -454,3 +454,26 @@ test('v3 end to end: survey, usage and synthesis files that never appear still e
   const inter = ws.description.split('\n## Interconnections\n')[1]?.split('\n## ')[0] ?? '';
   assert.match(inter, new RegExp(`^- .*${esc(basename(pair.app))}.* -> .*${esc(basename(pair.lib))}`, 'mi'), 'rendered from the map, not the minimal fallback');
 });
+
+test('a codex scan pins the scan model and no Claude sub-agent alias; an engine-less pick is ignored there', async () => {
+  const a = await freshRepo();
+  const b = await freshRepo();
+  const pick = { engine: 'codex', scanModel: 'gpt-5.5', scanEffort: 'high', agentModel: null, agentEffort: null, source: 'explicit', warning: null };
+  const mk = (name, scanModels, engine = 'codex') => createOrchestrator({ ...scanOpts([a, b], name), claude: { engine, mock: true }, scanModels });
+  assert.deepEqual(mk('Codex Pinned WS', pick)._scanModelPins(), { agentPair: { model: 'gpt-5.5', effort: 'high' }, subagentPin: null });
+  // a legacy (engine-less) pick belongs to Claude: codex ignores it and the job resolver answers (slot, role, Worca's default)
+  const legacy = { scanModel: 'claude-opus-5-5', scanEffort: 'high', agentModel: 'fable', agentEffort: 'max', source: 'explicit', warning: null };
+  const ignored = mk('Codex Legacy WS', legacy)._scanModelPins();
+  assert.equal(ignored.subagentPin, null);
+  assert.notEqual(ignored.agentPair?.model, 'claude-opus-5-5');
+  // a codex pick on a Claude run is skipped the same way
+  assert.equal(mk('Claude Codex-Pick WS', pick, 'claude')._scanModelPins(), null);
+});
+
+test('a codex scan under a "Let <tool> decide" role pins no model (agentPair null)', async () => {
+  const a = await freshRepo();
+  const b = await freshRepo();
+  const pick = { engine: 'codex', scanModel: null, scanEffort: null, agentModel: null, agentEffort: null, source: 'role', warning: null };
+  const orch = createOrchestrator({ ...scanOpts([a, b], 'Codex Decides WS'), claude: { engine: 'codex', mock: true }, scanModels: pick });
+  assert.deepEqual(orch._scanModelPins(), { agentPair: null, subagentPin: null });
+});

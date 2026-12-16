@@ -44,7 +44,7 @@ test('enable (here / delegate): defaults, attribution, owner/repo slug, refusal 
       assert.equal(r.ok, true);
       assert.equal(r.card.type, 'metrics'); assert.equal(r.card.kind, 'enable');
       assert.deepEqual([r.card.projectKey, r.card.projectName, r.card.mode, r.card.attribution, r.card.delegateTo, r.card.change], ['console-00000003', 'console', 'here', 'git-user', null, false]);
-      assert.equal(r.card.summary, 'Enable team metrics on console — record on its own worca-metrics branch');
+      assert.equal(r.card.summary, 'Enable team metrics on console, record on its own worca-metrics branch');
       assert.equal(r.card.note, 'the team asked for spend per week');
       assert.ok(r.card.effects.some((e) => /orphan branch worca-metrics/.test(e)) && r.card.effects.some((e) => /git user name/.test(e)));
       const none = await validate({ kind: 'enable', projectKey: 'console-00000003', attribution: 'none' });
@@ -58,7 +58,7 @@ test('enable (here / delegate): defaults, attribution, owner/repo slug, refusal 
       assert.deepEqual(await validate({ kind: 'enable', projectKey: 'console-00000003', mode: 'delegate', delegateTo: 'gateway' }), { ok: false, errors: [METRICS_ERRORS.delegateTo] });
       const r = await validate({ kind: 'enable', projectKey: 'console-00000003', mode: 'delegate', delegateTo: 'acme/gateway' });
       assert.deepEqual([r.ok, r.card.mode, r.card.delegateTo, r.card.attribution, r.card.change], [true, 'delegate', 'acme/gateway', null, false]);
-      assert.equal(r.card.summary, 'Enable team metrics on console — delegate to acme/gateway');
+      assert.equal(r.card.summary, 'Enable team metrics on console, delegate to acme/gateway');
       // D23: an Azure metrics home is a multi-segment slug; an older spelling is canonicalised
       const az = await validate({ kind: 'enable', projectKey: 'console-00000003', mode: 'delegate', delegateTo: 'dev.azure.com/acme/shop/api' });
       assert.deepEqual([az.ok, az.card.delegateTo], [true, 'dev.azure.com/acme/shop/api']);
@@ -69,7 +69,7 @@ test('enable (here / delegate): defaults, attribution, owner/repo slug, refusal 
       assert.equal(METRICS_ERRORS.delegateTo, "delegateTo must be the target project's slug (owner/repo, or dev.azure.com/org/project/repo)");
       const re = await validate({ kind: 'enable', projectKey: 'billing-00000002', mode: 'delegate', delegateTo: 'acme/other' });
       assert.deepEqual([re.ok, re.card.change], [true, true]);
-      assert.equal(re.card.summary, 'Re-point team metrics on billing — delegate to acme/other');
+      assert.equal(re.card.summary, 'Re-point team metrics on billing, delegate to acme/other');
     } },
   ]);
 });
@@ -131,8 +131,8 @@ test('event prompt + notice: the three states, quotes and block tags neutralised
   assert.equal(metricsEventPrompt({ cardId: 'card_0000aa01', state: 'declined', card }), '[worca event] metrics card card_0000aa01 declined; "Turn \'Include my runs\' off for gateway (/worca context)"');
   assert.equal(metricsEventPrompt({ cardId: 'card_0000aa01', state: 'failed', card, result: { error: 'push rejected\nby hook' } }),
     '[worca event] metrics card card_0000aa01 failed: push rejected by hook; "Turn \'Include my runs\' off for gateway (/worca context)"');
-  assert.equal(metricsNoticeText({ state: 'applied', card, result: { detail: 'branch created on origin' } }), 'Applied — Turn "Include my runs" off for gateway [/worca context] · branch created on origin');
-  assert.equal(metricsNoticeText({ state: 'declined', card }), 'Declined — Turn "Include my runs" off for gateway [/worca context]');
-  assert.equal(metricsNoticeText({ state: 'failed', card, result: { error: 'boom' } }), 'Could not apply — Turn "Include my runs" off for gateway [/worca context]: boom');
+  assert.equal(metricsNoticeText({ state: 'applied', card, result: { detail: 'branch created on origin' } }), 'Applied: Turn "Include my runs" off for gateway [/worca context] · branch created on origin');
+  assert.equal(metricsNoticeText({ state: 'declined', card }), 'Declined: Turn "Include my runs" off for gateway [/worca context]');
+  assert.equal(metricsNoticeText({ state: 'failed', card, result: { error: 'boom' } }), 'Could not apply (Turn "Include my runs" off for gateway [/worca context]): boom');
   for (const s of ['applied', 'declined', 'failed']) assert.ok(!metricsEventPrompt({ cardId: 'card_0000aa01', state: s, card, result: { error: 'a\nb' } }).includes('\n'));
 });

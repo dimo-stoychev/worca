@@ -3,9 +3,7 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests, prepare } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import * as cs from '../src/core/workflow-tests/criteria-store.mjs';
@@ -14,10 +12,11 @@ import { createCriteriaJudge } from '../src/core/workflow-tests/criteria-runner.
 import { judgePair } from '../src/core/workflow-tests/judge.mjs';
 import { checkTry } from '../src/core/workflow-tests/result.mjs';
 import { recordTestJudgeCost } from '../src/core/cost-budget.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 let home;
-beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'worca-cc-wftpairres-')); homes.push(home); _resetForTests(); process.env.WORCA_HOME = home; });
+beforeEach(async () => { home = tmpDir('worca-cc-wftpairres-'); homes.push(home); _resetForTests(); process.env.WORCA_HOME = home; });
 const holders = new Set();
 after(() => { for (const h of holders) clearInterval(h); });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))); });
@@ -156,6 +155,6 @@ test('fix round 4 (Minor 2): the kept first answer is dropped when the liked res
     if (change === 'model') assert.equal(done.model, 'claude-opus-4-1');
     else assert.equal(done.variant.question, 'liked');
     _resetForTests();
-    home = await mkdtemp(join(tmpdir(), 'worca-cc-wftpairres-')); homes.push(home); process.env.WORCA_HOME = home;
+    home = tmpDir('worca-cc-wftpairres-'); homes.push(home); process.env.WORCA_HOME = home;
   }
 });

@@ -8,11 +8,13 @@ import {
   nextModelRoles, nextAskModels, nextNetworkProxy, nextProviders,
   nextSyncSettings, nextNetworkWait, assertHideBuiltinModelsInput, DEFAULT_HIDE_BUILTIN_MODELS, assertExecEnvInput, sealSecrets,
 } from '../settings.mjs';
+import { copilotBlockHost } from '../ghe-host.mjs';
 import { settingsErrorReply, userLine, INTERNAL_KEY } from '../settings-errors.mjs';
 import { assertProxyLoginInput, savedLoginRefusal, saveProxyLogin, ProxyLoginError } from '../proxy-credentials.mjs';
 import { brokerRefusal, testProviderConnection, importCopilotModels, importEndpointModels, endpointModelsForImport, pendingImportIds } from '../bridge/provider-ops.mjs';
 import { testModel } from '../model-test.mjs';
-import { ROLE_LABELS } from '../../shared/model-roles.mjs';
+import { ROLE_LABELS, MODEL_ROLES } from '../../shared/model-roles.mjs';
+import { roleDefaultFor } from '../role-defaults.mjs';
 import { ENGINES } from '../../shared/engine-switch.mjs';
 import { SAVED_TEXT, SAVED_OFF_TEXT, PORT_PENDING_TEXT } from '../../shared/network-proxy-text.mjs';
 
@@ -24,13 +26,13 @@ export const SETUP_GROUPS = Object.freeze({
     'hideBuiltinModels', 'sync', 'networkWait', 'execEnv']),
 });
 const PROVIDER_FIELDS = Object.freeze({
-  copilot: ['accountType', 'signIn', 'importModels'],
+  copilot: ['accountType', 'enterpriseHost', 'signIn', 'importModels'],
   openai: ['baseUrl', 'apiKey', 'importModels'],
   anthropic: ['baseUrl', 'apiKey'],
 });
 // The labels Models › Providers shows (ui/public/bridge-view.mjs PROVIDER_LABELS and its field labels).
 export const PROVIDER_LABELS = Object.freeze({ copilot: 'GitHub Copilot', openai: 'OpenAI-compatible', anthropic: 'Anthropic-compatible' });
-const PROVIDER_FIELD_LABELS = Object.freeze({ baseUrl: 'Base URL', apiKey: 'API key', accountType: 'Account type', importModels: 'Import models' });
+const PROVIDER_FIELD_LABELS = Object.freeze({ baseUrl: 'Base URL', apiKey: 'API key', accountType: 'Account type', enterpriseHost: 'GHE.com host', importModels: 'Import models' });
 // The Network proxy card's login labels (ui/public/settings-network-proxy.mjs).
 export const LOGIN_LABELS = Object.freeze({ domain: 'Domain', user: 'User name', password: 'Password' });
 const WORK_NEXT = Object.freeze({
@@ -81,11 +83,24 @@ async function check(group, key, fn) {
   try { return await fn(); } catch (err) { throw err instanceof SetupFieldError ? err : settingsFieldError(group, key, err); }
 }
 function providerFieldError(name, err) {
+  // A tenant without a host names the host field, not the account type the settings rule starts with (and no internal key).
+  if (/^accountType ghe-com needs enterpriseHost\b/.test(String(err && err.message))) {
+    return new SetupFieldError(`access.${name}.enterpriseHost`, `“${PROVIDER_LABELS[name]} · ${PROVIDER_FIELD_LABELS.enterpriseHost}” is needed for a GHE.com tenant, like acme.ghe.com.`);
+  }
   const m = /^(\w+)\s+(.*)$/.exec(String(err && err.message || err));
   const key = m && PROVIDER_FIELD_LABELS[m[1]] ? m[1] : null;
   return new SetupFieldError(`access.${name}${key ? `.${key}` : ''}`,
     key ? sentence(`“${PROVIDER_LABELS[name]} · ${PROVIDER_FIELD_LABELS[key]}” ${m[2]}`)
       : userLine(`${PROVIDER_LABELS[name]}: ${err && err.message ? err.message : err}`, PROVIDER_LABELS[name]));
+}
+/**
+ * Apply never signs Copilot out: a patch that moves a stored sign-in to another GitHub host is refused. The dialog
+ * moves a host from Sign in, after asking; this holds when it planned from settings another tab or the CLI changed since.
+ */
+function assertSignInStays(before, after) {
+  const from = copilotBlockHost(before);
+  if (!before?.githubToken || from === copilotBlockHost(after)) return;
+  throw new SetupFieldError('access.copilot', `GitHub Copilot is signed in on ${from || 'your GHE.com tenant'}, and Apply never signs you out. To use another GitHub host, press Sign in with GitHub on Models.`, 'COPILOT_HOST_MOVE');
 }
 function importIds(name, v) {
   if (!Array.isArray(v) || !v.length || v.length > MAX_IMPORT_IDS || !v.every((x) => typeof x === 'string' && x.trim() && x.length <= 200)) {
@@ -96,7 +111,7 @@ function importIds(name, v) {
 const isMaskedEcho = (v) => typeof v === 'string' && v.startsWith('••');
 
 /**
- * Seal a provider patch's key in place (settings.mjs sealSecrets: with the secretVault flag on it becomes a vault
+ * Seal a provider patch's key in place (settings.mjs sealSecrets: with the secret vault on it becomes a vault
  * reference; a reference that is not the stored one, in the key or the base URL, is refused). A refusal is the key
  * field's error. Returns the seal's plain-fallback recheck, run on the fresh read in commitSetupPlan.
  */
@@ -116,7 +131,7 @@ async function sealProviderKey(name, patch, current) {
 
 /**
  * Phase 1: validate every group and compute what would be stored. Writes no settings and spawns nothing; with the
- * secretVault flag on, a provider key is sealed into the vault here (an entry stays orphaned when a later field
+ * secret vault on, a provider key is sealed into the vault here (an entry stays orphaned when a later field
  * fails or the commit conflicts). `rechecks` carries each seal's plain-fallback recheck for commitSetupPlan.
  * @throws {SetupFieldError} the first invalid field, as { field, message, code? }
  * @returns {Promise<{values:Record<string,any>, written:string[], before:Record<string,any>, steps:object[], refused:object[], fromStep:string|null, rechecks:{name:string, recheck:(settings:object)=>void}[]}>}
@@ -193,7 +208,7 @@ export async function planSetupApply(body, deps = {}) {
   let signIn = false;
   let signInRefused = false;
   let openaiKey;
-  // access.vault (the secretVault flag, docs/secrets.md): 'move' moves the keys saved in files into the vault after
+  // access.vault (the secret vault, docs/secrets.md): 'move' moves the keys saved in files into the vault after
   // the write (the vault-move step, which runs the OS key store check first); 'keep' leaves them. Not a provider.
   let vaultMove = false;
   if (own(access, 'vault')) {
@@ -210,6 +225,7 @@ export async function planSetupApply(body, deps = {}) {
     const patch = {};
     if (own(a, 'baseUrl')) patch.baseUrl = a.baseUrl;
     if (own(a, 'accountType')) patch.accountType = a.accountType;
+    if (own(a, 'enterpriseHost')) patch.enterpriseHost = a.enterpriseHost;   // raw: nextProviders normalizes, validates and reconciles it like PATCH
     if (own(a, 'apiKey') && !isMaskedEcho(a.apiKey)) {
       const err = typeof a.apiKey === 'string' && a.apiKey.trim() ? d.brokerRefusal('store a provider key') : null;
       if (err) refused.push({ id: `provider-key.${name}`, label: `${PROVIDER_LABELS[name]} · API key`, state: 'refused', line: err.message });
@@ -227,7 +243,9 @@ export async function planSetupApply(body, deps = {}) {
     if (own(a, 'importModels')) imports[name] = importIds(name, a.importModels);
     if (Object.keys(patch).length) {
       assertTestSettingsAccess();
-      try { nextProviders(providers, name, patch); } catch (err) { throw providerFieldError(name, err); }   // validate before sealing
+      let planned;
+      try { planned = nextProviders(providers, name, patch); } catch (err) { throw providerFieldError(name, err); }   // validate before sealing
+      if (name === 'copilot') assertSignInStays(providers?.copilot, planned?.copilot);
       rechecks.push(await sealProviderKey(name, patch, current));
       try { providers = nextProviders(providers, name, patch); } catch (err) { throw providerFieldError(name, err); }
     }
@@ -286,10 +304,16 @@ export async function planSetupApply(body, deps = {}) {
   if (imports.openai) steps.push({ id: 'openai-import', label: 'Import OpenAI-compatible models', ids: imports.openai,
     baseUrl: (providers?.openai?.baseUrl) || undefined });
   if (models.testRoles === true) {
-    const roles = rolePatch || (isObj(current.modelRoles) ? current.modelRoles : {});
+    // Every job's model as runs will use it, not only the jobs this Apply changes: the saved pick with this Apply's
+    // changes over it, else Worca's pick for that harness. A job left to the harness (cliDecides) has no model to test.
+    const saved = isObj(current.modelRoles) ? current.modelRoles : {};
+    const patch = isObj(rolePatch) ? rolePatch : {};
     const importedBy = new Map(pending.map((p) => [p.id.toLowerCase(), p.from]));
-    for (const [engine, byRole] of Object.entries(roles)) for (const [role, pair] of Object.entries(byRole || {})) {
-      if (!pair || !pair.model) continue;
+    const runOn = typeof current.runEngine === 'string' && current.runEngine ? current.runEngine : 'claude';
+    for (const engine of new Set([runOn, ...Object.keys(saved), ...Object.keys(patch)])) for (const role of MODEL_ROLES) {
+      const set = isObj(patch[engine]) && Object.hasOwn(patch[engine], role) ? patch[engine][role] : saved[engine]?.[role];
+      const pair = set?.model || set?.cliDecides ? set : roleDefaultFor(engine, role, { claudeAuth: current.claudeAuth });
+      if (!pair || !pair.model || pair.cliDecides) continue;
       const from = importedBy.get(pair.model.toLowerCase());
       steps.push({ id: `role-test.${engine}.${role}`, label: `${ROLE_LABELS[role] || role} · ${ENGINES[engine]?.label || engine}`,
         model: pair.model, ...(from ? { importedBy: from } : {}) });
@@ -341,7 +365,11 @@ const DEFAULT_RUN_DEPS = {
 /** The vault-move step: the OS key store check, then the one-time move (secrets/flag.mjs; only a native install). */
 export async function moveIntoVault({ env = process.env } = {}) {
   const { secretVaultEnabled, migrateSecretsIfEnabled } = await import('../secrets/flag.mjs');
-  if (!secretVaultEnabled()) return { ok: false, line: 'The secret vault is not available here. Nothing was moved.' };
+  if (!secretVaultEnabled()) {
+    const { vaultUnavailableHere } = await import('../secrets/place.mjs');
+    return { ok: false, line: vaultUnavailableHere(env) ? 'The secret vault is not available here. Nothing was moved.'
+      : 'The secret vault is off. Turn it on in Settings › General › Secret vault. Nothing was moved.' };
+  }
   const { checkOsStore } = await import('../secrets/status.mjs');
   const check = await checkOsStore({ env });
   if (!check.ok) return { ok: false, line: `${check.label} did not pass its write and read check. Nothing was moved.` };
@@ -349,6 +377,10 @@ export async function moveIntoVault({ env = process.env } = {}) {
   const { isRemoteMode, readRemoteAccessConfig } = await import('../remote-access.mjs');
   const deployment = detectDeployment(env, { remoteMode: isRemoteMode(readRemoteAccessConfig(env)) });
   const r = await migrateSecretsIfEnabled({ reason: 'setup', deployment, env });
+  if (r.reason === 'deployment') {
+    const { KEPT_IN_FILES_TEXT } = await import('../../shared/secret-vault-view.mjs');
+    return { ok: false, line: `Nothing was moved. ${KEPT_IN_FILES_TEXT}` };
+  }
   if (r.state !== 'done') return { ok: false, line: 'The keys were not moved. They keep working from their files. Try again from Settings › General.' };
   const n = Object.values(r.moved || {}).reduce((a, b) => a + b, 0);
   return { ok: true, line: n ? `Moved ${n} saved ${n === 1 ? 'secret' : 'secrets'} into the vault (${check.label}).` : 'Nothing was left to move.' };

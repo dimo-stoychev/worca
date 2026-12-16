@@ -1,16 +1,16 @@
 // test/fs-browse.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, symlink, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm, symlink, realpath } from 'node:fs/promises';
 import { join, dirname, parse } from 'node:path';
 import { listFolders } from '../src/core/fs-browse.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let root;
 let hasLink = false;
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'worca-cc-fsbrowse-'));
+  root = tmpDir('worca-cc-fsbrowse-');
   await mkdir(join(root, 'beta'));
   await mkdir(join(root, 'Alpha'));
   await mkdir(join(root, '.hidden'));
@@ -109,7 +109,7 @@ test('nonexistent and non-directory paths throw BAD_REQUEST', async () => {
 // roots are real paths, and every path is checked after symlinks and `..` are resolved.
 test('limited listing stays inside the allowed roots', async () => {
   const { realRoots } = await import('../src/core/fs-scope.mjs');
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-fsscope-')));
+  const base = await realpath(tmpDir('worca-cc-fsscope-'));
   try {
     const projects = join(base, 'projects');
     const data = join(base, 'data');
@@ -167,7 +167,7 @@ test('limited listing stays inside the allowed roots', async () => {
 
 test('limited roots: the filesystem root and one-segment folders are never roots; hidden folders count as outside', async () => {
   const { realRoots, checkInside, isBroadRoot } = await import('../src/core/fs-scope.mjs');
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-fsscope2-')));
+  const base = await realpath(tmpDir('worca-cc-fsscope2-'));
   try {
     const projects = join(base, 'projects');
     const home = join(base, 'worca', '.worca-cc');

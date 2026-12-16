@@ -1,7 +1,7 @@
 // test/readiness-cli.test.mjs — `worca readiness` end to end through the real CLI process.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { execSync, spawn } from 'node:child_process';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { writeProjectSettings } from '../src/core/settings-cascade.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli', 'worca-cc.mjs');
 const home = useTempHome(after);
@@ -30,7 +31,7 @@ function runCli(args, { env = {}, cwd = process.cwd() } = {}) {
 }
 
 function tmp() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ready-cli-')));
+  const dir = realpathSync(tmpDir('ready-cli-'));
   scratch.push(dir);
   return dir;
 }

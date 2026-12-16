@@ -6,9 +6,9 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import {
   BUDGET_WARN_AT, renderKpiRow,
-  renderCostPauseBanner, renderStatsBody,
+  costPauseWords, fmtResetAt, renderStatsBody,
   renderGroupsCard, groupsToCsv, statsQuery, renderStatsView,
-  renderSpendChart, renderPeopleCard, renderShapingCard,
+  renderSpendChart, renderPeopleCard,
 } from '../ui/public/stats-view.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
@@ -79,31 +79,18 @@ test('renderKpiRow: a payload without the new fields renders zeros, not a throw'
   assert.match(tiles[3].querySelector('.stat-sub').textContent, /no sessions in this period/);
 });
 
-test('renderCostPauseBanner: cb-pipeline offers override + settings with both figures; cb-total has no override and names the reset moment', async () => {
-  await checkRows([
-    { name: 'renderCostPauseBanner: cb-pipeline has override + settings actions and both figures', run: () => {
-      const el = renderCostPauseBanner(
-        { pauseReason: 'cost_pipeline', pipelineId: 'pl_1', totalCostUsd: 25.13 },
-        { doc, budget: { ...BUDGET, pipelineLimitUsd: 25 } });
-      assert.ok(el.classList.contains('cb-pipeline'));
-      const override = el.querySelector('.cb-override');
-      assert.equal(override.textContent, 'Continue without cap (this pipeline)');
-      assert.equal(override.dataset.pipelineId, 'pl_1');
-      assert.match(el.textContent, /\$25\.13/);
-      assert.match(el.textContent, /\$25\.00/);
-      assert.ok(el.querySelector('.cb-settings'));
-    } },
-    { name: 'renderCostPauseBanner: cb-total has no override, names the reset moment', run: () => {
-      const el = renderCostPauseBanner(
-        { pauseReason: 'cost_total', pipelineId: 'pl_2', totalCostUsd: 9 },
-        { doc, budget: { ...BUDGET, windowSpendUsd: 52.13, totalLimitUsd: 50, blocked: true } });
-      assert.ok(el.classList.contains('cb-total'));
-      assert.equal(el.querySelector('.cb-override'), null);
-      assert.match(el.textContent, /\$52\.13/);
-      assert.match(el.textContent, /total limit/);
-      assert.match(el.textContent, /resets/);
-    } },
-  ]);
+// Run page restyle plan 2 (C4): the row that needs you says a cost pause in these words (run 08: no banner is left to
+// compare them with). The reset moment is local time, so it is built with the view's own formatter.
+test('costPauseWords: the pipeline reasons in words, the figures formatted', () => {
+  assert.deepEqual(costPauseWords({ pauseReason: 'cost_pipeline', pipelineId: 'pl_1', totalCostUsd: 25.13 }, { budget: { ...BUDGET, pipelineLimitUsd: 25 } }), {
+    title: 'Pipeline cost limit reached',
+    text: "This pipeline's estimated cost hit $25.13 of its $25.00 limit. Raise or clear the limit in Settings, or continue without a cap." });
+  assert.deepEqual(costPauseWords({ pauseReason: 'cost_total', pipelineId: 'pl_2', totalCostUsd: 9 }, { budget: { ...BUDGET, windowSpendUsd: 52.13, totalLimitUsd: 50 } }), {
+    title: 'Total budget reached',
+    text: `Estimated spend is $52.13 of the $50.00 total limit this week. Resumes are blocked until the budget resets ${fmtResetAt(BUDGET.windowEndMs)}, or until you raise the total limit in Settings.` });
+  assert.equal(costPauseWords({ pauseReason: 'cost_pipeline' }).title, 'Pipeline cost limit reached');
+  assert.equal(costPauseWords({ pauseReason: 'cost_total' }).title, 'Total budget reached');
+  assert.match(costPauseWords({ pauseReason: 'cost_pipeline', totalCostUsd: 3 }, { fmt: { usd: (n) => `USD${n}` } }).text, /hit USD3 of its USD0 limit/);
 });
 
 const SPEND = {
@@ -207,12 +194,10 @@ test('renderGroupsCard: one row per group, muted none/ask rows, a total, export 
   assert.equal(card.querySelector('button.stats-export').disabled, false);
 });
 
-test('people, groups and Shaper tables are the shared table inside a table-wrap', () => {
+test('people and groups tables are the shared table inside a table-wrap', () => {
   const people = renderPeopleCard({ people: [{ person: 'ada@example.com', usd: 2, requests: 3, inputTokens: 10, outputTokens: 5, slots: [{ slot: 'anthropic', plan: 'api' }] }] }, 'x', { doc });
   const groups = renderGroupsCard(GROUPS, 'x', { doc, totalUsd: 4.25, totalRuns: 3 });
-  const shaping = renderShapingCard({ groups: [{ size: 'small', shaped: { runs: 1, avgCostUsd: 1, avgActiveMs: 1, avgReviewCycles: 1 },
-    unshaped: { runs: 0, avgCostUsd: null, avgActiveMs: null, avgReviewCycles: null } }] }, 'x', { doc });
-  for (const card of [people, groups, shaping]) {
+  for (const card of [people, groups]) {
     const table = card.querySelector('table');
     assert.ok(table.classList.contains('table'), card.querySelector('h2').textContent);
     assert.ok(table.parentElement.classList.contains('table-wrap'));
@@ -278,25 +263,15 @@ test('renderStatsView: By person = the person table alone', () => {
   assert.equal(person.querySelector('.alloc-card'), null);
 });
 
-test('renderStatsBody: the Shaper card only when the model carries shaping', () => {
+test('renderStatsBody: no Shaper card, even for a model that still carries shaping (08-7b)', () => {
   const model = { ...MODEL, bucket: 'day', windowStartMs: 1, windowEndMs: 5,
     series: RUNS.series.map((r, i) => ({ ...r, spentUsd: SPEND.series[i].spentUsd })) };
-  assert.equal(renderStatsBody(model, { doc }).querySelector('.shaping-card'), null);
   const shaping = { groups: [{ size: 'small',
     shaped: { runs: 2, avgCostUsd: 12.5, avgActiveMs: 600000, avgReviewCycles: 1 },
     unshaped: { runs: 0, avgCostUsd: null, avgActiveMs: null, avgReviewCycles: null } }] };
-  const card = renderStatsBody({ ...model, shaping }, { doc }).querySelector('.shaping-card');
-  assert.equal(card.querySelector('h2').textContent, 'Shaper');
-  const rows = [...card.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0][0], 'Small');
-  assert.equal(rows[0][1], 'With Shaper');
-  assert.equal(rows[1][0], 'Without');
-  assert.equal(rows[1][rows[1].length - 1], '–');
-  const empty = renderStatsBody({ ...model, shaping: { groups: [] } }, { doc }).querySelector('.shaping-card');
-  assert.ok(empty.querySelector('.chart-empty'));
-  const all = renderStatsBody({ ...model, range: 'all', shaping }, { doc }).querySelector('.shaping-card');
-  assert.equal(all.querySelector('.card-head small.hint').textContent, 'all time');
+  const body = renderStatsBody({ ...model, shaping }, { doc });
+  assert.equal(body.querySelector('.shaping-card'), null);
+  assert.deepEqual([...body.querySelectorAll('.card h2')].map((h) => h.textContent).filter((t) => t === 'Shaper'), []);
 });
 
 test('renderGroupsCard: the Requirements row is muted like the Chat row and has no run counts', () => {

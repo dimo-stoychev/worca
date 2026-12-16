@@ -675,7 +675,7 @@ test('the agent wizard asks before Escape drops a running generation or its draf
   } finally { globalThis.fetch = real; }
 });
 
-test('Save in the agent edit sheet lands on the saved agent: #workflows/agents/<key>, its card unfolded, the focus on its Edit — never <body>', async () => {
+test('Save in the agent edit sheet saves and closes the sheet, as Cancel does', async () => {
   const { window: w, requests } = await boot();
   const doc = w.document;
   await go(w, 'workflows/agents/docsWriter/edit');
@@ -689,17 +689,12 @@ test('Save in the agent edit sheet lands on the saved agent: #workflows/agents/<
   save.click();
   await tick(8);
   assert.ok(requests.some((r) => r.method === 'PUT' && r.url.endsWith('/api/agents/docsWriter')), 'saved');
-  assert.equal(w.location.hash, '#workflows/agents/docsWriter', 'the address names the agent, no longer its editor');
-  const card = doc.querySelector('#agents-list .agent-card');
-  assert.equal(card.querySelector('.agent-head').getAttribute('aria-expanded'), 'true', 'the saved agent is unfolded');
-  assert.equal(doc.activeElement, card.querySelector('.agent-edit'), 'the focus is on its Edit');
-  doc.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-  await tick(6);
-  assert.equal(doc.getElementById('wfv-sheet').hidden, true, 'Escape reaches the sheet again and closes it (nothing is unsaved)');
+  assert.equal(doc.getElementById('wfv-sheet').hidden, true, 'the sheet closes once the agent is saved');
   assert.equal(w.location.hash, '#workflows');
+  assert.notEqual(doc.activeElement, doc.body, 'the focus is handed back, never <body>');
 });
 
-test('a save that lands after its sheet closed leaves the address alone; a saved agent the reload lacks hands the focus to Close', async () => {
+test('a save that lands after its sheet closed leaves the address alone; a saved agent the reload lacks still closes the sheet, the focus on the Library toggle', async () => {
   const edit = async (w) => {
     await go(w, 'workflows/agents/docsWriter/edit');
     await tick(4);
@@ -728,13 +723,14 @@ test('a save that lands after its sheet closed leaves the address alone; a saved
         assert.equal(w.location.hash, '#workflows');
       } finally { globalThis.fetch = real; }
     } },
-    { name: 'the reloaded list lacks the agent: the focus goes to the sheet\'s Close, never <body>', run: async () => {
+    { name: 'the reloaded list lacks the agent: the sheet closes, the focus on the Library toggle, never <body>', run: async () => {
       const { window: w } = await boot();
       await edit(w);
       w.__setAgents(AGENTS.filter((a) => a.key !== 'docsWriter'));
       w.document.querySelector('#agents-list .agent-edit-save').click();
       await tick(8);
-      assert.equal(w.document.activeElement.id, 'wfv-sheet-close');
+      assert.equal(w.document.getElementById('wfv-sheet').hidden, true);
+      assert.equal(w.document.activeElement.id, 'wfv-lib-toggle');
     } },
   ]);
 });
@@ -1233,6 +1229,36 @@ test('a chat agent draft opens the wizard at step 3 with the draft', async () =>
     doc.getElementById('confirm-ok').click();
     await tick(4);
   } finally { globalThis.fetch = real; }
+});
+
+test('a chat agent draft with a bare-path icon never reaches step 3 or the POST as the raw string', async () => {
+  const { window: w, requests } = await boot();
+  await go(w, 'workflows');
+  const doc = w.document;
+  const BARE = 'M12 2 L2 22 H22 Z';
+  const draft = () => ({ key: 'releaseNotes', meta: { displayName: 'Release Notes', description: 'Writes notes.', runnerType: 'producer', icon: BARE,
+    color: 'green', inputs: [{ id: 'diff', type: 'md' }], outputs: [{ id: 'notes', type: 'md' }] }, markdown: '---\nname: releaseNotes\n---\nWrite notes.' });
+  const d = draft();
+  await w.__wfv.openAgentDraft({ meta: { ...d.meta, key: d.key }, markdown: d.markdown });
+  await tick(6);
+  assert.equal(doc.getElementById('agw-step-3').classList.contains('hidden'), false);
+  assert.equal(doc.querySelector('#agw-step-3 .agent-f-icon').value, '', 'step 3 shows no icon Save would refuse');
+  const real = globalThis.fetch;
+  globalThis.fetch = (u, init) => {
+    if (init && init.method === 'POST' && String(u).split('?')[0].endsWith('/api/agents')) {
+      requests.push({ method: 'POST', url: String(u), body: init.body });
+      const meta = JSON.parse(init.body).meta;
+      return Promise.resolve({ ok: true, status: 201, json: async () => ({ meta }) });
+    }
+    return real(u, init);
+  };
+  try {
+    const r = await w.__wfv.chatActions().saveAgentDraft(draft());
+    assert.equal(r.ok, true);
+  } finally { globalThis.fetch = real; }
+  const post = requests.filter((q) => q.method === 'POST' && q.url.split('?')[0].endsWith('/api/agents')).map((q) => JSON.parse(q.body).meta);
+  assert.equal(post.length, 1);
+  assert.equal('icon' in post[0], false, 'the raw string is never POSTed');
 });
 
 test('a chat script draft opens the script wizard at Build & test with the draft', async () => {
@@ -1931,7 +1957,38 @@ test('Projects, any way U9: the composer dock\'s scope menu lists the workspaces
   assert.deepEqual([...w.document.querySelectorAll('.wfv-menu .wfv-menu-l')].map((x) => x.textContent), ['No project', 'Team']);
 });
 
-test('F-26: the Save reason shows as text, linked by aria-describedby, and hides on a valid canvas', async () => {
+test('the top row never overlaps: on a stage too narrow for both groups the status bar folds into one "!" that opens the badge and the chip as a menu', async () => {
+  const { window: win } = await boot();
+  await go(win, 'workflows');
+  const doc = win.document;
+  const stage = doc.getElementById('wfv-stage');
+  const status = doc.getElementById('wfv-status');
+  const more = doc.getElementById('wfv-status-more');
+  let width = 796;                                           // jsdom has no layout: the widths a browser would report
+  Object.defineProperty(stage, 'clientWidth', { configurable: true, get: () => width });
+  Object.defineProperty(stage.querySelector('.wfv-tl'), 'offsetWidth', { configurable: true, get: () => 328 });
+  Object.defineProperty(stage.querySelector('.wfv-tr'), 'offsetWidth', { configurable: true, get: () => (status.dataset.compact === 'true' ? 200 : 360) });
+  win.__gv().c.spawn({ key: 'planner' });                    // unwired ports: the badge and the chip show
+  await tick(); await tick();
+  assert.equal(doc.getElementById('wfv-errors').hidden, false);
+  assert.equal(status.dataset.compact, 'false', '328 + 8 + 360 fits 772');
+  assert.equal(more.hidden, true);
+  assert.equal(stage.style.getPropertyValue('--wfv-tr-w'), '360px');
+  width = 620;                                               // the Library open in a 1024px window
+  win.dispatchEvent(new win.Event('resize'));
+  assert.equal(status.dataset.compact, 'true');
+  assert.equal(more.hidden, false);
+  assert.match(more.getAttribute('aria-label'), /^\d+ ports? to wire\. Show details$/);
+  assert.ok(more.classList.contains('is-incomplete'));
+  assert.equal(stage.style.getPropertyValue('--wfv-tr-w'), '200px');
+  clickEl(win, more);
+  const menu = doc.querySelector('.wfv-menu[role="menu"]');
+  assert.ok(menu);
+  assert.deepEqual([...menu.querySelectorAll('.menu-h')].map((h) => h.textContent), ['Not saved']);
+  assert.match(menu.querySelector('[role="menuitem"]').textContent, /^\d+ ports? to wire$/);
+});
+
+test('F-26: the Save reason is Save\'s tooltip and its aria-describedby description, never text on the canvas; a valid canvas clears it', async () => {
   const { window: win } = await boot();
   await go(win, 'workflows');
   const doc = win.document;
@@ -1945,7 +2002,7 @@ test('F-26: the Save reason shows as text, linked by aria-describedby, and hides
   await tick(); await tick();
   assert.equal(save.disabled, true);
   assert.notEqual(save.title, '');
-  assert.equal(reason.hidden, false);
+  assert.equal(reason.hidden, true, 'not shown: a hidden element still describes the button that points at it');
   assert.equal(reason.textContent, save.title);
   win.__gv().c.loadTemplate({ id: 'wf_ok', name: 'Ok', version: 2, domain: 'coding',
     nodes: [{ id: 'n_task', kind: 'task', x: 0, y: 0, config: {} }, { id: 'n_plan', kind: 'agent', key: 'planner', x: 300, y: 0, config: {} },
@@ -1956,6 +2013,8 @@ test('F-26: the Save reason shows as text, linked by aria-describedby, and hides
       { id: 'w4', from: { node: 'n_rev', port: 'pass' }, to: { node: 'n_end', port: 'result' } }] });
   await tick(); await tick();
   assert.equal(reason.hidden, true);
+  assert.equal(reason.textContent, '');
+  assert.equal(save.title, '');
 });
 
 // ------------------------------------------------- Workflow versions (plans/workflow-tests-plan.md Part 1, Task 7)
@@ -3204,4 +3263,57 @@ test('Fix round 1 (F35): an example that finishes loading, or a gone test that f
   holds.run();
   await tick(10);
   assert.deepEqual([w.location.hash, replaced], ['#runs', []], 'the late 404 fallback leaves the Runs address alone');
+});
+
+// The columns model picker in the real app (spec 2026-11-26 "The surfaces"): app.js hands the Workflows view the run's
+// default harness (GET /api/run-defaults), the readiness rows (GET /api/engines) and Add model on a harness.
+const PICK_ROW = { id: 'wf_agent', name: 'Agent one', version: 2, domain: 'coding',
+  nodes: [{ id: 'n_task', kind: 'task', x: 60, y: 200, config: {} }, { id: 'n_a', kind: 'agent', key: 'planner', x: 400, y: 200, config: {} }, { id: 'n_end', kind: 'end', x: 960, y: 200, config: {} }],
+  wires: [{ id: 'w1', from: { node: 'n_task', port: 'task' }, to: { node: 'n_a', port: 'task' } }] };
+const PICK_CAT = [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['medium', 'high', 'xhigh', 'max'] }, { id: 'gpt-5.5', label: 'GPT-5.5', engine: 'codex', efforts: ['minimal', 'low', 'medium', 'high'] }];
+async function bootPicker(runEngine) {
+  const ok = (v) => Promise.resolve({ ok: true, status: 200, json: async () => v });
+  const { window: w } = await boot({ workflows: [DEFAULT_ROW, PICK_ROW], fetchHandler: (url) => {
+    const p = url.split('?')[0];
+    if (p.endsWith('/api/run-defaults')) return ok({ engine: { value: runEngine, source: 'user' } });
+    if (p.endsWith('/api/engines')) return ok({ engines: [{ name: 'claude', label: 'Claude Code', ready: true }, { name: 'codex', label: 'Codex', ready: false, reason: 'not signed in' }] });
+    if (p.endsWith('/api/config')) return ok({ config: { steps: {}, customModels: [] }, models: PICK_CAT, efforts: ['medium', 'high', 'xhigh', 'max'] });
+    return null;
+  } });
+  await go(w, 'workflows/wf_agent');
+  w.__gv().c.select({ kind: 'node', id: 'n_a' });
+  await tick(2);
+  return w;
+}
+const pickerOpt = (doc, col, key) => [...doc.querySelectorAll(`.mdl-cols-pop [data-col="${col}"] [role="option"]`)].find((b) => b.dataset.key === key);
+
+test('in the real app the run\'s default harness decides an inherit step\'s efforts, and the picker reads /api/engines', async () => {
+  for (const [engine, efforts] of [['codex', ['high', 'low', 'max', 'medium', 'minimal', 'ultra', 'xhigh']], ['claude', ['high', 'max', 'medium', 'xhigh']]]) {
+    const w = await bootPicker(engine);
+    const doc = w.document;
+    doc.querySelector('.wfv-tb [data-tb="effort"]').click(); await tick();
+    assert.deepEqual([...doc.querySelectorAll('.wfv-menu .wfv-menu-item')].map((b) => b.textContent).slice(1).sort(), efforts, engine);
+    doc.querySelector('.wfv-tb [data-tb="model"]').click(); await tick(4);
+    assert.equal(pickerOpt(doc, 'harness', engine).querySelector('.badge')?.textContent, 'Default', engine);
+    // Codex is not ready: listed only where it is the run's default harness, with the reason on its sign-in.
+    if (engine === 'codex') {
+      pickerOpt(doc, 'harness', 'codex').click(); await tick();
+      assert.deepEqual([...doc.querySelectorAll('.mdl-cols-pop .mdl-st')].map((e) => [e.textContent, e.title]), [['Not ready', 'not signed in']], engine);
+    } else {
+      assert.equal(pickerOpt(doc, 'harness', 'codex'), undefined, 'a harness that is not ready is not listed');
+      assert.ok(pickerOpt(doc, 'harness', 'copilot'), 'one with no readiness row is');
+    }
+  }
+});
+test('in the real app Add model under a harness with no models opens Add model on #models for that harness', async () => {
+  for (const [harness, step] of [['cursor', '1'], ['opencode', '2']]) {
+    const w = await bootPicker('claude');
+    const doc = w.document;
+    doc.querySelector('.wfv-tb [data-tb="model"]').click(); await tick(4);
+    pickerOpt(doc, 'harness', harness).click(); await tick();
+    doc.querySelector('.mdl-cols-pop .mdl-cols-add').click();
+    await tick(10);
+    assert.deepEqual([w.location.hash, !!doc.querySelector('#model-editor-modal:not(.hidden)'), [...doc.querySelectorAll('.mdl-add')].map((e) => e.dataset.step)], ['#models', true, [step]], harness);
+    if (step === '1') assert.deepEqual([...doc.querySelectorAll('.mdl-hx-t[aria-pressed="true"]')].map((e) => e.dataset.engine), [harness]);
+  }
 });

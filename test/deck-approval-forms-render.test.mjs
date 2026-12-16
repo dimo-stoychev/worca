@@ -5,12 +5,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { renderAskForm } from '../ui/public/ask/form-renderer.mjs';
 import { prepareFormAsk } from '../src/core/ask-forms.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const doc = new JSDOM('<!doctype html><body></body>').window.document;
 const meta = async (key) => JSON.parse(await readFile(new URL(`../agents/${key}.meta.json`, import.meta.url), 'utf8'));
@@ -19,8 +19,8 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');   // a PNG s
 /** Gate 2 on `data` (default: the form's example) with `files` written into a fresh pipeline dir. */
 async function gate2(key, form, files, data) {
   const agentMeta = await meta(key);
-  const pdir = await mkdtemp(join(tmpdir(), 'deck-gate-'));
-  const cwd = await mkdtemp(join(tmpdir(), 'deck-gate-cwd-'));
+  const pdir = tmpDir('deck-gate-');
+  const cwd = tmpDir('deck-gate-cwd-');
   try {
     for (const [rel, body] of Object.entries(files)) {
       await mkdir(dirname(join(pdir, rel)), { recursive: true });

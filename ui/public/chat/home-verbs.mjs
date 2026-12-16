@@ -30,7 +30,7 @@ export function createHeroTitle({ doc, win, clock = win }) {
   title.append(lead, slot);
 
   const reduced = () => !!win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-  let i = 0, timer = null;
+  let i = 0, timer = null, fixed = null, running = false;
   const later = (fn, ms) => { timer = clock.setTimeout(() => { timer = null; if (title.isConnected) fn(); }, ms); };
   const plain = () => { word.textContent = 'do'; line.classList.remove('is-out'); };
   function show(n) {
@@ -51,10 +51,26 @@ export function createHeroTitle({ doc, win, clock = win }) {
     /** A visit: the first verb shows, then the verbs take turns (never with reduced motion). */
     start() {
       stop();
+      running = true;
+      if (fixed != null) { word.textContent = fixed; return; }
       if (reduced()) { plain(); return; }
       show(0);
     },
     /** A leave or a destroy: nothing left running. */
-    stop,
+    stop() { running = false; stop(); },
+    /** A string fixes the verb (the rotation stops; the sentence names it); null restores the sentence, rotating again on a visit. */
+    setVerb(v) {
+      stop();
+      line.classList.remove('is-out');
+      if (typeof v === 'string' && v) {
+        fixed = v;
+        word.textContent = v;
+        title.setAttribute('aria-label', `What should worca ${v}?`);
+        return;
+      }
+      fixed = null;
+      title.setAttribute('aria-label', HERO_SENTENCE);
+      if (running && !reduced()) show(0); else plain();
+    },
   };
 }

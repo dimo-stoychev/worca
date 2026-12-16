@@ -7,9 +7,8 @@
 // it behaves as before.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rename, rm, symlink, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, rename, rm, symlink, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { templateRepo } from './helpers/git-dir.mjs';
@@ -25,6 +24,7 @@ import {
   WORKSPACE_SYNTHESIS_FILE, WORKSPACE_GRAPH_FILE,
 } from '../src/core/workspace-scan-run.mjs';
 import { renderWorkspaceDescription } from '../src/shared/workspace-map/render.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const created = [];
@@ -43,7 +43,7 @@ function membersOf(paths) {
 /** A run folder holding what a v3 scan writes: the render's markdown (rendered WITHOUT
  *  overrides, as the render script does), the map, the synthesis, optionally the merged graph. */
 async function runFolder({ name, map, synthesis, graphJson = null, markdown = true }) {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-pl-'));
+  const dir = tmpDir('worca-cc-wsmap-pl-');
   created.push(dir);
   if (markdown) await writeFile(join(dir, WORKSPACE_SCAN_OUTPUT_FILE), renderWorkspaceDescription({ name, map, synthesis, budget: 300 }));
   if (map) await writeFile(join(dir, WORKSPACE_MAP_FILE), JSON.stringify(map));
@@ -144,7 +144,7 @@ test('a graph file name that is a path is never followed', async () => {
   const a = await freshRepo();
   const b = await freshRepo();
   const ws = await createWorkspace({ name: 'Traversal', projectPaths: [a, b] });
-  const outside = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-out-'));
+  const outside = tmpDir('worca-cc-wsmap-out-');
   created.push(outside);
   await writeFile(join(outside, 'secret.json'), '{"secret":true}');
   const folder = await runFolder({ name: ws.name, map: null, synthesis: null, markdown: false });
@@ -161,7 +161,7 @@ test('a graph file that is a symlink is never followed', async (t) => {
   const a = await freshRepo();
   const b = await freshRepo();
   const ws = await createWorkspace({ name: 'Symlinked', projectPaths: [a, b] });
-  const outside = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-out-'));
+  const outside = tmpDir('worca-cc-wsmap-out-');
   created.push(outside);
   await writeFile(join(outside, 'secret.json'), '{"secret":true}');
   const graph = { mode: 'full', file: WORKSPACE_GRAPH_FILE, nodes: 1, bridges: 0 };
@@ -174,13 +174,13 @@ test('a graph file that is a symlink is never followed', async (t) => {
 });
 
 test('the graph copy is written aside and renamed; a refused rename falls back to a direct copy; a failed copy leaves no graph', async () => {
-  const pipelineDir = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-pl-'));
+  const pipelineDir = tmpDir('worca-cc-wsmap-pl-');
   created.push(pipelineDir);
   const body = '{"nodes":[],"links":[]}';
   await writeFile(join(pipelineDir, WORKSPACE_GRAPH_FILE), body);
   const map = { members: [], edges: [], graph: { mode: 'full', file: WORKSPACE_GRAPH_FILE, nodes: 0, bridges: 0 } };
   const storeDir = async () => {
-    const d = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-st-'));
+    const d = tmpDir('worca-cc-wsmap-st-');
     created.push(d);
     return join(d, 'ws');
   };

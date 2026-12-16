@@ -159,7 +159,7 @@ Setting a variable redeploys the service. Other settings changes apply on the ne
 
 ## 5. First project
 
-Projects live on the volume under `/data/projects`. Add one from the UI: **Projects → Add project** — **New** for an empty project by name,
+Projects live on the volume under `/data/projects`. Add one from the UI: **Projects → Add project**: **New** for an empty project by name,
 or **Clone from URL** with the repository's `https://` URL and, optionally, a branch and a folder name.
 Worca clones it with the deployment's GitHub read credential (token or App), as the `worca` user,
 into a new folder, and registers it. The same works from Chat ("set up github.com/acme/api"
@@ -181,14 +181,18 @@ and says that pull requests come from the deployment's GitHub account.
 
 With an App, worca holds an App ID and a private key instead of a long-lived token. For each
 fetch, push or pull request it creates an installation token that lasts at most an hour, scoped
-to what that call needs (read, or read and write), and drops it afterwards. A run lasting days
+to what that call needs (read, or read and write), never above what the installation grants,
+and drops it afterwards. A run lasting days
 still pushes, because the token is created at push time. Pull requests show the App as their
 author.
 
 1. On GitHub, under the account that owns the repositories: **Settings → Developer settings →
    GitHub Apps → New GitHub App**. Name it for its role (for example `worca-ci`), leave the
-   webhook off, and grant **Contents: read and write** and **Pull requests: read and write**.
-   Nothing else.
+   webhook off, and grant **Contents: read and write** and **Pull requests: read and write**, plus
+   **Issues: read and write** for automations that comment on and label issues. Nothing else. An
+   App for one job needs only that job's permissions: one that only triages issues can have
+   **Contents: read** and **Issues: read and write**; worca asks each token for no more than the
+   installation has.
 2. **Generate a private key**; a `.pem` file downloads. It is the only long-lived secret.
 3. **Install App** on the repositories this deployment works on. The installation ID is the number
    at the end of the installation's settings URL.

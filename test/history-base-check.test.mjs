@@ -3,28 +3,27 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { writeStoreMeta, baseCheckSummary, baseCheckSummaryFor, persistPrState, persistMemberPrState } from '../src/core/artifacts.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, srv, base, plainId, conflictId, wsId, dirs = [];
 const CONFLICTS = { status: 'conflicts', base: 'dev', behind: 3, fileCount: 2, files: ['a', 'b'], at: 'T' };
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-hbc-'));
+  home = tmpDir('worca-cc-hbc-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-hbc-proj-'));
+  const proj = tmpDir('worca-cc-hbc-proj-');
   dirs.push(proj);
   const a = await seedPipeline(proj, { title: 'Conflicting', status: 'done', branch: { source: 'dev', feature: 'worca/x', baseCheck: CONFLICTS } });
   conflictId = a.id;
   writeStoreMeta(a.key, 'project', { key: a.key, name: 'p', path: proj });
   ({ id: plainId } = await seedPipeline(proj, { title: 'Unchecked', status: 'done', branch: { source: 'dev', feature: 'worca/y' } }));
-  const apiDir = await mkdtemp(join(tmpdir(), 'worca-cc-hbc-api-'));
-  const webDir = await mkdtemp(join(tmpdir(), 'worca-cc-hbc-web-'));
+  const apiDir = tmpDir('worca-cc-hbc-api-');
+  const webDir = tmpDir('worca-cc-hbc-web-');
   dirs.push(apiDir, webDir);
   const projects = [
     { projectKey: 'api-00000001', projectDir: apiDir, projectName: 'api' },
@@ -72,7 +71,7 @@ test('GET /api/history answers each row\'s base-check summary (null when never c
 });
 
 test('a merged or closed PR is final: its branch has no row summary; a workspace row drops only that member', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-hbc-final-'));
+  const proj = tmpDir('worca-cc-hbc-final-');
   dirs.push(proj);
   const ids = {};
   for (const state of ['MERGED', 'CLOSED', 'OPEN']) {

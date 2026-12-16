@@ -2,25 +2,26 @@
 // add a folder with Use git, the folder probe. Nothing is created on any refusal. Real git (WORCA_GIT=1).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, basename, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir as makeGitDir } from './helpers/git-dir.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { withEnv } from './helpers/with-env.mjs';
 import { _testing as gitTesting } from '../src/core/git-available.mjs';
 import { listProjects, addProject, displayPath } from '../src/core/projects.mjs';
 import { onboardingStatus } from '../src/core/onboarding.mjs';
 import { noProjectWorkDir, canonicalProjectRoot, _resetCanonicalRootCache } from '../src/core/store.mjs';
 import { checkFolderName, folderNameFor, createProject, addProjectFolder, probeFolder, countFiles, ProjectAddError, runGitInit, checkRemoteUrl, makeGitProject } from '../src/core/project-create.mjs';
 import { planClone } from '../src/core/clone-project.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-cc-pcreate-');
 const made = [];                                                  // every temp folder this file makes; removed in after()
 const keep = (d) => { made.push(d); return d; };
-const ROOT = keep(mkdtempSync(join(tmpdir(), 'worca-pcreate-root-')));
-const tmp = (p) => keep(mkdtempSync(join(tmpdir(), `worca-pcreate-${p}-`)));
+const ROOT = keep(tmpDir('worca-pcreate-root-'));
+const tmp = (p) => keep(tmpDir(`worca-pcreate-${p}-`));
 const gitDir = (tag) => keep(makeGitDir(tag));
 const outcome = async (p) => { try { await p; return 'ok'; } catch (e) { return e instanceof ProjectAddError ? `${e.code}: ${e.message}` : `other: ${e.message}`; } };
 const SEP = 'the name must be one folder name, without / or \\';
@@ -316,6 +317,15 @@ test('checkRemoteUrl: https, ssh and scp forms pass; credentials, queries and op
       }
     } },
   ]);
+});
+
+test('checkRemoteUrl: a Bitbucket Server user@ clone URL passes once the host is on the allowlist, else it is refused like any other host', async () => {
+  const ok = (u) => { try { return checkRemoteUrl(u); } catch (e) { return `${e.code}: ${e.message}`; } };
+  await withEnv({ WORCA_BB_SERVER_HOSTS: 'bbs.example.com' }, async () => {
+    assert.equal(ok('https://jdoe@bbs.example.com/scm/ACME/api.git'), 'https://jdoe@bbs.example.com/scm/ACME/api.git');
+    assert.match(ok('https://jdoe@other.example.com/scm/ACME/api.git'), /^INVALID: the URL contains credentials/);
+    assert.match(ok('https://jdoe:pw@bbs.example.com/scm/ACME/api.git'), /^INVALID: the URL contains credentials/);
+  });
 });
 
 const samePathReal = (a, b) => realpathSync(a) === realpathSync(b);

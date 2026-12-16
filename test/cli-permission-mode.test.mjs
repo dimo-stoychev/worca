@@ -7,9 +7,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { ASK_PERMISSION_MODE } from '../src/core/ask/spawn.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = resolve(fileURLToPath(import.meta.url), '..', '..', 'src', 'cli', 'worca-cc.mjs');
 
@@ -54,7 +54,7 @@ test('the real permission modes (incl. dontAsk, both flag spellings) still parse
 // writes no artifact. The CLI refuses the PAIR before any run starts, and the
 // orchestrator refuses it at construction for programmatic callers.
 test('--permission-mode dontAsk with --mock is rejected (exit 2) before a run starts', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-cli-pm-'));
+  const proj = tmpDir('worca-cc-cli-pm-');
   try {
     const r = spawnSync(process.execPath, [CLI, '--project', proj, '--prompt', 'x', '--mock', '--yes', '--permission-mode', ASK_PERMISSION_MODE],
       { encoding: 'utf8', env: { ...process.env } });
@@ -68,7 +68,7 @@ test('--permission-mode dontAsk with --mock is rejected (exit 2) before a run st
 
 test('createOrchestrator refuses mock + dontAsk at construction (the programmatic hazard)', async () => {
   const { createOrchestrator } = await import('../src/core/orchestrator.mjs');
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-orch-pm-'));
+  const proj = tmpDir('worca-cc-orch-pm-');
   try {
     assert.throws(() => createOrchestrator({ projectDir: proj, prompt: 'x', claude: { mock: true, permissionMode: ASK_PERMISSION_MODE } }), /dontAsk/);
     // a real (non-mock) orchestrator accepts the mode

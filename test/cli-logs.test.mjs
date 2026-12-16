@@ -70,7 +70,7 @@ const FIVE = [
 test('help prints the logs usage; a bad flag fails with exit 2 and its message', async () => {
   const help = await run(['logs', 'help']);
   assert.equal(help.code, 0, help.stderr);
-  assert.match(help.stdout, /worca logs — read a run's live log/);
+  assert.match(help.stdout, /worca logs: read a run's live log/);
   const bad = await run(['logs', '--level', 'verbose', 'aaaaaaaa']);
   assert.equal(bad.code, 2);
   assert.match(bad.stderr, /--level must be one of debug, info, warn, error/);
@@ -183,7 +183,7 @@ test('follow appends new lines as they land; Ctrl-C detaches with exit 0, the ru
   assert.equal(code, 0, text);
   assert.match(text, /first line/);
   assert.match(text, /second line/, 'appended lines arrive while following');
-  assert.match(text, /detached — the run keeps going/);
+  assert.match(text, /detached; the run keeps going/);
   assert.equal(getDb().prepare('SELECT status FROM pipelines WHERE id = ?').get(id).status, 'running', 'the run was never touched');
 });
 
@@ -228,7 +228,7 @@ test('follow on a run with no log file yet waits for it instead of crashing', { 
   const child = spawnFollow(['logs', id, '-f', '--json']);
   const done = collect(child);
   // The file must appear only after the CLI said it is waiting for it.
-  await printed(child, /No log yet for run 33330004 — waiting/);
+  await printed(child, /No log yet for run 33330004; waiting/);
   const dir = join(projectStorePath('proj-a'), 'pipelines', `run-${id}`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, RUN_LOG_FILE), line('orchestrator', 'info', 'first ever line') + '\n');
@@ -236,7 +236,7 @@ test('follow on a run with no log file yet waits for it instead of crashing', { 
   child.kill('SIGINT');
   const { code, text } = await done;
   assert.equal(code, 0, text);
-  assert.match(text, /No log yet for run 33330004 — waiting/);
+  assert.match(text, /No log yet for run 33330004; waiting/);
   assert.match(text, /first ever line/, 'the file appearing mid-follow is picked up from offset 0');
 });
 

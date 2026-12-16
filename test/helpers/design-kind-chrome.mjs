@@ -8,6 +8,7 @@
 //   chrome.onDesignFrame(frame)     a `design-build` (or a snapshot's build) sets the round's status
 //   chrome.setDocMode(mode)         a newly loaded doc: the view takes `docMode`, then the chrome sees its `ready`
 //   chrome.onFrameMessage(msg)      a C-6 message, passed through
+//   chrome.viewState() / restore(v)  the slide and film time to save, and to put back with the next run doc's ready
 //   chrome.silence()                the stage lost its frame: the film's sound stops
 import { JSDOM } from 'jsdom';
 import { createKindChrome } from '../../ui/public/design/kind-chrome.mjs';
@@ -77,6 +78,8 @@ export function rig({ kind = 'pitch', sections = SLIDES, cw = 1096, ch = 900, lo
       real.onFrameMessage({ t: 'ready', mode });
     },
     onFrameMessage(m) { real.onFrameMessage(m); },
+    viewState() { return real.viewState(); },
+    restore(v) { real.restore(v); },
     pause() { real.pause(); },
     silence() { real.silence(); },
     destroy() { real.destroy(); },

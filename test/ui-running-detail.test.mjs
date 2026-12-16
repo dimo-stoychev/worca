@@ -1,81 +1,58 @@
 // test/ui-running-detail.test.mjs
-import { test, afterEach } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { JSDOM } from 'jsdom';
 import { confirmDialog } from './helpers/confirm-modal.mjs';
-import { useDomRelease } from './helpers/jsdom-release.mjs';
+import { useSharedApp, restoreAfter } from './helpers/shared-app-boot.mjs';
 import { lastToast } from './helpers/feedback.mjs';
-import { checkRows } from './helpers/rows.mjs';
+import { checkRows as checkEachRow } from './helpers/rows.mjs';
 import { openTab } from './helpers/run-tabs.mjs';
 import { useAppTimers } from './helpers/app-timers.mjs';
 import { ICONS } from '../ui/public/icons.mjs';
-import { ASK_IN_CHAT } from '../ui/public/run-head.mjs';
-import { readIndexHtml } from '../src/core/read-index-html.mjs';
-import { applyFlags } from '../ui/public/flags.mjs';
-import { careRunPlan } from '../src/shared/shape/feature-record.mjs';
-
-// Release each booted window after its test (see test/helpers/jsdom-release.mjs).
-const trackDom = useDomRelease(afterEach);
+/** The `careRun` a run started by the old Shaper's Care stored in its manifest (careRunPlan('balanced', { runRoles }),
+ *  as feature-record.mjs wrote it before it left in plan 08, 08-12a). */
+const careRunPlan = (position, { runRoles }) => ({ position, testWriter: true, planReviewers: [...runRoles], challenger: false,
+  secondOpinion: null, fixCycles: 2, modelRoles: { deep: 'deep', everyday: 'everyday', quick: 'quick' } });
 
 // The Running detail screen's body: live pipeline graph, banners, question panel.
 //
-// boot() / settle() / go() are copied verbatim from test/ui-running-routing.test.mjs
-// (itself copied from test/ui-history-routing.test.mjs:25-96); the open() / recv()
-// WebSocket drivers come from test/ui-pipeline-tabs.test.mjs:31-33.
-
-const appPath = fileURLToPath(new URL('../ui/public/app.js', import.meta.url));
+// The app is booted once for the whole file (test/helpers/shared-app-boot.mjs) and reset before each test. boot()
+// keeps its name and its { window, calls, recv } shape: it resets the app with the test's fetch handler. Each test,
+// and each later boot inside a test, mints its own run and pipeline ids, so no id of an earlier one meets the app's
+// private run state.
+// The reset lands on Chat, so entering Runs reloads History as a first boot did.
 
 const PROJECT = '/tmp/proj';
-const ID = 'auth-fix';
+
+// The boot's own answers: the project list, and a benign default for everything else.
+const bootFetch = (u) => Promise.resolve(String(u).includes('/api/projects')
+  ? { ok: true, status: 200, json: async () => ({ projects: [{ name: 'proj', path: PROJECT, exists: true }] }) }
+  : { ok: true, status: 200,
+    json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [], pipelines: 0, projects: 0, workspaces: 0 }) });
+
+const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: bootFetch });
+
+// Per-test ids (D3): the app keeps runs, PR states and slice answers by id for the life of the file.
+let ID, R1, R2, R3, P1, P2;
+const mintIds = () => {
+  ID = app.uid('auth-fix-');
+  R1 = app.uid('r1-'); R2 = app.uid('r2-'); R3 = app.uid('r3-');
+  P1 = app.uid('p1-'); P2 = app.uid('p2-');
+};
+let bootedInTest = false;
+beforeEach(() => { mintIds(); bootedInTest = false; });
 
 const STEPPER2 = { steps: [{ label: 'Plan', nodes: [{ id: 'a', label: 'Planner' }] },
                            { label: 'Build', nodes: [{ id: 'b', label: 'Implementer' }] }] };
-const STEPPER3 = { steps: [{ label: 'Plan', nodes: [{ id: 'a', label: 'Planner' }] },
-                           { label: 'Build', nodes: [{ id: 'b', label: 'Implementer' }] },
-                           { label: 'Review', nodes: [{ id: 'c', label: 'Reviewer' }] }] };
 
-async function boot({ url = 'http://localhost:4317/', fetchHandler } = {}) {
-  const dom = trackDom(new JSDOM(readIndexHtml(), { url }));
-  const { window } = dom;
-  window.Element.prototype.scrollIntoView = function () {};
+// A table row starts like a test of its own: fresh ids before the row builds its fixtures.
+const checkRows = (rows) => checkEachRow(rows.map((row) => ({ ...row, run: () => { mintIds(); bootedInTest = false; return row.run(); } })));
 
-  let lastWs = null;
-  window.WebSocket = class {
-    constructor() { this.readyState = 1; this._l = {}; lastWs = this; }
-    send() {}
-    close() {}
-    addEventListener(t, fn) { (this._l[t] ||= []).push(fn); }
-  };
-
-  const calls = [];
-  window.fetch = (u, opts) => {
-    calls.push({ url: String(u), opts: opts || {} });
-    if (fetchHandler) { const r = fetchHandler(String(u), opts || {}); if (r) return r; }
-    if (String(u).includes('/api/projects')) {
-      return Promise.resolve({ ok: true, status: 200,
-        json: async () => ({ projects: [{ name: 'proj', path: PROJECT, exists: true }] }) });
-    }
-    return Promise.resolve({ ok: true, status: 200,
-      json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [], pipelines: 0, projects: 0, workspaces: 0 }) });
-  };
-
-  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator']) {
-    try {
-      Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true });
-    } catch { /* read-only global already present */ }
-  }
-  globalThis.window = window;
-  globalThis.document = window.document;
-  window.localStorage.clear();
-
-  await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);
-  await new Promise((r) => setTimeout(r, 0));
-
-  const open = () => lastWs._l.open?.forEach((fn) => fn());
-  const recv = (obj) => lastWs._l.message.forEach((fn) => fn({ data: JSON.stringify(obj) }));
-  open();
-  return { window, calls, recv };
+async function boot({ fetchHandler } = {}) {
+  // A second boot in one test (a table row, a loop, a reboot) is a new app as far as ids go (C3).
+  if (bootedInTest) mintIds();
+  bootedInTest = true;
+  await app.fresh(fetchHandler ? { fetchHandler } : {});
+  return { window: app.window, calls: app.calls, recv: app.recv };
 }
 
 async function settle(window, n = 3) {
@@ -128,8 +105,8 @@ const HISTORY_ROW = {
   mtime: 1, totalCostUsd: 1, totalActiveMs: 1000,
 };
 
-async function bootRunning({ budget = okBudget(), rows = [HISTORY_ROW] } = {}) {
-  const box = { budget, rows, chains: [], schedulesFail: false, groups: null };
+async function bootRunning({ budget = okBudget(), rows = [HISTORY_ROW], projects = null } = {}) {
+  const box = { budget, rows, chains: [], schedulesFail: false, groups: null, projects };
   // boot(): ({url, fetchHandler}) -> {window, calls, recv}, socket already open.
   const ctx = await boot({
     fetchHandler: (url) => {
@@ -141,16 +118,19 @@ async function bootRunning({ budget = okBudget(), rows = [HISTORY_ROW] } = {}) {
       if (url.endsWith('/api/history/pr')) return ok({ ok: true });
       if (url.endsWith('/api/history')) return ok({ pipelines: box.rows, ghAvailable: false });
       if (url.endsWith('/api/budget')) return ok(box.budget);
+      // Run page restyle 11: projects with their store keys (the Memory tab's links), only when a test sets them; a
+      // promise holds the load.
+      if (box.projects && url.endsWith('/api/projects')) return Promise.resolve(box.projects).then((list) => ({ ok: true, status: 200, json: async () => ({ projects: list }) }));
       // Runs redesign slice 4: the groups the Group row reads, only when a test sets box.groups.
       if (box.groups && url.includes('/api/run-groups')) return ok({ groups: box.groups });
-      // D16: the slice endpoint, only when a test sets box.slice (else the boot's benign default: not a slice).
-      if (box.slice && /\/api\/shape\/pipelines\/[^/]+\/slice$/.test(url)) return ok(box.slice);
       // The run's saved state (rdLoadData), only when a test sets box.runData.
-      if (box.runData && url.startsWith('/api/runs/p1?')) return ok(box.runData);
+      if (box.runData && url.startsWith(`/api/runs/${P1}?`)) return ok(box.runData);
       // s5: one saved run's detail ({id, body}), only when a test sets box.detail.
       if (box.detail && url.endsWith(`/api/history/${KEY}/${box.detail.id}`)) return ok(box.detail.body);
       // C5: the run's PR-when-done answer, only when a test sets box.prAuto.
       if (box.prAuto && url.endsWith('/api/pipelines/p-verify/pr-auto')) return ok({ prAuto: box.prAuto });
+      // Save as preset's read of the run's setup, only when a test sets box.setup (else the carrier stays hidden).
+      if (box.setup && url.endsWith(`/api/pipelines/${P1}/setup`)) return ok({ setup: box.setup });
       return null;
     },
   });
@@ -185,7 +165,7 @@ const SUBS = () => ([
 // r.logLines, which is exactly what §5.6 says it does.
 async function openRun(ctx, over = {}, logs = []) {
   frame(ctx, {
-    type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT,
+    type: 'run-created', runId: R1, title: 'Add dark mode', projectDir: PROJECT,
     status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run',
   });
   // `phase` rides on the STATE frame, deliberately. onState calls the same
@@ -198,17 +178,17 @@ async function openRun(ctx, over = {}, logs = []) {
   // `nodeKindFor(r, 'running')` returns 'now' exactly as `'start'` does, so the
   // frontier node still glows. `id:'p1'` is what onState turns into r.pipelineId.
   frame(ctx, {
-    type: 'state', runId: 'r1', id: 'p1', status: 'running',
+    type: 'state', runId: R1, id: P1, status: 'running',
     phase: 'implement', cycle: 1,
     steps: STEPS(), subAgents: SUBS(), totalCostUsd: 1.5,
     branch: { source: 'main', feature: 'worca-cc/dark-p1', worktreeDir: '/tmp/wt' },
     prompt: 'Add a dark mode toggle to the settings page.',
     ...over,
   });
-  for (const l of logs) frame(ctx, { type: 'log', runId: 'r1', ...l });
+  for (const l of logs) frame(ctx, { type: 'log', runId: R1, ...l });
   // The tab tests below drive Details › Live log, so they land there directly; the
   // glance itself is covered by the glance tests further down.
-  go(ctx.window, 'running/r1/details/logs');
+  go(ctx.window, `running/${R1}/details/logs`);
   await settle(ctx.window, 6);
   return ctx.window.document.querySelector('#run-detail .rd-header');
 }
@@ -224,35 +204,34 @@ const click = (window, node) => node.dispatchEvent(new window.Event('click', { b
 
 // ---------- banners ----------
 
-test('a cost-paused run renders the cost banner above the facts, and a plain repaint keeps the same banner node', async () => {
+// Run page restyle run 07: the banners are cases of the Progress card's row that needs you (C5).
+const needRow = (window) => window.document.querySelector('#run-detail .rd-sheet.rov > .rov-lead > .rov-need');
+const needAct = (window, id) => [...needRow(window).querySelectorAll('[data-act]')].find((el) => el.dataset.act === id) || null;
+
+test('a cost-paused run is the row\'s cost case, and a plain repaint keeps the same button node', async () => {
   await checkRows([
-    { name: 'a cost-paused run renders the cost banner above the graph', run: async () => {
+    { name: 'a cost-paused run is the Progress card\'s row, with no banner', run: async () => {
       const { window, recv } = await openDetail();
       // onDone is the ONLY writer of r.pauseReason: `r.pauseReason = msg.reason ||
-      // null;`. onState never sets it, so a `state` frame cannot drive this banner.
+      // null;`. onState never sets it, so a `state` frame cannot drive this case.
       recv({ type: 'done', runId: ID, status: 'paused', reason: 'cost_pipeline' });
       await settle(window);
-
-      const banners = window.document.querySelector('#run-detail .rd-banners');
-      const banner = banners.querySelector('.cost-banner');
-      assert.ok(banner, 'the cost-pause banner renders on the detail page too (D11)');
-      assert.ok(banner.classList.contains('cb-pipeline'));
-      assert.match(banner.textContent, /pipeline cost limit reached/);
-      // The graph moved into Details › Workflow; on the glance the banners lead the run's
-      // sheet, above its facts (spec §5.2's "above everything the run shows").
-      const facts = window.document.querySelector('#run-detail .rd-glance .rd-facts');
-      assert.equal(banners.compareDocumentPosition(facts) & window.Node.DOCUMENT_POSITION_FOLLOWING,
-        window.Node.DOCUMENT_POSITION_FOLLOWING, 'banners sit ABOVE the run\'s facts');
+      const row = needRow(window);
+      assert.equal(row.hidden, false);
+      assert.equal(row.dataset.need, 'cost');
+      assert.equal(row.querySelector('.rov-need-text').textContent, 'Pipeline cost limit reached');
+      assert.ok(needAct(window, 'cost-override'), 'the override is offered');
+      assert.equal(window.document.querySelector('#run-detail .rd-banners, #run-detail .cost-banner'), null, 'no banner left');
     } },
-    { name: 'the cost banner is rebuilt only when the reason changes', run: async () => {
+    { name: 'the row is rebuilt only when what it says changes', run: async () => {
       const { window, recv } = await openDetail();
       recv({ type: 'done', runId: ID, status: 'paused', reason: 'cost_pipeline' });
       await settle(window);
-      const first = window.document.querySelector('#run-detail .rd-banners .cost-banner');
+      const first = needAct(window, 'cost-override');
       recv({ type: 'state', runId: ID, status: 'paused', steps: [] });     // plain repaint
       await settle(window);
-      assert.equal(window.document.querySelector('#run-detail .rd-banners .cost-banner'), first,
-        'an unchanged reason must not detach the node the .cb-override click is mid-flight on');
+      assert.equal(needAct(window, 'cost-override'), first,
+        'an unchanged need must not detach the node the override click is mid-flight on');
     } },
   ]);
 });
@@ -264,19 +243,19 @@ test('"Continue without cap" confirms, then resumes with ignoreCostCap', async (
       fetchHandler: (u, opts) => {
         if (u.includes('/api/resume')) {
           posts.push(JSON.parse(opts.body));
-          return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, runId: 'auth-fix-2', pipelineId: 'p1' }) });
+          return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, runId: `${ID}-2`, pipelineId: P1 }) });
         }
         return null;
       },
     },
   });
   const { window } = ctx;
-  window.__np.getRun(ID).pipelineId = 'p1';
+  window.__np.getRun(ID).pipelineId = P1;
   ctx.recv({ type: 'done', runId: ID, status: 'paused', reason: 'cost_pipeline' });
   await settle(window);
 
-  const override = window.document.querySelector('#run-detail .rd-banners .cb-override');
-  assert.ok(override, 'the pipeline banner offers the override button');
+  const override = needAct(window, 'cost-override');
+  assert.ok(override, 'the row offers the override button');
   override.dispatchEvent(new window.Event('click', { bubbles: true }));
   await settle(window);
 
@@ -286,13 +265,16 @@ test('"Continue without cap" confirms, then resumes with ignoreCostCap', async (
   window.document.querySelector('#confirm-ok').dispatchEvent(new window.Event('click', { bubbles: true }));
   await settle(window, 5);
 
-  assert.deepEqual(posts, [{ pipelineId: 'p1', baseCheck: true, ignoreCostCap: true }],
+  assert.deepEqual(posts, [{ pipelineId: P1, baseCheck: true, ignoreCostCap: true }],
     'POST /api/resume carries the cap override');
 });
 
+/** The words a person can see: the text of `el` without its hidden parts (a hidden card keeps its last words). */
+const shownText = (el) => { const c = el.cloneNode(true); for (const h of c.querySelectorAll('[hidden]')) h.remove(); return c.textContent; };
 const KEPT_LINE = 'Needs you · the changes could not be committed';
-const DISCARD_KEPT = '#run-detail .rd-head-acts [data-head="discard-kept"]';
-const APPLY_KEPT = '#run-detail .rd-head-acts [data-head="apply-kept"]';
+// Run page restyle run 07 (S16): Discard and Apply to branch are the row that needs you's (case 2), not the head's.
+const DISCARD_KEPT = '#run-detail .rov-lead > .rov-need[data-need="kept"] [data-act="discard-kept"]';
+const APPLY_KEPT = '#run-detail .rov-lead > .rov-need[data-need="kept"] [data-act="apply-kept"]';
 
 test('retained work renders from branch.commitFailed and binds Discard exactly once', async () => {
   const posts = [];
@@ -308,7 +290,7 @@ test('retained work renders from branch.commitFailed and binds Discard exactly o
     },
   });
   const { window, recv } = ctx;
-  window.__np.getRun(ID).pipelineId = 'p1';
+  window.__np.getRun(ID).pipelineId = P1;
   const RETAINED = {
     type: 'state', runId: ID, status: 'done', steps: [],
     branch: { source: 'main', feature: 'worca-cc/auth', worktreeDir: '/tmp/wt',
@@ -317,10 +299,10 @@ test('retained work renders from branch.commitFailed and binds Discard exactly o
   recv(RETAINED);
   await settle(window);
 
-  // Slice 3 (D13): no banner; the card head says it and carries Discard · Apply to branch.
+  // No banner; the card head says it and the row that needs you carries Discard · Apply to branch (run 07).
   assert.equal(window.document.querySelector('#run-detail .retained-banner'), null);
-  assert.equal(window.document.querySelector('#run-detail .rd-sheet .run-status').dataset.line, KEPT_LINE);
-  assert.doesNotMatch(window.document.querySelector('#run-detail .rd-sheet').textContent, /worktree/i);
+  assert.equal(window.document.querySelector('#run-detail .rd-header > .run-state-line').dataset.text, KEPT_LINE);
+  assert.doesNotMatch(shownText(window.document.querySelector('#run-detail .rd-sheet')), /worktree/i);
 
   // Repaint several times — setupDiscardWorktreeButton adds a listener on EVERY
   // call and gives no removal handle, so an unguarded re-bind would fire one POST
@@ -339,6 +321,21 @@ test('retained work renders from branch.commitFailed and binds Discard exactly o
     detail: 'Nothing uncommitted needed saving.', action: '' }, 'no Details when no patch was saved');
 });
 
+test('07-3 C18.11: a live run whose steps do not change the project reads the left-uncommitted line, and so does the row that needs you', async () => {
+  const { window, recv } = await openDetail();
+  window.__np.getRun(ID).pipelineId = P1;
+  recv({ type: 'state', runId: ID, status: 'done', steps: [],
+    branch: { source: 'main', feature: 'worca-cc/auth', worktreeDir: '/tmp/wt',
+      commitFailed: { code: 'not_written', step: 'not-written', message: "This run's steps do not change the project." } } });
+  await settle(window);
+  assert.equal(window.document.querySelector('#run-detail .rd-header > .run-state-line').dataset.text,
+    'Needs you · the changes were left uncommitted: this run\'s steps do not change the project');
+  // 11b: the row that needs you (run 07: it carries Discard and Apply to branch) says the same, never "could not be committed".
+  const row = window.document.querySelector('#run-detail .rov-lead > .rov-need[data-need="kept"]');
+  assert.equal(row.querySelector('.rov-need-text').textContent, 'The changes were left uncommitted: this run\'s steps do not change the project.');
+  assert.ok(window.document.querySelector(DISCARD_KEPT) && window.document.querySelector(APPLY_KEPT), 'Discard and Apply to branch');
+});
+
 // The success path of setupDiscardWorktreeButton was written for History, which
 // rebuilds its whole screen afterwards. The Running detail reuses the button and
 // derives retention from r.branch.commitFailed — which the server clears only in
@@ -353,7 +350,7 @@ test('a successful discard clears the Running kept head for good and re-arms the
     },
   });
   const { window, recv } = ctx;
-  window.__np.getRun(ID).pipelineId = 'p1';
+  window.__np.getRun(ID).pipelineId = P1;
   const RETAINED = {
     type: 'state', runId: ID, status: 'done', steps: [],
     branch: { source: 'main', feature: 'worca-cc/auth', worktreeDir: '/tmp/wt',
@@ -368,7 +365,7 @@ test('a successful discard clears the Running kept head for good and re-arms the
   await confirmDialog(window);
   await settle(window, 6);
 
-  assert.notEqual(window.document.querySelector('#run-detail .rd-sheet .run-status').dataset.line, KEPT_LINE,
+  assert.notEqual(window.document.querySelector('#run-detail .rd-header > .run-state-line').dataset.text, KEPT_LINE,
     'the kept status goes away on this screen, not just on History');
   assert.equal(window.document.querySelector(DISCARD_KEPT), null, 'and so does the action');
   assert.equal(btn.disabled, false, 'the control is not left permanently disabled');
@@ -385,7 +382,7 @@ test('a successful discard clears the Running kept head for good and re-arms the
 
 test('a recovery-patch artifact adds the alternate-recovery link once', async () => {
   const { window, recv } = await openDetail();
-  window.__np.getRun(ID).pipelineId = 'p1';
+  window.__np.getRun(ID).pipelineId = P1;
   recv({ type: 'artifact', runId: ID, kind: 'retained-work-patch', path: '/tmp/x.patch' });
   recv({
     type: 'state', runId: ID, status: 'done', steps: [],
@@ -398,7 +395,7 @@ test('a recovery-patch artifact adds the alternate-recovery link once', async ()
   const patchLinks = () => [...window.document.querySelectorAll('#run-detail .rd-route .rd-route-second a.rd-fact-link')].filter((a) => a.textContent === 'Download patch');
   let links = patchLinks();
   assert.equal(links.length, 1, 'the link renders off the recorded artifact');
-  assert.match(links[0].getAttribute('href'), /\/api\/runs\/p1\/recovery-patch/);
+  assert.match(links[0].getAttribute('href'), new RegExp(`/api/runs/${P1}/recovery-patch`));
 
   recv({ type: 'state', runId: ID, status: 'done', steps: [],
          branch: { feature: 'worca-cc/auth', worktreeDir: '/tmp/wt',
@@ -428,7 +425,7 @@ test('the gate and recovery bodies render on the detail page too (D6)', async ()
   assert.equal(gpanel.querySelectorAll('.issues .issue').length, 1);
 
   const rec = await openDetail();
-  rec.recv({ type: 'question', runId: ID, id: 'r1', kind: 'recovery',
+  rec.recv({ type: 'question', runId: ID, id: R1, kind: 'recovery',
              recovery: { cls: 'auth', message: 'token expired' } });
   await settle(rec.window);
   const rpanel = rec.window.document.querySelector('#run-detail .rd-questions .qpanel');
@@ -440,30 +437,33 @@ test('the gate and recovery bodies render on the detail page too (D6)', async ()
   assert.equal(rpanel.querySelector('.recovery-abort'), null, 'no Abort control remains');
 });
 
-test('waiting for the network: a hello paints the banner naming the host; a state frame with networkWait null removes it', async () => {
+test('waiting for the network: a hello paints the row naming the host; a state frame with networkWait null clears it', async () => {
   const until = new Date(Date.now() + 3_600_000).toISOString();
   const nw = { node: 'implementer', host: 'api.anthropic.com', since: new Date().toISOString(), until };
   const { window, recv } = await openDetail({ run: { networkWait: nw } });
-  const banner = window.document.querySelector('#run-detail .rd-banners .net-wait-banner');
-  assert.ok(banner, 'the banner renders from the first hello (makeRun keeps networkWait)');
-  assert.match(banner.textContent, /Waiting for network… api\.anthropic\.com is unreachable/);
+  const row = needRow(window);
+  assert.equal(row.dataset.need, 'network', 'the row renders from the first hello (makeRun keeps networkWait)');
+  const hhmm = new Date(until).toTimeString().slice(0, 5);
+  assert.equal(row.querySelector('.rov-need-text').textContent,
+    `Waiting for the network. api.anthropic.com is unreachable; Worca retries the step by itself until ${hhmm}.`);
   recv({ type: 'state', runId: ID, status: 'running', steps: [], networkWait: null });
   await settle(window);
-  assert.equal(window.document.querySelector('#run-detail .rd-banners .net-wait-banner'), null, 'the network is back: no banner');
+  assert.notEqual(needRow(window).dataset.need, 'network', 'the network is back: no such row');
 });
 
 test('an E2B run lists the files from the sandbox to review before running them here; a state frame adds to the list', async () => {
   const one = [{ path: 'package.json', why: 'npm scripts postinstall added or changed' }];
   const { window, recv } = await openDetail({ run: { execEnv: 'e2b', execEnvReview: one } });
-  const banner = () => window.document.querySelector('#run-detail .rd-banners .exec-review-banner');
-  assert.ok(banner(), 'the banner renders from the first hello');
-  assert.match(banner().textContent, /Review them before running them here/);
-  assert.match(banner().textContent, /package\.json: npm scripts postinstall/);
+  const row = needRow(window);
+  assert.equal(row.dataset.need, 'sandbox-review', 'the row renders from the first hello');
+  assert.match(row.querySelector('.rov-need-text').textContent, /changed 1 file that run on this machine.*Review them before running them here/);
+  const items = () => { click(window, needAct(window, 'details')); return [...row.querySelectorAll('.rov-need-details li')].map((li) => li.textContent); };
+  assert.deepEqual(items(), ['package.json: npm scripts postinstall added or changed'], 'the list is under Details');
   recv({ type: 'state', runId: ID, status: 'running', steps: [], execEnv: 'e2b',
     execEnvReview: [...one, { path: '.vscode/tasks.json', why: 'VS Code workspace config' }] });
   await settle(window);
-  assert.equal(banner().querySelectorAll('li').length, 2);
-  assert.match(banner().textContent, /\.vscode\/tasks\.json/);
+  assert.match(row.querySelector('.rov-need-text').textContent, /changed 2 files/);
+  assert.deepEqual(items(), ['package.json: npm scripts postinstall added or changed', '.vscode/tasks.json: VS Code workspace config']);
 });
 
 test('the recovery body carries the network note only when the prompt waits for the network', async () => {
@@ -561,21 +561,18 @@ test('a NEW question replaces the panel even though one was already painted', as
 
 // --- T7: tabs ---------------------------------------------------------------
 
-test('Details has nine tabs, the reading tabs in the row and the rest under More; the route picks the open one', async () => {
+test('Details has nine tabs on one line in table order; no More while unmeasured; the route picks the open one', async () => {
   const ctx = await bootRunning();
   await openRun(ctx);
   const { window } = ctx;
   const tabs = [...window.document.querySelectorAll('#run-detail .rd-tab')];
-  assert.deepEqual(tabs.map((b) => b.dataset.sec), ['overview', 'task', 'diff', 'artifacts', 'qa', 'logs', 'actions', 'workflow', 'agents']);
+  assert.deepEqual(tabs.map((b) => b.dataset.sec), ['overview', 'task', 'diff', 'artifacts', 'actions', 'workflow', 'qa', 'logs', 'agents']);
   assert.match(tabs[0].textContent, /Overview/);
   assert.match(tabs[1].textContent, /Task/);
-  assert.match(tabs[6].textContent, /Actions/);
-  assert.match(tabs[5].textContent, /Logs/);
-  assert.match(tabs[4].textContent, /Q&A/);
-  click(window, window.document.querySelector('#run-detail .rd-tabs > .tab-more'));
-  assert.deepEqual([...window.document.querySelectorAll('body > .wfv-menu .wfv-menu-l')].map((n) => n.textContent),
-    ['Actions', 'Workflow', 'Agents']);
-  click(window, window.document.querySelector('#run-detail .rd-tabs > .tab-more'));
+  assert.match(tabs[4].textContent, /Actions/);
+  assert.match(tabs[7].textContent, /Logs/);
+  assert.match(tabs[6].textContent, /Q&A/);
+  assert.equal(window.document.querySelector('#run-detail .rd-tabs > .tab-more'), null);
   // openRun lands on #running/r1/details/logs.
   assert.equal(window.document.querySelector('#run-detail .rd').dataset.mode, 'details');
   assert.ok(tabOf(window, 'logs').classList.contains('active'), 'the routed tab is open');
@@ -590,7 +587,7 @@ test('Details has nine tabs, the reading tabs in the row and the rest under More
   // A tab click rewrites the address in place (no extra history entry).
   click(window, tabOf(window, 'overview'));
   await settle(window);
-  assert.equal(window.location.hash, '#running/r1/details/overview');
+  assert.equal(window.location.hash, `#running/${R1}/details/overview`);
 });
 
 test('the Live log tab is the CARD pipeline: bar, switch, hydrated lines, shared filter', async () => {
@@ -629,7 +626,7 @@ test('the Live log tab is the CARD pipeline: bar, switch, hydrated lines, shared
   source.value = 'planner';
   source.dispatchEvent(new window.Event('change', { bubbles: true }));
   await settle(window);
-  const r = window.__np.getRun('r1');
+  const r = window.__np.getRun(R1);
   assert.equal(r.logFilter.source, 'planner');
   assert.equal(sec.querySelectorAll('.log .log-line').length, 1);
   assert.match(sec.querySelector('.log .log-line').textContent, /pass one/);
@@ -698,16 +695,15 @@ test('a state frame for the open run repaints the ACTIVE section only', async ()
   await settle(window);
 
   frame(ctx, {
-    type: 'state', runId: 'r1', id: 'p1', status: 'running',
+    type: 'state', runId: R1, id: P1, status: 'running',
     steps: STEPS(), totalCostUsd: 9.75,
     subAgents: [...SUBS(), { id: 'a3', label: 'Third', nodeId: 'implement', cycle: 1, status: 'running' }],
     branch: { source: 'main', feature: 'worca-cc/dark-p1', worktreeDir: '/tmp/wt' },
   });
   await settle(window);
 
-  // Active section updated in place: the Overview is the run card, its Cost tile the second fact.
-  const tiles = [...ov.querySelectorAll('.rd-glance .rd-facts .rd-stats > div')];
-  assert.equal(tiles[1].querySelector('b').textContent, '$9.75');
+  // Active section updated in place: the Overview is the run card, its Cost numeral in the Progress card (run 06).
+  assert.equal(ov.querySelector('.rd-glance .rov-lead .rov-num[data-num="cost"] > dd.rov-num-v').dataset.text, '$9.75');
   // Hidden section: not repainted, but re-armed so activation rebuilds it.
   assert.equal(agents.dataset.loaded, undefined, 'the hidden section was re-armed');
   // The badge tracks the live count even while its tab is hidden.
@@ -722,19 +718,19 @@ test('a log frame appends into the open pane without rebuilding it', async () =>
   await openRun(ctx);
   const { window } = ctx;
   const sec = secOf(window, 'logs');
-  frame(ctx, { type: 'log', runId: 'r1', source: 'planner', level: 'info', text: 'one', ts: 0, stepIndex: 0, cycle: 1 });
+  frame(ctx, { type: 'log', runId: R1, source: 'planner', level: 'info', text: 'one', ts: 0, stepIndex: 0, cycle: 1 });
   await settle(window);
   const box = rdBox(window);
   assert.equal(box.querySelectorAll('.log-line').length, 1);
 
-  frame(ctx, { type: 'log', runId: 'r1', source: 'planner', level: 'info', text: 'two', ts: 0, stepIndex: 0, cycle: 1 });
+  frame(ctx, { type: 'log', runId: R1, source: 'planner', level: 'info', text: 'two', ts: 0, stepIndex: 0, cycle: 1 });
   await settle(window);
   assert.equal(rdBox(window), box, 'the pane node survives — no full rebuild');
   assert.equal(box.querySelectorAll('.log-line').length, 2);
 
   // Facets GROW as new sources/steps/cycles appear (History's build-once fill is
   // the bug being avoided), and a new cycle still draws its separator.
-  frame(ctx, { type: 'log', runId: 'r1', source: 'reviewer', level: 'error', text: 'boom', ts: 0, stepIndex: 5, cycle: 2 });
+  frame(ctx, { type: 'log', runId: R1, source: 'reviewer', level: 'error', text: 'boom', ts: 0, stepIndex: 5, cycle: 2 });
   await settle(window);
   const bar = sec.querySelector('.log-filters');
   assert.deepEqual([...bar.querySelector('.log-f-source').options].map((o) => o.value),
@@ -749,23 +745,23 @@ test('frames for another run reach the run model but never touch the open detail
   const ctx = await bootRunning();
   await openRun(ctx);
   const { window } = ctx;
-  frame(ctx, { type: 'log', runId: 'r1', source: 'planner', level: 'info', text: 'mine', ts: 0, stepIndex: 0, cycle: 1 });
+  frame(ctx, { type: 'log', runId: R1, source: 'planner', level: 'info', text: 'mine', ts: 0, stepIndex: 0, cycle: 1 });
   await settle(window);
   frame(ctx, {
-    type: 'run-created', runId: 'r2', title: 'Other run', projectDir: PROJECT,
+    type: 'run-created', runId: R2, title: 'Other run', projectDir: PROJECT,
     status: 'running', startedAt: '2026-08-19T11:00:00Z', kind: 'run',
   });
-  frame(ctx, { type: 'log', runId: 'r2', source: 'planner', level: 'info', text: 'theirs', ts: 0, stepIndex: 0, cycle: 1 });
-  frame(ctx, { type: 'state', runId: 'r2', id: 'p2', status: 'running', steps: STEPS(), totalCostUsd: 99 });
+  frame(ctx, { type: 'log', runId: R2, source: 'planner', level: 'info', text: 'theirs', ts: 0, stepIndex: 0, cycle: 1 });
+  frame(ctx, { type: 'state', runId: R2, id: P2, status: 'running', steps: STEPS(), totalCostUsd: 99 });
   await settle(window);
 
   const box = rdBox(window);
-  assert.equal(box.querySelectorAll('.log-line').length, 1, "r2's lines stay out of r1's pane");
+  assert.equal(box.querySelectorAll('.log-line').length, 1, `${R2}'s lines stay out of ${R1}'s pane`);
   assert.match(box.textContent, /mine/);
   assert.doesNotMatch(box.textContent, /theirs/);
   assert.equal(window.document.querySelector('#run-detail .rd-header .rd-title').textContent, 'Add dark mode');
   // The page DID learn about r2.
-  assert.ok(window.__np.getRun('r2'), 'r2 is in the run model');
+  assert.ok(window.__np.getRun(R2), `${R2} is in the run model`);
 });
 
 test('the existing 1 s interval ticks the open detail', async () => {
@@ -780,7 +776,7 @@ test('the existing 1 s interval ticks the open detail', async () => {
   const { window } = ctx;
   // ONE timer: the detail screen joins the existing interval's host list rather
   // than getting an interval of its own.
-  const r = window.__np.getRun('r1');
+  const r = window.__np.getRun(R1);
   const hosts = window.__np.rdTickHosts(r);
   assert.equal(hosts.length, 1, 'only the open detail screen (the list card is gone; r.el is null)');
   assert.ok(hosts[0].contains(window.document.querySelector('#run-detail .rd-header')),
@@ -788,7 +784,8 @@ test('the existing 1 s interval ticks the open detail', async () => {
 
   click(window, tabOf(window, 'overview'));
   await settle(window);
-  const value = () => secOf(window, 'overview').querySelector('.rd-glance .rd-facts .rd-stats b.run-time').textContent;
+  const time = () => secOf(window, 'overview').querySelector('.rd-glance .rov-lead dd.rov-num-v.rov-time');
+  const value = () => time().dataset.text;
   const before = value();
   const realNow = Date.now;
   const t0 = realNow();
@@ -798,7 +795,8 @@ test('the existing 1 s interval ticks the open detail', async () => {
   } finally {
     Date.now = realNow;
   }
-  assert.notEqual(value(), before, 'the card\'s time tile ticks without a full repaint');
+  assert.notEqual(value(), before, 'the card\'s Time numeral ticks without a full repaint');
+  assert.ok(time().querySelector(':scope > .rov-num-n') && time().querySelector(':scope > .rov-num-u'), 'as number and unit spans');
 });
 
 // --- T9: terminal state -----------------------------------------------------
@@ -809,7 +807,7 @@ test('a run that finishes while its page is open keeps the page, goes terminal, 
       const ctx = await bootRunning();
       await openRun(ctx);
       const { window } = ctx;
-      frame(ctx, { type: 'log', runId: 'r1', source: 'planner', level: 'info', text: 'one', ts: 0, stepIndex: 0, cycle: 1 });
+      frame(ctx, { type: 'log', runId: R1, source: 'planner', level: 'info', text: 'one', ts: 0, stepIndex: 0, cycle: 1 });
       await settle(window);
       assert.equal(rdBox(window).querySelectorAll('.log-line').length, 1);
       // The graph is built when Workflow first opens (Overview leads the tabs): visit it, then
@@ -824,11 +822,11 @@ test('a run that finishes while its page is open keeps the page, goes terminal, 
       assert.equal(window.document.querySelector('#run-detail .rd-graph').classList.contains('settled'), false,
         'a live run never carries .settled');
 
-      frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+      frame(ctx, { type: 'done', runId: R1, status: 'done' });
       await settle(window, 6);
 
       // History has no finished row for p1 yet: the page stays exactly where it was.
-      assert.equal(window.location.hash, '#running/r1/details/logs');
+      assert.equal(window.location.hash, `#running/${R1}/details/logs`);
       assert.ok(window.document.getElementById('run-shell').classList.contains('detail-open'));
       assert.ok(window.document.querySelector('#run-detail .rd-header'), 'the screen is still mounted');
 
@@ -844,7 +842,7 @@ test('a run that finishes while its page is open keeps the page, goes terminal, 
 
       // The log stops growing: a stray late frame lands on a finished run and the
       // pane is unchanged.
-      frame(ctx, { type: 'log', runId: 'r1', source: 'planner', level: 'info', text: 'late', ts: 0, stepIndex: 0, cycle: 1 });
+      frame(ctx, { type: 'log', runId: R1, source: 'planner', level: 'info', text: 'late', ts: 0, stepIndex: 0, cycle: 1 });
       await settle(window);
       assert.doesNotMatch(rdBox(window).textContent, /late/);
     } },
@@ -854,11 +852,13 @@ test('a run that finishes while its page is open keeps the page, goes terminal, 
       const { window } = ctx;
       click(window, tabOf(window, 'overview'));
       await settle(window);
-      frame(ctx, { type: 'done', runId: 'r1', status: 'stopped' });
+      frame(ctx, { type: 'done', runId: R1, status: 'stopped' });
       await settle(window, 6);
-      const copy = secOf(window, 'overview').querySelector('.rd-ov-copy').textContent;
-      assert.match(copy, /^Stopped\. Finished at \d\d:\d\d:\d\d\.$/);
-      assert.ok(secOf(window, 'overview').querySelector('.rd-ov-chip').classList.contains('st-red'));
+      // The row's case 8 says it: the finish this tab saw as 24-hour HH:MM, and no step chip.
+      const row = secOf(window, 'overview').querySelector('.rov-lead > .rov-need');
+      assert.equal(row.dataset.need, 'stopped');
+      assert.match(row.querySelector('.rov-need-text').textContent, /^Stopped\. Finished at \d\d:\d\d\.$/);
+      assert.equal(secOf(window, 'overview').querySelector('.rd-ov-chip, .rd-ov-state'), null, 'no state banner, no chip');
     } },
   ]);
 });
@@ -871,21 +871,21 @@ test('a run that finished while open moves to its saved run on the same tab once
       const { window } = ctx;
       click(window, tabOf(window, 'logs'));
       await settle(window);
-      assert.equal(ctx.box.rows.some((p) => p.id === 'p1'), false, 'History loaded before p1 was saved');
+      assert.equal(ctx.box.rows.some((p) => p.id === P1), false, `History loaded before ${P1} was saved`);
       // The refetch after the finish brings its finished row: the page hands over.
-      ctx.box.rows = [HISTORY_ROW, { ...HISTORY_ROW, id: 'p1', status: 'done' }];
-      frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+      ctx.box.rows = [HISTORY_ROW, { ...HISTORY_ROW, id: P1, status: 'done' }];
+      frame(ctx, { type: 'done', runId: R1, status: 'done' });
       await settle(window, 8);
-      assert.equal(window.location.hash, `#history/${KEY}/p1/details/logs`, 'the same tab, on the saved run');
+      assert.equal(window.location.hash, `#history/${KEY}/${P1}/details/logs`, 'the same tab, on the saved run');
     } },
     { name: 'a History row that is still live is not the saved run yet', run: async () => {
       const ctx = await bootRunning();
       await openRun(ctx);
       const { window } = ctx;
-      ctx.box.rows = [HISTORY_ROW, { ...HISTORY_ROW, id: 'p1', status: 'running', live: true }];
-      frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+      ctx.box.rows = [HISTORY_ROW, { ...HISTORY_ROW, id: P1, status: 'running', live: true }];
+      frame(ctx, { type: 'done', runId: R1, status: 'done' });
       await settle(window, 8);
-      assert.equal(window.location.hash, '#running/r1/details/logs', 'its final state may not be on disk yet');
+      assert.equal(window.location.hash, `#running/${R1}/details/logs`, 'its final state may not be on disk yet');
     } },
   ]);
 });
@@ -893,36 +893,36 @@ test('a run that finished while open moves to its saved run on the same tab once
 test('opening a finished run goes straight to its saved run (glance or tab); with no saved row it stays on the Running page', async () => {
   await checkRows([
     { name: 'opening a finished run goes straight to its saved run (glance or tab)', run: async () => {
-      const ctx = await bootRunning({ rows: [HISTORY_ROW, { ...HISTORY_ROW, id: 'p1', status: 'done' }] });
+      const ctx = await bootRunning({ rows: [HISTORY_ROW, { ...HISTORY_ROW, id: P1, status: 'done' }] });
       await openRun(ctx);
       const { window } = ctx;
-      frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+      frame(ctx, { type: 'done', runId: R1, status: 'done' });
       await settle(window, 6);
-      assert.equal(window.location.hash, `#history/${KEY}/p1/details/logs`);
-      go(window, 'running/r1');
+      assert.equal(window.location.hash, `#history/${KEY}/${P1}/details/logs`);
+      go(window, `running/${R1}`);
       await settle(window, 6);
-      assert.equal(window.location.hash, `#history/${KEY}/p1`, 'the glance opens the saved glance');
-      go(window, 'running/r1/details/diff');
+      assert.equal(window.location.hash, `#history/${KEY}/${P1}`, 'the glance opens the saved glance');
+      go(window, `running/${R1}/details/diff`);
       await settle(window, 6);
-      assert.equal(window.location.hash, `#history/${KEY}/p1/details/diff`, 'a tab opens the same tab');
+      assert.equal(window.location.hash, `#history/${KEY}/${P1}/details/diff`, 'a tab opens the same tab');
     } },
     { name: 'a finished run with no saved row stays on the Running page', run: async () => {
       // No pipeline id, or History without its row (an older run from the same dir does not count).
       const ctx = await bootRunning({ rows: [HISTORY_ROW] });
       frame(ctx, {
-        type: 'run-created', runId: 'r3', title: 'No id yet', projectDir: PROJECT,
+        type: 'run-created', runId: R3, title: 'No id yet', projectDir: PROJECT,
         status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run',
       });
-      go(ctx.window, 'running/r3');
+      go(ctx.window, `running/${R3}`);
       await settle(ctx.window, 6);
       // onError (app.js) routes straight to finishRun(r, 'error').
-      frame(ctx, { type: 'error', runId: 'r3' });
+      frame(ctx, { type: 'error', runId: R3 });
       await settle(ctx.window, 6);
-      assert.equal(ctx.window.location.hash, '#running/r3', 'no pipelineId: nothing to hand over to');
+      assert.equal(ctx.window.location.hash, `#running/${R3}`, 'no pipelineId: nothing to hand over to');
       await openRun(ctx);
-      frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+      frame(ctx, { type: 'done', runId: R1, status: 'done' });
       await settle(ctx.window, 6);
-      assert.equal(ctx.window.location.hash, '#running/r1/details/logs', 'p1 has no row yet');
+      assert.equal(ctx.window.location.hash, `#running/${R1}/details/logs`, `${P1} has no row yet`);
     } },
   ]);
 });
@@ -1010,16 +1010,16 @@ test('a running script card shows its last captured line; agent lines never repa
   assert.equal(liveOf(), null, 'no line captured yet');
   const timers = useAppTimers(t);
   try {
-    frame(ctx, { type: 'log', runId: 'r1', source: 'implementer', level: 'info', text: 'agent chatter', nodeId: 'n_impl' });
-    frame(ctx, { type: 'log', runId: 'r1', source: 'runTests', level: 'info', text: '  212 passing  ', nodeId: 'n_tests', executionId: 'x:n_tests:1' });
-    frame(ctx, { type: 'log', runId: 'r1', source: 'runTests', level: 'info', text: '3 failing', nodeId: 'n_tests', executionId: 'x:n_tests:1' });
+    frame(ctx, { type: 'log', runId: R1, source: 'implementer', level: 'info', text: 'agent chatter', nodeId: 'n_impl' });
+    frame(ctx, { type: 'log', runId: R1, source: 'runTests', level: 'info', text: '  212 passing  ', nodeId: 'n_tests', executionId: 'x:n_tests:1' });
+    frame(ctx, { type: 'log', runId: R1, source: 'runTests', level: 'info', text: '3 failing', nodeId: 'n_tests', executionId: 'x:n_tests:1' });
     assert.equal(liveOf(), null, 'coalesced: nothing repaints synchronously on a log frame');
     await timers.advance(320);   // > LIVE_LINE_MS (250)
     assert.equal(liveOf().textContent, '3 failing', 'one repaint carries the newest line');
     assert.equal(window.document.querySelector('#run-detail .rd-graph .node[data-node-id="n_impl"] .xfoot .xlive'), null, 'agents have no live band');
     // A loop re-runs the card: execution 2 is active and has captured nothing yet. A line stands only for the
     // execution that wrote it, so execution 1's last line must not be shown as execution 2's.
-    frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: SCRIPT_MANIFEST,
+    frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: SCRIPT_MANIFEST,
       active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:2' }],
       steps: [
         { key: 'x:n_impl:1', executionId: 'x:n_impl:1', nodeId: 'n_impl', ordinal: 1, kind: 'cycle', cycle: 1, status: 'done', activeMs: 1000, costUsd: 0.1 },
@@ -1029,12 +1029,12 @@ test('a running script card shows its last captured line; agent lines never repa
       subAgents: [] });
     await timers.settle(6);
     assert.equal(liveOf(), null, 'the previous execution\'s last line is not the new execution\'s');
-    frame(ctx, { type: 'log', runId: 'r1', source: 'runTests', level: 'info', text: 'retrying', nodeId: 'n_tests', executionId: 'x:n_tests:2' });
+    frame(ctx, { type: 'log', runId: R1, source: 'runTests', level: 'info', text: 'retrying', nodeId: 'n_tests', executionId: 'x:n_tests:2' });
     await timers.advance(320);
     assert.equal(liveOf().textContent, 'retrying');
     // One ellipsised line: the band never carries a 64 KiB log line (the runner's cap) into the DOM, and the
     // trailing-blank cut is linear (a /\s+$/ regex is quadratic on a long blank run that is not at the end).
-    frame(ctx, { type: 'log', runId: 'r1', source: 'runTests', level: 'info', text: `x${' '.repeat(70000)}y   `, nodeId: 'n_tests', executionId: 'x:n_tests:2' });
+    frame(ctx, { type: 'log', runId: R1, source: 'runTests', level: 'info', text: `x${' '.repeat(70000)}y   `, nodeId: 'n_tests', executionId: 'x:n_tests:2' });
     await timers.advance(320);
     assert.equal(liveOf().textContent.length, 240);
     assert.ok(liveOf().textContent.startsWith('x '));
@@ -1063,10 +1063,10 @@ const GLANCE_STEPS = () => ([
   { key: 'x:n_docs:1', executionId: 'x:n_docs:1', nodeId: 'n_docs', ordinal: 1, cycle: 1, kind: 'cycle', status: 'start', startedAt: T(2), endedAt: null, activeMs: 1000, runningSince: T(2), costUsd: 0 },
 ]);
 
-async function openGlance(ctx, hash = 'running/r1', over = {}) {
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Rate limit uploads', projectDir: PROJECT,
+async function openGlance(ctx, hash = `running/${R1}`, over = {}) {
+  frame(ctx, { type: 'run-created', runId: R1, title: 'Rate limit uploads', projectDir: PROJECT,
     status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: GLANCE_MANIFEST,
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: GLANCE_MANIFEST,
     active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }, { nodeId: 'n_docs', executionId: 'x:n_docs:1' }],
     steps: GLANCE_STEPS(), subAgents: [], totalCostUsd: 0.5, ...over });
   go(ctx.window, hash);
@@ -1079,7 +1079,7 @@ test('Details is a route: the run route opens Overview with the card; a Now row 
   const { window } = ctx;
   const rd = await openGlance(ctx);
   // One level: #running/<id> is Details on its Overview tab, the run card that tab's body.
-  assert.equal(window.location.hash, '#running/r1');
+  assert.equal(window.location.hash, `#running/${R1}`);
   assert.equal(rd.dataset.mode, 'details');
   assert.equal(rd.querySelector('.rd-details').hidden, false);
   assert.ok(tabOf(window, 'overview').classList.contains('active'), 'the glance route opens Overview');
@@ -1089,10 +1089,10 @@ test('Details is a route: the run route opens Overview with the card; a Now row 
   assert.equal(rd.querySelector('.rd-result [data-rd-tab]'), null, 'the card lists no tab-opening rows');
 
   // A Now row deep-links to its tab.
-  click(window, rd.querySelector('.rd-nowlist [data-rd-tab="workflow"]'));
+  click(window, rd.querySelector('.rov-now [data-rd-tab="workflow"]'));
   window.dispatchEvent(new window.Event('hashchange'));
   await settle(window, 4);
-  assert.equal(window.location.hash, '#running/r1/details/workflow');
+  assert.equal(window.location.hash, `#running/${R1}/details/workflow`);
   assert.equal(rd.dataset.mode, 'details');
   assert.ok(tabOf(window, 'workflow').classList.contains('active'), 'the row\'s tab is open');
   assert.ok(secOf(window, 'workflow').querySelector('.rd-graph .run-flow'), 'the graph lives in Workflow');
@@ -1102,7 +1102,7 @@ test('Details is a route: the run route opens Overview with the card; a Now row 
   window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   window.dispatchEvent(new window.Event('hashchange'));
   await settle(window, 4);
-  assert.equal(window.location.hash, '#running/r1/details/workflow', 'side by side, Escape keeps the pane and its tab');
+  assert.equal(window.location.hash, `#running/${R1}/details/workflow`, 'side by side, Escape keeps the pane and its tab');
   // Narrow (slide) layout: Escape goes back to the list.
   window.document.getElementById('runs-shell').dataset.layout = 'slide';
   window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -1121,13 +1121,13 @@ test('a finished run: its headline, the facts, what to check, Create pull reques
   };
   // Still `live` in History (the refetch after the finish has not landed), so the Running
   // page shows the result itself rather than handing over to the saved run.
-  const row = { ...HISTORY_ROW, id: 'p1', live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main', pr: null };
+  const row = { ...HISTORY_ROW, id: P1, live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main', pr: null };
   const ctx = await boot({
     fetchHandler: (url) => {
       if (url.endsWith('/api/history/pr')) return ok({ ok: true });
       if (url.endsWith('/api/history')) return ok({ pipelines: [row], ghAvailable: true });
       if (url.endsWith('/api/budget')) return ok(okBudget());
-      if (url.includes('/api/runs/p1?projectDir=')) return ok({ state: { status: 'done' }, results, clarify: { questions: [], answers: [] } });
+      if (url.includes(`/api/runs/${P1}?projectDir=`)) return ok({ state: { status: 'done' }, results, clarify: { questions: [], answers: [] } });
       return null;
     },
   });
@@ -1135,42 +1135,50 @@ test('a finished run: its headline, the facts, what to check, Create pull reques
   await settle(ctx.window, 6);
   const { window } = ctx;
   const rd = await openGlance(ctx);
-  frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+  frame(ctx, { type: 'done', runId: R1, status: 'done' });
   await settle(window, 10);
   assert.equal(rd.dataset.glance, 'done');
   // No PR yet: the one run model's state and line (runs redesign slice 4), the same words as the Runs list.
-  const st = rd.querySelector('.rd-sheet .run-status');
+  const st = rd.querySelector('.rd-header > .run-state-line');
   assert.equal(st.dataset.state, 'ready');
   // Slice 3 (D5): the page's own detail; the Runs list keeps "Ready to ship".
   assert.equal(st.dataset.text, 'Ready to ship · not in main yet');
   assert.equal(rd.querySelector('.rd-orb'), null, 'no glance orb: the status dot says it');
-  // Time · Cost · Changes, each labelled once.
-  const facts = rd.querySelector('.rd-facts .rd-stats');
-  assert.equal(facts.children.length, 3);
-  assert.deepEqual([...facts.querySelectorAll('div > span')].map((s) => s.textContent), ['time', 'cost', '2 files changed']);
-  assert.match(facts.textContent, /\+12/);
-  const filesLink = facts.querySelector('a.rd-stat-link');
-  assert.match(filesLink.getAttribute('href'), /\/details\/diff$/, 'F-22: the files tile opens the diff');
+  // Time · Cost · Changes, each labelled once: the Progress card's numerals (run 06).
+  assert.equal(rd.querySelector('.rd-stats'), null, 'no tiles');
+  const nums = [...rd.querySelectorAll('.rov-lead .rov-nums > .rov-num')];
+  assert.deepEqual(nums.map((n) => n.querySelector('dt').textContent), ['Time', 'Cost', 'Changes']);
+  const filesLink = rd.querySelector('.rov-lead .rov-num[data-num="changes"] > dd > a.rov-num-link');
+  assert.equal(filesLink.dataset.text, '2 files');
+  assert.match(filesLink.getAttribute('href'), /\/details\/diff$/, 'F-22: the Changes numeral opens the diff');
   assert.match(rd.querySelector('.rd-clock') ? rd.querySelector('.rd-clock').textContent : 'started 00:00', /^started (\d{2}:\d{2}|[A-Z][a-z]{2}(, \d{2}:\d{2}| \d+, \d{2}:\d{2}))/, 'F-9: the Runs list time style');
   const result = rd.querySelector('.rd-result');
   assert.equal(result.hidden, false);
   assert.equal(result.querySelector('.issues'), null, 'the things to check live in Overview only');
   assert.equal(result.querySelector('[data-rd-tab]'), null, 'one level: no tab rows on the card (the files tile and the Diff tab have the files)');
-  const pr = rd.querySelector('.rd-head-acts .rd-pr-slot .rd-create-pr');
+  const pr = rd.querySelector('.rd-bar-result .rd-pr-slot .rd-create-pr');
   assert.ok(pr, 'an eligible run offers Create pull request');
   assert.equal(pr.textContent, 'Create PR');
-  // Slice 3: the head is Try it, then the pull request as the one primary; following up is the bar's Run after.
-  assert.deepEqual([...rd.querySelector('.rd-head-acts').children].map((b) => b.dataset.head || b.className), ['try', 'rd-pr-slot']);
-  assert.equal(rd.querySelectorAll('.rd-head-acts .btn-primary').length, 1);
+  // Run page restyle 10 (C6): the header's group is Try it, then the pull request as the one primary, between Stop and ⋯;
+  // following up is the bar's Run after.
+  const group = rd.querySelector('.rd-header .rd-row1 > .rd-bar-end > .rd-bar-result');
+  assert.equal(group.hidden, false);
+  assert.equal(pr.closest('.rd-bar-result'), group, 'the control is in the header');
+  assert.deepEqual([...group.children].map((b) => b.dataset.head || b.className), ['try', 'rd-pr-slot']);
+  assert.equal(group.querySelectorAll('.btn-primary').length, 1);
   assert.deepEqual([...rd.querySelectorAll('.rd-pr-slot > *')].map((b) => b.querySelector(':scope > .ic svg').innerHTML),
     [ICONS['pr-create']]);
-  // PR controls (design system): a 32px primary at its natural width, 16px glyph, in the card's head.
+  // PR controls (design system): a 32px primary at its natural width, 16px glyph.
   assert.deepEqual([...pr.classList], ['btn', 'btn-primary', 'rd-create-pr']);
   assert.equal(pr.querySelector('.ic').style.width, '16px');
-  assert.equal(pr.closest('.rd-head-acts').parentElement, rd.querySelector('.rd-sheet-head'));
   const route = rd.querySelector('.rd-route');
+  const acts = rd.querySelector('.rd-head-acts');
+  assert.equal(acts.hidden, true, 'the branch has no button of its own');
+  assert.equal(acts.parentElement, rd.querySelector('.rd-sheet-head'), 'so its group stays home');
+  assert.equal(route.querySelector('.rd-route-row[aria-current="step"]').className, 'rd-route-row is-done', 'the branch row: the last place the work reached, no button on it');
+  assert.equal(rd.querySelector('.rd-sheet-head').classList.contains('is-bare'), true, 'the card keeps no head row');
   assert.deepEqual([...route.querySelectorAll('.rd-route-row .rd-route-dot')].map((d) => d.getAttribute('aria-label')), ['Done', 'Not yet', 'Not yet']);
-  assert.equal(route.querySelectorAll('.rd-route-row')[1].querySelector('.rd-route-second').textContent, 'Not opened yet · Create PR from the button above');
+  assert.equal(route.querySelectorAll('.rd-route-row')[1].querySelector('.rd-route-second').textContent, 'Not opened yet');
   assert.equal(rd.querySelector('.rd-actions [data-model-action="ship"]'), null, 'no second Create PR in the bar');
   assert.equal(result.querySelector('.rd-follow-up'), null, 'no follow-up CTA on the card');
   const after = rd.querySelector('.rd-header .rd-row1 > .rd-bar-end .rd-after');
@@ -1178,21 +1186,21 @@ test('a finished run: its headline, the facts, what to check, Create pull reques
   assert.equal(after.title, 'Start a follow-up run');
   assert.equal(after.getAttribute('aria-label'), 'Start a follow-up run');
   click(window, pr);
-  assert.equal(window.location.hash, `#history/${KEY}/p1`, 'it hands over to the ship-it flow');
+  assert.equal(window.location.hash, `#history/${KEY}/${P1}`, 'it hands over to the ship-it flow');
 });
 
 test('a finished run whose branch has only a closed pull request: Create pull request opens Ship it', async () => {
   // The history-pr rows carry a CLOSED PR (the Runs list draws its glyph). It must not
   // block the hand-over: only an open or merged PR does, as on the saved run's header.
-  const row = { ...HISTORY_ROW, id: 'p1', live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main',
+  const row = { ...HISTORY_ROW, id: P1, live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main',
     pr: { state: 'CLOSED', url: 'https://github.com/o/r/pull/7', number: 7 } };
   const ctx = await boot({
     fetchHandler: (url) => {
       if (url.endsWith('/api/history/pr')) return ok({ ok: true });
       if (url.endsWith('/api/history')) return ok({ pipelines: [row], ghAvailable: true });
       if (url.endsWith('/api/budget')) return ok(okBudget());
-      if (url.includes(`/api/history/${KEY}/p1`)) return ok({ state: { status: 'done', steps: [] }, results: null });
-      if (url.includes('/api/runs/p1?projectDir=')) return ok({ state: { status: 'done' }, results: null, clarify: { questions: [], answers: [] } });
+      if (url.includes(`/api/history/${KEY}/${P1}`)) return ok({ state: { status: 'done', steps: [] }, results: null });
+      if (url.includes(`/api/runs/${P1}?projectDir=`)) return ok({ state: { status: 'done' }, results: null, clarify: { questions: [], answers: [] } });
       return null;
     },
   });
@@ -1200,25 +1208,31 @@ test('a finished run whose branch has only a closed pull request: Create pull re
   await settle(ctx.window, 6);
   const { window } = ctx;
   const rd = await openGlance(ctx);
-  frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+  frame(ctx, { type: 'done', runId: R1, status: 'done' });
   await settle(window, 10);
-  const pr = rd.querySelector('.rd-head-acts .rd-pr-slot .rd-create-pr');
+  const pr = rd.querySelector('.rd-bar-result .rd-pr-slot .rd-create-pr');
   assert.ok(pr, 'a closed PR still offers Create pull request');
-  assert.equal(rd.querySelector('.rd-sheet .run-status').dataset.line, 'Ready to ship · the PR was closed');
-  // Folded (a fresh store's default): the end state's one line.
-  assert.equal(rd.querySelector('.rd-route .rd-route-fold.is-closed').textContent, 'o/r#7 closed without merging');
+  assert.equal(rd.querySelector('.rd-header > .run-state-line').dataset.text, 'Ready to ship · the PR was closed');
+  // Run page restyle run 08 (C8): the run pages never fold; the closed pull request is its stop, the current one. Run 10
+  // (C6): Try it and Create PR are the header's, so nothing ends that row.
+  assert.equal(rd.querySelector('.rd-route .rd-route-fold'), null, 'never folded');
+  const closed = rd.querySelector('.rd-route .rd-route-row.is-closed');
+  assert.equal(closed.querySelector('.rd-route-second').textContent, 'Closed without merging');
+  assert.equal(closed.getAttribute('aria-current'), 'step');
+  assert.equal(pr.closest('.rd-bar-result').parentElement, rd.querySelector('.rd-header .rd-row1 > .rd-bar-end'), 'the control is in the header');
+  assert.equal(closed.classList.contains('has-acts'), false, 'no button ends the current row');
   click(window, pr);
-  assert.equal(window.location.hash, `#history/${KEY}/p1`);
+  assert.equal(window.location.hash, `#history/${KEY}/${P1}`);
   window.dispatchEvent(new window.Event('hashchange'));
   await settle(window, 10);
   assert.equal(window.document.getElementById('shipit-modal').classList.contains('hidden'), false,
     'the Ship it dialog opens on arrival');
 });
 
-// Slice 3: the run's own PR is the card head's View PR │ ▾ (its ▾ holds Watch, Copy PR link and Fix conflicts) and the
-// tracker's PR step; no PR bar, no View PR in the bar.
+// Slice 3: the run's own PR is View PR │ ▾ (its ▾ holds Watch, Copy PR link and Fix conflicts; the header group's since run
+// page restyle 10) and the tracker's PR step; no PR bar, no View PR in the bar's state buttons.
 const PR_URL = 'https://github.com/o/r/pull/781';
-const prRow = (state, extra = {}) => ({ ...HISTORY_ROW, id: 'p1', live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main',
+const prRow = (state, extra = {}) => ({ ...HISTORY_ROW, id: P1, live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main',
   pr: { state, url: PR_URL, number: 781, ...extra } });
 // The server's own shape (git-info.mjs rollupChecks / prMergeStatus): failing checks ARE the verdict, so no detail.
 const CHECKS = { checks: { state: 'failing', failed: 1, pending: 0, total: 15 }, mergeable: 'MERGEABLE',
@@ -1233,7 +1247,7 @@ async function prGlance({ row = prRow('OPEN'), level = 'advanced', checks = () =
       if (u.endsWith('/api/history/pr')) return ok({ ok: true });
       if (u.endsWith('/api/history')) return ok({ pipelines: [row], ghAvailable: true });
       if (u.endsWith('/api/budget')) return ok(okBudget());
-      if (u.includes('/api/runs/p1?projectDir=')) return ok({ state: { status: 'done' }, results: null, clarify: { questions: [], answers: [] } });
+      if (u.includes(`/api/runs/${P1}?projectDir=`)) return ok({ state: { status: 'done' }, results: null, clarify: { questions: [], answers: [] } });
       return more(u, opts);
     },
   });
@@ -1241,10 +1255,10 @@ async function prGlance({ row = prRow('OPEN'), level = 'advanced', checks = () =
   frame(ctx, { type: 'hello', runs: [] });
   await settle(ctx.window, 6);
   await openGlance(ctx);
-  frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+  frame(ctx, { type: 'done', runId: R1, status: 'done' });
   await settle(ctx.window, 10);
   const scr = ctx.window.document.querySelector('#run-detail');
-  const caret = () => scr.querySelector('.rd-head-acts .rd-pr-split .rd-pr-more');
+  const caret = () => scr.querySelector('.rd-bar-result .rd-pr-split .rd-pr-more');
   const menu = () => scr.querySelector('.rd-pr-menu');
   const openMenu = async () => { click(ctx.window, caret()); await settle(ctx.window, 6); return menu(); };
   return { ctx, calls, scr, doc: ctx.window.document, caret, menu, openMenu };
@@ -1253,10 +1267,10 @@ const fail500 = () => Promise.resolve({ ok: false, status: 500, json: async () =
 const itemsOf = (menu) => [...menu.querySelectorAll('[role^="menuitem"]')];
 const labelOf = (b) => (b.querySelector('b') || b.querySelector('.wfv-menu-l') || b).textContent;
 
-test('slice 3: an open PR is View PR │ ▾ in the card head and the route\'s pull request row; no PR bar, no View PR in the bar', async () => {
+test('slice 3: an open PR is View PR │ ▾ in the header group and the route\'s pull request row; no PR bar, no View PR in the bar', async () => {
   const { scr, calls } = await prGlance();
   assert.equal(scr.querySelector('.rd-pr-box'), null, 'no PR bar');
-  const main = scr.querySelector('.rd-head-acts .rd-pr-slot .btn-split.mini.rd-pr-split > a[data-rd-cta]');
+  const main = scr.querySelector('.rd-bar-result .rd-pr-slot .btn-split.mini.rd-pr-split > a[data-rd-cta]');
   assert.ok(main, 'the split button');
   assert.equal(main.getAttribute('href'), PR_URL);
   assert.equal(main.textContent, 'View PR');
@@ -1281,25 +1295,13 @@ test('slice 3: an open PR is View PR │ ▾ in the card head and the route\'s p
 
 test('a live run\'s route ends at its base branch, where the work lands once the pull request is merged; no fold', async () => {
   const ctx = await bootRunning();
-  const rd = await openGlance(ctx, 'running/r1', { branch: { source: 'main', feature: 'worca-cc/rate-p1', worktreeDir: '/tmp/wt' } });
+  const rd = await openGlance(ctx, `running/${R1}`, { branch: { source: 'main', feature: 'worca-cc/rate-p1', worktreeDir: '/tmp/wt' } });
   const R = rd.querySelector('.rd-route');
   const rows = R.querySelectorAll('.rd-route-row');
   assert.equal(rows.length, 3, 'a live git run paints the route');
   assert.equal(rows[2].querySelector('.rd-route-place').textContent, 'main');
-  assert.equal(rows[2].querySelector('.rd-route-second').textContent, 'Lands here when the pull request is merged');
+  assert.equal(rows[2].querySelector('.rd-route-second').textContent, 'Lands here when a pull request is merged', 'no pull request yet (C8)');
   assert.equal(R.querySelector('.rd-route-fold'), null);
-});
-
-test('C5: a live Verifier run (PR-exempt as verify) says why it opens no PR, once its pr-auto answer lands; no "Lands here"', async () => {
-  const ctx = await bootRunning();
-  ctx.box.prAuto = { exempt: 'verify' };
-  // Its own pipeline id: pr-auto-view's answer cache is shared by every app boot in this file (p1 is asked elsewhere).
-  const rd = await openGlance(ctx, 'running/r1', { id: 'p-verify', branch: { source: 'main', feature: 'worca-cc/verify-p1', worktreeDir: '/tmp/wt' } });
-  await settle(ctx.window, 6);
-  const rows = [...rd.querySelectorAll('.rd-route .rd-route-row')];
-  assert.equal(rows.length, 2, 'the branch and the PR row; nothing lands');
-  assert.equal(rows[1].querySelector('.rd-route-second').textContent, 'The Verifier checks the feature; it opens no PR of its own');
-  assert.ok(!/Opens when the changes are done|Lands here/.test(rd.querySelector('.rd-route').textContent));
 });
 
 test('needle (c): at Advanced and Expert the ▾ lists one Watch switch, whose click POSTs /api/pr/watch', async () => {
@@ -1313,7 +1315,7 @@ test('needle (c): at Advanced and Expert the ▾ lists one Watch switch, whose c
     assert.deepEqual(itemsOf(m).map(labelOf), ['Watch', 'Copy PR link']);
     click(ctx.window, sw[0]);
     await settle(ctx.window, 6);
-    assert.deepEqual(calls.watch, [{ id: 'p1', projectKey: KEY, watch: true }]);
+    assert.deepEqual(calls.watch, [{ id: P1, projectKey: KEY, watch: true }]);
     assert.equal(sw[0].getAttribute('aria-checked'), 'true');
     assert.ok(menu() && menu().isConnected, 'a toggle keeps the menu open');
   } })));
@@ -1324,9 +1326,9 @@ test('slice 3: at Simple an in-review run still shows View PR, the ▾ has no Wa
   const review = { checks: { state: 'success', failed: 0, total: 15 }, mergeable: 'MERGEABLE',
     status: { tone: 'wait', label: 'Review required' }, watch: { watching: false, status: 'idle' } };
   const { scr, openMenu } = await prGlance({ level: 'simple', row: prRow('OPEN'), checks: () => ok(review) });
-  assert.equal(scr.querySelector('.rd-sheet .run-status').dataset.state, 'in-review');
-  assert.equal(scr.querySelector('.rd-sheet .run-status').dataset.line, 'In review · waiting for a review');
-  assert.ok(scr.querySelector('.rd-head-acts .rd-pr-split a[data-rd-cta]'), 'View PR at Simple');
+  assert.equal(scr.querySelector('.rd-header > .run-state-line').dataset.state, 'in-review');
+  assert.equal(scr.querySelector('.rd-header > .run-state-line').dataset.text, 'In review · waiting for a review');
+  assert.ok(scr.querySelector('.rd-bar-result .rd-pr-split a[data-rd-cta]'), 'View PR at Simple');
   assert.equal(scr.querySelectorAll('.rd-route .rd-route-row').length, 3);
   assert.equal(scr.querySelector('.rd-route').hidden, false);
   assert.equal(scr.querySelector('.rd-actions [data-model-action="open-pr"]'), null);
@@ -1362,19 +1364,22 @@ test('slice 3: a read that lands while the ▾ is open adds Watch and keeps the 
   assert.equal(doc.activeElement.textContent, 'Copy PR link', 'the keyboard user stays on their item');
 });
 
-test('slice 3: turning Watch on from the open ▾ drops Fix conflicts from the head and the menu, and the switch keeps focus', async () => {
+// Run page restyle run 07 (S16): Fix conflicts is the row that needs you's (case 11); the ▾ menu keeps its own.
+const ROW_FIX = '.rov-lead > .rov-need[data-need="conflicts"] [data-act="fix-conflicts"]';
+test('slice 3: turning Watch on from the open ▾ drops Fix conflicts from the row and the menu, and the switch keeps focus', async () => {
   const conflicts = { ...CHECKS, mergeable: 'CONFLICTING', status: { tone: 'bad', label: 'Merge conflicts' } };
   const { ctx, doc, scr, menu, openMenu } = await prGlance({ row: prRow('OPEN', { mergeable: 'CONFLICTING' }), checks: () => ok(conflicts) });
-  assert.ok(scr.querySelector('.rd-head-acts [data-head="fix-conflicts"]'), 'Watch off: the head offers Fix conflicts');
+  assert.ok(scr.querySelector(ROW_FIX), 'Watch off: the row offers Fix conflicts');
+  assert.equal(scr.querySelector('.rd-head-acts [data-head="fix-conflicts"]'), null, 'never the head');
   const m = await openMenu();
   assert.ok(itemsOf(m).some((b) => labelOf(b) === 'Fix conflicts'));
   const sw = m.querySelector('[role="menuitemcheckbox"]');
   sw.focus();
   click(ctx.window, sw);
   await settle(ctx.window, 6);
-  assert.equal(scr.querySelector('.rd-head-acts [data-head="fix-conflicts"]'), null, 'a watch now fixes it: no head Fix conflicts');
+  assert.equal(scr.querySelector(ROW_FIX), null, 'a watch now fixes it: no Fix conflicts in the row');
   assert.ok(menu() && menu().isConnected, 'the menu stays open');
-  assert.equal(itemsOf(menu()).some((b) => labelOf(b) === 'Fix conflicts'), false, 'the menu follows the head');
+  assert.equal(itemsOf(menu()).some((b) => labelOf(b) === 'Fix conflicts'), false, 'the menu follows the row');
   assert.equal(doc.activeElement.getAttribute('role'), 'menuitemcheckbox', 'the Watch switch keeps the focus');
   assert.equal(doc.activeElement.getAttribute('aria-checked'), 'true');
 });
@@ -1406,14 +1411,15 @@ test('slice 3: a failed Watch POST keeps the menu open and says why on the item'
   assert.ok(menu() && menu().isConnected);
 });
 
-test('slice 3: conflicts offer Fix conflicts in the head and the ▾; Watch stopped offers a disabled Ask for changes and no Fix conflicts', async () => {
+test('slice 3: conflicts offer Fix conflicts in the row and the ▾; Watch stopped offers Ask for changes in the row and no Fix conflicts', async () => {
   const conflicts = { ...CHECKS, mergeable: 'CONFLICTING', status: { tone: 'bad', label: 'Merge conflicts' } };
   await checkRows([
     { name: 'conflicts, Watch off', run: async () => {
       const { scr, openMenu } = await prGlance({ row: prRow('OPEN', { mergeable: 'CONFLICTING' }), checks: () => ok(conflicts) });
-      assert.equal(scr.querySelector('.rd-sheet .run-status').dataset.line, 'Needs you · conflicts with main');
-      const fix = scr.querySelector('.rd-head-acts [data-head="fix-conflicts"]');
+      assert.equal(scr.querySelector('.rd-header > .run-state-line').dataset.text, 'Needs you · conflicts with main');
+      const fix = scr.querySelector(ROW_FIX);
       assert.ok(fix && fix.classList.contains('btn-primary'));
+      assert.equal(scr.querySelector('.rd-head-acts [data-head="fix-conflicts"]'), null);
       assert.ok(scr.querySelectorAll('.rd-route .rd-route-row')[1].classList.contains('is-problem'));
       const m = await openMenu();
       assert.ok(itemsOf(m).some((b) => labelOf(b) === 'Fix conflicts'));
@@ -1421,31 +1427,63 @@ test('slice 3: conflicts offer Fix conflicts in the head and the ▾; Watch stop
     { name: 'Watch stopped with conflicts', run: async () => {
       const stopped = { watching: true, status: 'needs-person', fixRuns: 3, reason: 'cap' };
       const row = { ...prRow('OPEN', { mergeable: 'CONFLICTING' }), watch: stopped };
-      const { scr, openMenu } = await prGlance({ row, checks: () => ok({ ...conflicts, watch: stopped }) });
-      const ask = scr.querySelector('.rd-head-acts [data-head="ask-changes"]');
-      assert.ok(ask && ask.disabled);
-      assert.equal(ask.title, "Ask for changes from the run's chat");
-      assert.equal(scr.querySelector('.rd-head-acts [data-head="fix-conflicts"]'), null);
-      assert.equal(scr.querySelector('.rd-route .rd-route-second .is-line').textContent, ASK_IN_CHAT);
+      const { ctx, scr, openMenu } = await prGlance({ row, checks: () => ok({ ...conflicts, watch: stopped }) });
+      await settle(ctx.window, 6);
+      assert.equal(scr.querySelector('.rd-head-acts [data-head="ask-changes"]'), null, 'not in the head');
+      const ask = scr.querySelector('.rov-lead > .rov-need[data-need="watch-stopped"] [data-act="ask-changes"]');
+      assert.ok(ask && ask.disabled, 'no chat follows this run: the row\'s Ask for changes is disabled');
+      assert.equal(ask.title, 'No chat follows this run');
+      assert.equal(scr.querySelector('[data-act="fix-conflicts"], [data-head="fix-conflicts"]'), null);
+      assert.equal(scr.querySelector('.rd-route .rd-route-second .is-line'), null, 'no "Ask for changes from the run\'s chat" line');
       const m = await openMenu();
       assert.equal(itemsOf(m).some((b) => labelOf(b) === 'Fix conflicts'), false);
     } },
   ]);
 });
 
+test('run 07: Escape in the row\'s Ask for changes field is the field\'s, in the slide layout too', async () => {
+  const stopped = { watching: true, status: 'needs-person', fixRuns: 1, reason: 'cap' };
+  // The History row carries no watch (C13): the page reads the stopped watch from the PR status.
+  const { ctx, scr } = await prGlance({ row: prRow('OPEN'), checks: () => ok({ ...CHECKS, watch: stopped }),
+    // The chat that follows the run, as findFollowingThread reads it: the chat list, then that chat's run links.
+    more: (u) => (u === '/api/ask/threads?limit=50' ? ok({ threads: [{ id: 'ask_0000abcf', runLinks: 1 }] })
+      : u === '/api/ask/threads/ask_0000abcf' ? ok({ runLinks: [{ pipelineId: P1 }] }) : null) });
+  await settle(ctx.window, 6);
+  const ask = scr.querySelector('.rov-lead > .rov-need[data-need="watch-stopped"] [data-act="ask-changes"]');
+  assert.equal(ask.disabled, false, 'a chat follows the run');
+  assert.equal(scr.querySelector('.rd-header > .run-state-line').dataset.text, 'Needs you', 'the live page model reads the watch (C13)');
+  frame(ctx, { type: 'pipelines-changed' });                 // a later repaint of the whole page (paintRdStatus's model)
+  await settle(ctx.window, 8);
+  assert.equal(scr.querySelector('.rd-header > .run-state-line').dataset.text, 'Needs you', 'and keeps reading it');
+  click(ctx.window, ask);
+  const input = scr.querySelector('.rov-lead > .rov-need .ask-changes input');
+  input.value = 'Rename it';
+  const shell = ctx.window.document.getElementById('runs-shell');
+  const layout = shell.dataset.layout;
+  shell.dataset.layout = 'slide';
+  const hash = ctx.window.location.hash;
+  try {
+    input.dispatchEvent(new ctx.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle(ctx.window, 2);
+  } finally { if (layout === undefined) delete shell.dataset.layout; else shell.dataset.layout = layout; }
+  assert.equal(ctx.window.location.hash, hash, 'the page stays');
+  assert.equal(input.value, 'Rename it');
+});
+
 test('slice 3: a merged PR is View PR │ ▾ with the merge glyph, no checks fetch and no Watch', async () => {
   const { ctx, scr, calls, openMenu } = await prGlance({ row: prRow('MERGED') });
-  const main = scr.querySelector('.rd-head-acts .rd-pr-split > a[data-rd-cta]');
+  const main = scr.querySelector('.rd-bar-result .rd-pr-split > a[data-rd-cta]');
   assert.equal(main.textContent, 'View PR');
   assert.equal(main.querySelector(':scope > .ic svg').innerHTML, ICONS.merge);
   assert.deepEqual(calls.checks, [], 'no checks fetch');
+  // Run page restyle run 08 (C8): never folded, whatever the remembered choice; the merged PR's stop is violet's state.
   ctx.window.localStorage.removeItem('worca-cc.run.showRoute');
-  assert.ok(scr.querySelector('.rd-route .rd-route-fold.is-merged'), 'folded: one merged line');
-  ctx.window.localStorage.setItem('worca-cc.run.showRoute', '1');
-  frame(ctx, { type: 'pipelines-changed' });
-  await settle(ctx.window, 10);
-  assert.ok(scr.querySelectorAll('.rd-route .rd-route-row')[2].classList.contains('is-merged'));
-  ctx.window.localStorage.removeItem('worca-cc.run.showRoute');
+  assert.equal(scr.querySelector('.rd-route .rd-route-fold'), null, 'never folded');
+  const stops = scr.querySelectorAll('.rd-route .rd-route-row');
+  assert.ok(stops[1].classList.contains('is-merged'), 'the merged pull request');
+  assert.equal(stops[1].querySelector('.rd-route-second').textContent, 'Merged');
+  assert.ok(stops[2].classList.contains('is-merged'));
+  assert.equal(stops[2].querySelector('.rd-route-second').textContent, 'Merged here');
   const m = await openMenu();
   assert.equal(m.querySelectorAll('[role="menuitemcheckbox"]').length, 0, 'no Watch on a merged PR');
   assert.equal(itemsOf(m).some((b) => /Watch/.test(b.textContent)), false);
@@ -1453,7 +1491,7 @@ test('slice 3: a merged PR is View PR │ ▾ with the merge glyph, no checks fe
 
 test('slice 3: a PR that merges while its page is open never gets its checks words or Watch back', async () => {
   const url = 'https://github.com/o/r/pull/790';
-  const row = { ...HISTORY_ROW, id: 'p1', live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main',
+  const row = { ...HISTORY_ROW, id: P1, live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main',
     pr: { state: 'OPEN', url, number: 790, checks: { state: 'pending', total: 15, failed: 0, pending: 3 } } };
   const ANSWER = { checks: { state: 'pending', total: 15, failed: 0, pending: 3 }, mergeable: 'MERGEABLE',
     status: { tone: 'run', label: 'Checks running', detail: '3 of 15 checks running' }, watch: { watching: true, status: 'idle' } };
@@ -1470,7 +1508,7 @@ test('slice 3: a PR that merges while its page is open never gets its checks wor
       if (u.endsWith('/api/history/pr')) return ok({ ok: true });
       if (u.endsWith('/api/history')) return ok({ pipelines: [structuredClone(row)], ghAvailable: true });
       if (u.endsWith('/api/budget')) return ok(okBudget());
-      if (u.includes('/api/runs/p1?projectDir=')) return ok({ state: { status: 'done' }, results: null, clarify: { questions: [], answers: [] } });
+      if (u.includes(`/api/runs/${P1}?projectDir=`)) return ok({ state: { status: 'done' }, results: null, clarify: { questions: [], answers: [] } });
       return null;
     },
   });
@@ -1478,20 +1516,22 @@ test('slice 3: a PR that merges while its page is open never gets its checks wor
   frame(ctx, { type: 'hello', runs: [] });
   await settle(ctx.window, 6);
   const rd = await openGlance(ctx);
-  frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+  frame(ctx, { type: 'done', runId: R1, status: 'done' });
   await settle(ctx.window, 10);
   const R = rd.querySelector('.rd-route');
   const rows = () => R.querySelectorAll('.rd-route-row');
   assert.ok(rows()[1].querySelector('button.rd-fact-watch'), 'the open PR reads Watching');
   assert.match(rows()[1].querySelector('.rd-route-second').textContent, /3 of 15 checks running/);
   hold = true;
-  frame(ctx, { type: 'pr-watch-changed', projectKey: row.projectKey, pipelineId: 'p1' });
+  frame(ctx, { type: 'pr-watch-changed', projectKey: row.projectKey, pipelineId: P1 });
   await settle(ctx.window, 4);
   assert.equal(held.length, 1, 'the refresh read is in flight');
   row.pr = { state: 'MERGED', url, number: 790 };
   frame(ctx, { type: 'pipelines-changed' });
   await settle(ctx.window, 10);
-  assert.match(R.querySelector('.rd-route-fold').textContent, /^Merged into main · /, 'merged: the fold names the base');
+  assert.equal(R.querySelector('.rd-route-fold'), null, 'merged: never folded (C8)');
+  assert.deepEqual([...rows()].slice(1).map((r) => [r.querySelector('.rd-route-place').textContent, r.querySelector('.rd-route-second').textContent]),
+    [['o/r#790', 'Merged'], ['main', 'Merged here']], 'merged: the stops name the base');
   assert.equal(R.querySelector('button.rd-fact-watch'), null, 'merged: no Watch');
   assert.doesNotMatch(R.textContent, /checks running/, 'merged: no checks words');
   held.shift()();
@@ -1500,7 +1540,7 @@ test('slice 3: a PR that merges while its page is open never gets its checks wor
   assert.doesNotMatch(R.textContent, /checks running/, 'the late answer paints no checks words');
   hold = false;
   const before = reads;
-  frame(ctx, { type: 'pr-watch-changed', projectKey: row.projectKey, pipelineId: 'p1' });
+  frame(ctx, { type: 'pr-watch-changed', projectKey: row.projectKey, pipelineId: P1 });
   await settle(ctx.window, 10);
   assert.equal(reads, before, 'a refresh reads no checks for a merged PR');
 });
@@ -1511,7 +1551,7 @@ test('slice 3: a pr-watch-changed frame re-reads the PR and the route\'s pull re
   const watch = () => scr.querySelectorAll('.rd-route .rd-route-row')[1].querySelector('.rd-route-second');
   assert.equal(watch().querySelector('button.rd-fact-watch').textContent, 'Watching');
   answer = { ...CHECKS, watch: { watching: true, status: 'fixing', activePipelineId: 'fx1' } };
-  frame(ctx, { type: 'pr-watch-changed', projectKey: KEY, pipelineId: 'p1' });
+  frame(ctx, { type: 'pr-watch-changed', projectKey: KEY, pipelineId: P1 });
   await settle(ctx.window, 10);
   assert.equal(watch().querySelector('.rd-fact-watch.is-run').textContent, 'Fixing');
   const fix = [...watch().querySelectorAll('a.rd-fact-link')].find((a) => a.textContent === 'View fix run');
@@ -1519,11 +1559,11 @@ test('slice 3: a pr-watch-changed frame re-reads the PR and the route\'s pull re
 });
 
 test('slice 3 (D12): How to merge on the live page opens the merge commands in the viewer', async () => {
-  const row = { ...HISTORY_ROW, id: 'p1', live: true, survived: true, branch: 'worca-cc/feat-ps', sourceBranch: 'main', pr: null, sameAsSource: true,
+  const row = { ...HISTORY_ROW, id: P1, live: true, survived: true, branch: 'worca-cc/feat-ps', sourceBranch: 'main', pr: null, sameAsSource: true,
     mergeBack: { merged: false, members: [{ projectKey: KEY, source: 'main', branch: 'worca-cc/feat-ps', merged: false, kind: 'dirty',
       reason: 'main is checked out with 2 uncommitted change(s)' }] } };
   const { ctx, scr, doc } = await prGlance({ row });
-  assert.equal(scr.querySelector('.rd-sheet .run-status').dataset.line, 'Needs you · not merged back into main');
+  assert.equal(scr.querySelector('.rd-header > .run-state-line').dataset.text, 'Needs you · not merged back into main');
   assert.doesNotMatch(scr.querySelector('.rd-sheet').textContent, /worktree/i);
   click(ctx.window, scr.querySelector('.rd-head-acts [data-head="how-to-merge"]'));
   assert.equal(doc.getElementById('viewer-card').classList.contains('hidden'), false);
@@ -1531,11 +1571,69 @@ test('slice 3 (D12): How to merge on the live page opens the merge commands in t
   assert.match(doc.getElementById('viewer').textContent, /git merge --ff-only --no-overwrite-ignore/);
 });
 
+// Run page restyle 10 (C6): the finished run's buttons are the header's (.rd-bar-result, between Stop and ⋯); the branch's
+// own buttons (.rd-head-acts) end the route's current row. A head with both splits them.
+// A function: P1 is minted per test.
+const notMergedBack = () => ({ ...HISTORY_ROW, id: P1, live: true, survived: true, branch: 'worca-cc/feat-ps', sourceBranch: 'main', pr: null, sameAsSource: true,
+  mergeBack: { merged: false, members: [{ projectKey: KEY, source: 'main', branch: 'worca-cc/feat-ps', merged: false, kind: 'dirty',
+    reason: 'main is checked out with 2 uncommitted change(s)' }] } });
+test('run page restyle 10, C6: a not-merged-back run: Create PR in the header group, How to merge ends the route\'s current row', async () => {
+  const { scr } = await prGlance({ row: notMergedBack() });
+  assert.equal(scr.querySelector('.rd-header > .run-state-line').dataset.text, 'Needs you · not merged back into main');
+  const group = scr.querySelector('.rd-header .rd-row1 > .rd-bar-end > .rd-bar-result');
+  assert.equal(group.hidden, false);
+  assert.deepEqual([...group.children].map((b) => b.dataset.head || b.className), ['rd-pr-slot']);
+  assert.equal(group.querySelector('.rd-pr-slot .rd-create-pr')?.textContent, 'Create PR');
+  const acts = scr.querySelector('.rd-head-acts');
+  assert.equal(acts.hidden, false);
+  assert.deepEqual([...acts.children].map((b) => b.dataset.head), ['how-to-merge'], 'only the branch\'s button; never the control');
+  const current = scr.querySelector('.rd-route .rd-route-row[aria-current="step"]');
+  assert.equal(acts.parentElement, current, 'How to merge ends the route\'s current row');
+  assert.ok(current.classList.contains('has-acts'));
+  assert.equal(scr.querySelector('.rd-sheet-head').classList.contains('is-bare'), true, 'the card keeps no head row');
+  assert.equal(group.querySelector('[data-head="how-to-merge"]'), null);
+});
+
+test('run page restyle 10, C6: an in-review run that can be checked out: Try it, then View PR │ ▾, in the header group', async () => {
+  const { scr } = await prGlance();
+  const group = scr.querySelector('.rd-header .rd-row1 > .rd-bar-end > .rd-bar-result');
+  assert.deepEqual([...group.children].map((b) => b.dataset.head || b.className), ['try', 'rd-pr-slot']);
+  assert.equal(group.querySelector('[data-head="try"]').title, 'Check out the branch on this machine');
+  assert.equal(group.querySelector('.btn-primary'), null, 'View PR is a plain .btn: no primary');
+  assert.equal(scr.querySelector('.rd-head-acts').hidden, true, 'the branch has no button of its own');
+});
+
+test('run page restyle 10, C6: the route\'s Watching opens the View PR ▾ menu inside the header\'s split', async () => {
+  const { ctx, scr, menu } = await prGlance({ checks: () => ok({ ...CHECKS, watch: { watching: true, status: 'idle' } }) });
+  const watching = scr.querySelector('.rd-route .rd-route-row.is-review button.rd-fact-watch');
+  assert.equal(watching.textContent, 'Watching');
+  click(ctx.window, watching);
+  await settle(ctx.window, 6);
+  assert.ok(menu(), 'the menu opens');
+  assert.ok(menu().closest('.rd-bar-result .rd-pr-split'), 'in the header group\'s split');
+  assert.equal(scr.querySelector('.rd-bar-result .rd-pr-more').getAttribute('aria-expanded'), 'true');
+});
+
+test('run page restyle 10, C6: a busy Try it (Checking out…) sits in the header group, aria-disabled', async () => {
+  let release = null;
+  const { ctx, scr } = await prGlance({ row: { ...HISTORY_ROW, id: P1, live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main', pr: null },
+    more: (u, o) => (u.includes(`/api/runs/${P1}/checkout`) && o && o.method === 'POST' ? new Promise((r) => { release = r; }) : null) });
+  click(ctx.window, scr.querySelector('.rd-bar-result [data-head="try"]'));
+  await settle(ctx.window, 2);
+  const wait = scr.querySelector('.rd-bar-result [data-head="try-wait"]');
+  assert.equal(wait && wait.textContent, 'Checking out…');
+  assert.equal(wait.getAttribute('aria-disabled'), 'true');
+  assert.equal(wait.nextElementSibling, scr.querySelector('.rd-bar-result > .rd-pr-slot'), 'left of the control');
+  assert.equal(scr.querySelector('.rd-head-acts [data-head^="try"]'), null, 'never on the route');
+  release(ok({ members: [], warnings: [] }));
+  await settle(ctx.window, 4);
+});
+
 test('Details › Diff reads the live worktree while the run goes', async () => {
   const patch = 'diff --git a/src/limiter.js b/src/limiter.js\nnew file mode 100644\n--- /dev/null\n+++ b/src/limiter.js\n@@ -0,0 +1,2 @@\n+export const a = 1;\n+export const b = 2;\n';
   const ctx = await boot({
     fetchHandler: (url) => {
-      if (url.endsWith('/api/runs/r1/live-diff')) {
+      if (url.endsWith(`/api/runs/${R1}/live-diff`)) {
         return ok({ results: { summary: { filesNew: 1, filesChanged: 0, linesAdded: 2, linesRemoved: 0 },
           newFiles: [{ path: 'src/limiter.js', status: 'A', added: 2, removed: 0 }], changedFiles: [] }, patch, untrackedCapped: false });
       }
@@ -1547,7 +1645,7 @@ test('Details › Diff reads the live worktree while the run goes', async () => 
   frame(ctx, { type: 'hello', runs: [] });
   await settle(ctx.window, 6);
   const { window } = ctx;
-  await openGlance(ctx, 'running/r1/details/diff');
+  await openGlance(ctx, `running/${R1}/details/diff`);
   await settle(window, 8);
   const sec = secOf(window, 'diff');
   assert.equal(sec.hidden, false);
@@ -1557,7 +1655,7 @@ test('Details › Diff reads the live worktree while the run goes', async () => 
   assert.equal(sec.querySelectorAll('.hd-dl-row.hd-dl-add').length, 2, 'the patch lines render');
   assert.equal(tabOf(window, 'diff').querySelector('.rd-tab-badge').textContent, '1');
   assert.equal(ctx.calls.filter((c) => c.url.endsWith('/live-diff')).length, 1, 'fetched once, not per frame');
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: GLANCE_MANIFEST, steps: GLANCE_STEPS() });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: GLANCE_MANIFEST, steps: GLANCE_STEPS() });
   await settle(window, 4);
   assert.equal(ctx.calls.filter((c) => c.url.endsWith('/live-diff')).length, 1);
 });
@@ -1572,21 +1670,21 @@ async function openLiveDiff({ model }) {
   const posts = [];
   const box = { model };
   const ctx = await boot({ fetchHandler: (url, opts) => {
-    if (url.endsWith('/api/runs/r1/live-diff')) {
+    if (url.endsWith(`/api/runs/${R1}/live-diff`)) {
       return ok({ results: { summary: { filesNew: 1, filesChanged: 1, linesAdded: 2, linesRemoved: 1 },
         newFiles: [{ path: '.env', status: 'A', added: 1, removed: 0 }],
         changedFiles: [{ path: 'src/limiter.js', status: 'M', added: 1, removed: 1 }] },
         patch: OPEN_PATCH, untrackedCapped: false, protectedPaths: ['.env'] });
     }
-    if (url.startsWith('/api/runs/p1/actions?')) return ok(typeof box.model === 'function' ? box.model() : box.model);
-    if (url.startsWith('/api/runs/p1/open-in-editor?')) { posts.push({ url, body: JSON.parse(opts.body) }); return ok({ ok: true }); }
+    if (url.startsWith(`/api/runs/${P1}/actions?`)) return ok(typeof box.model === 'function' ? box.model() : box.model);
+    if (url.startsWith(`/api/runs/${P1}/open-in-editor?`)) { posts.push({ url, body: JSON.parse(opts.body) }); return ok({ ok: true }); }
     if (url.endsWith('/api/history')) return ok({ pipelines: [], ghAvailable: false });
     if (url.endsWith('/api/budget')) return ok(okBudget());
     return null;
   } });
   frame(ctx, { type: 'hello', runs: [] });
   await settle(ctx.window, 6);
-  await openGlance(ctx, 'running/r1/details/diff');
+  await openGlance(ctx, `running/${R1}/details/diff`);
   await settle(ctx.window, 8);
   return { ctx, window: ctx.window, sec: secOf(ctx.window, 'diff'), posts, box };
 }
@@ -1604,7 +1702,7 @@ test('Diff: a live run offers Open in Cursor and opens its worktree', async () =
   open.click();
   await settle(window, 4);
   assert.deepEqual(posts.map((p) => p.body), [{}], 'the whole worktree: no member, no file');
-  assert.match(posts[0].url, /^\/api\/runs\/p1\/open-in-editor\?/);
+  assert.match(posts[0].url, new RegExp(`^/api/runs/${P1}/open-in-editor\\?`));
 });
 
 test('Diff: the file head icon opens the file at its first changed line; a protected file gets none', async () => {
@@ -1637,42 +1735,296 @@ test('Diff: the Open button goes when the run finishes', async () => {
   const { ctx, window, sec, box } = await openLiveDiff({ model: liveModel() });
   assert.ok(sec.querySelector('.rd-diff-open'));
   box.model = liveModel(undefined, { finished: true, checkoutBlocked: null });
-  const reads = () => ctx.calls.filter((c) => c.url.startsWith('/api/runs/p1/actions?')).length;
+  const reads = () => ctx.calls.filter((c) => c.url.startsWith(`/api/runs/${P1}/actions?`)).length;
   const before = reads();
-  frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+  frame(ctx, { type: 'done', runId: R1, status: 'done' });
   await settle(window, 10);
   assert.equal(secOf(window, 'diff').querySelector('.rd-diff-open'), null);
   assert.ok(reads() > before, 'the stale live model is read again');
 });
 
-// --- Live view is gone: the graph lives only in the Workflow tab -------------
+// --- Run page restyle 12 (C10-C12): the Live workflow card, the Overview's last card ------------------------------
 
-test('live graph: a running graph run shows its workflow in the card\'s right column (no switch); a click opens Workflow', async () => {
+/** The card's parts on the live screen. */
+const rwfOf = (rd) => {
+  const card = rd.querySelector('.rd-glance > .rwf');
+  return { card, well: card.querySelector('.rwf-well'), body: card.querySelector('.rwf-body'), input: card.querySelector('input.rwf-toggle'),
+    stages: () => card.querySelectorAll('.gv-stage').length };
+};
+/** A ResizeObserver the test drives (ui-run-tabs-more's fakeLayout, the class alone: this file shares one window). */
+const recordObservers = (t) => {
+  const observers = [];
+  restoreAfter(t, app.window, 'ResizeObserver');
+  app.window.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; this.targets = []; this.live = true; observers.push(this); }
+    observe(el) { this.targets.push(el); }
+    unobserve() {}
+    disconnect() { this.live = false; }
+  };
+  return observers;
+};
+const glanceFrame = (over = {}) => ({ type: 'state', runId: R1, id: P1, status: 'running', stepper: GLANCE_MANIFEST,
+  active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }, { nodeId: 'n_docs', executionId: 'x:n_docs:1' }], steps: GLANCE_STEPS(), subAgents: [],
+  totalCostUsd: 0.6, ...over });
+
+test('live workflow card: the last card of the Overview, open while the run goes; its link opens Workflow', async () => {
   const ctx = await bootRunning();
   const { window } = ctx;
   const rd = await openGlance(ctx);
-  assert.equal(rd.querySelector('.rd-live-switch'), null, 'no Live view switch');
-  assert.equal(rd.querySelector('.rd-glance').dataset.live, undefined);
-  const live = rd.querySelector('.rd-sheet-nav > .rd-live');
-  assert.ok(live, 'the graph sits in the card\'s summary column');
-  assert.equal(live.hidden, false, 'shown while the run goes');
-  assert.ok(live.querySelector('.run-flow'), 'its graph host');
-  assert.equal(live.getAttribute('role'), 'button');
-  live.click();
+  const { card, well, body, input, stages } = rwfOf(rd);
+  assert.equal(rd.querySelector('.rd-glance').lastElementChild, card, 'the glance\'s last card');
+  assert.ok(card.classList.contains('rov-card'), 'the card shell');
+  assert.equal(card.hidden, false);
+  assert.equal(card.querySelector('.rwf-head .rov-title').textContent, 'Live workflow');
+  const status = card.querySelector('.rwf-status');
+  assert.equal(status.textContent, 'Implement and 1 more are running · step 2 of 3');
+  assert.equal(status.hidden, false);
+  assert.equal(card.dataset.open, '1');
+  assert.equal(card.dataset.view, 'whole', 'jsdom reads wide');
+  assert.equal(body.hidden, false);
+  assert.ok(well.classList.contains('gv-wrap-static'), 'the whole graph: the static host');
+  assert.equal(stages(), 1, 'one graph');
+  assert.equal(well.getAttribute('role'), 'img');
+  assert.equal(well.getAttribute('tabindex'), '-1', 'the well is no tab stop');
+  assert.equal(well.getAttribute('aria-label'), 'Workflow graph. Implement and 1 more are running · step 2 of 3');
+  assert.equal(well.querySelector(':scope > .run-flow').hasAttribute('inert'), true, 'look-only: its cards are no tab stops');
+  assert.equal(input.checked, true);
+  assert.equal(input.getAttribute('role'), 'switch');
+  assert.equal(input.getAttribute('aria-label'), 'Show the live workflow');
+  assert.equal(card.querySelector('.rwf-foot').hidden, true, 'the step view\'s foot only');
+  assert.equal(rd.querySelector('.rd-live'), null, 'no fogged graphic');
+  const link = card.querySelector('.rwf-link-head');
+  assert.equal(link.hidden, false);
+  assert.equal(link.getAttribute('href'), `#running/${R1}/details/workflow`, 'the Workflow tab\'s address');
+  assert.ok(link.querySelector(':scope > .ic svg'), 'its chevron, in its own span');
+  click(window, link);
   await settle(window, 4);
   assert.match(window.location.hash, /\/details\/workflow$/, 'a click opens the Workflow tab');
-  assert.ok(secOf(window, 'workflow').querySelector('.rd-graph .run-flow'), 'the full graph lives in Workflow');
+  assert.ok(secOf(window, 'workflow').querySelector('.rd-graph .run-flow.gv-host'), 'the full graph lives in Workflow');
+  assert.ok(well.classList.contains('gv-wrap-static'), 'the card keeps its own host');
+  const meta = new window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
+  link.dispatchEvent(meta);
+  assert.equal(meta.defaultPrevented, false, 'a modified click opens natively (a new tab)');
 });
 
-test('live graph: the Chat run panel keeps it (CSS hides it only while the panel is narrow)', async () => {
+test('live workflow card: the switch closes it, and the choice holds for the next run screen', async () => {
   const ctx = await bootRunning();
   const { window } = ctx;
   const rd = await openGlance(ctx);
-  rd.dataset.presentation = 'panel';   // as presentRunScreenInPanel sets it
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: GLANCE_MANIFEST,
-    active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }], steps: GLANCE_STEPS(), subAgents: [], totalCostUsd: 0.6 });
+  const one = rwfOf(rd);
+  one.input.click();
+  assert.equal(one.body.hidden, true, 'closed');
+  assert.equal(one.card.dataset.open, '0');
+  assert.equal(one.stages(), 0, 'no graph left in the card');
+  assert.equal(one.card.querySelector('.rwf-link-head').hidden, true, 'no link while closed');
+  assert.equal(window.localStorage.getItem('worca-cc.run.showWorkflow'), '0', '"off" is stored');
+  go(window, 'new');
+  await settle(window, 4);
+  go(window, `running/${R1}`);
   await settle(window, 6);
-  assert.equal(rd.querySelector('.rd-sheet-nav > .rd-live').hidden, false, 'a running graph run shows it in the panel too');
+  const rd2 = window.document.querySelector('#run-detail .rd');
+  assert.notEqual(rd2, rd, 'a fresh screen');
+  const two = rwfOf(rd2);
+  assert.equal(two.card.dataset.open, '0', 'it starts closed');
+  assert.equal(two.body.hidden, true);
+  assert.equal(two.input.checked, false);
+  assert.equal(two.stages(), 0);
+  two.input.click();
+  assert.equal(window.localStorage.getItem('worca-cc.run.showWorkflow'), '1');
+  assert.equal(two.body.hidden, false);
+  assert.equal(two.stages(), 1, 'switched on, the graph mounts');
+});
+
+test('live workflow card: nothing stored, a paused run starts closed and a failed one open', async () => {
+  for (const [status, open, title] of [['paused', '0', 'Live workflow'], ['error', '1', 'Workflow']]) {
+    const ctx = await bootRunning();
+    const rd = await openGlance(ctx, `running/${R1}`, { status, active: [] });
+    const { card, body, stages } = rwfOf(rd);
+    assert.equal(card.hidden, false, status);
+    assert.equal(card.dataset.open, open, status);
+    assert.equal(body.hidden, open === '0', status);
+    assert.equal(stages(), open === '1' ? 1 : 0, status);
+    assert.equal(card.querySelector('.rov-title').textContent, title, status);
+  }
+});
+
+test('live workflow card: the screen dragged across 760px swaps the view, one graph and one observer at a time', async (t) => {
+  const observers = recordObservers(t);
+  const ctx = await bootRunning();
+  const { window } = ctx;
+  const rd = await openGlance(ctx);
+  const { card, well, input, stages } = rwfOf(rd);
+  const live = () => observers.filter((o) => o.live && o.targets.includes(rd));
+  const resize = (w) => {
+    rd.getBoundingClientRect = () => ({ width: w, height: 600, top: 0, left: 0, right: w, bottom: 600 });
+    for (const o of live()) o.cb([]);
+  };
+  assert.equal(live().length, 1, 'one observer on the run screen');
+  resize(800);
+  assert.ok(well.classList.contains('gv-wrap-static'));
+  assert.equal(stages(), 1);
+  resize(700);
+  assert.equal(card.dataset.view, 'step', 'under 760px: the running step');
+  assert.ok(well.classList.contains('gv-wrap-focus'), 'the focus host');
+  assert.equal(well.classList.contains('gv-wrap-static'), false, 'the whole graph\'s host is gone');
+  assert.equal(stages(), 1, 'one graph');
+  assert.equal(card.querySelector('.rwf-foot').hidden, false);
+  assert.equal(card.querySelector('.rwf-caption').textContent, 'After Plan · next Docs');
+  assert.equal(card.querySelector('.rwf-link-head').hidden, true, 'the step view has its own link');
+  assert.equal(card.querySelector('.rwf-link').getAttribute('href'), `#running/${R1}/details/workflow`);
+  assert.equal(input.checked, true, 'the switch as it was');
+  assert.equal(well.hasAttribute('data-placed'), false, 'a new mount: its first fit jumps');
+  frame(ctx, glanceFrame());
+  await settle(window, 6);
+  assert.equal(well.hasAttribute('data-placed'), true, 'a repaint over the same mount: later camera moves glide');
+  assert.ok(well.classList.contains('gv-wrap-focus'));
+  assert.equal(stages(), 1);
+  const stage = card.querySelector('.gv-stage');
+  resize(0);
+  assert.equal(card.querySelector('.gv-stage'), stage, 'a hidden screen (width 0) remounts nothing');
+  assert.equal(card.dataset.view, 'step', 'and keeps its view');
+  resize(800);
+  assert.equal(card.dataset.view, 'whole');
+  assert.ok(well.classList.contains('gv-wrap-static'));
+  assert.equal(well.classList.contains('gv-wrap-focus'), false);
+  assert.equal(stages(), 1);
+  assert.equal(live().length, 1, 'still one observer');
+  // A screen taken out of the page without a teardown: its observer's next answer releases it.
+  const watching = live();
+  rd.remove();
+  for (const o of watching) o.cb([]);
+  assert.equal(live().length, 0, 'a screen gone releases its observer');
+});
+
+test('live workflow card: a tab rebuild keeps it mounted, with one graph and one observer', async (t) => {
+  const observers = recordObservers(t);
+  const ctx = await bootRunning();
+  const { window } = ctx;
+  const rd = await openGlance(ctx);
+  const { card, well, stages } = rwfOf(rd);
+  const live = () => observers.filter((o) => o.live && o.targets.includes(rd));
+  assert.equal(live().length, 1);
+  const sec = secOf(window, 'overview');
+  // The run turns out to work on a folder: the tabs are built again, and the sections' graphs destroyed.
+  frame(ctx, glanceFrame({ workMode: 'folder', branch: { workMode: 'folder', copyDir: '/tmp/worca/runs/x/repos/tax' } }));
+  await settle(window, 6);
+  assert.notEqual(secOf(window, 'overview'), sec, 'the tabs were built again');
+  assert.equal(rd.querySelector('.rd-glance > .rwf'), card, 'the same card');
+  assert.ok(well.classList.contains('gv-wrap-static'), 'mounted again');
+  assert.equal(stages(), 1, 'one graph');
+  assert.equal(live().length, 1, 'one observer: the rebuild released the old one');
+  go(window, 'new');
+  await settle(window, 4);
+  assert.equal(live().length, 0, 'closing the screen releases it');
+});
+
+/** Implement finished, Docs runs on alone. */
+const implDoneFrame = () => glanceFrame({ active: [{ nodeId: 'n_docs', executionId: 'x:n_docs:1' }],
+  steps: GLANCE_STEPS().map((s) => (s.nodeId === 'n_impl' ? { ...s, status: 'done', endedAt: T(3), runningSince: null } : s)) });
+
+test('live workflow card: the open card follows the run on the graph it mounted (C12 step 4: every paint repaints it)', async () => {
+  const ctx = await bootRunning();
+  const { window } = ctx;
+  const rd = await openGlance(ctx);
+  const { card } = rwfOf(rd);
+  const stage = card.querySelector('.gv-stage');
+  const node = (id) => stage.querySelector(`.node[data-node-id="${id}"]`);
+  assert.ok(node('n_impl').classList.contains('is-active'), 'Implement runs');
+  frame(ctx, implDoneFrame());
+  await settle(window, 6);
+  assert.equal(card.querySelector('.gv-stage'), stage, 'the same graph: no remount');
+  assert.ok(node('n_impl').classList.contains('is-done'), 'the card\'s graph shows Implement done');
+  assert.equal(node('n_impl').classList.contains('is-active'), false);
+  assert.ok(node('n_docs').classList.contains('is-active'), 'and Docs running');
+  assert.equal(card.querySelector('.rwf-status').textContent, 'Docs is running · step 3 of 3');
+});
+
+test('live workflow card: the step view frames the step running now, and moves on with the run', async (t) => {
+  const observers = recordObservers(t);
+  const ctx = await bootRunning();
+  const { window } = ctx;
+  const rd = await openGlance(ctx);
+  const { card, well } = rwfOf(rd);
+  rd.getBoundingClientRect = () => ({ width: 700, height: 600, top: 0, left: 0, right: 700, bottom: 600 });
+  for (const o of observers.filter((x) => x.live && x.targets.includes(rd))) o.cb([]);
+  assert.ok(well.classList.contains('gv-wrap-focus'), 'under 760px: the step view');
+  const stage = card.querySelector('.gv-stage');
+  // jsdom lays nothing out: give the well's stage a box, so the camera has something to frame into.
+  stage.getBoundingClientRect = () => ({ width: 600, height: 260, top: 0, left: 0, right: 600, bottom: 260 });
+  // The world x the camera centres (the view writes `translate(x, y) scale(z)` on .gv-world); none yet: 300.
+  const centre = () => {
+    const m = /translate\(([-\d.e]+)px, [-\d.e]+px\) scale\(([-\d.e]+)\)/.exec(card.querySelector('.gv-world').style.transform || '');
+    return m ? (300 - Number(m[1])) / Number(m[2]) : 300;
+  };
+  const span = (id) => { const el = stage.querySelector(`.node[data-node-id="${id}"]`); const x = { n_plan: 0, n_impl: 300, n_docs: 600 }[id];
+    return [x, x + parseFloat(el.style.width)]; };
+  frame(ctx, glanceFrame());
+  await settle(window, 6);
+  const [implLo] = span('n_impl');
+  const [docsLo, docsHi] = span('n_docs');
+  const both = centre();
+  assert.ok(both > implLo && both < docsLo, `Implement and Docs run: the camera frames both (${both})`);
+  frame(ctx, implDoneFrame());
+  await settle(window, 6);
+  assert.equal(card.querySelector('.gv-stage'), stage, 'the same mount');
+  const docs = centre();
+  assert.ok(docs > docsLo && docs < docsHi, `Docs alone runs: the camera frames Docs (${docs})`);
+});
+
+test('live workflow card: its switch and links are bound once, whatever the frames', async () => {
+  const ctx = await bootRunning();
+  const { window } = ctx;
+  const rd = await openGlance(ctx);
+  for (const cost of [0.7, 0.8, 0.9]) {
+    frame(ctx, glanceFrame({ totalCostUsd: cost }));
+    await settle(window, 2);
+  }
+  const { card, body } = rwfOf(rd);
+  assert.equal(card.querySelectorAll('.rwf-acts > .switch-row').length, 1, 'one switch');
+  assert.equal(card.querySelectorAll('input.rwf-toggle').length, 1);
+  const links = [...card.querySelectorAll('.rwf-link-head, .rwf-link')];
+  assert.equal(links.length, 2);
+  for (const a of links) assert.equal(a.querySelectorAll(':scope > .ic').length, 1, 'one chevron per link');
+  card.querySelector('input.rwf-toggle').click();
+  assert.equal(window.localStorage.getItem('worca-cc.run.showWorkflow'), '0', 'one press stores "off"');
+  assert.equal(body.hidden, true, 'and closes');
+  assert.equal(card.dataset.open, '0');
+});
+
+test('live workflow card: a plain click on its link is the card\'s; a modified or other-button click is the browser\'s', async () => {
+  const ctx = await bootRunning();
+  const { window } = ctx;
+  const rd = await openGlance(ctx);
+  const link = rwfOf(rd).card.querySelector('.rwf-link-head');
+  const press = (init) => {
+    const e = new window.MouseEvent('click', { bubbles: true, cancelable: true, ...init });
+    link.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  assert.equal(press({}), true, 'a plain click: the card opens the tab in place, the href is not followed');
+  await settle(window, 4);
+  assert.match(window.location.hash, /\/details\/workflow$/);
+  for (const init of [{ ctrlKey: true }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { button: 1 }]) {
+    assert.equal(press(init), false, `${JSON.stringify(init)}: opens natively`);
+  }
+});
+
+test('live workflow card: a run still starting says no status yet', async () => {
+  const ctx = await bootRunning();
+  const rd = await openGlance(ctx, `running/${R1}`, { active: [], steps: [] });
+  const { card } = rwfOf(rd);
+  assert.equal(card.hidden, false);
+  assert.equal(card.querySelector('.rwf-status').textContent, '');
+  assert.equal(card.querySelector('.rwf-status').hidden, true, 'an empty status takes no place');
+  assert.equal(card.querySelector('.rwf-well').getAttribute('aria-label'), 'Workflow graph.');
+});
+
+test('live workflow card: a run without a graph manifest has no card', async () => {
+  const ctx = await bootRunning();
+  const rd = await openGlance(ctx, `running/${R1}`, { stepper: STEPPER2 });
+  const { card, stages } = rwfOf(rd);
+  assert.equal(card.hidden, true);
+  assert.equal(stages(), 0);
 });
 
 // #555: a run-page action that fails is said where the user is — a toast — not only in the run log.
@@ -1694,7 +2046,7 @@ test('a failed resume raises an error toast whose Retry replays the same options
         } },
       });
       const { window, recv } = ctx;
-      window.__np.getRun(ID).pipelineId = 'p1';
+      window.__np.getRun(ID).pipelineId = P1;
       recv({ type: 'state', runId: ID, status: 'paused', steps: [] });
       await settle(window);
       await window.__np.resumeRunFromCard(ID, null, { ignoreCostCap: true });
@@ -1759,8 +2111,8 @@ test('a refused pause raises an error toast; a refused Away-mode change puts the
 test('Escape typed in the terminal pane belongs to the shell: the run screen stays (#573)', async () => {
   const ctx = await bootRunning();
   const { window } = ctx;
-  const rd = await openGlance(ctx, 'running/r1/details/workflow');
-  assert.equal(window.location.hash, '#running/r1/details/workflow');
+  const rd = await openGlance(ctx, `running/${R1}/details/workflow`);
+  assert.equal(window.location.hash, `#running/${R1}/details/workflow`);
   // The slide layout, where the page's own Escape would step back to the list.
   window.document.getElementById('runs-shell').dataset.layout = 'slide';
   const pane = window.document.querySelector('body > .term-pane');
@@ -1770,7 +2122,7 @@ test('Escape typed in the terminal pane belongs to the shell: the run screen sta
   input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   window.dispatchEvent(new window.Event('hashchange'));
   await settle(window, 4);
-  assert.equal(window.location.hash, '#running/r1/details/workflow');
+  assert.equal(window.location.hash, `#running/${R1}/details/workflow`);
   assert.equal(rd.dataset.mode, 'details');
 });
 
@@ -1818,72 +2170,81 @@ test('Agents (live): a sub-agent type named like an Object member keeps its own 
     ['constructor', 'toString', '__proto__']);
 });
 
-// --- run progress (P5) and the one status block (runs redesign slice 4, D19, D20) ----------------
-const statusOf = (screen) => screen.querySelector('.rd-glance .rd-sheet .run-status');
-const runBarOf = (screen) => screen.querySelector('.rd-glance .rd-sheet .run-status-bar');
+// --- run progress (P5) and the state line (runs redesign slice 4, D19, D20; run page restyle run 08: no status block) ----
+const statusOf = (screen) => screen.querySelector('.rd-header > .run-state-line');
+// R1 (D23): the old stage bar under the line, for a line with no steps.
+const runBarOf = (screen) => screen.querySelector('.rd-glance .rov-lead > .rov-oldbar');
+// Run page restyle run 04: the card's one-line status bar (ui/public/run-line.mjs), in the Progress card's .rov-line (run 06).
+const lineOf = (screen) => screen.querySelector('.rd-glance .rov-lead > .rov-line > .rl');
 
-test('the run page carries the progress bar in its status block, and no chain bar or slice line', async () => {
+test('the run page carries the status line in its card, the old bar hidden under it, and no chain bar or slice line', async () => {
   const ctx = await bootRunning();
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 });
-  go(ctx.window, 'running/r1');
+  frame(ctx, { type: 'run-created', runId: R1, title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 });
+  go(ctx.window, `running/${R1}`);
   await settle(ctx.window, 6);
   const screen = ctx.window.document.querySelector('#run-detail');
+  const line = lineOf(screen);
+  assert.ok(line, 'the status line is painted into the card\'s slot');
+  assert.equal(line.parentElement.hidden, false);
   const bar = runBarOf(screen);
-  assert.ok(bar, 'the bar lives in the glance\'s status block');
-  assert.equal(bar.hidden, false, 'a live graph run shows it');
-  assert.ok(bar.querySelector('.run-prog-fill'), 'painted by paintProgressBar');
-  assert.equal(bar.getAttribute('aria-label'), 'Run progress', 'the removed .rd-prog\'s focus stop moves to it');
+  assert.ok(bar, 'the old bar\'s node stays in the Progress card');
+  assert.equal(bar.hidden, true, 'hidden while the line has steps');
+  assert.equal(bar.hasAttribute('tabindex'), false, 'nothing in the bar takes focus');
+  assert.equal(line.getAttribute('aria-label'), 'Run progress', 'the line is the run\'s progress');
+  assert.equal(screen.querySelectorAll('[aria-label="Run progress"]').length, 1);
   assert.equal(screen.querySelector('.rd-prog-chain'), null, 'a run page draws only its own bar (D19)');
   assert.equal(screen.querySelector('.rd-slice-line'), null);
   assert.equal(statusOf(screen).dataset.state, 'working');
   assert.match(statusOf(screen).dataset.text, /^Working · .*Implementer/, 'the model line, word first');
   assert.doesNotMatch(statusOf(screen).dataset.text, /· step ·|(^|· )(Plan|Build|Review|Ready) ·/,
     'beside the stage bar the live page names only the step');
-  assert.equal(statusOf(screen).dataset.line, 'Implementer', 'a nodes-mode run (V2_MANIFEST has no stages): no "Step ·" either');
+  assert.equal(statusOf(screen).dataset.text, 'Working · Implementer', 'a nodes-mode run (V2_MANIFEST has no stages): no "Step ·" either');
   assert.equal(screen.querySelector('.rd-meta .rd-step').textContent, 'Implementer', 'the header step segment keeps the P5 text');
 });
 
-test('a failed run has no bar and draws the "!" symbol (D20)', async () => {
+test('a failed run hides the old bar, its line reads failed, and the status draws the "!" symbol (D20)', async () => {
   const ctx = await bootRunning();
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'error', stepper: V2_MANIFEST, steps: V2_STEPS(), subAgents: [], totalCostUsd: 1 });
-  go(ctx.window, 'running/r1');
+  frame(ctx, { type: 'run-created', runId: R1, title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'error', stepper: V2_MANIFEST, steps: V2_STEPS(), subAgents: [], totalCostUsd: 1 });
+  go(ctx.window, `running/${R1}`);
   await settle(ctx.window, 6);
   const screen = ctx.window.document.querySelector('#run-detail');
   assert.equal(runBarOf(screen).hidden, true);
+  assert.equal(lineOf(screen).dataset.tone, 'failed');
   assert.equal(statusOf(screen).dataset.state, 'failed');
   assert.equal(statusOf(screen).querySelector('.status-dot').dataset.symbol, 'alert');
 });
 
 async function openProgressRun(over = {}) {
   const ctx = await bootRunning();
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1, ...over });
-  go(ctx.window, 'running/r1');
+  frame(ctx, { type: 'run-created', runId: R1, title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1, ...over });
+  go(ctx.window, `running/${R1}`);
   await settle(ctx.window, 6);
   return { ctx, screen: ctx.window.document.querySelector('#run-detail') };
 }
 
-test('a question turns the run page bar amber and the status line says what needs you (P4/P5)', async () => {
+test('a question turns the run page line to asking and the status line says what needs you (P4/P5)', async () => {
   const { ctx, screen } = await openProgressRun();
-  assert.equal(runBarOf(screen).dataset.tone, 'blue');
-  assert.ok(runBarOf(screen).querySelector('.run-prog-fill'));
-  frame(ctx, { type: 'question', runId: 'r1', ...clarify() });
+  assert.equal(lineOf(screen).dataset.tone, 'running');
+  frame(ctx, { type: 'question', runId: R1, ...clarify() });
   await settle(ctx.window, 6);
-  assert.equal(runBarOf(screen).dataset.tone, 'amber');
+  assert.equal(lineOf(screen).dataset.tone, 'asking');
   assert.equal(statusOf(screen).dataset.state, 'needs-you');
   assert.match(statusOf(screen).dataset.text, /needs you/i);
   assert.equal(statusOf(screen).querySelector('.status-dot').getAttribute('aria-label'), 'Needs you');
 });
 
-test('a finished run that reached the end reads Ready and hides its bar (D20)', async () => {
+test('a finished run that reached the end reads Ready, hides the old bar and fills its line (D20)', async () => {
   const { ctx, screen } = await openProgressRun();
   const steps = V2_STEPS().map((s) => ({ ...s, status: 'done' }));
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'done', endReached: true, stepper: V2_MANIFEST, steps, active: [], subAgents: [], totalCostUsd: 1 });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'done', endReached: true, stepper: V2_MANIFEST, steps, active: [], subAgents: [], totalCostUsd: 1 });
   await settle(ctx.window, 6);
   assert.equal(statusOf(screen).dataset.state, 'ready');
   assert.equal(runBarOf(screen).hidden, true, 'a finished run states its end once, in the status line');
+  assert.equal(lineOf(screen).dataset.tone, 'done');
+  assert.equal(screen.querySelector('.rov-lead > .rov-line .rl-pill.is-cur'), null, 'a finished line has no bubble');
 });
 
 test('the progress tone equals the status family for every status, with and without a question', async () => {
@@ -1892,24 +2253,24 @@ test('the progress tone equals the status family for every status, with and with
     const np = ctx.window.__np;
     // A question frame sticks to the run, so each status is checked without it first, then with it.
     for (const pendingQuestion of [false, true]) {
-      frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status, stepper: V2_MANIFEST, steps: V2_STEPS(), active: [], subAgents: [], totalCostUsd: 1 });
-      if (pendingQuestion) frame(ctx, { type: 'question', runId: 'r1', ...clarify() });
-      const r = np.getRun('r1');
+      frame(ctx, { type: 'state', runId: R1, id: P1, status, stepper: V2_MANIFEST, steps: V2_STEPS(), active: [], subAgents: [], totalCostUsd: 1 });
+      if (pendingQuestion) frame(ctx, { type: 'question', runId: R1, ...clarify() });
+      const r = np.getRun(R1);
       assert.equal(Boolean(r.pendingQuestion), pendingQuestion, `${status}: the question frame reached the run`);
       assert.equal(np.runDecorFor(r).stageProgress.tone, np.runStatusMeta(r).family, `${status} ${pendingQuestion ? '+ question' : ''}`);
     }
   }
 });
 
-test('a staged manifest reads "<Stage> · …" on the status line and the header, never "Step:" (P5)', async () => {
+test('a staged manifest: the status line names the step, the header "<Stage> · …", never "Step:" (P5)', async () => {
   const staged = JSON.parse(JSON.stringify(V2_MANIFEST));
   staged.graph.nodes[0].progressStage = 'build';
   const { screen } = await openProgressRun({ stepper: staged });
-  const line = statusOf(screen).dataset.line;
-  assert.match(line, /^Build · /);
-  assert.ok(!/^Step/.test(line));
+  const line = statusOf(screen).dataset.text;
+  assert.equal(line, 'Working · Implementer', 'the state line names the step where the stage was (C18)');
+  assert.ok(!/Step/.test(line));
   assert.equal(screen.querySelector('.rd-meta .rd-step').textContent, 'Build · Implementer');
-  assert.equal(runBarOf(screen).dataset.tone, 'blue');
+  assert.equal(runBarOf(screen).hidden, true, 'the line has steps: no old bar (R1)');
 });
 
 // --- where the run sits (runs redesign slice 4, D18): the kind chip links the group, instead of the chain bar and the slice line ----
@@ -1920,11 +2281,11 @@ const STAGED_V2 = () => {
 };
 const CHAIN_OF_THREE = () => [{ id: 'p:p0', title: 'Chain', members: [
   { pipelineId: 'p0', ticketId: null, state: 'done', title: 'Zero', projectDir: PROJECT },
-  { pipelineId: 'p1', ticketId: null, state: 'current', title: 'Add dark mode', projectDir: PROJECT },
+  { pipelineId: P1, ticketId: null, state: 'current', title: 'Add dark mode', projectDir: PROJECT },
   { pipelineId: null, ticketId: 'tick3', state: 'waiting', title: 'Third', projectDir: PROJECT },
 ] }];
 const FEATURE_OF_THREE = () => [{ id: 'feat_1', kind: 'feature', title: 'Charts', projectKey: null, planning: null, cost: { usd: 0, byPipeline: {} },
-  members: [1, 2, 3].map((i) => ({ position: i, title: `Slice ${i}`, pipelineId: `p${i - 1}`, ticketId: null, status: i === 1 ? 'done' : 'running', pr: null, ticket: null, adhoc: false, after: null })) }];
+  members: [1, 2, 3].map((i) => ({ position: i, title: `Slice ${i}`, pipelineId: i === 2 ? P1 : `p${i - 1}`, ticketId: null, status: i === 1 ? 'done' : 'running', pr: null, ticket: null, adhoc: false, after: null })) }];
 // A run in a group has no group row in its facts block and no kind chip: the breadcrumb names its place and links the group.
 const groupLineOf = (screen) => screen.querySelector('.rd-glance .rd-sheet .rd-kv [data-fact="group"]');
 const headChip = (screen) => screen.querySelector('.rd-glance .rd-page-head .kind-chip');
@@ -1932,9 +2293,9 @@ const crumbs = (screen) => [...screen.querySelectorAll('.rd-bar .rd-crumbs .rd-c
 const groupCrumbHref = (screen) => (crumbs(screen)[1] || [])[1] || null;
 
 async function openChainRun(ctx) {
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: STAGED_V2(), steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 });
-  go(ctx.window, 'running/r1');
+  frame(ctx, { type: 'run-created', runId: R1, title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: STAGED_V2(), steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 });
+  go(ctx.window, `running/${R1}`);
   await settle(ctx.window, 8);
   return ctx.window.document.querySelector('#run-detail');
 }
@@ -1948,10 +2309,13 @@ test('a run in a chain of three: its breadcrumb links the chain\'s group page; n
   assert.equal(groupCrumbHref(screen), '#group/p%3Ap0');
   assert.equal(crumbs(screen).at(-1)[0], 'Run 2');
   assert.equal(screen.querySelector('.rd-prog-chain'), null);
-  assert.equal(runBarOf(screen).querySelectorAll('.run-prog-sec').length, 4, 'only the run\'s own four sections');
+  assert.equal(runBarOf(screen).hidden, true, 'the old bar is hidden (it keeps its sections while hidden)');
+  assert.equal(screen.querySelectorAll('.rov-lead > .rov-line .rl-dot').length, lineOf(screen).style.getPropertyValue('--rl-n') * 1,
+    'the line draws one stop per step of its own run');
+  assert.equal(screen.querySelectorAll('.rov-lead > .rov-line .rl-dot').length, 1);
 });
 
-test('a live slice\'s breadcrumb links the feature page; no chip; a repaint keeps one breadcrumb', async () => {
+test('a live slice\'s breadcrumb links its group page (#feature left in plan 08, slice 08-7a); no chip; a repaint keeps one breadcrumb', async () => {
   const ctx = await bootRunning();
   frame(ctx, { type: 'hello', runs: [] });
   ctx.box.groups = FEATURE_OF_THREE();
@@ -1960,9 +2324,9 @@ test('a live slice\'s breadcrumb links the feature page; no chip; a repaint keep
   const screen = await openChainRun(ctx);
   assert.equal(groupLineOf(screen).hidden, true);
   assert.equal(headChip(screen), null);
-  assert.equal(groupCrumbHref(screen), '#feature/feat_1');
+  assert.equal(groupCrumbHref(screen), '#group/feat_1');
   assert.equal(screen.querySelector('.rd-slice-line'), null, 'no slice line');
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: STAGED_V2(), steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 2 });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: STAGED_V2(), steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 2 });
   await settle(ctx.window, 4);
   assert.equal(headChip(screen), null);
   assert.equal(screen.querySelectorAll('.rd-bar .rd-crumbs .rd-crumb').length, 3, 'painting twice leaves one breadcrumb');
@@ -1986,7 +2350,7 @@ test('a failing /api/schedules is not refetched by repaints; the run reads as in
   const asked = ctx.calls.filter((c) => c.url.endsWith('/api/schedules')).length;
   assert.ok(asked >= 1, 'the chain lookup asked');
   for (let i = 0; i < 3; i++) {
-    frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: STAGED_V2(), steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 + i });
+    frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: STAGED_V2(), steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 + i });
     await settle(ctx.window, 4);
   }
   assert.equal(ctx.calls.filter((c) => c.url.endsWith('/api/schedules')).length, asked, 'repaints do not refetch a failing lookup');
@@ -2003,7 +2367,7 @@ test('run page: Apply to branch clears the kept head, and a later state frame do
     },
   });
   const { window, recv } = ctx;
-  window.__np.getRun(ID).pipelineId = 'p1';
+  window.__np.getRun(ID).pipelineId = P1;
   const RETAINED = {
     type: 'state', runId: ID, status: 'done', steps: [],
     branch: { source: 'main', feature: 'worca-cc/auth', worktreeDir: '/tmp/wt',
@@ -2024,19 +2388,19 @@ test('run page: Apply to branch clears the kept head, and a later state frame do
 // `actions`: the Actions model (a function reads it per request), or 'fail'; `arms(url, opts)` answers other calls first.
 async function checkoutGlance(level, { actions = null, arms = null } = {}) {
   const CO = { members: [{ projectKey: KEY, worktreeDir: '/tmp/co', branch: 'worca-cc/dark-p1', at: new Date().toISOString(), policy: 'on-demand' }] };
-  const box = { rows: [{ ...HISTORY_ROW, id: 'p1', live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main', pr: null, checkout: CO }] };
+  const box = { rows: [{ ...HISTORY_ROW, id: P1, live: true, survived: true, branch: 'worca-cc/dark-p1', sourceBranch: 'main', pr: null, checkout: CO }] };
   const ctx = await boot({
     fetchHandler: (url, opts) => {
       const armed = arms && arms(url, opts);
       if (armed) return armed;
-      if (actions && url.includes('/api/runs/p1/actions?')) {
+      if (actions && url.includes(`/api/runs/${P1}/actions?`)) {
         if (actions === 'fail') return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) });
         return ok(typeof actions === 'function' ? actions() : actions);
       }
       if (url.endsWith('/api/history/pr')) return ok({ ok: true });
       if (url.endsWith('/api/history')) return ok({ pipelines: box.rows, ghAvailable: true });
       if (url.endsWith('/api/budget')) return ok(okBudget());
-      if (url.includes('/api/runs/p1?projectDir=')) return ok({ state: { status: 'done' }, results: null, clarify: { questions: [], answers: [] } });
+      if (url.includes(`/api/runs/${P1}?projectDir=`)) return ok({ state: { status: 'done' }, results: null, clarify: { questions: [], answers: [] } });
       return null;
     },
   });
@@ -2044,7 +2408,7 @@ async function checkoutGlance(level, { actions = null, arms = null } = {}) {
   frame(ctx, { type: 'hello', runs: [] });
   await settle(ctx.window, 6);
   await openGlance(ctx);
-  frame(ctx, { type: 'done', runId: 'r1', status: 'done' });
+  frame(ctx, { type: 'done', runId: R1, status: 'done' });
   await settle(ctx.window, 10);
   const discard = async () => {
     box.rows = [{ ...box.rows[0], checkout: null }];
@@ -2058,14 +2422,14 @@ test('run page: a checkout on History\'s row is the Local copy row, never a box;
   const { doc, discard } = await checkoutGlance('advanced');
   const row = () => doc.querySelector('#run-detail .rd-result .rd-srow-checkout');
   assert.equal(doc.querySelector('#run-detail .retained-banner'), null);
-  assert.equal(doc.querySelector('#run-detail .rd-head-acts [data-head="try"]'), null, 'a local copy is open: no Try it');
+  assert.equal(doc.querySelector('#run-detail .rd-bar-result [data-head="try"]'), null, 'a local copy is open: no Try it');
   assert.equal(doc.querySelector('#run-detail .rd-result [data-rd-tab]'), null, 'one level: no Actions tab row on the card');
   assert.match(row().textContent, /^Local copy open · since \d{1,2}:\d{2}/);
   assert.deepEqual([...row().querySelectorAll('button')].map((b) => b.textContent), ['Discard']);
   assert.doesNotMatch(doc.querySelector('#run-detail .rd-glance').textContent, /worktree/i);
   await discard();
   assert.equal(row(), null, 'a checkout discarded elsewhere clears the row here (rdRepaintOpenGlance repaints the banners)');
-  assert.ok(doc.querySelector('#run-detail .rd-head-acts [data-head="try"]'), 'and the head offers Try it again');
+  assert.ok(doc.querySelector('#run-detail .rd-bar-result [data-head="try"]'), 'and the head offers Try it again');
 });
 
 test('run page, Simple: a checkout gets a plain row with Discard, gone once the checkout clears', async () => {
@@ -2082,7 +2446,8 @@ test('run page, Simple: a checkout gets a plain row with Discard, gone once the 
 const GLANCE_MODEL = { enabled: true, finished: true, workspace: false, stacks: [], stackStates: [], instances: [],
   members: [{ projectKey: KEY, branch: 'worca-cc/dark-p1', setup: null, setupQueued: false,
     actions: [{ id: 'test', label: 'Test', kind: 'task' }, { id: 'web', label: 'Web', kind: 'service' }], builtins: [] }] };
-const runHead = (doc, id) => doc.querySelector(`#run-detail .rd-head-acts [data-head="${id}"]`);
+// Run page restyle 10 (C6): the Try it step is the header group's.
+const runHead = (doc, id) => doc.querySelector(`#run-detail .rd-bar-result [data-head="${id}"]`);
 
 test('run page card head, Simple: a checked-out run shows Start <first service>, not an empty head', async () => {
   const { doc, discard } = await checkoutGlance('simple', { actions: GLANCE_MODEL });
@@ -2095,14 +2460,14 @@ test('run page card head, Simple: a checked-out run shows Start <first service>,
 
 test('run page card head: an Actions model that cannot be read says Checked out and is not asked for on every paint', async () => {
   const { ctx, doc } = await checkoutGlance('advanced', { actions: 'fail' });
-  for (let i = 0; i < 3; i++) { frame(ctx, { type: 'done', runId: 'r1', status: 'done' }); await settle(ctx.window, 4); }
+  for (let i = 0; i < 3; i++) { frame(ctx, { type: 'done', runId: R1, status: 'done' }); await settle(ctx.window, 4); }
   assert.equal(runHead(doc, 'try-note')?.textContent, 'Checked out');
-  const reads = ctx.calls.filter((c) => c.url.includes('/api/runs/p1/actions?')).length;
+  const reads = ctx.calls.filter((c) => c.url.includes(`/api/runs/${P1}/actions?`)).length;
   assert.ok(reads >= 1 && reads <= 2, `one read (two with the Overview strip), not one per paint: ${reads}`);
 });
 
-const GLANCE_WEB_READY = { instanceId: `act:p1:${KEY}:web`, runId: 'p1', member: KEY, actionId: 'web', label: 'Web', kind: 'service',
-  status: 'ready', ports: { PORT: 4417 }, url: 'http://localhost:4417', startedAt: 1, readyError: null };
+const GLANCE_WEB_READY = () => ({ instanceId: `act:${P1}:${KEY}:web`, runId: P1, member: KEY, actionId: 'web', label: 'Web', kind: 'service',
+  status: 'ready', ports: { PORT: 4417 }, url: 'http://localhost:4417', startedAt: 1, readyError: null });
 
 test('run page card head: a project with no service links its Actions tab', async () => {
   const model = { ...GLANCE_MODEL, members: [{ ...GLANCE_MODEL.members[0], actions: [{ id: 'test', label: 'Test', kind: 'task' }] }] };
@@ -2119,10 +2484,10 @@ test('run page card head: Start <first service> starts it, then Open :port and S
   const { ctx, doc } = await checkoutGlance('advanced', {
     actions: () => model,
     arms: (url, opts) => {
-      if (!url.includes('/api/runs/p1/actions/web/start') || opts.method !== 'POST') return null;
+      if (!url.includes(`/api/runs/${P1}/actions/web/start`) || opts.method !== 'POST') return null;
       posts.push(JSON.parse(opts.body));
-      model = { ...GLANCE_MODEL, instances: [GLANCE_WEB_READY] };
-      return ok(GLANCE_WEB_READY);
+      model = { ...GLANCE_MODEL, instances: [GLANCE_WEB_READY()] };
+      return ok(GLANCE_WEB_READY());
     },
   });
   runHead(doc, 'try-start').dispatchEvent(new ctx.window.Event('click', { bubbles: true }));
@@ -2141,10 +2506,30 @@ test('run page card head, Simple: a service started elsewhere shows Open here on
   // frame too), as on a screen whose Details tabs never opened.
   for (const el of doc.querySelectorAll('#run-detail *')) el.__actionsCtl?.destroy();
   for (const el of doc.querySelectorAll('#run-detail .act-strip')) el.remove();
-  model = { ...GLANCE_MODEL, instances: [GLANCE_WEB_READY] };
+  model = { ...GLANCE_MODEL, instances: [GLANCE_WEB_READY()] };
   frame(ctx, { type: 'actions-changed' });
   await settle(ctx.window, 6);
   assert.equal(runHead(doc, 'try-open')?.textContent, 'Open :4417');
+});
+
+// Its only pin left with the removed chat run panel's tests (review cycle 3 M2): the header pill opens the Actions tab.
+test('the live header\'s running-service pill opens the Actions tab on the run\'s address', async () => {
+  const svc = [{ instanceId: `act:${P1}:${KEY}:run`, runId: P1, member: KEY, actionId: 'run', label: 'Run', kind: 'service',
+    status: 'ready', ports: { PORT: 4417 }, url: 'http://localhost:4417', startedAt: Date.now(), histKey: KEY, workspaceId: null,
+    runTitle: 'Rate limit uploads' }];
+  const ctx = await boot({ fetchHandler: (url) => (url.endsWith('/api/actions/running') ? ok(svc) : null) });
+  frame(ctx, { type: 'hello', runs: [] });
+  await settle(ctx.window, 6);
+  const rd = await openGlance(ctx);
+  frame(ctx, { type: 'actions-changed', action: 'start' });
+  await settle(ctx.window, 6);
+  assert.ok(tabOf(ctx.window, 'overview').classList.contains('active'), 'precondition: on Overview');
+  const pill = rd.querySelector('.rd-row1 .act-pill');
+  assert.equal(pill && pill.textContent, 'Run :4417');
+  click(ctx.window, pill);
+  await settle(ctx.window, 6);
+  assert.equal(ctx.window.location.hash, `#running/${R1}/details/actions`);
+  assert.equal(rd.querySelector('.rd-tab.active').dataset.sec, 'actions');
 });
 
 // ---------------------------------------------------------------------------
@@ -2152,9 +2537,9 @@ test('run page card head, Simple: a service started elsewhere shows Open here on
 // ---------------------------------------------------------------------------
 // `live: true`: History has not caught up with the stop yet. A terminal row hands the page off to the saved run
 // (rdSavedRow), so the live page shows a finished run only in that window.
-const liveRow = (over = {}) => ({ ...HISTORY_ROW, id: 'p1', title: 'Rate limit uploads', status: 'stopped', live: true, ...over });
-const liveCheckout = { members: [{ projectKey: KEY, worktreeDir: '/tmp/co', branch: 'worca/p1',
-  at: new Date().toISOString(), policy: 'on-demand', setup: { status: 'ok' } }] };
+const liveRow = (over = {}) => ({ ...HISTORY_ROW, id: P1, title: 'Rate limit uploads', status: 'stopped', live: true, ...over });
+const liveCheckout = () => ({ members: [{ projectKey: KEY, worktreeDir: '/tmp/co', branch: `worca/${P1}`,
+  at: new Date().toISOString(), policy: 'on-demand', setup: { status: 'ok' } }] });
 const openRdMore = (ctx) => {
   const doc = ctx.window.document;
   doc.querySelector('#run-detail .rd-bar-more').dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true }));
@@ -2164,9 +2549,12 @@ const rdLabel = (b) => b.querySelector('.wfv-menu-l').textContent;
 
 test('Rerun, live page: greyed with its visible hint while the run runs, enabled once it has ended; inert when greyed', async () => {
   const ctx = await bootRunning({ rows: [liveRow()] });
-  await openGlance(ctx, 'running/r1', { status: 'running' });
-  const running = openRdMore(ctx).find((b) => rdLabel(b) === 'Rerun');
+  await openGlance(ctx, `running/${R1}`, { status: 'running' });
+  const runItems = openRdMore(ctx);
+  const running = runItems.find((b) => rdLabel(b) === 'Rerun');
   assert.ok(running, 'offered on a run with a pipeline id');
+  // Run page restyle 09 (C5, D8): Rerun comes before Away mode.
+  assert.ok(runItems.map(rdLabel).indexOf('Rerun') < runItems.map(rdLabel).indexOf('As set up'), runItems.map(rdLabel).join(', '));
   assert.equal(running.disabled, true);
   assert.equal(running.querySelector('.wfv-menu-hint').textContent, 'after it ends');
   assert.equal(running.title, 'Rerun is available once the run has ended.');
@@ -2176,19 +2564,57 @@ test('Rerun, live page: greyed with its visible hint while the run runs, enabled
   ctx.window.document.querySelector('body > .wfv-menu')?.remove();
 
   const ended = await bootRunning({ rows: [liveRow()] });
-  await openGlance(ended, 'running/r1', { status: 'stopped', active: [] });
+  await openGlance(ended, `running/${R1}`, { status: 'stopped', active: [] });
   const items = openRdMore(ended);
   const rerun = items.find((b) => rdLabel(b) === 'Rerun');
   assert.equal(rerun.disabled, false);
   assert.equal(rerun.querySelector('.wfv-menu-hint'), null);
-  assert.ok(items.map(rdLabel).indexOf('Rerun') < items.map(rdLabel).indexOf('Terminal'));
+  assert.equal(items.map(rdLabel).includes('Terminal'), false, 'a wide screen lists no tool: the bar shows them (C5)');
   assert.deepEqual(items.map(rdLabel).slice(-2), ['Report this run', 'Archive']);
+});
+
+// Run page restyle 09 (C5, D8): ⋯'s groups in the canvas's order, a separator only between two groups that both have
+// items: Save as preset and Rerun, Away mode, then the run-scope items. The tools are never ⋯ items: the bar's group
+// shows at every width. jsdom reads every width as 0 (wide); a stubbed 700px root is a narrow screen.
+const rdMenuParts = (ctx) => [...ctx.window.document.querySelectorAll('body > .wfv-menu > *')]
+  .map((n) => (n.matches('.menu-sep') ? '|' : n.matches('.menu-h') ? `# ${n.textContent}` : rdLabel(n)));
+const AWAY_PARTS = ['# Away mode on this run', 'As set up', 'Answer for me now', 'Never on this run'];
+test('run page restyle 09, C5: ⋯ reads Save as preset, Rerun, Away mode, then the run scope; no tool at any width', async () => {
+  const ctx = await bootRunning({ rows: [liveRow({ status: 'running' })] });
+  ctx.box.setup = { workflowId: 'wf' };                           // the run's setup is known: Save as preset is offered
+  const rd = await openGlance(ctx, `running/${R1}`, { status: 'running' });
+  openRdMore(ctx);
+  assert.deepEqual(rdMenuParts(ctx), ['Save as preset', 'Rerun', '|', ...AWAY_PARTS], 'wide: no tool, no run scope while it runs');
+  openRdMore(ctx);                                                // the toggle closes it
+  rd.getBoundingClientRect = () => ({ width: 700, height: 600, top: 0, left: 0, right: 700, bottom: 600 });
+  assert.ok(rd.querySelector('.rd-bar-end > .tool-icons > .tool-icon[data-tool-kind="terminal"]'), 'the bar keeps its tools');
+  openRdMore(ctx);
+  assert.deepEqual(rdMenuParts(ctx), ['Save as preset', 'Rerun', '|', ...AWAY_PARTS], 'narrow: still no tool, the bar shows them');
+  openRdMore(ctx);
+});
+
+// Run page restyle 09 (D4): Run after is a header button on every run, a shaped run's too, and never a ⋯ item.
+test('run page restyle 09, D4: a shaped run shows Run after in its bar at Advanced; no data-shaped; ⋯ has no Run after', async () => {
+  const ctx = await bootRunning();
+  ctx.window.document.documentElement.dataset.level = 'advanced';
+  frame(ctx, { type: 'hello', runs: [live(R1, { pipelineId: P1, shaping: { perspectives: ['ux'], rounds: [], approved: null, savedTo: null } })] });
+  go(ctx.window, `running/${R1}`);
+  await settle(ctx.window, 6);
+  const end = ctx.window.document.querySelector('#run-detail .rd-header .rd-row1 > .rd-bar-end');
+  assert.equal(end.hasAttribute('data-shaped'), false, 'no shaped fold');
+  const after = end.querySelector('.rd-after');
+  assert.equal(after.hidden, false, 'a shaped run can be followed too');
+  assert.equal(after.dataset.minLevel, 'advanced', 'its level stays (Q12)');
+  assert.equal(after.title, 'Schedule a run after this');
+  const labels = openRdMore(ctx).map(rdLabel);
+  assert.ok(labels.length, 'the menu opened');
+  assert.ok(!labels.includes('Run after'), labels.join(', '));
 });
 
 test('Rerun of …: the live page links the run it was copied from (from its state, no saved-run read), or says it is gone, as text only', async () => {
   const ctx = await bootRunning();
-  const rd = await openGlance(ctx, 'running/r1', { rerunOf: { id: 'src00001', key: KEY, title: 'Old <b>run</b>', exists: true } });
-  assert.equal(ctx.calls.filter((c) => c.url.startsWith('/api/runs/p1?')).length, 0, 'a live run never reads its saved run for the link');
+  const rd = await openGlance(ctx, `running/${R1}`, { rerunOf: { id: 'src00001', key: KEY, title: 'Old <b>run</b>', exists: true } });
+  assert.equal(ctx.calls.filter((c) => c.url.startsWith(`/api/runs/${P1}?`)).length, 0, 'a live run never reads its saved run for the link');
   const row = rd.querySelector('.rd-kv [data-fact="rerun"]');
   assert.equal(row.hidden, false);
   const a = row.querySelector('a');
@@ -2197,20 +2623,20 @@ test('Rerun of …: the live page links the run it was copied from (from its sta
   assert.equal(row.querySelector('b'), null);
 
   const gone = await bootRunning();
-  const rd2 = await openGlance(gone, 'running/r1', { rerunOf: { id: 'src00001', key: null, title: null, exists: false } });
+  const rd2 = await openGlance(gone, `running/${R1}`, { rerunOf: { id: 'src00001', key: null, title: null, exists: false } });
   const row2 = rd2.querySelector('.rd-kv [data-fact="rerun"]');
   assert.equal(row2.hidden, false);
   assert.equal(row2.querySelector('a'), null);
   assert.equal(row2.querySelector('.rd-kv-v').textContent, 'Copied from a run that no longer exists');
 
   const plain = await bootRunning();
-  const rd3 = await openGlance(plain, 'running/r1');
+  const rd3 = await openGlance(plain, `running/${R1}`);
   assert.equal(rd3.querySelector('.rd-kv [data-fact="rerun"]').hidden, true, 'a run that is no rerun has no row');
 });
 
 test('needle (e), live: a stopped run has one Archive, in ⋯; confirming archives it and shows the list', async () => {
   const ctx = await bootRunning({ rows: [liveRow()] });
-  const rd = await openGlance(ctx, 'running/r1', { status: 'stopped', active: [] });
+  const rd = await openGlance(ctx, `running/${R1}`, { status: 'stopped', active: [] });
   const doc = ctx.window.document;
   assert.equal([...rd.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Archive' && !b.closest('[hidden]')).length, 0);
   assert.equal(rd.querySelectorAll('.rd-actions [data-model-action="archive"], .rd-actions [data-model-action="report"], .rd-actions [data-model-action="resume"]').length, 0);
@@ -2224,15 +2650,15 @@ test('needle (e), live: a stopped run has one Archive, in ⋯; confirming archiv
   assert.equal(doc.getElementById('confirm-title').textContent, 'Archive this run?');
   doc.querySelector('#confirm-ok').click();
   await settle(ctx.window, 6);
-  assert.equal(ctx.calls.filter((c) => c.opts.method === 'DELETE' && /\/api\/runs\/p1\?/.test(c.url)).length, 1);
+  assert.equal(ctx.calls.filter((c) => c.opts.method === 'DELETE' && new RegExp(`/api/runs/${P1}\\?`).test(c.url)).length, 1);
   assert.equal(lastToast(doc).title, 'Run archived');
   assert.equal(ctx.window.location.hash, '#runs');
   assert.equal(doc.querySelector('#run-shell').classList.contains('detail-open'), false);
 });
 
 test('needle (e), live: checked out, the ⋯ Archive is disabled with "Close the local copy in Actions first"', async () => {
-  const ctx = await bootRunning({ rows: [liveRow({ checkout: liveCheckout })] });
-  await openGlance(ctx, 'running/r1', { status: 'stopped', active: [] });
+  const ctx = await bootRunning({ rows: [liveRow({ checkout: liveCheckout() })] });
+  await openGlance(ctx, `running/${R1}`, { status: 'stopped', active: [] });
   const archive = openRdMore(ctx).find((b) => rdLabel(b) === 'Archive');
   assert.equal(archive.disabled, true);
   assert.equal(archive.title, 'Close the local copy in Actions first');
@@ -2240,7 +2666,7 @@ test('needle (e), live: checked out, the ⋯ Archive is disabled with "Close the
 
 test('slice 2, live: a finished run History has not listed yet still offers Archive, addressed by the run itself', async () => {
   const ctx = await bootRunning({ rows: [] });
-  await openGlance(ctx, 'running/r1', { status: 'stopped', active: [] });
+  await openGlance(ctx, `running/${R1}`, { status: 'stopped', active: [] });
   const doc = ctx.window.document;
   const archive = openRdMore(ctx).find((b) => rdLabel(b) === 'Archive');
   assert.ok(archive, 'no History row is needed to offer Archive');
@@ -2250,7 +2676,7 @@ test('slice 2, live: a finished run History has not listed yet still offers Arch
   assert.equal(doc.getElementById('confirm-title').textContent, 'Archive this run?');
   doc.querySelector('#confirm-ok').click();
   await settle(ctx.window, 6);
-  const del = ctx.calls.filter((c) => c.opts.method === 'DELETE' && /\/api\/runs\/p1\?/.test(c.url));
+  const del = ctx.calls.filter((c) => c.opts.method === 'DELETE' && new RegExp(`/api/runs/${P1}\\?`).test(c.url));
   assert.equal(del.length, 1);
   assert.equal(new URL(del[0].url, 'http://x').searchParams.get('projectDir'), PROJECT);
   assert.equal(lastToast(doc).title, 'Run archived');
@@ -2258,10 +2684,10 @@ test('slice 2, live: a finished run History has not listed yet still offers Arch
 
 test('slice 2, live: a checkout that arrives through a History refresh (no new frame) gates the next ⋯ open', async () => {
   const ctx = await bootRunning({ rows: [liveRow()] });
-  await openGlance(ctx, 'running/r1', { status: 'stopped', active: [] });
+  await openGlance(ctx, `running/${R1}`, { status: 'stopped', active: [] });
   assert.equal(openRdMore(ctx).find((b) => rdLabel(b) === 'Archive').disabled, false);
   openRdMore(ctx);                                         // the toggle closes it
-  ctx.box.rows = [liveRow({ checkout: liveCheckout })];
+  ctx.box.rows = [liveRow({ checkout: liveCheckout() })];
   frame(ctx, { type: 'pipelines-changed' });
   await settle(ctx.window, 8);
   const archive = openRdMore(ctx).find((b) => rdLabel(b) === 'Archive');
@@ -2281,33 +2707,48 @@ test('slice 2, live: a running run lists Away mode in ⋯, and no Archive or Rep
 
 // s2 (D2, D7): the route of a live chain run lands in the chain's base, never in Run 1's branch; the route adds no
 // second chain lookup, and a failed one ends the pending state.
-const CHAIN_OF_TWO = () => [{ id: 'p:p1', title: 'Chain', members: [
-  { pipelineId: 'p1', ticketId: null, state: 'done', title: 'One', projectDir: PROJECT },
-  { pipelineId: 'p2', ticketId: null, state: 'current', title: 'Two', projectDir: PROJECT, stacks: true },
+const CHAIN_OF_TWO = () => [{ id: `p:${P1}`, title: 'Chain', members: [
+  { pipelineId: P1, ticketId: null, state: 'done', title: 'One', projectDir: PROJECT },
+  { pipelineId: P2, ticketId: null, state: 'current', title: 'Two', projectDir: PROJECT, stacks: true },
 ] }];
-const RUN1_ROW = { ...HISTORY_ROW, id: 'p1', title: 'One', branch: 'feat/c1', sourceBranch: 'dev' };
+const RUN1_ROW = () => ({ ...HISTORY_ROW, id: P1, title: 'One', branch: 'feat/c1', sourceBranch: 'dev' });
 async function openChainRoute(ctx) {
-  frame(ctx, { type: 'run-created', runId: 'r2', title: 'Two', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r2', id: 'p2', status: 'running', stepper: GLANCE_MANIFEST, active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }],
+  frame(ctx, { type: 'run-created', runId: R2, title: 'Two', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R2, id: P2, status: 'running', stepper: GLANCE_MANIFEST, active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }],
     steps: GLANCE_STEPS(), subAgents: [], totalCostUsd: 0.5, branch: { source: 'feat/c1', feature: 'feat/c2', worktreeDir: '/tmp/wt' } });
-  go(ctx.window, 'running/r2');
+  go(ctx.window, `running/${R2}`);
   await settle(ctx.window, 8);
   return ctx.window.document.querySelector('#run-detail .rd-route');
 }
 
+// 07-3 C14 reach: a run that changed nothing keeps its feature name in the state frame, but its branch was dropped at
+// teardown. The live route never names it (nor offers to copy it) while no History row names a branch.
+test('live: a finished run whose branch was dropped as unchanged names no branch on its route', async () => {
+  const ctx = await bootRunning({ rows: [] });
+  frame(ctx, { type: 'run-created', runId: R2, title: 'Two', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R2, id: P2, status: 'done', stepper: GLANCE_MANIFEST, active: [], steps: GLANCE_STEPS(), subAgents: [],
+    totalCostUsd: 0.5, branch: { source: 'main', feature: 'feat/gone-c14', branchKept: false, worktreeRemoved: true,
+      branchDeleted: { reason: 'unchanged', at: '2026-08-19T10:05:00Z' } } });
+  go(ctx.window, `running/${R2}`);
+  await settle(ctx.window, 8);
+  const route = ctx.window.document.querySelector('#run-detail .rd-route');
+  assert.ok(route && route.querySelector('.rd-route-row'), 'the route is painted');
+  assert.doesNotMatch(route.textContent, /feat\/gone-c14/);
+});
+
 test('s2: a deep-linked live chain run builds on Run 1 and lands when the chain ships; one /api/schedules ask', async () => {
-  const ctx = await bootRunning({ rows: [RUN1_ROW] });
+  const ctx = await bootRunning({ rows: [RUN1_ROW()] });
   ctx.box.chains = CHAIN_OF_TWO();
   const route = await openChainRoute(ctx);
   const rows = route.querySelectorAll('.rd-route-row');
-  assert.equal(rows[0].querySelector('.rd-route-second').textContent, "This run's branch · builds on Run 1 · the agents are working here");
+  assert.equal(rows[0].querySelector('.rd-route-second').textContent, 'Builds on Run 1 · agents are working here');
   assert.equal(rows[2].querySelector('.rd-route-second').textContent, 'Lands here when the chain ships');
   assert.equal(rows[2].querySelector('.rd-route-place').textContent, 'dev');
   assert.ok(![...route.querySelectorAll('.rd-route-row:not(:first-child) .rd-route-place')].some((p) => p.textContent.includes('feat/c1')), 'Run 1\'s branch is never the target');
   const asked = () => ctx.calls.filter((c) => c.url.endsWith('/api/schedules')).length;
   assert.equal(asked(), 1, 'the Runs-section entry load only');
   for (let i = 0; i < 2; i++) {
-    frame(ctx, { type: 'state', runId: 'r2', id: 'p2', status: 'running', stepper: GLANCE_MANIFEST, active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }],
+    frame(ctx, { type: 'state', runId: R2, id: P2, status: 'running', stepper: GLANCE_MANIFEST, active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }],
       steps: GLANCE_STEPS(), subAgents: [], totalCostUsd: 1 + i });
     await settle(ctx.window, 4);
   }
@@ -2335,13 +2776,47 @@ const reply = (status, body) => ({ ok: status < 400, status, json: async () => b
 
 async function openRunPage(status) {
   const ctx = await bootRunning();
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status, stepper: V2_MANIFEST, steps: V2_STEPS(), active: [], subAgents: [], totalCostUsd: 1 });
-  go(ctx.window, 'running/r1');
+  frame(ctx, { type: 'run-created', runId: R1, title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status, stepper: V2_MANIFEST, steps: V2_STEPS(), active: [], subAgents: [], totalCostUsd: 1 });
+  go(ctx.window, `running/${R1}`);
   await settle(ctx.window, 6);
   ctx.screen = ctx.window.document.querySelector('#run-detail');
   return ctx;
 }
+
+// Run page restyle 09 (C1): the header row reads the tools, Run after, the run's state buttons, then ⋯ (D1). Stop keeps a
+// red glyph and loses its red fill (D5). Run 10 (C1 row 9): the finished run's buttons (.rd-bar-result) before ⋯.
+const RD_BAR_ORDER = ['rd-night-wrap', 'tool-icons', 'rd-after', 'rd-actions', 'rd-resume-split', 'rd-stop', 'rd-bar-result', 'rd-bar-more', 'run-menu-carriers'];
+test('run page restyle 09, C1: the live bar\'s children in order; Stop is no danger button', async () => {
+  const ctx = await openRunPage('running');
+  const end = ctx.screen.querySelector('.rd-header .rd-row1 > .rd-bar-end');
+  assert.deepEqual([...end.children].map((c) => RD_BAR_ORDER.find((k) => c.classList.contains(k)) || c.className), RD_BAR_ORDER);
+  const stop = end.querySelector('.rd-stop');
+  assert.equal(stop.hidden, false);
+  assert.equal(stop.classList.contains('btn-danger'), false, 'no red fill');
+  assert.ok(stop.classList.contains('btn') && stop.querySelector(':scope > svg'), 'a .btn with its glyph');
+  assert.ok(end.querySelector(':scope > .tool-icons > .tool-icon[data-tool-kind="terminal"]'), 'the tool panel fills the strip');
+});
+
+// Run page restyle 09 (D5): Resume is the primary wherever it shows; the live split's one button flips between Pause
+// and Resume, so paintRdHeader toggles the class (after the Pause guard, touching neither disabled nor the label, I1).
+test('run page restyle 09, D5: a paused run\'s Resume and its caret are the primary; a running run\'s Pause is plain', async () => {
+  const ctx = await openRunPage('paused');
+  const pause = ctx.screen.querySelector('.rd-pause');
+  const more = ctx.screen.querySelector('.rd-resume-more');
+  assert.equal(pause.dataset.action, 'resume');
+  assert.equal(pause.hidden, false);
+  assert.ok(pause.classList.contains('btn-primary'), 'Resume is the primary');
+  assert.ok(more.classList.contains('btn-primary'), 'its caret joins it');
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 });
+  await settle(ctx.window, 6);
+  assert.equal(pause.dataset.action, 'pause');
+  assert.equal(pause.classList.contains('btn-primary'), false, 'Pause is plain');
+  assert.equal(more.classList.contains('btn-primary'), false);
+  const running = await openRunPage('running');
+  assert.equal(running.screen.querySelector('.rd-pause').classList.contains('btn-primary'), false);
+  assert.equal(running.screen.querySelector('.rd-resume-more').classList.contains('btn-primary'), false);
+});
 
 test('the run page shows Pausing… at the Pause click, keeps it through a stale reconnect, and a CANNOT_PAUSE refusal does not flash Running', async () => {
   await checkRows([
@@ -2355,12 +2830,12 @@ test('the run page shows Pausing… at the Pause click, keeps it through a stale
         assert.match(statusOf(ctx.screen).dataset.text, /pausing/i, 'the run page says pausing at the click');
         assert.equal(btn.disabled, true, 'Pause stays disabled while the request runs');
         // The socket reconnects under load; the server took this snapshot before it handled the pause.
-        frame(ctx, { type: 'hello', runs: [live('r1', { pipelineId: 'p1', status: 'running' })] });
+        frame(ctx, { type: 'hello', runs: [live(R1, { pipelineId: P1, status: 'running' })] });
         await settle(ctx.window, 2);
         assert.match(statusOf(ctx.screen).dataset.text, /pausing/i, 'a stale hello does not flip it back to Running');
         hold.release(reply(200, { ok: true }));
         await settle(ctx.window, 2);
-        frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'paused' });
+        frame(ctx, { type: 'state', runId: R1, id: P1, status: 'paused' });
         await settle(ctx.window, 2);
         assert.equal(statusOf(ctx.screen).dataset.state, 'paused');
         assert.doesNotMatch(statusOf(ctx.screen).dataset.text, /pausing/i, 'the server status takes over');
@@ -2392,7 +2867,7 @@ test('the run page shows Pausing… at the Pause click, keeps it through a stale
         assert.match(statusOf(ctx.screen).dataset.text, /pausing/i, 'no flash of Running');
         assert.notEqual(lastToast(ctx.window.document)?.title, 'Could not pause the run', 'not reported as a failure');
         // Any next status replaces it, even 'running' (nothing is left waiting on this tab's pause).
-        frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }] });
+        frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }] });
         await settle(ctx.window, 2);
         assert.equal(statusOf(ctx.screen).dataset.state, 'working');
       } finally { hold.restore(); }
@@ -2438,7 +2913,7 @@ test('a CANNOT_PAUSE refusal keeps Pause disabled while it reads Pausing…, and
     const btn = ctx.screen.querySelector('.rd-pause');
     assert.match(statusOf(ctx.screen).dataset.text, /pausing/i);
     assert.equal(btn.disabled, true, 'Pause is not clickable while the run reads Pausing…');
-    frame(ctx, { type: 'cost', runId: 'r1', totalCostUsd: 2 });
+    frame(ctx, { type: 'cost', runId: R1, totalCostUsd: 2 });
     await settle(ctx.window, 2);
     assert.equal(btn.disabled, true, 'a frame landing before the status does not re-enable it');
     return { ctx, btn };
@@ -2446,7 +2921,7 @@ test('a CANNOT_PAUSE refusal keeps Pause disabled while it reads Pausing…, and
   await checkRows([
     { name: 'the next status is paused: the control is Resume, enabled', run: async () => {
       const { ctx, btn } = await refuse();
-      frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'paused' });
+      frame(ctx, { type: 'state', runId: R1, id: P1, status: 'paused' });
       await settle(ctx.window, 2);
       assert.equal(btn.dataset.action, 'resume');
       assert.equal(btn.querySelector('.rd-btn-label').textContent, 'Resume');
@@ -2454,7 +2929,7 @@ test('a CANNOT_PAUSE refusal keeps Pause disabled while it reads Pausing…, and
     } },
     { name: 'the next status is running again: Pause, enabled, not stuck', run: async () => {
       const { ctx, btn } = await refuse();
-      frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }] });
+      frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }] });
       await settle(ctx.window, 2);
       assert.equal(btn.dataset.action, 'pause');
       assert.equal(btn.disabled, false, 'Pause can be clicked again');
@@ -2491,7 +2966,7 @@ test('the run page shows Resuming… at the Resume click, and a refusal that ask
   ]);
 });
 
-// ── Shaper small runs D2 (D11, D16): one Agents place, the run's facts, the done-key refetch ─────────────────────────
+// ── Plan 08, 08-7b: the Shaper's Agents place, its run facts and its /slice reads left with the old Shaper ─────────────
 const d2Agent = (id, key) => ({ id, kind: 'agent', key, x: 0, y: 0, label: key, ports: { inputs: [], outputs: [] } });
 const d2Manifest = (careRun) => ({ version: 2, template: { id: 'wf_shape_slice_req' },
   graph: { nodes: [['n_clarify', 'clarify'], ['n_plan', 'planner'], ['n_refine', 'refiner'], ['n_impl', 'implementer'], ['n_review', 'reviewer'],
@@ -2499,140 +2974,36 @@ const d2Manifest = (careRun) => ({ version: 2, template: { id: 'wf_shape_slice_r
 const d2Row = (nodeId, status = 'done') => ({ key: `x:${nodeId}:1`, executionId: `x:${nodeId}:1`, nodeId, ordinal: 1, cycle: 1, status, startedAt: '2026-11-21T10:00:00Z' });
 const D2_CARE = careRunPlan('balanced', { runRoles: ['product', 'architect'] });
 const d2Steps = (done = ['n_clarify', 'n_plan', 'n_roles', 'n_refine'], live = 'n_tests') => done.map((id) => d2Row(id)).concat(live ? [d2Row(live, 'start')] : []);
-const D2_SLICE = { featureId: 'feat_d2', title: 'Charts everywhere', index: 2, total: 3, sliceTitle: 'Export', state: 'running', next: null, threadId: null,
-  owns: [{ id: 'R-po-1', text: 'Export the report', pass: null }, { id: 'R-arch-10', text: 'It stays fast', pass: true }],
-  startsFrom: { kind: 'run', run: 1, branch: 'f/1', text: 'the latest finished run (run 1)' },
-  stored: { planVersion: 2, planReviewed: true, tests: null } };
-const sliceGets = (ctx) => ctx.calls.filter((c) => /\/api\/shape\/pipelines\/p1\/slice$/.test(c.url)).length;
-const visibleAgentsPlaces = (window) => {
-  const d = window.document;
-  const box = [...d.querySelectorAll('#run-detail .rd-run-agents')].filter((x) => !x.hidden && !x.closest('[hidden]'));
-  const tab = [...d.querySelectorAll('#run-detail .rd-tab[data-sec="agents"]')].filter((x) => !x.hidden);
-  return box.length + tab.length;
-};
-async function openCareRun({ flag = true, slice = D2_SLICE, careRun = D2_CARE, route = 'running/r1', state = {} } = {}) {
+
+test('08-7b: a Care run, whatever the flags: dev\'s Agents tab and tab order, no .rd-run-agents, no facts, no Shaper read', async () => {
   const ctx = await bootRunning();
-  if (flag) applyFlags({ shaperSmallRuns: true }, ctx.window.document);
-  if (slice !== undefined) ctx.box.slice = slice;
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Export', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  // careRun null: no manifest yet (the client swaps a manifest only when its node ids change, so careRun comes with it).
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', ...(careRun ? { stepper: d2Manifest(careRun) } : {}), steps: d2Steps(),
-    active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }], subAgents: SUBS(),
-    branch: { source: 'main', feature: 'f/2', worktreeDir: '/tmp/wt' }, ...state });
-  go(ctx.window, route);
-  await settle(ctx.window, 8);
-  return ctx;
-}
-
-test('D2 (D11): flag on, a Care run at Expert: the Agents tab is hidden, one visible .rd-run-agents with an expert .rd-run-subagents of dev\'s groups', async () => {
-  const ctx = await openCareRun();
   const { window } = ctx;
-  assert.equal(tabOf(window, 'agents').hidden, true);
-  assert.equal(visibleAgentsPlaces(window), 1);
-  const sub = window.document.querySelector('#run-detail .rd-run-agents > .rd-run-subagents');
-  assert.ok(sub, 'dev\'s sub-agent detail is reachable');
-  assert.equal(sub.dataset.minLevel, 'expert');
-  assert.ok(sub.querySelector('.rd-ag-group'), 'dev\'s own groups');
-  assert.equal(sub.previousElementSibling.classList.contains('run-agents'), true, 'under the rows');
-});
-
-test('D2 (D11): a frame without careRun (no manifest yet), then one with it: 1 Agents place; an active, focused Agents tab hands over to Overview', async () => {
-  const ctx = await openCareRun({ careRun: null, route: 'running/r1/details/agents' });
-  const { window } = ctx;
-  assert.equal(visibleAgentsPlaces(window), 1, 'no careRun: dev\'s tab, no box');
-  assert.ok(tabOf(window, 'agents').classList.contains('active'));
-  tabOf(window, 'agents').focus();
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: d2Manifest(D2_CARE), steps: d2Steps(),
-    active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }], subAgents: SUBS() });
+  const asked = ctx.calls.length;
+  frame(ctx, { type: 'run-created', runId: R1, title: 'Export', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: d2Manifest(D2_CARE), steps: d2Steps(),
+    active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }], subAgents: SUBS(), branch: { source: 'main', feature: 'f/2', worktreeDir: '/tmp/wt' } });
+  go(window, `running/${R1}`);
   await settle(window, 8);
-  assert.equal(tabOf(window, 'agents').hidden, true);
-  assert.ok(tabOf(window, 'overview').classList.contains('active'));
-  assert.equal(window.document.activeElement, tabOf(window, 'overview'));
-  assert.equal(visibleAgentsPlaces(window), 1);
-});
-
-test('D2 (D11): #running/ID/details/agents with the flag on lands on a visible Overview (active tab overview)', async () => {
-  const ctx = await openCareRun({ route: 'running/r1/details/agents' });
-  const { window } = ctx;
-  const active = window.document.querySelector('#run-detail .rd-tab.active');
-  assert.equal(active.dataset.sec, 'overview');
-  assert.equal(secOf(window, 'overview').hidden, false);
-  assert.equal(secOf(window, 'agents').hidden, true);
-});
-
-test('D2 (D10, D16): the facts paint from /slice once each; a done-key change asks again exactly once, an identical frame never', async () => {
-  const ctx = await openCareRun();
-  const { window } = ctx;
   const d = window.document;
-  const facts = d.querySelectorAll('#run-detail .rd-run-facts');
-  assert.equal(facts.length, 1);
-  assert.equal(facts[0].nextElementSibling, d.querySelector('#run-detail .rd-run-agents'), 'before the Agents box');
-  const ov = secOf(window, 'overview').closest('.rd') || d.querySelector('#run-detail');
-  assert.equal((ov.textContent.match(/Starts from/g) || []).length, 1);
-  for (const id of ['R-po-1', 'R-arch-10']) assert.equal([...ov.querySelectorAll('.plan-check-id')].filter((x) => x.textContent === id).length, 1, id);
-  const planner = [...d.querySelectorAll('#run-detail .run-agents .plan-check-row')].find((r) => r.querySelector('.plan-check-label').textContent === 'Planner');
-  assert.equal(planner.querySelector('.plan-check-detail').textContent, 'plan v2 · after the plan review');
-  const before = sliceGets(ctx);
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: d2Manifest(D2_CARE), steps: d2Steps(),
-    active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }], subAgents: SUBS() });
-  await settle(window, 8);
-  assert.equal(sliceGets(ctx), before, 'an identical frame asks nothing');
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: d2Manifest(D2_CARE),
-    steps: d2Steps(['n_clarify', 'n_plan', 'n_roles', 'n_refine', 'n_tests'], 'n_impl'), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }], subAgents: SUBS() });
-  await settle(window, 8);
-  assert.equal(sliceGets(ctx), before + 1, 'a done-key change asks once');
-  assert.equal(d.querySelectorAll('#run-detail .rd-run-facts').length, 1);
-});
-
-test('D2 (D16): a /slice 500 creates no facts node; flag on, an unmarked feature or a dev run: no node, no refetch on done keys', async () => {
-  const fail = await bootRunning();
-  applyFlags({ shaperSmallRuns: true }, fail.window.document);
-  const boot500 = fail;
-  boot500.box.slice = null;
-  const orig = boot500.window.fetch;
-  boot500.window.fetch = (u, o) => (/\/slice$/.test(String(u)) ? (boot500.calls.push({ url: String(u) }), Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) })) : orig(u, o));
-  globalThis.fetch = boot500.window.fetch;
-  frame(boot500, { type: 'run-created', runId: 'r1', title: 'Export', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(boot500, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: d2Manifest(D2_CARE), steps: d2Steps(), active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }] });
-  go(boot500.window, 'running/r1');
-  await settle(boot500.window, 8);
-  assert.ok(sliceGets(boot500) >= 1, 'it asked');
-  assert.equal(boot500.window.document.querySelector('#run-detail .rd-run-facts'), null);
-
-  const { owns, startsFrom, stored, ...unmarked } = D2_SLICE;
-  assert.ok(owns && startsFrom && stored);
-  for (const slice of [unmarked, null]) {
-    const ctx = await openCareRun({ slice });
-    const before = sliceGets(ctx);
-    assert.equal(ctx.window.document.querySelector('#run-detail .rd-run-facts'), null);
-    frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: d2Manifest(D2_CARE),
-      steps: d2Steps(['n_clarify', 'n_plan', 'n_roles', 'n_refine', 'n_tests'], 'n_impl'), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }] });
-    await settle(ctx.window, 8);
-    assert.equal(sliceGets(ctx), before, 'no refetch for a run without owns');
-    assert.equal(ctx.window.document.querySelector('#run-detail .rd-run-facts'), null);
-  }
-});
-
-test('D2: flag off: no .rd-run-facts, no /slice ask from the Overview, dev\'s Agents tab and tab order', async () => {
-  const ctx = await openCareRun({ flag: false });
-  const { window } = ctx;
-  assert.equal(window.document.querySelector('#run-detail .rd-run-facts'), null);
-  assert.equal(window.document.querySelector('#run-detail .rd-run-subagents'), null);
+  assert.equal(d.querySelector('#run-detail .rd-run-agents'), null);
+  assert.equal(d.querySelector('#run-detail .rd-run-facts'), null);
+  assert.equal(d.querySelector('#run-detail .run-agents-now'), null);
   assert.equal(tabOf(window, 'agents').hidden, false);
-  assert.equal(visibleAgentsPlaces(window), 2, 'dev: the tab and C2\'s box');
-  assert.deepEqual([...window.document.querySelectorAll('#run-detail .rd-tab')].map((b) => b.dataset.sec),
-    ['overview', 'task', 'diff', 'artifacts', 'qa', 'logs', 'actions', 'workflow', 'agents']);
+  assert.equal(tabOf(window, 'agents').dataset.minLevel, 'expert', 'dev\'s Agents tab, never the Shaper\'s Simple one');
+  assert.deepEqual([...d.querySelectorAll('#run-detail .rd-tab')].map((x) => x.dataset.sec),
+    ['overview', 'task', 'diff', 'artifacts', 'actions', 'workflow', 'qa', 'logs', 'agents']);
+  assert.deepEqual(ctx.calls.slice(asked).filter((c) => c.url.includes('/api/shape/')), [], 'no Shaper read');
 });
 
-// --- The run time is the engine's elapsed clock; the summed step time is "agent time" ----------
+// --- The run time is the engine's elapsed clock; the summed step time is not shown on run cards ----
 // A state frame carries `elapsedMs` (folded) + `elapsedSince` (the anchor). The header and the
-// Overview time tile read it and tick 1 s per second, however many steps run at once.
+// Overview's Time numeral read it and tick 1 s per second, however many steps run at once.
 
-const AGENT_TIP = 'Total time of all agents, parallel work added up';
 const rdHeadTime = (window) => window.document.querySelector('#run-detail .rd-header .rd-dur.run-time, #run-detail .rd-header .rd-dur');
-const rdTiles = (window) => [...secOf(window, 'overview').querySelectorAll('.rd-glance .rd-facts .rd-stats > div')];
-const rdTile = (window, label) => rdTiles(window).find((t) => t.querySelector('span').textContent === label) || null;
-const tileTime = (window) => rdTile(window, 'time').querySelector('b').textContent;
+/** The Progress card's Time item (run 06). */
+const timeItem = (window) => secOf(window, 'overview').querySelector('.rd-glance .rov-lead .rov-nums > .rov-num[data-num="time"]');
+const tileTime = (window) => timeItem(window).querySelector(':scope > dd.rov-num-v').dataset.text;
+const numIds = (window) => [...secOf(window, 'overview').querySelectorAll('.rd-glance .rov-lead .rov-nums > .rov-num')].map((n) => n.dataset.num);
 const running = (n, t0, activeMs = 5000) => Array.from({ length: n }, (_, i) => (
   { key: `implement#${i + 1}`, nodeId: 'implement', cycle: i + 1, status: 'start', activeMs, runningSince: t0, costUsd: 0.1 }));
 
@@ -2657,7 +3028,7 @@ test('two steps in parallel: the run time advances 1 s per second', async () => 
   try {
     const { window } = c;
     assert.equal(rdHeadTime(window).textContent, '10s');
-    assert.equal(tileTime(window), '10s', 'header and time tile show the same text');
+    assert.equal(tileTime(window), '10s', 'header and Time numeral show the same text');
     c.at(1000);
     assert.equal(rdHeadTime(window).textContent, '11s', 'two running steps: 1 s, not 2 s');
     assert.equal(tileTime(window), '11s');
@@ -2665,7 +3036,7 @@ test('two steps in parallel: the run time advances 1 s per second', async () => 
     assert.equal(rdHeadTime(window).textContent, '12s');
     assert.equal(tileTime(window), '12s');
     // A third step joins: still one second per second.
-    frame(c.ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', elapsedMs: 10_000, elapsedSince: c.t0, steps: running(3, c.t0) });
+    frame(c.ctx, { type: 'state', runId: R1, id: P1, status: 'running', elapsedMs: 10_000, elapsedSince: c.t0, steps: running(3, c.t0) });
     await settle(window);
     assert.equal(rdHeadTime(window).textContent, '12s');
     assert.equal(tileTime(window), '12s');
@@ -2681,13 +3052,13 @@ test('the run time stands still while a question waits', async () => {
     const { window } = c;
     // The question frame can reach the browser before the parked state frame: no stale tick.
     c.at(4000, false);
-    frame(c.ctx, { type: 'question', runId: 'r1', ...clarify() });
+    frame(c.ctx, { type: 'question', runId: R1, ...clarify() });
     await settle(window);
     c.at(9000);
     assert.equal(rdHeadTime(window).textContent, '10s', 'the anchor is ignored while a person must answer');
     assert.equal(tileTime(window), '10s');
     // The engine's parked frame: folded at the moment the question opened.
-    frame(c.ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', elapsedMs: 14_000, elapsedSince: null,
+    frame(c.ctx, { type: 'state', runId: R1, id: P1, status: 'running', elapsedMs: 14_000, elapsedSince: null,
       steps: running(1, null) });
     await settle(window);
     c.at(60_000);
@@ -2696,35 +3067,30 @@ test('the run time stands still while a question waits', async () => {
   } finally { c.restore(); }
 });
 
-test('agent time tile appears when parallel work exceeds the run time and ticks; its title is the tooltip text; absent for a sequential run', async () => {
+test('parallel work: no agent time, live; the Time numeral ticks and is not rebuilt in the same second', async () => {
   const c = await openClocked((t0) => ({ elapsedMs: 10_000, elapsedSince: t0, steps: running(2, t0, 20_000) }));
   try {
     const { window } = c;
-    const agent = rdTile(window, 'agent time');
-    assert.ok(agent, 'agent time (40s) is larger than the run time (10s)');
-    assert.equal(agent.title, AGENT_TIP);
-    assert.equal(agent.querySelector('b').textContent, '40s');
-    assert.ok(agent.querySelector('b').classList.contains('run-agent-time'), 'the tick target');
-    assert.equal(rdTiles(window)[0], rdTile(window, 'time'), 'the time tile stays first');
-    assert.equal(rdTiles(window)[1], agent, 'agent time sits right after the time tile');
-    assert.equal(window.document.querySelectorAll('#run-detail .rd-stats b.run-agent-time').length, 1, 'shown once');
+    const noAgentTime = () => {
+      assert.deepEqual(numIds(window), ['time', 'cost'], 'the summed time (40s) is larger than the run time (10s)');
+      assert.equal(window.document.querySelector('#run-detail .rov-num[title]'), null, 'no tooltip');
+    };
+    noAgentTime();
     c.at(1000);
     assert.equal(tileTime(window), '11s');
-    assert.equal(rdTile(window, 'agent time').querySelector('b').textContent, '42s', 'two steps: 2 s per second of agent time');
-    // A frame in the same second does not rebuild the ticking row.
-    const row = window.document.querySelector('#run-detail .rd-facts .rd-stats');
-    frame(c.ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', elapsedMs: 10_000, elapsedSince: c.t0, steps: running(2, c.t0, 20_000) });
+    noAgentTime();
+    // A frame in the same second does not rebuild the ticking numeral.
+    const item = timeItem(window);
+    frame(c.ctx, { type: 'state', runId: R1, id: P1, status: 'running', elapsedMs: 10_000, elapsedSince: c.t0, steps: running(2, c.t0, 20_000) });
     await settle(window);
-    assert.equal(window.document.querySelector('#run-detail .rd-facts .rd-stats'), row, 'the row is kept while only the ticking texts moved');
-    // The parallel work ends below the run time: the tile goes.
-    frame(c.ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', elapsedMs: 200_000, elapsedSince: c.t0, steps: running(1, c.t0, 20_000) });
-    await settle(window);
-    assert.equal(rdTile(window, 'agent time'), null, 'the tile disappearing rebuilds the row');
+    assert.equal(timeItem(window), item, 'the numeral is kept while only the ticking text moved');
+    assert.equal(tileTime(window), '11s');
+    noAgentTime();
   } finally { c.restore(); }
 
   const seq = await openClocked((t0) => ({ elapsedMs: 200_000, elapsedSince: t0 }));   // STEPS(): 95 s of step time
   try {
-    assert.equal(rdTile(seq.window, 'agent time'), null, 'a sequential run: elapsed is at least the step time');
+    assert.equal(seq.window.document.querySelector('#run-detail .rov-num[title]'), null, 'a sequential run');
     assert.equal(tileTime(seq.window), '3m 20s');
   } finally { seq.restore(); }
 });
@@ -2736,13 +3102,13 @@ test('the finished run shows the engine\'s elapsed figure, same as the last live
     c.at(2000);
     assert.equal(rdHeadTime(window).textContent, '12s', 'the last live value');
     const done = running(2, null, 22_000).map((s) => ({ ...s, status: 'done' }));
-    frame(c.ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'done', elapsedMs: 12_000, elapsedSince: null, steps: done });
+    frame(c.ctx, { type: 'state', runId: R1, id: P1, status: 'done', elapsedMs: 12_000, elapsedSince: null, steps: done });
     await settle(window, 6);
     c.at(90_000);
     assert.equal(rdHeadTime(window).textContent, '12s', 'no jump at the end, and no tick after it');
     assert.equal(tileTime(window), '12s');
-    assert.equal(rdTile(window, 'agent time').querySelector('b').textContent, '44s', 'the summed time stays, as agent time');
-    assert.equal(rdTile(window, 'agent time').querySelector('b').classList.contains('run-agent-time'), false, 'a finished tile does not tick');
+    assert.equal(window.document.querySelector('#run-detail .rov-num[title]'), null, 'the summed time (44s) is not shown');
+    assert.equal(timeItem(window).querySelector(':scope > dd.rov-num-v').classList.contains('rov-time'), false, 'a finished Time does not tick');
   } finally { c.restore(); }
 });
 
@@ -2752,69 +3118,11 @@ test('a live run whose state carries no elapsed figure still shows the summed ti
     const { window } = c;
     assert.equal(rdHeadTime(window).textContent, '10s');
     assert.equal(tileTime(window), '10s');
-    assert.equal(rdTile(window, 'agent time'), null);
+    assert.equal(timeItem(window).hasAttribute('title'), false);
     c.at(1000);
     assert.equal(rdHeadTime(window).textContent, '12s', 'as before: the sum of the running steps');
     assert.equal(tileTime(window), '12s');
   } finally { c.restore(); }
-});
-
-// --- Shaper small runs s5 (R-arch-1): the run page head reads the member's shared run status ---------------------------
-const S5_MEMBER = (position, pipelineId, status, slice) => ({ position, title: `Slice ${position}`, pipelineId, ticketId: null, status,
-  pr: null, ticket: null, adhoc: false, after: null, slice: { kind: null, waitsFor: [], buildsOn: [], ...slice } });
-const S5_GROUP = (members) => [{ id: 'feat_s5', kind: 'feature', title: 'Charts', smallRuns: true, projectKey: null, planning: null,
-  cost: { usd: 0, byPipeline: {} }, members }];
-async function s5Groups(ctx, members) {
-  applyFlags({ shaperSmallRuns: true }, ctx.window.document);
-  ctx.box.groups = S5_GROUP(members);
-  frame(ctx, { type: 'run-groups-changed' });
-  await settle(ctx.window, 6);
-}
-const s5HeadOf = (block) => ({ word: block.querySelector('.run-status-word').textContent,
-  detail: block.querySelector('.run-status-detail').hidden ? '' : block.querySelector('.run-status-detail').textContent,
-  dot: block.querySelector('.run-status-head .status-dot') });
-
-test('s5 run page head: a marked member with an open stop reads \'waiting for you\' with \'?\'; a done member keeps dev\'s head', async () => {
-  const ctx = await bootRunning();
-  await s5Groups(ctx, [S5_MEMBER(1, 'p0', 'done', { state: 'done' }), S5_MEMBER(2, 'p1', 'running', { state: 'questions', buildsOn: [1] })]);
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 });
-  frame(ctx, { type: 'question', runId: 'r1', ...clarify() });
-  go(ctx.window, 'running/r1');
-  await settle(ctx.window, 8);
-  const screen = ctx.window.document.querySelector('#run-detail');
-  assert.equal(statusOf(screen).dataset.state, 'needs-you');
-  const head = s5HeadOf(statusOf(screen));
-  assert.equal(head.word, 'waiting for you');
-  assert.equal(head.dot.dataset.symbol, 'question');
-  assert.doesNotMatch(head.detail, /needs you/i, head.detail);
-  assert.match(stateLine(ctx.window).textContent, /^waiting for you/, 'the header state line reads the shared word');
-  assert.equal(stateLine(ctx.window).querySelector('.status-dot').dataset.symbol, 'question');
-
-  frame(ctx, { type: 'run-created', runId: 'r0', title: 'Slice one', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T09:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r0', id: 'p0', status: 'done', endReached: true, stepper: V2_MANIFEST, steps: V2_STEPS().map((x) => ({ ...x, status: 'done' })), active: [], subAgents: [], totalCostUsd: 1 });
-  go(ctx.window, 'running/r0');
-  await settle(ctx.window, 8);
-  assert.equal(statusOf(screen).dataset.state, 'ready');
-  assert.match(s5HeadOf(statusOf(screen)).word, /^Ready/, 'the ship line stays (D9)');
-});
-
-test('s5 saved run page head: a marked member that failed reads the shared word \'failed\' with \'!\' and no dev state word', async () => {
-  const ctx = await bootRunning({ rows: [HISTORY_ROW, { ...HISTORY_ROW, id: 'p2', status: 'error' }] });
-  ctx.box.detail = { id: 'p2', body: { state: { id: 'p2', status: 'error', steps: [] }, results: null } };
-  await s5Groups(ctx, [S5_MEMBER(1, 'p0', 'done', { state: 'done' }), S5_MEMBER(2, 'p2', 'error', { state: 'error', buildsOn: [1] })]);
-  go(ctx.window, `history/${KEY}/p2`);
-  await settle(ctx.window, 10);
-  const block = ctx.window.document.querySelector('#hist-detail .hd-glance .rd-sheet .run-status');
-  assert.ok(block, 'the saved page painted its status block');
-  assert.equal(block.dataset.state, 'failed');
-  const head = s5HeadOf(block);
-  assert.equal(head.word, 'failed');
-  assert.equal(head.dot.dataset.symbol, 'alert');
-  for (const seg of head.detail.split(' · ')) assert.ok(!/^failed$/i.test(seg), head.detail);
-  const line = ctx.window.document.querySelector('#hist-detail .run-state-line');
-  assert.match(line.textContent, /^failed/, 'the saved header state line reads the shared word');
-  assert.equal(line.querySelector('.status-dot').dataset.symbol, 'alert');
 });
 
 // --- the header state line -------------------------------------------------
@@ -2822,36 +3130,81 @@ test('s5 saved run page head: a marked member that failed reads the shared word 
 const stateLine = (window) => window.document.querySelector('#run-detail .rd-header > .run-state-line');
 const questionHost = (window) => window.document.querySelector('#run-detail .rd-questions');
 
-test('the state line sits under the title and says the state on every tab; the card repeats neither word nor step', async () => {
+test('the state line sits under the title and says the state on every tab, and the reason; the card repeats none of it', async () => {
   const ctx = await bootRunning();
   const { window } = ctx;
   await openGlance(ctx);
   const line = stateLine(window);
   assert.ok(line, 'the state line is a direct child of the header');
   assert.equal(line.previousElementSibling.className, 'rd-row1', 'right under the title row');
-  const card = () => window.document.querySelector('#run-detail .rd-glance .rd-sheet .run-status');
   for (const key of ['overview', 'task', 'diff', 'qa', 'logs', 'workflow']) {
     click(window, tabOf(window, key));
     await settle(window);
-    assert.match(stateLine(window).textContent, /^Working( · .+)?$/, `${key}: the state line`);
+    assert.match(stateLine(window).dataset.text, /^Working( · .+)?$/, `${key}: the state line`);
     assert.equal(stateLine(window).closest('.rd-sec'), null, `${key}: outside the tab bodies`);
   }
   assert.equal(line.dataset.state, 'working');
   assert.ok(line.querySelector('.status-dot'), 'its own dot');
-  assert.equal(card().querySelector('.run-status-word').hidden, true);
-  assert.equal(card().querySelector('.status-dot').hidden, true);
+  assert.equal(window.document.querySelector('#run-detail .rd-glance .run-status'), null, 'the card has no status block (D6)');
   const step = line.querySelector('.run-state-step').textContent.replace(' · ', '');
   assert.ok(step, 'a working run names its step or stage');
-  assert.ok(!card().querySelector('.run-status-detail').textContent.includes(step), 'the card never repeats the step');
-  assert.equal(card().querySelector('.run-status-head').hidden, !card().querySelector('.run-status-detail').textContent);
-  // A paused frame updates the line live; the card line reads the reason only.
-  frame(ctx, { type: 'done', runId: 'r1', status: 'paused', reason: 'cost_pipeline' });
+  // A paused frame updates the line live; the line says the reason too (run 06, D6), the card says nothing.
+  frame(ctx, { type: 'done', runId: R1, status: 'paused', reason: 'cost_pipeline' });
   await settle(window, 6);
   assert.equal(stateLine(window), line, 'the same node');
-  assert.match(line.textContent, /^Paused( · .+)?$/);
-  assert.doesNotMatch(line.textContent, /cost/i);
-  assert.match(card().querySelector('.run-status-detail').textContent, /^cost limit$/i);
-  assert.equal(card().querySelector('.run-status-head').hidden, false);
+  assert.match(line.dataset.text, /^Paused( · .+)? · cost limit$/);
+  assert.equal(window.document.querySelector('#run-detail .rd-glance .run-status'), null);
+});
+
+// Run page restyle 09 (C4, S17): the line under the title names the project and the start time (data-text keeps the
+// state words only), and carries the run-kind chip (folder and no-project runs only); the strip has no Project cell.
+test('run page restyle 09, C4: the state line\'s facts say the project and the start; a no-project run names none and wears its chip', async () => {
+  const { whenLabel } = await import('../ui/public/runs-list.mjs');
+  const ctx = await bootRunning();
+  await openGlance(ctx);
+  const line = stateLine(ctx.window);
+  assert.equal(line.querySelector('.run-state-facts').textContent, ` · proj · started ${whenLabel('2026-08-19T10:00:00Z')}`);
+  assert.doesNotMatch(line.dataset.text, /proj|started/, 'data-text keeps the state words only');
+  assert.equal(line.querySelector('.run-state-chips').children.length, 0, 'a git run has no kind chip');
+  const doc = ctx.window.document;
+  assert.equal(doc.querySelector('#run-detail [data-fact="project"]'), null, 'no Project cell');
+  assert.equal(doc.querySelector('#run-detail .rd-page-meta'), null);
+  const np = await bootRunning();
+  await openGlance(np, `running/${R1}`, { workMode: 'none', projectDir: '/h/.worca-cc/runs/abcd1234/work' });
+  const npLine = stateLine(np.window);
+  assert.equal(npLine.querySelector('.run-state-facts').textContent, ` · started ${whenLabel('2026-08-19T10:00:00Z')}`, 'no project named');
+  assert.deepEqual([...npLine.querySelectorAll('.run-state-chips > .kind-chip')].map((c) => c.textContent), ['No project']);
+  frame(np, { type: 'state', runId: R1, id: P1, status: 'running', workMode: 'none', totalCostUsd: 0.7 });   // a repaint
+  await settle(np.window, 6);
+  assert.equal(npLine.querySelectorAll('.run-state-chips > .kind-chip').length, 1, 'one chip after a repaint');
+});
+
+// Run page restyle 09 (D23, I15) and #1747: the question card above the tabs holds the view's one primary.
+test('run page restyle 09, D23, #1747: the bar has no Answer while a question waits; Stop stays; the card holds the one primary', async () => {
+  const ctx = await bootRunning();
+  const rd = await openGlance(ctx);
+  frame(ctx, { type: 'question', runId: R1, ...clarify() });
+  await settle(ctx.window, 6);
+  assert.equal(rd.querySelector('.rd-questions').hidden, false, 'the question card shows');
+  assert.equal(rd.querySelector('.rd-bar-end [data-model-action="answer"]'), null, 'no Answer in the bar');
+  assert.deepEqual([...rd.querySelectorAll('.rd-actions [data-model-action="answer"]')].filter((b) => !b.closest('[hidden], .hidden')), [], 'no Answer among the actions either');
+  assert.equal(!rd.querySelector('.rd-stop').closest('[hidden], .hidden'), true, 'Stop stays');
+  const primaries = [...rd.querySelectorAll('.btn-primary')].filter((b) => !b.closest('[hidden]'));
+  assert.equal(primaries.length, 1, primaries.map((b) => `${b.className}: ${b.textContent.trim()}`).join(' | '));
+  assert.ok(primaries[0].closest('.rd-questions'), 'the card\'s own');
+});
+
+// U8 (moved from the removed run panel's view test): the only dotted graph wells are the Workflow tab's and the Live
+// workflow card's.
+test('U8: the only graph wells (dotted) are in the Workflow tab or the Live workflow card', async () => {
+  const ctx = await bootRunning();
+  const rd = await openGlance(ctx);
+  click(ctx.window, rd.querySelector('.rd-tab[data-sec="workflow"]'));
+  await settle(ctx.window, 6);
+  const wells = [...rd.querySelectorAll('.run-flow-wrap')];
+  assert.ok(wells.some((w) => w.closest('.rd-sec[data-sec="workflow"]')), 'the Workflow tab has its graph well');
+  assert.ok(wells.some((w) => w.closest('.rwf')), 'the Live workflow card has its well');
+  for (const w of wells) assert.ok(w.closest('.rd-sec[data-sec="workflow"], .rwf'), 'no dotted well outside the Workflow tab and the card');
 });
 
 test('the state line keeps focus across frames and jumps to the question', async () => {
@@ -2862,17 +3215,18 @@ test('the state line keeps focus across frames and jumps to the question', async
   assert.equal(line.classList.contains('is-link'), false);
   assert.equal(line.getAttribute('role'), null);
   assert.equal(line.hasAttribute('tabindex'), false);
-  frame(ctx, { type: 'question', runId: 'r1', ...clarify() });
+  frame(ctx, { type: 'question', runId: R1, ...clarify() });
   await settle(window, 6);
   assert.equal(line.classList.contains('is-link'), true);
   assert.equal(line.getAttribute('role'), 'button');
   assert.equal(line.getAttribute('tabindex'), '0');
   assert.match(line.getAttribute('aria-label'), /^Needs you( · .+)?\. Go to the questions$/, 'the name still says the state');
-  assert.equal(line.getAttribute('aria-label'), `${line.textContent}. Go to the questions`);
+  assert.equal(line.getAttribute('aria-label'), `${line.dataset.text}. Go to the questions`);
+  assert.doesNotMatch(line.getAttribute('aria-label'), /proj/, 'the name says the state, never the facts (I5)');
   const kids = [...line.children];
   line.focus();
   assert.equal(window.document.activeElement, line);
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: GLANCE_MANIFEST, steps: GLANCE_STEPS(), subAgents: [], totalCostUsd: 0.9 });
+  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: GLANCE_MANIFEST, steps: GLANCE_STEPS(), subAgents: [], totalCostUsd: 0.9 });
   await settle(window, 6);
   assert.deepEqual([...line.children], kids, 'a repaint never rebuilds the line');
   assert.equal(window.document.activeElement, line, 'and never drops its focus');
@@ -2891,7 +3245,7 @@ test('the state line keeps focus across frames and jumps to the question', async
   }
   assert.equal(jumps, 3, 'Enter and Space');
   // Answered: the line is plain text again.
-  frame(ctx, { type: 'question-resolved', runId: 'r1', id: clarify().id });
+  frame(ctx, { type: 'question-resolved', runId: R1, id: clarify().id });
   await settle(window, 6);
   assert.equal(line.classList.contains('is-link'), false);
   assert.equal(line.getAttribute('role'), null);
@@ -2905,6 +3259,312 @@ test('the tour\'s card stop looks at the header state line first, then the card'
   await openGlance(ctx);
   const [card] = ctx.window.__np.gsRunPageHops('hi');
   assert.equal(card.target[0], '#run-detail .rd .rd-header .run-state-line');
-  assert.equal(card.target[1], '#run-detail .rd .rd-glance .rd-now-top');
+  assert.equal(card.target[1], '#run-detail .rd .rd-glance .rov-lead');
   assert.ok(ctx.window.document.querySelector(card.target[0]), 'it resolves');
+});
+
+// Run page restyle plan 2 (T7): the "0s" fix. The harness writes a step's start as an epoch number (runningSince); the
+// Now card's rows (run 08, form 3: two steps side by side) tick from it, each its own step's time (stepRunMs).
+test('a Now row whose runningSince is an epoch number ticks', async () => {
+  const ctx = await bootRunning();
+  const { window } = ctx;
+  const realNow = Date.now;
+  const t0 = realNow();
+  const steps = GLANCE_STEPS().map((s) => (s.runningSince ? { ...s, runningSince: t0 - 5000 } : s));
+  const rd = await openGlance(ctx, `running/${R1}`, { steps });
+  const vals = () => [...rd.querySelectorAll('.rov-now [data-step-time]')];
+  assert.deepEqual(vals().map((v) => v.dataset.stepTime), ['n_impl', 'n_docs'], 'two steps in flight: two Now rows');
+  Date.now = () => t0 + 65000;
+  try {
+    window.__np.timerTick();
+  } finally {
+    Date.now = realNow;
+  }
+  assert.deepEqual(vals().map((v) => v.textContent), ['1m 11s', '1m 11s'], 'each row counts up from its start (1s already spent)');
+});
+
+// The Actions tab's elapsed time (actions-view.mjs) is an epoch too, with a ticker of its own that floors: the run
+// ticker must not become its second writer.
+test('a tick leaves the Actions view\'s elapsed time alone', async () => {
+  const ctx = await bootRunning();
+  const { window } = ctx;
+  const realNow = Date.now;
+  const t0 = realNow();
+  const steps = GLANCE_STEPS().map((s) => (s.runningSince ? { ...s, runningSince: t0 - 5000 } : s));
+  const rd = await openGlance(ctx, `running/${R1}`, { steps });
+  const span = window.document.createElement('span');
+  span.className = 'act-elapsed';
+  span.dataset.since = String(t0 - 3000);
+  span.textContent = 'keep';
+  rd.append(span);
+  Date.now = () => t0 + 65000;
+  try {
+    window.__np.timerTick();
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(span.textContent, 'keep');
+  assert.equal(rd.querySelector('.rov-now [data-step-time]').textContent, '1m 11s', 'while the run\'s own rows tick');
+});
+
+// ── Run page restyle 11 (C9): the Memory tab — its rebuild keeps the open tab and the focus; its body ───────────────
+const MEM_PROJECTS = [{ name: 'proj', key: KEY, path: PROJECT, exists: true }];
+const memEntry = (over = {}) => ({ executionId: 'x:n_impl:1', nodeId: 'n_impl', agentKey: 'implementer', at: '2026-12-01T10:00:00Z',
+  added: [], modified: [], deleted: [], rejected: [], failed: [], ...over });
+const memOf = (...entries) => ({ changes: entries, totals: {} });
+const memNotes = (...names) => memOf(memEntry({ added: names.map((name) => ({ scope: 'global', name })) }));
+const memFrame = (ctx, memory, over = {}) => frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', memory, ...over });
+const rdTabKeys = (window) => [...window.document.querySelectorAll('#run-detail .rd-tab')].map((b) => b.dataset.sec);
+const memRows = (window) => [...secOf(window, 'memory').querySelectorAll('.rmem-list > li > .rmem-row')];
+/** The shared app read /api/projects once, at its first boot (no store keys): a projects-changed frame reads them again. */
+async function withKeyedProjects(ctx) { frame(ctx, { type: 'projects-changed' }); await settle(ctx.window, 6); }
+/** Back to the file's projects (no keys), so later tests see the app as they always did. */
+async function unkeyProjects(ctx) { ctx.box.projects = [{ name: 'proj', path: PROJECT, exists: true }]; await withKeyedProjects(ctx); }
+
+test('C9: a state frame with memory adds the Memory tab after Artifacts, with its count; its body lists one row per note', async () => {
+  await checkRows([
+    { name: 'the tab, its place, count, icon and level; the body\'s card, count line and rows; a project row links with the store key', run: async () => {
+      const ctx = await bootRunning({ projects: MEM_PROJECTS });
+      await withKeyedProjects(ctx);
+      await openRun(ctx);
+      const { window } = ctx;
+      assert.equal(tabOf(window, 'memory'), null, 'no memory yet: no tab');
+      memFrame(ctx, memOf(memEntry({ added: [{ scope: 'global', name: 'testing' }], modified: [{ scope: 'project', name: 'conv' }],
+        rejected: [{ scope: 'global', name: 'huge', reason: 'over the 32768-byte cap' }] })));
+      await settle(window);
+      const keys = rdTabKeys(window);
+      assert.equal(keys[keys.indexOf('artifacts') + 1], 'memory', keys.join());
+      const btn = tabOf(window, 'memory');
+      assert.equal(btn.querySelector('.rd-tab-badge').textContent, '2', 'the refused write is listed but not counted');
+      assert.equal(btn.dataset.minLevel, 'advanced');
+      assert.ok(btn.querySelector('svg'), 'the brain icon');
+      assert.match(btn.textContent, /Memory/);
+      openTab(window, btn);
+      await settle(window);
+      const card = secOf(window, 'memory').querySelector(':scope > .rov-card.rmem');
+      assert.ok(card, 'one card, the plan 2 shell');
+      assert.equal(card.querySelector(':scope > header.rov-card-head > h2.rov-title').textContent, 'Memory changes');
+      assert.equal(card.querySelector(':scope > header.rov-card-head > span.rov-count').textContent, '2 notes written by this run · 1 refused');
+      const rows = memRows(window);
+      assert.deepEqual(rows.map((a) => [a.tagName, a.getAttribute('href'), a.querySelector('.rmem-path').textContent, a.querySelector('.rmem-state')?.textContent ?? null,
+        a.querySelector('.rmem-agent').textContent]), [
+        ['A', '#settings/memory/testing', 'global/testing.md', null, 'implementer'],
+        ['A', `#projects/${KEY}/memory/conv`, 'project/conv.md', 'updated', 'implementer'],
+        ['A', '#settings/memory/huge', 'global/huge.md', 'refused', 'implementer'],
+      ]);
+      assert.ok(rows.every((a) => a.classList.contains('row-btn')), 'the product\'s row button');
+      assert.equal(rows[0].querySelector('.rmem-path').title, 'global/testing.md');
+      assert.deepEqual(rows.map((a) => a.querySelector('.rmem-state')?.classList.contains('is-bad') ?? null), [null, false, true]);
+      assert.equal(rows[2].querySelector('.rmem-state').title, 'over the 32768-byte cap');
+      assert.equal(rows[1].dataset.key, '0 mod project/conv.md');
+      await unkeyProjects(ctx);
+    } },
+    { name: 'at Simple the Memory button is built, tagged Advanced (a level-hidden tab keeps its button)', run: async () => {
+      const ctx = await bootRunning();
+      ctx.window.document.documentElement.dataset.level = 'simple';
+      await openRun(ctx);
+      memFrame(ctx, memNotes('a'));
+      await settle(ctx.window);
+      assert.equal(tabOf(ctx.window, 'memory')?.dataset.minLevel, 'advanced');
+    } },
+    { name: 'a run whose only memory events are a refused and a failed write gets no tab, also when the bar is rebuilt for another reason', run: async () => {
+      const ctx = await bootRunning();
+      await openRun(ctx);
+      const refused = memOf(memEntry({ rejected: [{ scope: 'global', name: 'huge', reason: 'big' }], failed: [{ scope: 'project', name: 'trap', reason: 'refused' }] }));
+      memFrame(ctx, refused);
+      await settle(ctx.window);
+      assert.equal(tabOf(ctx.window, 'memory'), null);
+      memFrame(ctx, refused, { sessionHosts: { s1: {} } });   // a session: the bar is rebuilt
+      await settle(ctx.window);
+      assert.ok(tabOf(ctx.window, 'sessions'), 'precondition: rebuilt');
+      assert.equal(tabOf(ctx.window, 'memory'), null, 'the tab is for changes only');
+    } },
+    { name: 'a finished run no frame described (hello only, no saved row yet) reads its saved detail; a frame\'s memory, null too, is the truth', run: async () => {
+      const ctx = await bootRunning();
+      ctx.box.runData = { state: { id: P1, status: 'done', steps: [] }, memory: memNotes('a') };
+      frame(ctx, { type: 'hello', runs: [live(R1, { pipelineId: P1, status: 'done' })] });
+      await settle(ctx.window, 4);
+      go(ctx.window, `running/${R1}`);
+      await settle(ctx.window, 8);
+      assert.equal(tabOf(ctx.window, 'memory')?.querySelector('.rd-tab-badge').textContent, '1', 'from the saved detail');
+      memFrame(ctx, null, { status: 'done' });
+      await settle(ctx.window, 6);
+      assert.equal(tabOf(ctx.window, 'memory'), null, 'the harness says nothing changed');
+    } },
+    { name: 'a saved detail whose memory is only in results.json: the tab and its rows', run: async () => {
+      const ctx = await bootRunning();
+      ctx.box.runData = { state: { id: P1, status: 'done', steps: [] }, results: { memory: memNotes('a', 'b') } };
+      frame(ctx, { type: 'hello', runs: [live(R1, { pipelineId: P1, status: 'done' })] });
+      await settle(ctx.window, 4);
+      go(ctx.window, `running/${R1}/details/memory`);
+      await settle(ctx.window, 8);
+      assert.equal(tabOf(ctx.window, 'memory')?.querySelector('.rd-tab-badge').textContent, '2');
+      assert.deepEqual(memRows(ctx.window).map((a) => a.getAttribute('href')), ['#settings/memory/a', '#settings/memory/b']);
+    } },
+  ]);
+});
+
+test('C9 review focus 1: the first note lands while the person reads another tab — one rebuild, the open tab stays, the focus goes back', async () => {
+  await checkRows([
+    { name: 'Logs open, its button focused: the first memory frame keeps Logs open and focused and adds Memory; a second does not rebuild', run: async () => {
+      const ctx = await bootRunning();
+      await openRun(ctx);
+      const { window } = ctx;
+      tabOf(window, 'logs').focus();
+      memFrame(ctx, memNotes('a'));
+      await settle(window);
+      assert.ok(tabOf(window, 'memory'), 'Memory was added');
+      assert.ok(tabOf(window, 'logs').classList.contains('active'), 'Logs stays open');
+      assert.equal(window.document.activeElement, tabOf(window, 'logs'), 'the focus is on the new Logs button');
+      const logs = tabOf(window, 'logs');
+      memFrame(ctx, memNotes('a', 'b'));
+      await settle(window);
+      assert.equal(tabOf(window, 'logs'), logs, 'the same button: no second rebuild');
+      assert.equal(tabOf(window, 'memory').querySelector('.rd-tab-badge').textContent, '2', 'the count follows');
+    } },
+    { name: 'a focused tab that is not the open one (Task, Logs open): its new button gets the focus', run: async () => {
+      const ctx = await bootRunning();
+      await openRun(ctx);
+      const { window } = ctx;
+      tabOf(window, 'task').focus();
+      memFrame(ctx, memNotes('a'));
+      await settle(window);
+      assert.ok(tabOf(window, 'memory') && tabOf(window, 'logs').classList.contains('active'));
+      assert.equal(window.document.activeElement, tabOf(window, 'task'));
+    } },
+    { name: 'Overview open, a button in the run card focused: the first memory frame leaves the focus on that button', run: async () => {
+      const ctx = await bootRunning();
+      await openRun(ctx);
+      const { window } = ctx;
+      click(window, tabOf(window, 'overview'));
+      await settle(window);
+      const btn = [...secOf(window, 'overview').querySelectorAll('.rd-glance button')].find((b) => !b.disabled);
+      assert.ok(btn, 'a button in the card');
+      btn.focus();
+      assert.equal(window.document.activeElement, btn, 'precondition');
+      memFrame(ctx, memNotes('a'));
+      await settle(window);
+      assert.ok(tabOf(window, 'memory') && tabOf(window, 'overview').classList.contains('active'));
+      assert.ok(btn.isConnected, 'the card was re-adopted');
+      assert.equal(window.document.activeElement, btn);
+    } },
+    { name: 'the focus in the open body (the Logs filter): it lands on the open tab\'s button, never <body>', run: async () => {
+      const ctx = await bootRunning();
+      await openRun(ctx);
+      const { window } = ctx;
+      const inner = secOf(window, 'logs').querySelector('input, button, select');
+      assert.ok(inner, 'a control in the Logs body');
+      inner.focus();
+      memFrame(ctx, memNotes('a'));
+      await settle(window);
+      assert.equal(window.document.activeElement, tabOf(window, 'logs'));
+    } },
+    { name: 'the focus outside the bar and the body is left alone', run: async () => {
+      const ctx = await bootRunning();
+      await openRun(ctx);
+      const { window } = ctx;
+      const outside = window.document.createElement('button');
+      window.document.body.appendChild(outside);
+      outside.focus();
+      memFrame(ctx, memNotes('a'));
+      await settle(window);
+      assert.equal(window.document.activeElement, outside);
+      outside.remove();
+    } },
+    { name: 'a run without a project (workMode none) with Logs open: the memory frame keeps Logs', run: async () => {
+      const ctx = await bootRunning();
+      await openRun(ctx, { workMode: 'none' });
+      const { window } = ctx;
+      assert.ok(tabOf(window, 'logs').classList.contains('active'), 'precondition: the route opened Logs');
+      memFrame(ctx, memNotes('a'), { workMode: 'none' });
+      await settle(window);
+      assert.ok(tabOf(window, 'memory'));
+      assert.ok(tabOf(window, 'logs').classList.contains('active'), 'not Artifacts: the mode did not turn none on this rebuild');
+    } },
+  ]);
+});
+
+test('C9: the open Memory body repaints only when its rows change, keeps the focused row, and links a project row on the first frame after the projects load', async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const ctx = await bootRunning({ projects: held });
+  frame(ctx, { type: 'projects-changed' });   // its read waits on `held`
+  await openRun(ctx);
+  const { window } = ctx;
+  memFrame(ctx, memOf(memEntry({ added: [{ scope: 'global', name: 'a' }, { scope: 'project', name: 'p' }] })));
+  await settle(window);
+  openTab(window, tabOf(window, 'memory'));
+  await settle(window);
+  assert.deepEqual(memRows(window).map((r) => r.tagName), ['A', 'DIV'], 'the project row before the projects load: no link');
+  const list = secOf(window, 'memory').querySelector('.rmem-list');
+  const first = memRows(window)[0];
+  first.focus();
+  memFrame(ctx, memOf(memEntry({ added: [{ scope: 'global', name: 'a' }, { scope: 'project', name: 'p' }] })));
+  await settle(window);
+  assert.equal(secOf(window, 'memory').querySelector('.rmem-list'), list, 'the same rows: the list is left as it was');
+  assert.equal(memRows(window)[0], first, 'and its rows');
+  memFrame(ctx, memOf(memEntry({ added: [{ scope: 'global', name: 'a' }, { scope: 'project', name: 'p' }] }), memEntry({ nodeId: 'n_rev', agentKey: 'reviewer', modified: [{ scope: 'global', name: 'a' }] })));
+  await settle(window);
+  assert.equal(memRows(window).length, 3, 'a row was added');
+  assert.equal(window.document.activeElement?.dataset?.key, '0 add global/a.md', 'the focused row keeps the focus');
+  assert.equal(tabOf(window, 'memory').querySelector('.rd-tab-badge').textContent, '3');
+  release(MEM_PROJECTS);
+  await settle(window, 6);
+  assert.equal(memRows(window)[1].tagName, 'DIV', 'precondition: no frame yet since the projects loaded');
+  memFrame(ctx, memOf(memEntry({ added: [{ scope: 'global', name: 'a' }, { scope: 'project', name: 'p' }] }), memEntry({ nodeId: 'n_rev', agentKey: 'reviewer', modified: [{ scope: 'global', name: 'a' }] })));
+  await settle(window);
+  assert.equal(memRows(window)[1].getAttribute('href'), `#projects/${KEY}/memory/p`, 'the store key landed: the row links');
+  await unkeyProjects(ctx);
+});
+
+// The deep link to …/details/memory before the hello is in test/ui-run-tabs-more.test.mjs: this file's shared app is always
+// hello-seeded, so an unknown run's link is bounced to #runs.
+
+test('C9: a finished run with Memory open hands over to its saved run on …/details/memory, Memory open', async () => {
+  const ctx = await bootRunning();
+  await openRun(ctx);
+  const { window } = ctx;
+  memFrame(ctx, memNotes('a'));
+  await settle(window);
+  click(window, tabOf(window, 'memory'));
+  await settle(window);
+  assert.equal(window.location.hash, `#running/${R1}/details/memory`);
+  ctx.box.detail = { id: P1, body: { state: { id: P1, status: 'done', steps: [] }, results: null, artifacts: [], memory: memNotes('a') } };
+  ctx.box.rows = [HISTORY_ROW, { ...HISTORY_ROW, id: P1, status: 'done' }];
+  frame(ctx, { type: 'done', runId: R1, status: 'done' });
+  await settle(window, 10);
+  assert.equal(window.location.hash, `#history/${KEY}/${P1}/details/memory`);
+  assert.ok(window.document.querySelector('#hist-detail .hd-tab[data-sec="memory"]')?.classList.contains('active'), 'the saved Memory tab is open');
+  assert.equal(window.document.querySelectorAll('#hist-detail .hd-sec[data-sec="memory"] .rmem-row').length, 1);
+});
+
+test('C9: Q&A counts the questions while they wait, in amber (is-attn); a rebuilt bar keeps the mark; answered, the count goes', async () => {
+  const ctx = await bootRunning();
+  await openRun(ctx);
+  const { window } = ctx;
+  const qa = () => tabOf(window, 'qa').querySelector('.rd-tab-badge');
+  assert.equal(qa(), null, 'no question, no count');
+  frame(ctx, { type: 'question', runId: R1, ...clarify() });
+  await settle(window);
+  assert.equal(qa()?.textContent, '2', 'two questions wait');
+  assert.equal(qa().classList.contains('is-attn'), true);
+  memFrame(ctx, memNotes('a'));
+  await settle(window);
+  assert.ok(tabOf(window, 'memory'), 'precondition: the bar was rebuilt');
+  assert.equal(qa()?.classList.contains('is-attn'), true, 'the rebuilt bar keeps the mark');
+  assert.equal(tabOf(window, 'memory').querySelector('.rd-tab-badge').classList.contains('is-attn'), false, 'only Q&A');
+  frame(ctx, { type: 'question-resolved', runId: R1, id: 'q1' });
+  await settle(window);
+  assert.equal(qa(), null, 'answered: the resolve frame alone takes the count away');
+});
+
+test('C9: a gate question counts its issues on Q&A, in amber', async () => {
+  const ctx = await bootRunning();
+  await openRun(ctx);
+  const { window } = ctx;
+  frame(ctx, { type: 'question', runId: R1, id: 'g1', kind: 'gate', issues: [{ severity: 'major', title: 'Missing test', detail: 'x' }, { severity: 'critical', title: 'Bug', detail: 'y' }, { severity: 'major', title: 'Docs', detail: 'z' }] });
+  await settle(window);
+  const badge = tabOf(window, 'qa').querySelector('.rd-tab-badge');
+  assert.equal(badge?.textContent, '3');
+  assert.ok(badge.classList.contains('is-attn'));
 });

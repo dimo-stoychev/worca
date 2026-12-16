@@ -165,9 +165,9 @@ test('other rows carry only real fields: project, workspace count, built-in work
   assert.equal(by['wks-b'].meta, 'Workspace · 3 projects');
   assert.deepEqual(by.wf_default, { kind: 'workflow', id: 'wf_default', title: 'shop Default', meta: 'Workflow · built-in', workflowId: 'wf_default' });
   assert.equal(by.wf_x.meta, 'Workflow');
-  assert.deepEqual(by.s1, { kind: 'schedule', id: 's1', title: 'shop nightly', meta: 'Every day at 02:00', href: '#schedules/repeating' });
-  assert.deepEqual(by.s3, { kind: 'schedule', id: 's3', title: 'Repeating schedule', meta: 'shop weekly', href: '#schedules/repeating' });
-  assert.deepEqual(by.t1, { kind: 'ticket', id: 't1', title: 'shop once', meta: 'Fri Oct 9, 02:00', href: '#schedules/once' });
+  assert.deepEqual(by.s1, { kind: 'schedule', id: 's1', title: 'shop nightly', meta: 'Every day at 02:00', href: '#schedules/s:s1' });
+  assert.deepEqual(by.s3, { kind: 'schedule', id: 's3', title: 'Repeating schedule', meta: 'shop weekly', href: '#schedules/s:s3' });
+  assert.deepEqual(by.t1, { kind: 'ticket', id: 't1', title: 'shop once', meta: 'Fri Oct 9, 02:00', href: '#schedules/t:t1' });
   assert.equal(by.t2.meta, 'Missed · Wed Oct 7, 23:30');
   assert.equal(by.t3.meta, 'Waiting for a run', 'an after-ticket’s runAt is a sentinel, never a time');
   assert.equal(by.t7.meta, 'Missed', 'a missed after-ticket says Missed, as the Schedules page does, and still shows no time');
@@ -197,10 +197,10 @@ test('isSearchCombo: ⌘K and Ctrl+K (any case, Shift allowed); never with Alt, 
   assert.equal(isSearchCombo(null), false);
 });
 
-test('labels: "hotfix", "label:hot" and "label:hotfix" offer "Runs labelled hotfix"; "label:" lists every label; no source, no row', () => {
+test('labels: "hotfix", "label:hot" and "label:hotfix" offer "Runs tagged hotfix"; "label:" lists every label; no source, no row', () => {
   const src = { labels: ['hotfix', 'needs demo'] };
-  for (const q of ['hotfix', 'label:hot', 'label:hotfix', 'HOTFIX']) {
-    assert.deepEqual(run(src, q).other, [{ kind: 'label', id: 'hotfix', title: 'Runs labelled hotfix', meta: 'Runs filter', label: 'hotfix' }], q);
+  for (const q of ['hotfix', 'label:hot', 'label:hotfix', 'tag:hotfix', 'HOTFIX']) {
+    assert.deepEqual(run(src, q).other, [{ kind: 'label', id: 'hotfix', title: 'Runs tagged hotfix', meta: 'Runs filter', label: 'hotfix' }], q);
   }
   assert.deepEqual(run(src, 'label:').other.map((r) => r.label), ['hotfix', 'needs demo']);
   assert.deepEqual(run(src, 'label:needs demo').other.map((r) => r.label), ['needs demo']);
@@ -279,10 +279,10 @@ test('R-po-18/A-5: every name match is listed before an alternative-word-only ma
   // "run": the Presets tab holds it only in an alternative word ("run presets"). It ranks after every name match
   // (the cards found through their tab's name, Runs, come after the titles), so the five rows have no room for it.
   assert.deepEqual(setRows('run').settings.map((x) => x.title),
-    ['Runs', 'Smart run naming', 'Chat runs: source branch', 'Sync before run', 'Scheduled runs']);
+    ['Runs', 'Smart run naming', 'Sync before run', 'Scheduled runs', 'Budget & cost limits']);
   assert.deepEqual(setRows('mode').settings.map((x) => x.title), ['Interface mode', 'Away mode', 'Engine & models', 'Appearance'],
     'Appearance has "mode" only in "dark mode"');
-  assert.deepEqual(setRows('chat').settings.map((x) => x.title), ['Chat', 'Chat runs: source branch', 'Chat notifications', 'Engine & models', 'Links in answers'],
+  assert.deepEqual(setRows('chat').settings.map((x) => x.title), ['Chat', 'Chat notifications', 'Engine & models', 'Links in answers', 'Limits & access'],
     'the Chat tab before the cards that also start with "chat", then the cards found through the tab name');
 });
 
@@ -310,9 +310,9 @@ test('R-po-10/11: locked rows stay listed with a note naming the mode and the La
   assert.equal(setRows('guardrails', { level: 'simple' }).settings[0].note, 'Switch to Advanced mode');
   const away = setRows('away mode', { level: 'simple' }).settings[0];
   assert.deepEqual([away.title, away.note], ['Away mode', 'Switch to Advanced mode']);
-  const labels = setRows('labels', { flags: {} }).settings.find((x) => x.title === 'Labels');
-  assert.equal(labels.note, 'Turn on Labs: Run labels');
-  assert.equal(setRows('cost tags', { flags: {} }).settings.find((x) => x.title === 'Cost tags').note, '', 'Cost tags left Labs');
+  const labels = setRows('labels', { flags: {} }).settings.find((x) => x.title === 'Free tags');
+  assert.equal(labels.note, 'Turn on Labs: Free tags');
+  assert.equal(setRows('cost tags', { flags: {} }).settings.find((x) => x.title === 'Keys').note, '', 'Keys left Labs');
   assert.deepEqual(setRows('marketplaces', { level: 'simple', flags: {} }).addons[0].locks, [], 'a page-level row never locks (A-9)');
   const helper = setRows('helper model', { level: 'simple', flags: {} }).addons[0];
   assert.deepEqual([helper.title, helper.note], ['Helper job models', 'Switch to Advanced mode'], 'a row on an Advanced Jobs block locks by that block');

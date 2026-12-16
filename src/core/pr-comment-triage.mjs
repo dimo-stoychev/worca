@@ -6,11 +6,9 @@
 import { randomUUID } from 'node:crypto';
 import { runClaude } from './claude-runner.mjs';
 import { normalizingOnEvent } from './engines/claude-events.mjs';
-import { resolveModelEnv, resolveModelCost, listModels } from './config.mjs';
-import { utilityModelFor } from './settings-cascade.mjs';
-import { resolveRolePick } from './model-roles.mjs';
+import { resolveModelEnv, resolveModelCost } from './config.mjs';
+import { modelForJob, JobModelRefusal } from './model-roles.mjs';
 import { AUX_EFFORT, helperEngineFor } from './model-env.mjs';
-import { pickCatalogModel } from './auto/model.mjs';
 import { upsertSubAgent } from './artifacts.mjs';
 import { worcaHome } from './projects.mjs';
 import { mkdirSync } from 'node:fs';
@@ -82,27 +80,27 @@ export function parseTriageVerdict(text) {
   return words.at(-1) === 'FEEDBACK';
 }
 
+const refusalWarned = new Set();
 /**
  * One check. `engine` is the origin run's engine (helper jobs run on Claude for engines without helpers);
- * the model is the project's classifier helper slot, else the Quick jobs role, else the catalog's Haiku-class model.
- * Throws when the call fails or the reply is unreadable; the watcher then tries again later.
+ * the model is the PR comment triage job's (model-jobs.mjs `prTriage`): the project's classifier slot (its model only),
+ * else the Quick jobs role (the project's team roles too), else Worca's Quick default. No model at all (Claude Code
+ * signed out, nothing set): a JobModelRefusal after one console warning per project, so the watcher leaves the comment
+ * unhandled and checks it again after TRIAGE_RETRY_MS (a sign-in or a role then lets it through). Throws too when the
+ * call fails or the reply is unreadable; the watcher then tries again later.
  * @returns {Promise<boolean>} whether the comment asks for code changes
  */
 export async function triagePrComment({ body, author, projectKey = null, engine = 'claude', pipelineId = null, cwd = scratchDir(), signal,
-  runClaudeImpl = _runClaude, models = null } = {}) {
+  runClaudeImpl = _runClaude, pickModel = modelForJob } = {}) {
   const helper = helperEngineFor(engine);
   const onClaude = helper === 'claude';
-  const slot = utilityModelFor(helper, 'classifier', projectKey ? { projectKey } : null);
-  // The project's classifier model when one is set; else the Quick jobs role (Worca's default on Claude is Haiku):
-  // this is a short helper call, not the Auto classifier's Everyday work.
-  const quick = slot.model ? null : resolveRolePick(helper, 'quick');
-  let model = slot.model || (quick && quick.kind !== 'cli-decides' ? quick.model : '') || '';
-  if (!model && onClaude) {
-    // A one-word answer needs no large model: the catalog's Haiku-class model, else its default.
-    const catalog = models || await listModels('');
-    const ids = (Array.isArray(catalog) ? catalog : []).map((m) => m?.id).filter((id) => typeof id === 'string');
-    model = ids.find((id) => /^claude-haiku/i.test(id)) || pickCatalogModel(catalog, '');
+  const pick = await pickModel('prTriage', { engine: helper, scope: projectKey ? { projectKey } : null });
+  if (pick.refusal) {
+    const k = projectKey || '';
+    if (!refusalWarned.has(k)) { refusalWarned.add(k); console.warn(`[worca] PR comment triage has no model${projectKey ? ` for ${projectKey}` : ''}: ${pick.refusal.message}`); }
+    throw new JobModelRefusal(pick.refusal);
   }
+  const model = pick.model || '';
 
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
@@ -126,7 +124,7 @@ export async function triagePrComment({ body, author, projectKey = null, engine 
       model: model || undefined,
       modelEnv: onClaude ? resolveModelEnv(model) : undefined,
       ...(onClaude ? {} : { engine: helper, sandbox: 'read-only' }),
-      effort: (!onClaude && slot.effort && model === slot.model) ? slot.effort : AUX_EFFORT,
+      effort: pick.effort ?? AUX_EFFORT,
       spawnKind: 'aux',
       signal: ctrl.signal,
       onEvent: normalizingOnEvent((e) => {

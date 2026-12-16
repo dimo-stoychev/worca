@@ -97,6 +97,8 @@ test('workspaceFanOutDirective: explore/task/review arms carry their rules; unkn
     { name: 'workspaceFanOutDirective: review strategy mentions one reviewer per touched project + union of issues', run: () => {
       const d = workspaceFanOutDirective('review', WS);
       assert.match(d, /touched|changed/i);
+      assert.match(d, /consumes what a changed member provides[\s\S]*only the Reach question/, 'consumers of a changed member are reviewed too');
+      assert.doesNotMatch(d, /skip a project whose diff/i, 'an empty diff no longer skips a consuming member');
       assert.match(d, /union/i, 'union of issues, never collapse');
       assert.match(d, /MUST NOT.*re-?fan-?out|never.*re-?fan-?out|not.*spawn.*sub-agent/i);
     } },
@@ -380,7 +382,7 @@ test('workspaceFanOutDirective serial: the same per-unit work done by the agent 
   }
   assert.match(workspaceFanOutDirective('explore', WS, { serial: true }), /sorted `projectKey` order[\s\S]*`Projects: <projectKey>/);
   assert.match(workspaceFanOutDirective('task', WS, { serial: true }), /\(`taskId`\) order[\s\S]*Do NOT edit any project not named by a task/);
-  assert.match(workspaceFanOutDirective('review', WS, { serial: true }), /skip a project whose diff against its checkpoint is empty[\s\S]*ONE verdict JSON/);
+  assert.match(workspaceFanOutDirective('review', WS, { serial: true }), /consumes what a[\s\S]*changed member provides[\s\S]*only the Reach question[\s\S]*ONE verdict JSON/);
   assert.equal(workspaceFanOutDirective('explore', null, { serial: true }), '');
   assert.equal(workspaceFanOutDirective('ponder', WS, { serial: true }), '');
   assert.equal(workspaceFanOutDirective('explore', WS, { serial: false }), workspaceFanOutDirective('explore', WS), 'the default is unchanged');

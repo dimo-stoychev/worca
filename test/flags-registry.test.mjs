@@ -23,8 +23,9 @@ test('the real registry has no problems today, is frozen and every docs page exi
     if (f.docs) assert.ok(existsSync(fileURLToPath(new URL(`../${f.docs}`, import.meta.url))), `${f.key}: ${f.docs} exists`);
   }
   assert.equal(flagByKey('nope'), null);
-  // Graduated: these features are always on (Keep awake is a setting now), so their flags are gone.
-  for (const key of ['shapeFirst', 'runPresets', 'runTags', 'keepAwake']) assert.equal(flagByKey(key), null, key);
+  // Graduated: these features are always on (Keep awake is a setting now; Chat replies to runs keeps its Settings › Chat
+  // switch), so their flags are gone.
+  for (const key of ['shapeFirst', 'runPresets', 'runTags', 'keepAwake', 'chatWidgets', 'chatRunReplies', 'secretVault', 'gitAutomations']) assert.equal(flagByKey(key), null, key);
 });
 
 test('registryProblems flags every rule', async () => {
@@ -76,12 +77,4 @@ test('design is a beta flag, on by default, documented, with its window restarte
   assert.match(f.extendedOn, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(f.extendedOn > f.added, 'the move to beta restarts the review window');
   assert.ok(typeof f.extendReason === 'string' && f.extendReason.trim(), 'the restart says why');
-});
-
-test('shaperSmallRuns is experimental, default off, owned by a handle, inside its 90-day window', () => {
-  const f = flagByKey('shaperSmallRuns');
-  assert.ok(f, 'shaperSmallRuns is registered');
-  assert.deepEqual([f.stage, f.default, f.owner, f.docs], ['experimental', false, 'e-angelov', 'docs/feature-flags.md']);
-  const days = (Date.parse(`${f.reviewBy}T00:00:00Z`) - Date.parse(`${f.added}T00:00:00Z`)) / 86400000;
-  assert.ok(days > 0 && days <= FLAG_REVIEW_DAYS, `reviewBy is ${days} days after added`);
 });

@@ -242,7 +242,7 @@
    "payload": {
     "source": "planner",
     "level": "debug",
-    "text": "← result ok mock_ref",
+    "text": "← Agent investigate area A ok",
     "ts": "<T>",
     "nodeId": "n1",
     "executionId": "x:n1:1",
@@ -272,7 +272,7 @@
    "payload": {
     "source": "planner",
     "level": "debug",
-    "text": "← result ok mock_ref",
+    "text": "← Agent investigate area B ok",
     "ts": "<T>",
     "nodeId": "n1",
     "executionId": "x:n1:1",

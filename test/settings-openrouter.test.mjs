@@ -4,15 +4,15 @@
 // that a refused patch writes nothing), the node:test guard, and that the three upstream providers stay three.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { readFile, rm, mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import {
   settingsFile, readSettings, openRouterConfig, updateOpenRouter, updateProvider, allProviders,
 } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 async function withSandbox(fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-openrouter-'));
+  const home = tmpDir('worca-cc-openrouter-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try { return await fn(home); } finally {

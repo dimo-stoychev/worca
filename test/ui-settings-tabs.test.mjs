@@ -442,7 +442,7 @@ test('Settings sidebar: tabs keep their order, labels and gates, each with one i
       const tabs = [...window.document.querySelectorAll('#settings-tabs button[data-tab]')];
       assert.deepEqual(tabs.map((b) => [b.dataset.tab, b.dataset.minLevel, b.dataset.flag || '']), [
         ['general', 'simple', ''], ['runs', 'simple', ''], ['presets', 'advanced', ''], ['tags', 'simple', ''],
-        ['automations', 'advanced', 'gitAutomations'], ['ask', 'advanced', ''], ['guardrails', 'advanced', ''],
+        ['automations', 'advanced', ''], ['ask', 'advanced', ''], ['guardrails', 'advanced', ''],
         ['memory', 'advanced', ''], ['experimental', 'simple', ''],
       ]);
       for (const b of tabs) {
@@ -452,7 +452,7 @@ test('Settings sidebar: tabs keep their order, labels and gates, each with one i
         assert.equal(icons[0].getAttribute('stroke'), 'currentColor', 'one icon set for both themes');
       }
       assert.deepEqual(tabs.filter((b) => b.dataset.tab !== 'automations').map((b) => b.textContent),
-        ['General', 'Runs', 'Presets', 'Labels & cost tags', 'Chat', 'Guardrails', 'Memory', 'Labs']);
+        ['General', 'Runs', 'Presets', 'Tags', 'Chat', 'Guardrails', 'Memory', 'Labs']);
     } },
     ...['general', 'runs'].map((tab) => ({ name: `${tab}: one link per listed card, in pane order, right under its tab`, run: async () => {
       const { window } = await boot();

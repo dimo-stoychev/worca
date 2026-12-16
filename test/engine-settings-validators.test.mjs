@@ -4,13 +4,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, srv, base, prev;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-eng-settings-'));
+  home = tmpDir('worca-cc-eng-settings-');
   prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; delete process.env.WORCA_HOME;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';

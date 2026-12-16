@@ -5,9 +5,7 @@
 // (an archived predecessor is gone/"was archived"; a restored one is ok again).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { listAllPipelines, readPipelineByKey } from '../src/core/artifacts.mjs';
 import { archivePipeline, restorePipeline } from '../src/core/pipeline-delete.mjs';
 import { predecessorState } from '../src/core/scheduler.mjs';
@@ -16,14 +14,15 @@ import { addProject, removeProject, runOnboarded } from '../src/core/projects.mj
 import { createWorkspace } from '../src/core/workspaces.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, projectDir, key;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-archived-core-'));
+  home = tmpDir('worca-cc-archived-core-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home; // store.mjs appends '.worca-cc'
   _resetForTests();                                                 // DB singleton opens under this home
-  projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-archived-proj-'));
+  projectDir = tmpDir('worca-cc-archived-proj-');
   key = projectKey(projectDir);
   await addProject({ name: 'archived-proj', path: projectDir });   // a resumable run needs its project onboarded
 });
@@ -130,7 +129,7 @@ test('the chain gate: an archived predecessor is gone ("was archived"), a restor
 });
 
 test('an interrupted run whose project was removed is not resumable, in History and in the detail', async () => {
-  const gone = await mkdtemp(join(tmpdir(), 'worca-cc-gone-proj-'));
+  const gone = tmpDir('worca-cc-gone-proj-');
   try {
     await addProject({ name: 'calculator', path: gone });
     const { id } = await seedPipeline(gone, { title: 'stuck', status: 'interrupted', resumePoint: { version: 2 } });
@@ -147,8 +146,8 @@ test('runOnboarded: a run without a project always is; a workspace run needs its
   assert.equal(runOnboarded({ id: 'x', project_key: NO_PROJECT_KEY }), true, 'its own work folder, never misclassified');
   assert.equal(runOnboarded({ id: 'x', project_key: key }), true);
   assert.equal(runOnboarded({ id: 'x', project_key: 'calculator-00000000' }), false);
-  const other = await mkdtemp(join(tmpdir(), 'worca-cc-ws-member-'));
-  const dropped = await mkdtemp(join(tmpdir(), 'worca-cc-ws-dropped-'));
+  const other = tmpDir('worca-cc-ws-member-');
+  const dropped = tmpDir('worca-cc-ws-dropped-');
   try {
     await addProject({ name: 'ws-other', path: other });
     const ws = await createWorkspace({ name: 'WS onboarded', projectPaths: [projectDir, other] });

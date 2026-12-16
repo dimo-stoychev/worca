@@ -153,6 +153,7 @@ export function prNotice(doc, { status = null, loading = false, prKnown = false 
       const why = status.gh === 'missing' ? 'the GitHub CLI (gh) is not installed' : 'the GitHub CLI (gh) is not signed in';
       parts.push(`Merge dates are unavailable because ${why}. Install gh and run \`gh auth login\`, or add the merge-tracking workflow to the repository with \`worca metrics pr-workflow\`.${prKnown ? '' : ' Until then, Completed counts finished runs.'}`);
     }
+    if (status.worcaError) parts.push(`Worca could not look up pull requests: ${status.worcaError}`);
     if (status.ghError) parts.push(`GitHub did not answer for some pull requests: ${status.ghError}`);
     if (status.azure === 'missing') parts.push('Merge dates for Azure DevOps repositories need a token: set `WORCA_ADO_TOKEN` (Code: Read) where worca runs.');
     if (status.azure === 'unauthenticated') parts.push('Azure DevOps refused the token in `WORCA_ADO_TOKEN`: check that it has not expired and has the Code (Read) scope.');
@@ -162,6 +163,8 @@ export function prNotice(doc, { status = null, loading = false, prKnown = false 
     if (status.bitbucket === 'missing') parts.push('Merge dates for Bitbucket repositories need a token: set `WORCA_BB_TOKEN` (Pull requests: Read) where worca runs.');
     if (status.bitbucket === 'unauthenticated') parts.push('Bitbucket refused the token in `WORCA_BB_TOKEN`: check that it has not expired and can read pull requests.');
     if (status.bitbucketError) parts.push(`Bitbucket did not answer for some pull requests: ${status.bitbucketError}`);
+    const cutBb = Array.isArray(status.bitbucketTruncated) ? status.bitbucketTruncated : [];
+    if (cutBb.length) parts.push(`${cutBb.join(', ')} ${cutBb.length === 1 ? 'has' : 'have'} more pull requests than one listing covers; older runs there may show without merge data.`);
     if ((status.unsupportedRepos || []).length) parts.push(`Merge tracking covers GitHub, Azure DevOps and Bitbucket repositories; ${status.unsupportedRepos.join(', ')} show${status.unsupportedRepos.length === 1 ? 's' : ''} without merge data.`);
   }
   if (!parts.length) return null;
@@ -324,7 +327,7 @@ function itemRow(doc, it, { mode, win, X, zoom, now }) {
   const t = h(doc, 'div', 'tl-title');
   t.append(h(doc, 'i', 'tl-dot'), Object.assign(h(doc, 'span', 'tl-title-text', it.title), { title: it.title }));
   if (it.kind === 'pr') { const tag = h(doc, 'span', 'tl-outside', 'outside Worca'); tag.title = 'A pull request with no Worca run behind it'; t.append(tag); }
-  const who = mode === 'people' ? it.project : (it.actor || 'Unattributed');
+  const who = mode === 'people' ? it.project : (it.actorName || it.actor || 'Unattributed');
   const ref = it.ticket?.ref || (it.prs[0]?.number != null ? `#${it.prs[0].number}` : null);
   const meta = h(doc, 'div', 'tl-meta mono');
   meta.append(`${[ref, who].filter(Boolean).join(' · ')} · `, h(doc, 'span', 'tl-st', it.status === 'done' && it.prKnown && !it.prs.length ? 'Done, no PR' : st.label));
@@ -452,12 +455,12 @@ export function renderTimelinePopover(it, { doc = globalThis.document, now = Dat
   const row = (k, v) => { if (v == null || v === '') return; dl.append(h(doc, 'dt', null, k)); const dd = h(doc, 'dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); dl.append(dd); };
   const open = it.prs.some((p) => p.state === 'OPEN');
   if (outside) {
-    row('Author', !it.actor ? 'Unattributed' : it.login && it.login !== it.actor ? `${it.actor} (@${it.login})` : it.actor);
+    row('Author', !it.actor ? 'Unattributed' : it.login && it.login !== it.actor ? `${it.actorName || it.actor} (@${it.login})` : (it.actorName || it.actor));
     row('Opened', fmtDay(it.first));
     if (it.mergedAt != null) row('Time to merge', fmtSpan(it.mergedAt - it.first));
     else if (open) row('Open for', fmtSpan(now - it.first));
   } else {
-    row('Driven by', it.actors.length ? it.actors.join(', ') : 'Unattributed');
+    row('Driven by', it.actors.length ? (it.actorLabels || it.actors).join(', ') : 'Unattributed');
     row('Attempts', `${it.runs.length}${it.failed ? ` (${it.failed} failed)` : ''}`);
     if (it.reviewCycles) row('Review cycles', String(it.reviewCycles));
     row('Agent time', fmtSpan(it.activeMs));

@@ -211,3 +211,48 @@ test('renderMissingTagsStrip: who, how many runs, how much; nothing without requ
   assert.match(renderMissingTagsStrip({ keys: ['client'], rows: [] }, { doc, dims }).textContent, /Every run in this view carries/);
   assert.equal(renderMissingTagsStrip({ keys: [], rows: [] }, { doc, dims }), null);
 });
+
+// ── By actor table ──────────────────────────────────────────────────────────────
+import { renderBreakdownTable } from '../ui/public/team-metrics-view.mjs';
+
+let lbSeq = 0;
+const lbRuns = (actor, count, opts = {}) => Array.from({ length: count }, () => makeRecord({ id: `lb${++lbSeq}`, actor, startedAt: '2026-09-10T10:00:00Z', ...opts }));
+
+test('the By actor table never has a Level column', () => {
+  const agg = aggregate(lbRuns('Ana', 3), { range: 'this-month', now: NOW });
+  const table = renderBreakdownTable('actor', agg.breakdowns.actor, { doc });
+  assert.ok(![...table.querySelectorAll('th')].some((th) => th.textContent === 'Level'));
+  assert.equal(table.querySelector('.tm-level'), null);
+});
+
+
+test('a record-sourced actor name stays text in the By actor table', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const agg = aggregate(lbRuns(evil, 3), { range: 'this-month', now: NOW });
+  assert.equal(renderBreakdownTable('actor', agg.breakdowns.actor, { doc }).querySelector('img'), null);
+});
+
+test('an @shared actor: the breakdown and run row show the name; the key is the tooltip only when it differs, never for "No actor"', () => {
+  const key = 'aaaaaaaaaaaaaaaa@shared';
+  const rs = [
+    { ...makeRecord({ id: 'sh1', startedAt: '2026-09-07T10:00:00Z', usd: 3, actor: key }), actorName: 'Ada Lovelace' },
+    makeRecord({ id: 'pl1', startedAt: '2026-09-08T10:00:00Z', usd: 1, actor: 'plain' }),
+    makeRecord({ id: 'no1', startedAt: '2026-09-08T11:00:00Z', usd: 1, actor: null }),
+  ];
+  const agg = aggregate(rs, { range: 'this-month', now: NOW });
+  const body = renderTeamMetricsBody(agg, { doc, now: NOW, scopeKind: 'project', sort: {}, filter: {} });
+  const spans = [...body.querySelectorAll('table.tm-tbl[data-dim="actor"] tbody .tm-person')];
+  const by = (t) => spans.find((s) => s.textContent === t);
+  assert.equal(by('Ada Lovelace').title, key);
+  assert.equal(by('plain').title, 'plain');
+  assert.equal(spans.find((s) => s.textContent === 'No actor').title, 'No actor');
+  const run = [...body.querySelectorAll('.tm-runs-head ~ * .tm-person, .tm-person')].find((s) => s.textContent === 'Ada Lovelace' && s.title === key);
+  assert.ok(run);
+});
+
+test('the tag filter reads "All tags" and is named "Filter by key"', async () => {
+  const { readFileSync } = await import('node:fs');
+  assert.match(readFileSync(new URL('../ui/public/team-metrics-view.mjs', import.meta.url), 'utf8'), /\['', 'All tags'\]/);
+  assert.match(readFileSync(new URL('../ui/public/team-metrics-view.mjs', import.meta.url), 'utf8'), /aria-label', 'Filter by key'/);
+  assert.match(readFileSync(new URL('../ui/public/team-metrics/team-metrics.html', import.meta.url), 'utf8'), /id="tm-tag"[^>]*aria-label="Filter by key"/);
+});

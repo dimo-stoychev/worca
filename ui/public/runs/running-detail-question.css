@@ -10,10 +10,6 @@
 .rd-night-pill{font-size:var(--fs-caption);padding:1px 8px;border-radius:var(--r-xs);border:1px solid var(--line);color:var(--ink-2);white-space:nowrap}
 .rd-night-pill:empty{display:none}
 .rd-night-pill[data-state="now"]{border-color:var(--amber);background:var(--amber-wash)}
-/* Away mode's note, in the run's card under its facts, in every state (paintAwayNote). */
-.rd-away-note{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-ctrl);background:var(--panel);font-size:13px}
-.rd-away-note[hidden]{display:none}
-.rd-away-note.has-checks{background:var(--amber-wash)}
 /* "Answered for you": a card like the run card above it, one group per ask (the card's own label +
    list rows), the question small over the answer; Check marks what worca was not sure of. */
 .rd-night-sec{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);

@@ -1,18 +1,18 @@
 // test/run-log.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRunLogWriter, appendRunLog, RUN_LOG_FILE } from '../src/core/run-log.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 function readLines(text) {
   return text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
 
 test('buffers before bind, then flushes the full ordered stream on close', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-rlw-'));
+  const dir = tmpDir('worca-cc-rlw-');
   try {
     const w = createRunLogWriter({ flushMs: 5 });
     w.push({ source: 'preflight', level: 'info', text: 'before dir', ts: 't0' }); // pre-bind
@@ -33,7 +33,7 @@ test('buffers before bind, then flushes the full ordered stream on close', async
 test('close() is idempotent, a push after close is a no-op, and close() without bind writes nothing', async () => {
   await checkRows([
     { name: 'push after close is a no-op; second close is safe', run: async () => {
-      const dir = await mkdtemp(join(tmpdir(), 'worca-cc-rlw-'));
+      const dir = tmpDir('worca-cc-rlw-');
       try {
         const w = createRunLogWriter({ flushMs: 5 });
         w.bind(dir);
@@ -56,7 +56,7 @@ test('close() is idempotent, a push after close is a no-op, and close() without 
 });
 
 test('appendRunLog appends one line after the writer closed; a missing dir never rejects', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-rlw-'));
+  const dir = tmpDir('worca-cc-rlw-');
   try {
     const w = createRunLogWriter({ flushMs: 5 });
     w.bind(dir);

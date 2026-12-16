@@ -10,8 +10,9 @@
 // The token lives for at most an hour and is never cached, written or logged:
 // minted, handed to one command's env, dropped. A run lasting days is fine, since
 // only its short fetch/push/PR calls need a credential. Each token is scoped down
-// to the role: read = contents/metadata/pull requests read; write adds contents
-// and pull requests write.
+// to the role: read = contents/metadata/pull requests/issues read; write adds
+// contents, pull requests and issues write. Never above what the installation
+// grants: an App made for one job (issues only, say) still gets its tokens.
 import { createPrivateKey, createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { recordSecretFile } from './secret-files.mjs';
@@ -19,9 +20,25 @@ import { recordSecretFile } from './secret-files.mjs';
 const API = 'https://api.github.com';
 const HEADERS = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'worca' };
 const PERMISSIONS = {
-  read: { contents: 'read', metadata: 'read', pull_requests: 'read' },
-  write: { contents: 'write', metadata: 'read', pull_requests: 'write' },
+  read: { contents: 'read', metadata: 'read', pull_requests: 'read', issues: 'read' },
+  write: { contents: 'write', metadata: 'read', pull_requests: 'write', issues: 'write' },
 };
+const LEVEL = { read: 1, write: 2 };
+
+/**
+ * The role's permissions, each capped at what the installation grants; one it lacks is left out. Pure.
+ * `granted` null (unknown) asks for the role's full set, as GitHub then decides.
+ */
+export function scopedPermissions(role, granted) {
+  const wanted = PERMISSIONS[role === 'write' ? 'write' : 'read'];
+  if (!granted || typeof granted !== 'object') return { ...wanted };
+  const out = {};
+  for (const [name, level] of Object.entries(wanted)) {
+    const has = LEVEL[granted[name]] || 0;
+    if (has) out[name] = has >= LEVEL[level] ? level : granted[name];
+  }
+  return out;
+}
 
 const val = (v) => (typeof v === 'string' ? v.trim() : '');
 
@@ -111,11 +128,21 @@ export async function resolveInstallation(cfg, { repo = null, fetchImpl = fetch,
   throw new Error(r.data.length ? 'the App has several installations: set WORCA_GH_APP_INSTALLATION_ID' : 'the GitHub App is not installed anywhere');
 }
 
+/** The login the App writes as: `<slug>[bot]` (GET /app with the App's JWT). Throws when GitHub does not answer. */
+export async function appBotLogin(cfg, { fetchImpl = fetch, now = Date.now() } = {}) {
+  const r = await api(fetchImpl, 'GET', '/app', appJwt(cfg, now));
+  if (r.status === 200 && typeof r.data?.slug === 'string' && r.data.slug) return `${r.data.slug}[bot]`;
+  throw new Error(`cannot read the GitHub App (HTTP ${r.status})`);
+}
+
 /** A fresh installation token for `role`, scoped down to it. Never cached. */
 export async function mintInstallationToken(cfg, { role = 'read', repo = null, fetchImpl = fetch, now = Date.now() } = {}) {
   const installationId = await resolveInstallation(cfg, { repo, fetchImpl, now });
-  const r = await api(fetchImpl, 'POST', `/app/installations/${installationId}/access_tokens`, appJwt(cfg, now),
-    { permissions: PERMISSIONS[role === 'write' ? 'write' : 'read'] });
+  const jwt = appJwt(cfg, now);
+  const inst = await api(fetchImpl, 'GET', `/app/installations/${installationId}`, jwt);
+  const granted = inst.status === 200 ? inst.data?.permissions ?? null : null;
+  const r = await api(fetchImpl, 'POST', `/app/installations/${installationId}/access_tokens`, jwt,
+    { permissions: scopedPermissions(role, granted) });
   if (r.status === 201 && typeof r.data?.token === 'string') return { token: r.data.token, expiresAt: r.data.expires_at || null };
   const why = r.status === 401 ? 'the App ID or private key was rejected'
     : r.status === 404 ? `installation ${installationId} not found`

@@ -58,7 +58,10 @@ const writeRaw = (file, obj) => {
 export function seedLiterals({ home, worca, tag = 'a', big = false }) {
   const v = Object.fromEntries(secretSlots(tag).map((s) => [s.id, s.value]));
   const files = secretFiles(home, worca);
+  let secretVault;   // the vault setting a test already stored stays
+  try { ({ secretVault } = JSON.parse(readFileSync(files.settings, 'utf8'))); } catch { /* no settings yet */ }
   writeRaw(files.settings, {
+    ...(secretVault ? { secretVault } : {}),
     providers: {
       openai: { apiKey: v['settings.openai'] },
       anthropic: { apiKey: '${MY_KEY}' },

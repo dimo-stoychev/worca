@@ -7,9 +7,8 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { assembleDesign, BRIDGE_MARKER } from '../src/core/design/assemble.mjs';
@@ -17,6 +16,7 @@ import { stageDesignKit } from '../src/core/design/kit.mjs';
 import * as deckStandalone from '../src/core/design/deck-standalone.mjs';
 import { thumbStillCss } from '../src/core/design/kinds.mjs';
 import { staticDoc } from '../src/core/design/render.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const { assembleDeckStandalone, BUILD_STANDALONE } = deckStandalone;
 const SHELL = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--></head><body><!--worca:sections--><!--worca:foot--></body></html>';
@@ -27,7 +27,7 @@ const BASE = { 'shell.html': SHELL, 'tokens.css': ':root{--a:1}', 'global.js': '
   'sections/s2/index.html': '<section data-section="s2" data-label="Two"><h1>Two</h1></section>', 'sections/s2/style.css': '[data-section="s2"] h1{top:0}' };
 
 const dirs = []; after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const awkward = () => { const d = mkdtempSync(join(tmpdir(), "worca deck 'q$-")); dirs.push(d); return d; };   // also each row's tmpRoot: the bundler's own folder is awkward too
+const awkward = () => { const d = tmpDir("worca deck 'q$-"); dirs.push(d); return d; };   // also each row's tmpRoot: the bundler's own folder is awkward too
 const empty = (root) => assert.deepEqual(readdirSync(root), [], 'nothing left behind');
 const PNG = Buffer.from([1, 2, 3]); const B64 = PNG.toString('base64');
 /** work/ under `root`: BASE, assets/logo.png and `extra`, with the pitch kit staged as a round stages it. */

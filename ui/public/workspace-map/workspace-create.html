@@ -14,7 +14,7 @@
                 <div class="wiz-main">
                   <div class="field">
                     <label for="wiz-name">Workspace name</label>
-                    <input id="wiz-name" class="input" type="text" placeholder="e.g. IoT SP Platform" spellcheck="false" />
+                    <input id="wiz-name" class="input" type="text" placeholder="e.g. IoT Platform" spellcheck="false" />
                   </div>
                   <div class="field">
                     <div class="wiz-proj-head">
@@ -45,6 +45,10 @@
                 <aside class="wiz-models" aria-label="Scan models">
                   <h3 class="wiz-models-title">Models</h3>
                   <div class="field">
+                    <div class="label-row"><label for="wiz-scan-engine">Engine</label></div>
+                    <select id="wiz-scan-engine" class="select" aria-label="Scan engine"></select>
+                  </div>
+                  <div class="field">
                     <div class="label-row"><label for="wiz-scan-model">Scan agent</label></div>
                     <div class="wiz-model-pair">
                       <select id="wiz-scan-model" class="select" aria-label="Scan agent model"></select>
@@ -58,11 +62,12 @@
                       <select id="wiz-agent-effort" class="select" aria-label="Project agents effort"></select>
                     </div>
                   </div>
+                  <small class="hint" id="wiz-scan-note"></small>
                 </aside>
               </div>
               <div class="actions" style="justify-content:flex-end">
                 <button type="button" id="wiz-start-scan" class="btn btn-primary" disabled>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+                  <span class="ic run-ic" aria-hidden="true" style="width: 14px; height: 14px;" data-run-icon=""><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8V4Z" fill="currentColor" stroke="none"></path></svg></span>
                   Scan interconnections
                 </button>
               </div>

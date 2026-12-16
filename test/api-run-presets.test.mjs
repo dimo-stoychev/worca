@@ -3,11 +3,10 @@
 // on a shared deployment, and a preset run that equals the hand-made run and writes no project config.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -22,8 +21,8 @@ const post = (p, b, who) => send('POST', p, b ?? {}, who);
 const DAY = () => new Date(Date.now() + 86400000).toISOString();
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-presets-home-'));
-  projectsRoot = await mkdtemp(join(tmpdir(), 'worca-cc-presets-proot-'));
+  sandboxHome = tmpDir('worca-cc-presets-home-');
+  projectsRoot = tmpDir('worca-cc-presets-proot-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_PROJECTS_ROOT', 'WORCA_MOCK', 'WORCA_IDENTITY_HEADER']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -236,12 +235,16 @@ test('a preset saved from a run equals one saved in New run from the same picks;
   for (const k of ['prompt', 'title', 'featureBranch', 'allowUnguardedEngine']) assert.equal(k in setup, false, k);
   assert.ok(Object.keys(setup.overlay.nodes).length >= 4, 'full picks at start');
 
+  // Each body is read once, with no clone: on Node 22.19.0 (undici 6.21.2) a drained clone() that is garbage-collected
+  // cancels the original's body, so reading fromRun after the next request failed with "Body is unusable" on CI.
   const fromRun = await post(`/api/pipelines/${pid}/preset`, { name: 'From run', scope: { kind: 'project' } });
-  assert.equal(fromRun.status, 201, await fromRun.clone().text());
+  const fromRunText = await fromRun.text();
+  assert.equal(fromRun.status, 201, fromRunText);
   const byHand = await post('/api/presets', { name: 'From form', scope: { kind: 'project', projectDir: project.path }, setup: picks, basis: { projectDir: project.path } });
-  assert.equal(byHand.status, 201, await byHand.clone().text());
-  const a = (await fromRun.json()).preset;
-  const b = (await byHand.json()).preset;
+  const byHandText = await byHand.text();
+  assert.equal(byHand.status, 201, byHandText);
+  const a = JSON.parse(fromRunText).preset;
+  const b = JSON.parse(byHandText).preset;
   assert.equal(a.setup.overlay.nodes.n_plan.effort, b.setup.overlay.nodes.n_plan.effort, 'no effort "" from the checked overlay');
   assert.deepEqual(a.setup, b.setup);
   assert.deepEqual(a.scope, { kind: 'project', ref: project.key });

@@ -93,6 +93,26 @@ export function scopeEventPrompt({ cardId, state, projectKey, name, keys = [], u
   return `[worca event] scope card ${cardId} declined: the chat stays in No project. Continue the user's message that led to the card${begins} now, without a project, and never ask about ${(Array.isArray(keys) ? keys : []).join(', ')} again in this chat.`;
 }
 
+/**
+ * Who started the reply that posted a scope card: 'person' when that reply answers a message the person typed, else
+ * 'event' (it answers an event row, or nothing readable says). The reply that continues the message after the pick
+ * carries this on: a pick on the card of the person's own message is still their turn, so a run it proposes starts as
+ * in any reply to them (chat flow C2), and a card a woken turn posted never turns into one.
+ * `cardMessage` is the stored row that holds the card; the row it answers is the newest user row before it.
+ */
+export function scopeCardTurnOrigin(messages, cardMessage) {
+  const seq = isObj(cardMessage) && Number.isFinite(cardMessage.seq) ? cardMessage.seq : null;
+  if (seq === null) return 'event';
+  let asked = null;
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (!isObj(m) || m.role !== 'user' || !Number.isFinite(m.seq) || m.seq >= seq) continue;
+    if (!asked || m.seq > asked.seq) asked = m;
+  }
+  if (!asked) return 'event';
+  const synthetic = Array.isArray(asked.blocks) && asked.blocks.some((b) => isObj(b) && b.synthetic);
+  return synthetic ? 'event' : 'person';
+}
+
 export function scopeNoticeText({ state, name } = {}) {
   return state === 'switched' ? `Switched to ${name}` : 'Continued without project';
 }

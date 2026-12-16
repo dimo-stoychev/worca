@@ -4,13 +4,13 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, writeFile, stat } from 'node:fs/promises';
+import { rm, writeFile, stat } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateWorld } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const home = useTempHome(after, 'worca-cc-sync-api-');
 const saved = {};
@@ -19,7 +19,7 @@ process.env.HOME = home; process.env.USERPROFILE = home;
 
 let srv, base, root, app, runSyncOpts, addProject, createWorkspace, gitSync, projectKey, writeSyncPrefs;
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'sync-api-'));
+  root = tmpDir('sync-api-');
   process.env.GIT_CONFIG_GLOBAL = join(root, 'gitconfig'); process.env.GIT_CONFIG_NOSYSTEM = '1';
   await writeFile(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = dev\n');
   ({ app, runSyncOpts } = await import('../ui/server.mjs'));

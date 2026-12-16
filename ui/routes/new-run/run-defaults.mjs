@@ -5,7 +5,7 @@ import { MODEL_ROLES, resolveRolePick } from '../../../src/core/model-roles.mjs'
 import { MODEL_ENGINES } from '../../../src/core/model-env.mjs';
 import { resolveRunExecEnv, resolveSetting } from '../../../src/core/settings-cascade.mjs';
 import { scopePrSetting } from '../../../src/core/pr-auto.mjs';
-import { WORKSPACE_KEY_RE, readWorkspace } from '../../../src/core/workspaces.mjs';
+import { WORKSPACE_KEY_RE, readWorkspace, primeGitRepoFacts } from '../../../src/core/workspaces.mjs';
 import { projectKey } from '../../../src/core/store.mjs';
 import { cardBranchGate, targetsForBody } from '../../../src/core/chat-source-branch-gate.mjs';
 import { badRequest, resolveProjectDir } from '../../server.mjs';
@@ -35,6 +35,9 @@ app.get('/api/run-defaults', async (req, res) => {
   const workspaceId = typeof req.query.workspaceId === 'string' && req.query.workspaceId ? req.query.workspaceId : null;
   if (workspaceId && !(WORKSPACE_KEY_RE.test(workspaceId) && await readWorkspace(workspaceId))) return badRequest(res, 'invalid workspaceId');
   try {
+    // The project's git facts, read without blocking the event loop: projectKey() and the gate below then answer
+    // from their memos (on Windows each sync git call stalls every other request for ~100 ms).
+    if (projectDir) await primeGitRepoFacts([projectDir]);
     const result = resolveSetting('run.engine', projectDir ? { projectDir } : null);
     // Run tags (#718): the project's default tags (a New run prefill) and its store key, which the
     // form needs to save new defaults.

@@ -35,23 +35,23 @@ const SYSTEM = 'You are a connectivity check. Reply with exactly OK.';
  *  the raw runner message already carries the detail). Pure, for tests. */
 export function hintFor(errorClass) {
   switch (errorClass) {
-    case 'auth': return 'authentication failed — check the token/secret for this model';
-    case 'model': return 'this model id is not served by the endpoint — pick a model the endpoint serves, or add yours on the Models page';
-    case 'network': return 'endpoint unreachable — check ANTHROPIC_BASE_URL';
-    case 'rate_limit': return 'the endpoint is rate-limiting or overloaded — try again shortly';
-    case 'quota': return 'quota/billing problem — check the account behind this endpoint';
+    case 'auth': return 'authentication failed; check the token/secret for this model';
+    case 'model': return 'this model id is not served by the endpoint; pick a model the endpoint serves, or add yours on the Models page';
+    case 'network': return 'endpoint unreachable; check ANTHROPIC_BASE_URL';
+    case 'rate_limit': return 'the endpoint is rate-limiting or overloaded; try again shortly';
+    case 'quota': return 'quota/billing problem; check the account behind this endpoint';
     case 'usage_limit': return 'usage limit reached on the account behind this endpoint';
-    case 'timeout': return `no reply — the test timed out after ${TEST_TIMEOUT_MS / 1000}s`;
+    case 'timeout': return `no reply; the test timed out after ${TEST_TIMEOUT_MS / 1000}s`;
     default: return '';
   }
 }
 
-export const CLAUDE_SIGNED_OUT_HINT = "Claude Code isn't signed in — run `claude` in a terminal and type /login";
-export const CODEX_SIGNED_OUT_HINT = "codex isn't signed in — run `codex login` in a terminal";
+export const CLAUDE_SIGNED_OUT_HINT = "Claude Code isn't signed in: run `claude` in a terminal and type /login";
+export const CODEX_SIGNED_OUT_HINT = "codex isn't signed in: run `codex login` in a terminal";
 /** What a signed-out CLI of each non-Claude engine is told to do (the Test button's hint). */
 const SIGNED_OUT_HINTS = Object.freeze({ codex: CODEX_SIGNED_OUT_HINT, cursor: CURSOR_SIGNED_OUT_HINT, gemini: GEMINI_SIGNED_OUT_HINT, goose: GOOSE_SIGNED_OUT_HINT, opencode: OPENCODE_SIGNED_OUT_HINT, qwen: QWEN_SIGNED_OUT_HINT, copilot: COPILOT_SIGNED_OUT_HINT });
 /** A Codex model on its own endpoint that the endpoint did not answer. */
-export const CODEX_ENDPOINT_NETWORK_HINT = "endpoint unreachable — check this model's Base URL, or the OpenAI-compatible provider's";
+export const CODEX_ENDPOINT_NETWORK_HINT = "endpoint unreachable; check this model's Base URL, or the OpenAI-compatible provider's";
 
 /** Actionable hint for a bridge readiness failure (config.mjs resolveModelEnv). Pure. */
 export function bridgeHintFor(reason, provider = 'the provider') {

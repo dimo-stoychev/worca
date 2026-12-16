@@ -22,7 +22,7 @@ import {
   readBoxImageRecord, renderBoxDockerfile, unionSpecs, writeBoxImageRecord, writeEnvValue, currentSpecHash,
 } from '../core/exec-env/box-image.mjs';
 
-export const CONTAINER_BUILD_HELP = `worca container build — the box image from the projects' environment specs
+export const CONTAINER_BUILD_HELP = `worca container build: the box image from the projects' environment specs
 (docs/environment-spec.md, "Building the box image")
 
   worca container build [--project <key|dir>]...  Build it and point the box at it (default: every project with a spec)

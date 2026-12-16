@@ -3,15 +3,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync, mkdirSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import express from 'express';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; let srv; let base; let prev; let projKey; let projDir; let mod;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-req-att-api-'));
+  home = tmpDir('worca-req-att-api-');
   prev = {};
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_FLAGS', 'WORCA_MOCK', 'WORCA_MOCK_READ_MS', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = join(home, 'worca-home');

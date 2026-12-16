@@ -4,17 +4,17 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { addPluginRepo } from '../src/core/plugin-repo.mjs';
 import { inventoryFromCache } from '../src/core/plugin-inventory.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const execFileP = promisify(execFile);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-inv-'));
+const scratch = tmpDir('worca-cc-inv-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 async function git(cwd, ...args) {
@@ -69,7 +69,7 @@ test('inventoryFromCache: depth-2 subdir inventory matches the manifest; throwaw
 });
 
 test('inventory git runs in the C locale, so a failed sync reads the same on every host (G12)', { skip: process.platform === 'win32' && 'a POSIX shell script stands in for git' }, async () => {
-  const bin = mkdtempSync(join(tmpdir(), 'worca-cc-fakegit-'));
+  const bin = tmpDir('worca-cc-fakegit-');
   writeFileSync(join(bin, 'git'), '#!/bin/sh\necho "fatal: LC_ALL=$LC_ALL" >&2\nexit 128\n', { mode: 0o755 });
   const saved = { PATH: process.env.PATH, LC_ALL: process.env.LC_ALL };
   process.env.PATH = `${bin}${delimiter}${saved.PATH}`;

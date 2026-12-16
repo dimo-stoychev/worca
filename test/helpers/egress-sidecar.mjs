@@ -1,11 +1,11 @@
 // test/helpers/egress-sidecar.mjs — an egress sidecar (`worca egress`, src/egress/main.mjs) on loopback for the
 // tests, in front of the fake corporate proxy (test/helpers/fake-upstream-proxy.mjs). No Docker.
 import net from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readSidecarConfig, startEgressSidecar } from '../../src/egress/main.mjs';
 import { callSidecar } from '../../src/core/egress-sidecar-client.mjs';
+import { tmpDir } from './tmp.mjs';
 
 export const SECRET = 'e'.repeat(48);
 
@@ -21,7 +21,7 @@ export function echoOrigin() {
  * Start a sidecar. `env`: extra sidecar env (HTTPS_PROXY = the corporate proxy, WORCA_EGRESS_LOGIN_FILE, ...).
  * Resolves {api(method, path, body), proxyPort, dataDir, logs, side, close}.
  */
-export async function startSidecar(env = {}, { dataDir = mkdtempSync(join(tmpdir(), 'worca-egress-')), pollMs = 50 } = {}) {
+export async function startSidecar(env = {}, { dataDir = tmpDir('worca-egress-'), pollMs = 50 } = {}) {
   const full = { WORCA_EGRESS_SECRET: SECRET, WORCA_EGRESS_DATA_DIR: dataDir, WORCA_EGRESS_PORT: '0', WORCA_EGRESS_API_PORT: '0',
     WORCA_EGRESS_HOST: '127.0.0.1', ...env };
   const { config, errors } = readSidecarConfig(full);

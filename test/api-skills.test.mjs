@@ -8,22 +8,22 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 import { readMcpStore, createSet } from '../src/core/mcp/store.mjs';
 import { recordSkillUpdateCheck } from '../src/core/mcp/views.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // ~/.claude/skills for GET /api/skills/home and { kind: 'home' } imports: os.homedir() reads HOME (USERPROFILE on Windows).
 const prevHome = [process.env.HOME, process.env.USERPROFILE];
-const userHome = mkdtempSync(join(tmpdir(), 'worca-skills-user-'));
+const userHome = tmpDir('worca-skills-user-');
 process.env.HOME = userHome;
 process.env.USERPROFILE = userHome;
-const src = mkdtempSync(join(tmpdir(), 'worca-skills-src-'));
+const src = tmpDir('worca-skills-src-');
 after(() => {
   [process.env.HOME, process.env.USERPROFILE] = prevHome;
   for (const d of [userHome, src]) rmSync(d, { recursive: true, force: true });
@@ -322,7 +322,7 @@ test('a damaged or newer library.json: the catalog says so and every library rou
   const id = enc('skill:library:frontend-design');
   try {
     for (const [doc, library, error] of [
-      ['{ not json', { newer: false, damaged: true }, 'the skill library file skills/library.json is damaged — fix it or remove it'],
+      ['{ not json', { newer: false, damaged: true }, 'the skill library file skills/library.json is damaged; fix it or remove it'],
       [JSON.stringify({ ...JSON.parse(text), schema: 2 }), { newer: true, damaged: false }, 'the skill library needs a newer Worca']]) {
       writeFileSync(file, doc);
       const cat = (await call('GET', '/api/skills')).body;

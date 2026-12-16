@@ -1,12 +1,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { applyExport, planExport, distinctAgents } from '../src/core/workflow-export.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { writeKeyGraph, writeLevelsGraph } from './helpers/export-fixtures.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -27,7 +27,7 @@ test('distinctAgents returns ordered unique node keys across steps', () => {
 });
 
 const dirs = [];
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'wf-exp-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('wf-exp-'); dirs.push(d); return d; };
 after(async () => { await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });
 
 test('wf_default export: step order + gate names, ask hoist, feedback-loop dispatch names, branch isolation / never commits, clarify consumer reads the answers file', async () => {

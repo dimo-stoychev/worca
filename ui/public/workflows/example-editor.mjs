@@ -4,7 +4,7 @@
 // Pure DOM; app.js saves.
 import { el, btn, iconBtn, seg, field, card, testDialog, sentence, BUSY_HINT, startInto, checkWords, noteField } from './test-ui.mjs';
 import { makeSwitch } from '../switch.mjs';
-import { icon } from '../icons.mjs';
+import { icon, setRunButton } from '../icons.mjs';
 import { withButton } from '../feedback.mjs';
 import { renderCriteriaSection, likedRow, openLikedDialog } from './criteria-editor.mjs';
 import { EXACT_KIND_HINTS } from '../../../src/shared/workflow-tests/criteria-text.mjs';
@@ -438,7 +438,7 @@ export function renderExampleEditor(root, ex, actions, { doc, win, scripts = [],
     else void run(action);
   };
   // The actions themselves (not wrappers): run() asks first only for actions.save (U-T9).
-  const tryBtn = btn(doc, 'Try your draft once now', saving(() => tryBtn, actions.tryOnce), 'btn');
+  const tryBtn = setRunButton(btn(doc, '', saving(() => tryBtn, actions.tryOnce), 'btn'), 'Try your draft once now');
   const saveBtn = btn(doc, 'Save example', saving(() => saveBtn, actions.save), 'btn btn-primary');
   acts.append(btn(doc, 'Cancel', () => actions.back(), 'btn'), tryBtn, saveBtn);
   head.append(crumbs, acts);

@@ -1,15 +1,15 @@
 // test/project-kind.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalizeVcs, normalizeWorkMode, detectVcs, vcsAtUpgrade, effectiveWorkMode, workModeForStart,
   workModeOfRow, samePath, folderFiles, FOLDER_FILES, displayPath } from '../src/core/project-kind.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), `worca-kind-${p}-`)); dirs.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(`worca-kind-${p}-`); dirs.push(d); return d; };
 
 test('normalizers: NULL vcs is git, unknown work mode is git; folder file names', () => {
   assert.equal(normalizeVcs('none'), 'none');

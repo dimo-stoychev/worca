@@ -18,10 +18,13 @@
 .rd-tab-badge{padding:2px 8px;border-radius:var(--r-sm);background:var(--field);color:var(--ink-2);
   font:600 var(--fs-caption) var(--mono);}
 .rd-tab.active .rd-tab-badge{background:var(--blue-bg);color:var(--blue-ink-strong);}
-/* "More" (initDetailTabs overflow, both run pages): an overflow tab is drawn only while it is the open one, just before
-   the More button, which wears .tab with its chevron close to the word. */
+/* "More" (initDetailTabs overflow, both run pages) exists only when the line does not hold every tab: a folded tab is
+   not drawn, and More wears .tab with its chevron close to the word. */
 .tabs > .tab[data-overflow]:not(.active){display:none;}
 .tabs > .tab-more{gap:4px;}
+/* The run pages' tab line never scrolls (the fold keeps it short). The group page wears .rd-tabs too and never folds,
+   so it keeps its scroll. */
+.tabs:is(.rd-tabs,.hd-tabs):not(.gpage-tabs){overflow-x:hidden;}
 /* .rd-sections needs no rule of its own — the inset comes from .rd-body's
    padding, exactly as .hd-sections does. */
 .rd-sec{margin-top:4px;}
@@ -55,19 +58,14 @@
    with zero lines correctly keeps its caret. */
 .rd-sec-logs .log[data-empty]::after{display:none;}
 
-/* Overview tab (§5.7). The stat cards, the task card and the chips deliberately
-   reuse History's `.hd-ov-*` rules — hdStatCard emits those class names, so
-   re-declaring them here would fork one card design into two. Only the
-   current-state banner is new. */
-.rd-ov-state{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 20px;
-  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);}
+/* The step chip of the old Overview state banner. The banner went into the row that needs you (run page restyle 07);
+   the chip's look stays, the theme fixture draws it. */
 .rd-ov-chip{padding:5px 12px;border-radius:var(--r-xs);font:600 var(--fs-caption) var(--sans);
   background:var(--field);color:var(--ink-2);}
 .rd-ov-chip.st-blue{background:var(--blue-bg);color:var(--blue-ink);}
 .rd-ov-chip.st-amber{background:var(--amber-bg);color:var(--amber-ink);}
 .rd-ov-chip.st-green{background:var(--green-bg);color:var(--green-ink);}
 .rd-ov-chip.st-red{background:var(--red-bg);color:var(--red-ink);}
-.rd-ov-copy{min-width:0;font:400 13px var(--sans);color:var(--ink-2);}
 
 /* Agents tab (§5.8). History's card shell, but the spec's four-column GRID row
    instead of its flex row — which is why these carry their own class names

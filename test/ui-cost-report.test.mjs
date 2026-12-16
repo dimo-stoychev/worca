@@ -112,6 +112,15 @@ test('Saved KPI turns red through .stat-value.is-neg when spend beats the hours 
   assert.ok(saved.querySelector('.stat-value').classList.contains('is-neg'));
 });
 
+test('a person filter chip shows the name the runs carry for a key, not the key', () => {
+  const key = 'aaaaaaaaaaaaaaaa@shared';
+  const { doc, r } = mount({ state: { by: 'tag:client', filters: [{ dim: 'person', value: key }] } });
+  const runs = [fact('k1', 2, { client: 'acme' }, { person: key, personLabel: 'ada@acme.test' })];
+  r.update({ data: { ...DATA, report: { ...DATA.report, runs } }, dims: [], rangeLabel: '', range: 'month' });
+  assert.equal(doc.querySelector('.cr-chip').textContent.trim(), 'Person = ada@acme.test');
+  assert.equal(doc.querySelector('.cr-chip-x').getAttribute('aria-label'), 'Remove filter Person = ada@acme.test');
+});
+
 test('filters that match nothing show the empty card with Clear filters', () => {
   const { doc } = mount({ state: { by: 'tag:client', filters: [{ dim: 'person', value: 'Developer B' }] } });
   assert.equal(doc.querySelector('.cr-empty-card .chart-empty').textContent, 'No runs match these filters.');

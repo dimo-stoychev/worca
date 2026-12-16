@@ -25,6 +25,7 @@ import { gitEnvFor, stripHostCredentials, isTrackerTokenKey } from './host-crede
 import { readAzureCredentials, AZURE_DEVOPS_CREDENTIAL_KEYS } from './azure-credentials.mjs';
 import { GITHUB_CREDENTIAL_KEYS } from './github-credentials.mjs';
 import { BITBUCKET_CREDENTIAL_KEYS, readBitbucketCredentials } from './bitbucket-credentials.mjs';
+import { BITBUCKET_SERVER_CREDENTIAL_KEYS, readBitbucketServerCredentials } from './bitbucket-server-credentials.mjs';
 import { parseCloneAllow, cloneAllowed } from './clone-project.mjs';
 import { hasTokenShape } from './mcp-secrets.mjs';
 import { createPr, editPrBody, ghRepoAccess, ghForkRepo, prProviderFor } from './git-info.mjs';
@@ -110,7 +111,7 @@ export function placementSubdir({ name, subdir, discovered }) {
   const elsewhere = discovered.find((d) => d.name === name && d.subdir !== subdir);
   if (!elsewhere) return subdir;
   if (elsewhere.subdir === '') {
-    throw err(`plugin "${name}" already lives at the repository root of this marketplace — Worca does not export into a repository root; pick another plugin name`, 'CONFLICT');
+    throw err(`plugin "${name}" already lives at the repository root of this marketplace. Worca does not export into a repository root; pick another plugin name`, 'CONFLICT');
   }
   return elsewhere.subdir;
 }
@@ -125,15 +126,15 @@ export function placementSubdir({ name, subdir, discovered }) {
  */
 export function placePlugin({ name, subdir, paths, index, discovered, folderManifestName }) {
   if (index.present && !index.ok) {
-    throw err(`${INDEX_FILE} in this marketplace is invalid (${(index.errors || []).join('; ')}) — fix it there first`, 'MARKETPLACE_INVALID');
+    throw err(`${INDEX_FILE} in this marketplace is invalid (${(index.errors || []).join('; ')}). Fix it there first`, 'MARKETPLACE_INVALID');
   }
   const target = placementSubdir({ name, subdir, discovered });
   const hasManifest = paths.includes(`${target}/worca-cc-plugin.json`);
   if (hasManifest && folderManifestName !== name) {
-    throw err(`${target}/ holds plugin "${folderManifestName ?? '(unreadable manifest)'}" — pick another plugin name`, 'CONFLICT');
+    throw err(`${target}/ holds plugin "${folderManifestName ?? '(unreadable manifest)'}"; pick another plugin name`, 'CONFLICT');
   }
   if (!hasManifest && (paths.includes(target) || paths.some((p) => p.startsWith(`${target}/`)))) {
-    throw err(`${target} already exists and is not a Worca plugin — pick another plugin name`, 'CONFLICT');
+    throw err(`${target} already exists and is not a Worca plugin; pick another plugin name`, 'CONFLICT');
   }
   return { subdir: target, update: hasManifest };
 }
@@ -167,7 +168,7 @@ export function assertNoSymlinkOnPath(symlinks, subdir) {
   const parts = subdir.split('/');
   const onPath = new Set([INDEX_FILE, ...parts.map((_, i) => parts.slice(0, i + 1).join('/'))]);
   const hit = symlinks.find((p) => onPath.has(p) || p.startsWith(`${subdir}/`));
-  if (hit) throw err(`${hit} is a symbolic link in this marketplace — Worca will not write through it; replace it with a real file or folder there first`, 'MARKETPLACE_INVALID');
+  if (hit) throw err(`${hit} is a symbolic link in this marketplace. Worca will not write through it; replace it with a real file or folder there first`, 'MARKETPLACE_INVALID');
 }
 
 /** Append `subdir` to the index's `plugins` (others, other keys and the file's indent untouched;
@@ -305,6 +306,7 @@ const DEFAULT_DEPS = Object.freeze({
 let _deps = DEFAULT_DEPS;
 export const _testing = {
   defaultGit,
+  liveCredentialValues,
   setDeps(over) { _deps = { ...DEFAULT_DEPS, ...over }; },
   reset() { _deps = DEFAULT_DEPS; },
 };
@@ -331,14 +333,15 @@ async function scrubbed(scrub, fn) {
 
 // D15: the token-VALUED credential variables (an App id, installation id or key-file path is not a secret
 // and would match ordinary numbers/paths). WORCA_GIT_TOKEN / GH_TOKEN carry a minted or push-as-me token.
-const TOKEN_ENV_KEYS = [...GITHUB_CREDENTIAL_KEYS, ...AZURE_DEVOPS_CREDENTIAL_KEYS, 'WORCA_ADO_BOARDS_TOKEN', ...BITBUCKET_CREDENTIAL_KEYS]
+const TOKEN_ENV_KEYS = [...GITHUB_CREDENTIAL_KEYS, ...AZURE_DEVOPS_CREDENTIAL_KEYS, 'WORCA_ADO_BOARDS_TOKEN', ...BITBUCKET_CREDENTIAL_KEYS, ...BITBUCKET_SERVER_CREDENTIAL_KEYS]
   .filter((k) => !/_APP_ID$|_INSTALLATION_ID$|_KEY_FILE$|^WORCA_BB_EMAIL$|^WORCA_BB_GIT_USER$/.test(k));
 /** D15: the credential VALUES this Worca holds (never logged; only compared). */
 function liveCredentialValues(...envs) {
   const az = readAzureCredentials();
   const bb = readBitbucketCredentials();
+  const bs = readBitbucketServerCredentials();
   const trackers = (e) => Object.keys(e || {}).filter(isTrackerTokenKey).map((k) => e[k]);   // WORCA_JIRA_TOKEN(_*)
-  return [...[process.env, ...envs].flatMap((e) => [...TOKEN_ENV_KEYS.map((k) => e && e[k]), ...trackers(e)]), az.read, az.write, bb.read, bb.write]
+  return [...[process.env, ...envs].flatMap((e) => [...TOKEN_ENV_KEYS.map((k) => e && e[k]), ...trackers(e)]), az.read, az.write, bb.read, bb.write, bs.read, bs.write]
     .filter((v) => typeof v === 'string' && v);
 }
 
@@ -391,7 +394,7 @@ async function identityArgs(d, repo) {
 /** No push access: a GitHub fork (created or found); Azure DevOps cannot take a cross-repo PR (D5). */
 async function forkTarget(d, target, scrub) {
   if (target.forge !== 'github') {
-    throw err(`no push access to ${target.slug}, and ${target.label} pull requests cannot come from a fork — ask for push access to the marketplace`, 'FORK_FAILED');
+    throw err(`no push access to ${target.slug}, and ${target.label} pull requests cannot come from a fork. Ask for push access to the marketplace`, 'FORK_FAILED');
   }
   const f = await d.fork(target);
   if (!f.ok) throw err(`no push access to ${target.slug}, and forking it failed: ${scrub(f.error)}`, 'FORK_FAILED');
@@ -448,7 +451,7 @@ export async function exportWorkflowToMarketplace({ workflowId, marketplaceId, p
   const asked = typeof pluginName === 'string' ? pluginName.trim() : '';
   const name = asked || derivePluginName(tpl.name);
   if (!name || !PLUGIN_NAME_RE.test(name) || name.length > 64) {
-    throw err(`plugin name must be kebab-case — lowercase letters, digits and hyphens, starting with a letter (got "${asked || tpl.name}")`, 'BAD_REQUEST');
+    throw err(`plugin name must be kebab-case: lowercase letters, digits and hyphens, starting with a letter (got "${asked || tpl.name}")`, 'BAD_REQUEST');
   }
   const branch = pluginBranchName(name);
   if (target.ref && !isSafeBranchName(target.ref)) throw err(`the marketplace tracks an unusable branch name "${target.ref}"`, 'BAD_REQUEST');
@@ -525,7 +528,7 @@ export async function exportWorkflowToMarketplace({ workflowId, marketplaceId, p
 
     // 5. Validation — every check before anything leaves this machine.
     if (contentChanged && oldVersion && plan.version === oldVersion) {
-      throw err(`the plugin's version "${oldVersion}" was not bumped (it is not plain x.y.z) — set a plain x.y.z version in the marketplace first`, 'VALIDATION_FAILED');
+      throw err(`the plugin's version "${oldVersion}" was not bumped (it is not plain x.y.z); set a plain x.y.z version in the marketplace first`, 'VALIDATION_FAILED');
     }
     const lint = plan.validation || { ok: false, problems: [{ level: 'error', message: 'not validated' }] };
     const problems = lint.problems.map((p) => ({ level: p.level, message: scrub(p.message) }));
@@ -540,7 +543,7 @@ export async function exportWorkflowToMarketplace({ workflowId, marketplaceId, p
     await mustGit(d, repo, ['add', '-A', '--', subdir, ...(indexAdded ? [INDEX_FILE] : [])], scrub);
     const ignored = (await mustGit(d, repo, ['ls-files', '--others', '--ignored', '--exclude-standard', '--', subdir], scrub)).split('\n').filter(Boolean);
     if (ignored.length) {
-      throw err(`the marketplace's .gitignore drops ${ignored.slice(0, 5).join(', ')}${ignored.length > 5 ? ', …' : ''} — the plugin would ship without them`, 'VALIDATION_FAILED');
+      throw err(`the marketplace's .gitignore drops ${ignored.slice(0, 5).join(', ')}${ignored.length > 5 ? ', …' : ''}; the plugin would ship without them`, 'VALIDATION_FAILED');
     }
     // D15: no credential in any staged plugin file. The write env is read here (not only at push
     // time) so a push-as-me token is compared too; a dry run, which never pushes, skips that call.
@@ -548,7 +551,7 @@ export async function exportWorkflowToMarketplace({ workflowId, marketplaceId, p
     const writeEnv = dryRun ? null : await d.gitEnv('write', target.cloneUrl);
     const leaks = findCredentialLeaks(staged.filter((f) => f.text !== undefined), liveCredentialValues(read.env, writeEnv?.env));
     if (leaks.length) {
-      throw err(`the plugin would publish a credential — ${leaks.map((l) => `${l.rel} holds ${l.kind}`).join('; ')}. `
+      throw err(`the plugin would publish a credential: ${leaks.map((l) => `${l.rel} holds ${l.kind}`).join('; ')}. `
         + 'Remove it from the agent/script/skill and export again', 'VALIDATION_FAILED');
     }
 

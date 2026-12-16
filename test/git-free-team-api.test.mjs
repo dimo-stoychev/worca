@@ -3,7 +3,6 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { addProject } from '../src/core/projects.mjs';
@@ -17,13 +16,14 @@ import { withNoGit } from './helpers/git-off.mjs';
 import { withEnv } from './helpers/with-env.mjs';
 import { discoverPolicy, enableTeamPolicy } from '../src/core/policy/sync.mjs';
 import { createWorkspaceWithHomes } from '../src/core/workspace-scan-run.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const NO_CREDS = { GH_TOKEN: undefined, GITHUB_TOKEN: undefined, WORCA_GH_READ_TOKEN: undefined, WORCA_GH_WRITE_TOKEN: undefined,
   WORCA_GH_APP_ID: undefined, WORCA_GH_APP_KEY_FILE: undefined, WORCA_GH_APP_KEY_B64: undefined };
 useTempHome(after);
 const gh = await fakeGithub();
 ghTesting.setFetch(gh.fetch);
-const root = mkdtempSync(join(tmpdir(), 'worca-gf-api-'));   // every fixture folder lives here
+const root = tmpDir('worca-gf-api-');   // every fixture folder lives here
 let srv, base;
 const post = (p, b) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
 before(async () => {

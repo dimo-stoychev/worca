@@ -3,11 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
 import {
   formatWhen, renderHealthCard, renderFileList, renderEditor, collectEditor,
   renderMemoryHistory, MEMORY_NAME_HELP, parseSnapshotId, memorySource, patchRunRefs,
   MEMORY_TEAM_SUB, teamStateBadge, renderMemoryViews, renderTeamCard, renderTeamNotes, renderSeedReview,
   renderClashCompare, collectSeedDecisions, seedSummary, seedableCount, renderTeamAvailableLine, TEAM_AVAILABLE_TEXT,
+  NO_HOST_HINT,
 } from '../ui/public/memory-view.mjs';
 
 const doc = new JSDOM('<!doctype html><body></body>').window.document;
@@ -25,6 +27,7 @@ test('renderHealthCard: badge, reasons, counters, and the Defragment control in 
   assert.match(ok.querySelector('.mem-counters').textContent, /2 files · 300 bytes · 120 bytes always loaded · 3 writes since the last defragment/);
   const btn = ok.querySelector('.mem-defrag');
   assert.equal(btn.disabled, false); assert.equal(btn.textContent, 'Defragment');
+  assertRunIcon(btn, 'Defragment');   // the run icon alone: the old defragment glyph is gone
   assert.equal(btn.dataset.runId, undefined, 'no run to open');
   assert.equal(ok.querySelector('.mem-host-hint').textContent, 'Runs on alpha. Pick another project on the New run page.');
   const due = renderHealthCard({ ...REPORT, health: { ...HEALTH, level: 'due', reasons: ['12 memory writes since the last defragment (due at 10)', '1 file over the 8192-byte soft cap: big.md'] } }, { doc, host: HOST });
@@ -35,6 +38,8 @@ test('renderHealthCard: badge, reasons, counters, and the Defragment control in 
   assert.equal(liveBtn.disabled, false);
   assert.equal(liveBtn.dataset.runId, 'abc-123');
   assert.equal(liveBtn.textContent, 'Open run');
+  assertNoRunIcon(liveBtn);   // opening a run starts none: it keeps the defragment glyph
+  assert.equal(liveBtn.querySelectorAll('svg').length, 1);
   assert.match(live.querySelector('.mem-counters').textContent, / · defragmenting now$/, 'the state stays in the line');
   assert.equal(live.querySelector('.mem-run'), null, 'no second control');
   const failing = renderHealthCard({ ...REPORT, health: { ...HEALTH, level: 'failing', failedWrites: 2, reasons: ['2 memory writes by runs failed since the last defragment — last in run abc12345; that run\'s History detail carries the reason'] } }, { doc, host: HOST });
@@ -55,6 +60,33 @@ test('renderHealthCard: the global scope needs a host project; a project scope n
   const proj = renderHealthCard(PROJECT_REPORT, { doc, host: null });
   assert.equal(proj.querySelector('.mem-defrag').disabled, false, 'a project defragment runs on that project');
   assert.equal(proj.querySelector('.mem-host-hint'), null, 'no host line for a project scope');
+});
+
+test('renderHealthCard: the Defragment control is a split: the main half as before and a ▾ caret', () => {
+  const ok = renderHealthCard(REPORT, { doc, host: HOST });
+  const split = ok.querySelector('.mem-health-head > .btn-split.mini.mem-defrag-split');
+  assert.ok(split, 'the split sits in the head');
+  assert.deepEqual([...split.children].map((b) => b.className), ['btn btn-sm mem-defrag', 'btn btn-sm btn-icon mem-defrag-more']);
+  const more = split.querySelector('.mem-defrag + .mem-defrag-more');
+  assert.equal(more.getAttribute('type'), 'button');
+  assert.equal(more.getAttribute('aria-haspopup'), 'menu');
+  assert.equal(more.getAttribute('aria-expanded'), 'false');
+  assert.equal(more.getAttribute('aria-label'), 'Defragment options');
+  assert.equal(more.title, 'Defragment options');
+  assert.equal(more.querySelectorAll('svg').length, 1, 'the chevron');
+  assert.equal(more.disabled, false);
+  // A live run: Open run │ ▾, the caret still enabled (a schedule can be stored while a run is live).
+  const live = renderHealthCard({ ...REPORT, defragRunId: 'abc-123' }, { doc, host: HOST });
+  assert.equal(live.querySelector('.mem-defrag-split .mem-defrag').textContent, 'Open run');
+  assert.equal(live.querySelector('.mem-defrag-more').disabled, false);
+  // No host on the global scope: the caret is disabled with the main half's words.
+  const noHost = renderHealthCard(REPORT, { doc, host: null });
+  const caret = noHost.querySelector('.mem-defrag-more');
+  assert.equal(caret.disabled, true);
+  assert.equal(caret.title, NO_HOST_HINT);
+  assert.equal(NO_HOST_HINT, 'Register a project on the Projects page to host the global defragment run.');
+  // A project scope runs on its own project.
+  assert.equal(renderHealthCard(PROJECT_REPORT, { doc, host: null }).querySelector('.mem-defrag-more').disabled, false);
 });
 
 test('renderFileList: the main block of a row is the control; name, hook and meta; the selected row is .on; empty ⇒ hist-empty', () => {
@@ -212,7 +244,7 @@ test('renderTeamCard: the switch, the branch line, a push error with 1a\'s hint,
   assert.deepEqual(pressed(on), [['local', 'false'], ['team', 'false'], ['both', 'true']], 'on without a load (an older server) is Both');
   const only = renderTeamCard({ ...TEAM, load: 'team', caps: { teamMaxFiles: 30 } }, { doc });
   assert.deepEqual(pressed(only), [['local', 'false'], ['team', 'true'], ['both', 'false']]);
-  assert.match(only.querySelector('.hint').textContent, /^Runs and chats load the team's notes only — your shared notes and teammates' \(every note scoped to files, and the newest 30 that always load\)/);
+  assert.match(only.querySelector('.hint').textContent, /^Runs and chats load the team's notes only: your shared notes and teammates' \(every note scoped to files, and the newest 30 that always load\)/);
   assert.match(on.querySelector('.mem-team-sync-text').textContent, /^Branch worca-memory at abcdef1 · fetched \d{4}-\d\d-\d\d \d\d:\d\d$/);
   assert.match(on.querySelector('.mem-team-error').textContent, /Last push failed \(.+\): remote: error: GH006/);
   assert.match(on.querySelector('.mem-team-hint').textContent, /^To fix: exempt `worca-memory` from branch protection/);
@@ -243,7 +275,7 @@ test('renderTeamNotes: one label per state (a tracked copy reads Shared), why a 
   const row = (n) => list.querySelector(`.mem-team-row[data-name="${n}"]`);
   assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => row(n).querySelector('.badge').textContent), ['Shared', 'Blocked', 'Pending push', 'Held', 'Local only', 'Team only']);
   assert.match(row('b').querySelector('.mem-team-detail').textContent, /line 4: an email address/);
-  assert.equal(row('b').querySelector('.mem-team-findings li').textContent, 'an email address — line 4');
+  assert.equal(row('b').querySelector('.mem-team-findings li').textContent, 'an email address, line 4');
   assert.match(row('c').querySelector('.mem-team-detail').textContent, /PUSH_REJECTED/);
   assert.deepEqual(['d', 'e', 'a'].map((n) => !!row(n).querySelector('.mem-team-compare')), [true, true, false]);
   assert.deepEqual(['a', 'f', 'b'].map((n) => !!row(n).querySelector('.mem-team-remove')), [true, true, false]);
@@ -263,10 +295,10 @@ test('renderTeamNotes copy: a team-only delete promises no local copy; a copy th
   ] }, { doc });
   const detail = (n) => list.querySelector(`.mem-team-row[data-name="${n}"] .mem-team-detail`).textContent;
   assert.match(detail('mine'), /Your local copy stays here\.$/);
-  assert.equal(detail('theirs'), 'Being removed from the team — the last push failed (remote: refused).');
+  assert.equal(detail('theirs'), 'Being removed from the team; the last push failed (remote: refused).');
   assert.match(detail('gone'), /^No longer on the team/);
   assert.match(detail('newer'), /^The team has a newer version/);
-  assert.equal(detail('wait'), 'Waiting to be pushed — the last push failed (fatal: first).');
+  assert.equal(detail('wait'), 'Waiting to be pushed; the last push failed (fatal: first).');
 });
 
 test('renderTeamNotes in Team mode: a local copy that does not load says so — the team\'s version of a clash is the one loaded', () => {

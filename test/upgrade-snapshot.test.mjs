@@ -4,8 +4,7 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
@@ -16,13 +15,14 @@ import { RUN_STATES } from '../src/shared/run-model.mjs';
 import { SNAPSHOT, loadUpgradeSnapshot } from './helpers/upgrade-snapshot.mjs';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const trackDom = useDomRelease(afterEach);
 const ROOT = new URL('..', import.meta.url);
 let srv, base, home, prevHome, payloads;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-upgrade-'));
+  home = tmpDir('worca-cc-upgrade-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
   loadUpgradeSnapshot();
@@ -64,15 +64,8 @@ test('the server lists every recorded run: active in History, archived in the ar
   const ids = (list) => new Set(list.pipelines.map((p) => p.id));
   assert.deepEqual(recorded(false).filter((id) => !ids(payloads.history).has(id)), []);
   assert.deepEqual(recorded(true).filter((id) => !ids(payloads.archived).has(id)), []);
-  // listRunGroups leaves out replanned features and groups with no listable member: compare against the features
-  // that still have a non-deleted recorded run (origin or slice).
-  const feats = new Set(payloads.groups.groups.filter((g) => g.kind === 'feature').map((g) => g.id));
-  const runIds = new Set(SNAPSHOT.tables.pipelines.filter((p) => !p.deleted_at).map((p) => p.id));
-  const sliceRuns = (f) => SNAPSHOT.tables.shape_feature_slices.filter((sl) => sl.feature_id === f.id).map((sl) => sl.pipeline_id);
-  const listable = SNAPSHOT.tables.shape_features.filter((f) => f.status !== 'replanned'
-    && [f.origin_pipeline_id, ...sliceRuns(f)].some((id) => id && runIds.has(id)));
-  assert.ok(listable.length >= 1, 'the fixture has a listable feature');
-  assert.deepEqual(listable.filter((f) => !feats.has(f.id)).map((f) => f.id), [], 'every listable feature is a group');
+  // The old Shaper's features are no run group any more (plan 08, slice 08-8b): their runs list as plain runs above.
+  assert.deepEqual(payloads.groups.groups.filter((g) => g.kind === 'feature').map((g) => g.id), [], 'no feature is a group');
 });
 
 async function bootList(view) {
@@ -99,7 +92,6 @@ async function bootList(view) {
   }
   window.localStorage.clear();
   window.localStorage.setItem('worca-cc.runs.view', JSON.stringify({ show: view, groupBy: 'none', person: '' }));
-  window.localStorage.setItem('worca-cc.whatsNew.runsRedesign', '1');
   await import(pathToFileURL(new URL('ui/public/app.js', ROOT).pathname).href + `?u=${Date.now()}_${Math.random()}`);
   ws._l.open?.forEach((fn) => fn());
   ws._l.message.forEach((fn) => fn({ data: JSON.stringify({ type: 'hello', runs: [] }) }));

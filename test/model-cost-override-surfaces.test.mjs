@@ -14,7 +14,7 @@
 // test-guard opt-in, exactly like model-cost-override.test.mjs.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -29,6 +29,7 @@ import { listSubAgents } from '../src/core/artifacts.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 const prevEnv = {
@@ -37,8 +38,8 @@ const prevEnv = {
 };
 let home;
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-mcos-home-'));
-  const whome = await mkdtemp(join(tmpdir(), 'worca-cc-mcos-whome-'));
+  home = tmpDir('worca-cc-mcos-home-');
+  const whome = tmpDir('worca-cc-mcos-whome-');
   dirs.push(home, whome);
   _resetForTests();
   process.env.HOME = home; process.env.USERPROFILE = home;

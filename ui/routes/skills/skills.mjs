@@ -81,7 +81,7 @@ function librarySkillName(req, res) {
 // A library.json from a newer Worca, or one that cannot be trusted: P1 reads no entry and refuses every write (409). The
 // routes say so in P1's words (library.mjs keeps them private) instead of "skill not found" for a skill that is there.
 const SKILL_LIBRARY_NEWER = 'the skill library needs a newer Worca';
-const SKILL_LIBRARY_DAMAGED = 'the skill library file skills/library.json is damaged — fix it or remove it';
+const SKILL_LIBRARY_DAMAGED = 'the skill library file skills/library.json is damaged; fix it or remove it';
 /** The library's entries (null-prototype, by name), or null after answering 409 for a newer or damaged library.json. */
 async function librarySkillsOr409(res) {
   const lib = await skLibrary.readSkillLibrary();

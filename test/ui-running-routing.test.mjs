@@ -247,6 +247,27 @@ test('slide layout: Back returns to #runs, the closing detail stays mounted + in
       fire(pane, 'transform');
       assert.equal(host.children.length, 0, 'the pane\'s own transform end clears the screen');
     } },
+    // Moved from the removed Chat run panel's test (C14): closeRunDetail's deferred clear empties only a host that
+    // shows no run, so a run re-opened while the slide-out runs keeps its screen.
+    { name: 'slide layout: going back to the list empties the live host after the slide; a run re-opened during the slide keeps its screen', run: async () => {
+      const { window } = await bootWithRuns();
+      const doc = window.document;
+      slide(window);
+      go(window, `running/${ID}`);
+      await settle(window, 6);
+      go(window, 'runs');                               // the slide-out: #run-detail empties after transitionend or 600 ms
+      await settle(window);
+      await new Promise((r) => setTimeout(r, 650));
+      assert.equal(doc.querySelector('#run-detail').children.length, 0, 'no stale screen left in the page host');
+      go(window, `running/${ID}`);
+      await settle(window, 6);
+      go(window, 'runs');
+      await settle(window);
+      go(window, `running/${ID}`);                     // re-opened before the slide-out's clear runs
+      await settle(window, 6);
+      await new Promise((r) => setTimeout(r, 650));
+      assert.ok(doc.querySelector('#run-detail .rd'), 'the re-opened screen survives the earlier clear');
+    } },
   ]);
 });
 
@@ -419,6 +440,16 @@ test('a #running/ link from chat history for a finished run opens its saved page
     } },
     { name: 'the server does not know it either: #runs and one info toast', run: async () => {
       const route = (u) => (u.includes('/api/run-links/') ? answer(404, { error: 'No saved run for that link' }) : undefined);
+      const { window, recv } = await boot({ url: 'http://localhost:4317/#running/run-old-1', route });
+      await settle(window);
+      recv({ type: 'hello', runs: [] });
+      await settle(window, 6);
+      assert.equal(window.location.hash, '#runs');
+      const toasts = [...window.document.querySelectorAll('.toast.info')].filter((t) => t.textContent.includes('no longer open'));
+      assert.equal(toasts.length, 1);
+    } },
+    { name: 'a known run without a link (empty 200): #runs and one info toast', run: async () => {
+      const route = (u) => (u.includes('/api/run-links/') ? answer(200, { pipelineId: null, historyKey: null }) : undefined);
       const { window, recv } = await boot({ url: 'http://localhost:4317/#running/run-old-1', route });
       await settle(window);
       recv({ type: 'hello', runs: [] });

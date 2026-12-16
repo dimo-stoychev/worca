@@ -71,7 +71,7 @@ export function listPluginModels() {
     const lc = m.id.toLowerCase();
     const winner = seen.get(lc);
     if (winner) {
-      console.warn(`[worca] plugin "${m.plugin}": model id ${JSON.stringify(m.id)} already provided by plugin "${winner}" — dropped`);
+      console.warn(`[worca] plugin "${m.plugin}": model id ${JSON.stringify(m.id)} already provided by plugin "${winner}"; dropped`);
       continue;
     }
     seen.set(lc, m.plugin);

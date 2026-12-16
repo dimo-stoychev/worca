@@ -3,9 +3,9 @@
 // reads, optionally carrying hostile markup or a shell with 20 nested slots (M5).
 
 import { after } from 'node:test';
-import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpDir } from './tmp.mjs';
 
 /**
  * Markup a model could write into a section, each part trying to run `fire(n)` (n counts from 1) in its own way.
@@ -96,7 +96,7 @@ export function writeDesignWork(work, { hostile = false, fine = false } = {}) {
  * @returns {{ root: string, work: string }}
  */
 export function tmpDesign({ hostile = false, fine = false, noPlan = false } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'dprev-'));
+  const root = tmpDir('dprev-');
   after(() => rmSync(root, { recursive: true, force: true }));
   const work = join(root, 'work');
   writeDesignWork(work, { hostile, fine });

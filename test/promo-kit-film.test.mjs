@@ -4,16 +4,16 @@
 // (timeline.json + plates/manifest.json + film/scenes/*.js → film/data.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { initFilm } from '../assets/promo-kit/tools/init-film.mjs';
 import { buildData } from '../assets/promo-kit/tools/build-data.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const KIT = fileURLToPath(new URL('../assets/promo-kit/', import.meta.url));
-const tmp = (p) => mkdtempSync(join(tmpdir(), p));
+const tmp = (p) => tmpDir(p);
 
 /** Evaluate a generated data.js and return its window.FILM_DATA. */
 function loadData(file) {

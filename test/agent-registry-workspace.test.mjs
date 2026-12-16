@@ -5,11 +5,11 @@
 // exclusion that keeps AGENT_STEPS at EXACTLY 8 (single-project byte-identity).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { loadAgentRegistry, registryToSteps } from '../src/core/agent-registry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const tmpDirs = [];
 after(async () => {
@@ -39,7 +39,7 @@ test('scope coercion fails SAFE: a bogus scope value coerces to "project" (visib
   // Feed a typo'd scope through the REAL normalizeMeta via loadAgentRegistry with a
   // temp sidecar dir. A non-'workspace-only' value must fall back to 'project' so a
   // typo surfaces a VISIBLE project agent rather than a silently-hidden one (§6.6).
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-scope-'));
+  const dir = tmpDir('worca-cc-scope-');
   tmpDirs.push(dir);
   await writeFile(join(dir, 'typoAgent.meta.json'), JSON.stringify({
     key: 'typoAgent', displayName: 'Typo', description: 'd', color: 'blue',

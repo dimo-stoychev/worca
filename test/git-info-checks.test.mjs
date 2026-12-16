@@ -4,7 +4,7 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { _testing as gitInfo, rollupChecks, ghPrChecks, prVerdictOf, findPrForBranch } from '../src/core/git-info.mjs';
+import { _testing as gitInfo, rollupChecks, latestChecks, baseChecks, ghPrChecks, prVerdictOf, findPrForBranch } from '../src/core/git-info.mjs';
 
 const ok = (stdout = '') => ({ ok: true, code: 0, stdout, stderr: '' });
 const run = (status, conclusion = '') => ({ __typename: 'CheckRun', name: 'ci', status, conclusion });
@@ -149,8 +149,9 @@ test('findPrForBranch: the verdict is opt-in (withVerdict), read only for an OPE
     calls.push([cmd, ...args]);
     if (cmd === 'gh' && args[0] === '--version') return ok('gh 2.x');
     if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'view' && args[4] === 'number,state,url,isDraft,mergeable') return ok(JSON.stringify({ number: 781, state, url: URL }));
-    if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'view' && args[4] === 'isDraft,reviewDecision,mergeable,statusCheckRollup') {
-      return ok(JSON.stringify({ isDraft: false, reviewDecision: null, mergeable: 'MERGEABLE',
+    // A recorded URL read with the verdict: one view with both field sets.
+    if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'view' && args[4] === 'number,state,url,isDraft,mergeable,reviewDecision,statusCheckRollup') {
+      return ok(JSON.stringify({ number: 781, state, url: URL, isDraft: false, reviewDecision: null, mergeable: 'MERGEABLE',
         statusCheckRollup: [run('COMPLETED', 'FAILURE'), run('COMPLETED', 'FAILURE'), run('COMPLETED', 'FAILURE'), run('COMPLETED', 'SUCCESS')] }));
     }
     return ok('');
@@ -158,6 +159,7 @@ test('findPrForBranch: the verdict is opt-in (withVerdict), read only for an OPE
   const views = () => calls.filter((c) => c[0] === 'gh' && c[2] === 'view').length;
   const withV = await findPrForBranch({ projectDir: '/p', head: 'feat/x', prUrl: URL, withVerdict: true });
   assert.equal(withV.verdict.checks.failed, 3);
+  assert.equal(views(), 1, 'the PR and its verdict in one view');
   calls.length = 0;
   assert.deepEqual(await findPrForBranch({ projectDir: '/p', head: 'feat/x', prUrl: URL }), { state: 'OPEN', url: URL, number: 781, isDraft: false, mergeable: 'UNKNOWN' });
   assert.equal(views(), 1, 'no verdict call without withVerdict');
@@ -166,4 +168,89 @@ test('findPrForBranch: the verdict is opt-in (withVerdict), read only for an OPE
   const merged = await findPrForBranch({ projectDir: '/p', head: 'feat/x', prUrl: URL, withVerdict: true });
   assert.equal(merged.verdict, undefined);
   assert.equal(views(), 1, 'a merged PR needs no verdict call');
+});
+
+const named = (name, conclusion, extra = {}) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion, ...extra });
+const superseded = (stamped) => [
+  ...Array.from({ length: 11 }, (_, i) => named(`ok${i}`, 'SUCCESS')),
+  ...Array.from({ length: 5 }, (_, i) => named(`skip${i}`, 'SKIPPED')),
+  named('Linked issue', 'CANCELLED', stamped ? { startedAt: '2026-12-05T14:05:04Z' } : {}),
+  named('Linked issue', 'SUCCESS', stamped ? { startedAt: '2026-12-05T14:06:00Z' } : {}),
+  named('Firefox e2e', 'CANCELLED', stamped ? { startedAt: '2026-12-05T14:05:06Z' } : {}),
+  named('Firefox e2e', 'SUCCESS', stamped ? { startedAt: '2026-12-05T14:06:01Z' } : {}),
+];
+
+test('rollupChecks: a cancelled run superseded by a newer run of the same check is not counted', () => {
+  for (const stamped of [true, false]) {
+    const c = rollupChecks(superseded(stamped));
+    assert.deepEqual(c, { state: 'passing', total: 13, failed: 0, pending: 0, skipped: 5, inherited: 0 });
+    assert.equal(prVerdictOf({ isDraft: false, reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', statusCheckRollup: superseded(stamped) }).checks.state, 'passing');
+  }
+});
+
+test('latestChecks: only a superseded CANCELLED is dropped, a lone CANCELLED stays, statuses key by context', () => {
+  assert.equal(rollupChecks([named('a', 'CANCELLED')]).failed, 1);
+  const older = named('a', 'SUCCESS', { startedAt: '2026-12-05T14:00:00Z' });
+  const newer = named('a', 'CANCELLED', { startedAt: '2026-12-05T14:09:00Z' });
+  assert.deepEqual(latestChecks([older, newer]), [older, newer], 'a CANCELLED run newer than the pass is not superseded');
+  const failed = named('a', 'FAILURE', { startedAt: '2026-12-05T14:00:00Z' });
+  const queued = { __typename: 'CheckRun', name: 'a', status: 'QUEUED', conclusion: null };
+  assert.deepEqual(latestChecks([newer, queued]), [queued], 'a queued rerun with no stamp supersedes a CANCELLED run');
+  assert.deepEqual(latestChecks([failed, queued]), [failed, queued], 'a FAILURE is never dropped');
+  assert.equal(latestChecks([named('a', 'CANCELLED'), named('a', 'CANCELLED')]).length, 2);
+  assert.equal(latestChecks([{ __typename: 'StatusContext', context: 'a', state: 'SUCCESS' }, named('a', 'CANCELLED')]).length, 2);
+});
+
+test('baseChecks: a superseded cancelled run on the base head is not failing', () => {
+  const nodes = [named('x', 'CANCELLED'), named('x', 'SUCCESS')];
+  const b = baseChecks({ target: { statusCheckRollup: { contexts: { nodes } } } });
+  assert.deepEqual([b.failing, b.passing], [[], ['x']]);
+});
+
+test('latestChecks: same job name in two workflows stays two checks; a stamp tie prefers the non-cancelled run', () => {
+  const ci = named('build', 'FAILURE', { workflowName: 'CI', startedAt: '2026-12-05T14:00:00Z' });
+  const rel = named('build', 'SUCCESS', { workflowName: 'Release', startedAt: '2026-12-05T14:00:05Z' });
+  assert.equal(latestChecks([ci, rel]).length, 2);
+  assert.equal(rollupChecks([ci, rel]).state, 'failing');
+  const b = baseChecks({ target: { statusCheckRollup: { contexts: { nodes: [ci, rel] } } } });
+  assert.deepEqual(b.failing, ['build']);
+  const t = '2026-12-05T14:00:00Z';
+  const ok = named('a', 'SUCCESS', { startedAt: t });
+  const bad = named('a', 'CANCELLED', { startedAt: t });
+  assert.deepEqual(latestChecks([ok, bad]), [ok]);
+  assert.deepEqual(latestChecks([bad, ok]), [ok]);
+});
+
+test('latestChecks: a failure stays when another run of the same name passed later (push + pull_request, or two apps)', () => {
+  const pr = named('build', 'FAILURE', { workflowName: 'CI', startedAt: '2026-12-05T14:00:00Z' });
+  const push = named('build', 'SUCCESS', { workflowName: 'CI', startedAt: '2026-12-05T14:00:05Z' });
+  assert.deepEqual(latestChecks([pr, push]), [pr, push]);
+  assert.equal(rollupChecks([pr, push]).state, 'failing');
+  const pushCancelled = named('build', 'CANCELLED', { workflowName: 'CI', startedAt: '2026-12-05T14:00:00Z' });
+  assert.deepEqual(rollupChecks([pushCancelled, push]), { state: 'passing', total: 1, failed: 0, pending: 0, skipped: 0, inherited: 0 }, 'push + pull_request runs of one workflow job are one check');
+  const appA = named('lint', 'FAILURE', { startedAt: '2026-12-05T14:00:00Z' });
+  const appB = named('lint', 'SUCCESS', { startedAt: '2026-12-05T14:01:00Z' });
+  assert.equal(rollupChecks([appA, appB]).state, 'failing');
+  const b = baseChecks({ target: { statusCheckRollup: { contexts: { nodes: [pr, push] } } } });
+  assert.deepEqual(b.failing, ['build']);
+});
+
+test('prBaseOf: one gh pr view names the branch a GitHub PR merges into; a failure is told apart from an answer', async () => {
+  const { prBaseOf } = await import('../src/core/git-info.mjs');
+  const PR = 'https://github.com/acme/app/pull/1899';
+  const calls = [];
+  gitInfo.setRunner(async (cmd, args, opts) => { calls.push({ cmd, args, opts }); return ok('feat/chat-flow\n'); });
+  assert.deepEqual(await prBaseOf({ projectDir: '/p', prUrl: PR }), { ok: true, base: 'feat/chat-flow' });
+  const gh = calls.filter((c) => c.cmd === 'gh' && c.args[0] === 'pr');
+  assert.deepEqual(gh.map((c) => c.args), [['pr', 'view', PR, '--json', 'baseRefName', '-q', '.baseRefName']]);
+  assert.equal(gh[0].opts.cwd, '/p');
+  // No project folder: the URL is enough.
+  calls.length = 0;
+  assert.deepEqual(await prBaseOf({ prUrl: PR }), { ok: true, base: 'feat/chat-flow' });
+  assert.equal(calls.filter((c) => c.cmd === 'gh' && c.args[0] === 'pr')[0].opts.cwd, undefined);
+  gitInfo.setRunner(async () => ({ ok: false, code: 1, stdout: '', stderr: 'boom' }));
+  assert.deepEqual(await prBaseOf({ projectDir: '/p', prUrl: PR }), { ok: false, reason: 'failed' });
+  gitInfo.setRunner(async () => ok('\n'));
+  assert.deepEqual(await prBaseOf({ projectDir: '/p', prUrl: PR }), { ok: false, reason: 'failed' }, 'an empty answer names no branch');
+  assert.deepEqual(await prBaseOf({}), { ok: false, reason: 'failed' });
 });

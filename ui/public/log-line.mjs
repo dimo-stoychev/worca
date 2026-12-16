@@ -1,5 +1,4 @@
 // ui/public/log-line.mjs
-import { currentPass, openBlocking } from '../../src/shared/shape/role-review.mjs';
 
 // Pure, DOM-free: the className for one log line, given its level and whether it
 // belongs to a fanned-out sub-agent. Extracted so the sub-agent styling decision
@@ -70,6 +69,26 @@ export function projectLogRecord(rec) {
   };
 }
 
+/** The `kind` of a record carrying the model's own reasoning (the run harness stamps it). */
+export const THINKING_KIND = 'thinking';
+
+export function isThinkingRec(rec) {
+  return rec?.kind === THINKING_KIND && rec.level !== 'artifact';
+}
+
+/** The first non-blank line of a reasoning text, trimmed and clipped to `max` characters with a trailing `…`. */
+export function thinkingExcerpt(text, max = 120) {
+  if (typeof text !== 'string') return '';
+  const first = text.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  return first.length > max ? `${first.slice(0, max)}…` : first;
+}
+
+/** One-line text for a terminal: a reasoning record shrinks to `Thinking: <excerpt>`, anything else is its text. */
+export function compactLogText(rec) {
+  if (isThinkingRec(rec)) return `Thinking: ${thinkingExcerpt(rec.text)}`;
+  return rec?.text;
+}
+
 /** The separator cursor: nodeId -> the HIGHEST ordinal rendered for that node
  *  so far ('' buckets a record with no nodeId — orchestrator notices, and every
  *  v1-shaped log). One per pane, carried across a filter repaint so a live
@@ -114,13 +133,4 @@ export function cycleSeparatorBefore(state, rec) {
   seen.set(key, last == null ? n : Math.max(last, n));
   if (last == null || n <= last) return null;
   return `Cycle ${rec.cycle}`;
-}
-
-/** The receipt a plan approval collapses into (slice 4): "Plan approved · 5 roles reviewed · 1 open issue accepted". */
-export function planApprovedLine(roleReviews) {
-  const n = currentPass(roleReviews)?.rounds.at(-1)?.roles.length || 0;
-  const open = openBlocking(roleReviews);
-  return ['Plan approved',
-    n ? `${n} role${n === 1 ? '' : 's'} reviewed` : '',
-    open ? `${open} open issue${open === 1 ? '' : 's'} accepted` : ''].filter(Boolean).join(' · ');
 }

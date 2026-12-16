@@ -80,14 +80,14 @@ test('assertRunnableWorkflow: NOT_FOUND, ARCHIVED (verbatim), and the happy path
   assert.equal((await assertRunnableWorkflow(GRAPH_DEFAULT_WORKFLOW.id)).id, GRAPH_DEFAULT_WORKFLOW.id);
   await assert.rejects(() => assertRunnableWorkflow('wf_ghost'), (e) => {
     assert.equal(e.code, 'NOT_FOUND');
-    assert.equal(e.message, 'unknown workflowId "wf_ghost"');
+    assert.equal(e.message, 'The workflow "wf_ghost" no longer exists. Pick another one.');
     return true;
   });
   archive('wf_run');
   await assert.rejects(() => assertRunnableWorkflow('wf_run'), (e) => {
     assert.equal(e.code, 'ARCHIVED');
-    assert.equal(e.message, 'workflow "wf_run" was archived by the v2 upgrade (v1 template, not runnable) '
-      + '— pick a v2 pipeline or rebuild it in the Workflows view');
+    assert.equal(e.message, 'workflow "wf_run" was archived by the v2 upgrade (v1 template, not runnable)'
+      + '; pick a v2 pipeline or rebuild it in the Workflows view');
     return true;
   });
 });
@@ -105,7 +105,7 @@ test('a name that slugs onto the reserved default id is refused, not silently re
       () => writeGraphWorkflow({ ...GRAPH, name }),
       (err) => {
         assert.equal(err.code, 'RESERVED_NAME', `code for ${JSON.stringify(name)}`);
-        assert.equal(err.message, 'the name "Default" is reserved — choose another name');
+        assert.equal(err.message, 'the name "Default" is reserved; choose another name');
         return true;
       },
       `name ${JSON.stringify(name)} must be refused`);
@@ -131,7 +131,7 @@ test('rejectCollision refuses a MINTED id that already exists; an in-place save 
     (err) => {
       assert.equal(err.code, 'ID_TAKEN');
       assert.equal(err.id, 'wf_full-copy');
-      assert.equal(err.message, 'a pipeline with the id "wf_full-copy" already exists — choose another name');
+      assert.equal(err.message, 'a pipeline with the id "wf_full-copy" already exists; choose another name');
       return true;
     });
   const victim = await readWorkflow('wf_full-copy');
@@ -186,8 +186,8 @@ test('assertRunnableWorkflow refuses a template wired to a port its agent no lon
     assert.equal(e.code, 'INVALID_GRAPH');
     assert.equal(e.message, 'workflow "wf_ports" no longer matches the agents it uses: '
       + "V5: wire 'w2': 'n_a.review' is not a declared output (wire w2); "
-      + "V21: end node 'n_end' input 'result' must be wired (node n_end) "
-      + '— open it in the Workflows view and re-wire it');
+      + "V21: end node 'n_end' input 'result' must be wired (node n_end)"
+      + '; open it in the Workflows view and re-wire it');
     assert.deepEqual(e.issues.map((i) => i.code), ['V5', 'V21']);
     return true;
   });

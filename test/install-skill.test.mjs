@@ -5,18 +5,18 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const scratch = [];
 after(() => Promise.all(scratch.map((d) => rm(d, { recursive: true, force: true }))));
 
 function installedSkill() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-skill-target-'));
+  const dir = tmpDir('worca-cc-skill-target-');
   scratch.push(dir);
   const r = spawnSync(process.execPath, [join(ROOT, 'tools', 'install.mjs'), dir], { encoding: 'utf8' });
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);

@@ -2,14 +2,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 
 import { app } from '../ui/server.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base;
 const created = [];
@@ -48,7 +47,7 @@ test('GET /api/branches 400s without projectDir', async () => {
 });
 
 test('GET /api/branches on a non-git dir returns empty branches + null current', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-nogit-'));
+  const dir = tmpDir('worca-cc-nogit-');
   created.push(dir);
   const r = await fetch(`${base}/api/branches?projectDir=${encodeURIComponent(dir)}`);
   assert.equal(r.status, 200);

@@ -1,12 +1,10 @@
 // test/session-host-queue.test.mjs — one turn at a time per host; a cancelled waiter leaves no trace and no held slot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { createSessionHosts, defaultTransport, SESSION_TRANSPORT } from '../src/core/session-host.mjs';
 import { isTerminal } from '../src/core/failure-policy.mjs';
 import { SID, spec, decisions, fakePort, memberOpts, member, gatedTransport } from './helpers/session-host-fakes.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const make = (over = {}) => {
   const g = gatedTransport(); const port = fakePort();
@@ -190,7 +188,7 @@ test('v2 — a spec the gate decided nothing for runs separate', () => {
 
 test('v2 — defaultTransport plays a mock host turn offline, with the raw frames the demux routes', async () => {
   const frames = [];
-  const out = await defaultTransport({ mock: true, cwd: mkdtempSync(join(tmpdir(), 'sess-dt-')), prompt: 'Dispatch with subagent_type "worca-x-n_a-1-a1".',
+  const out = await defaultTransport({ mock: true, cwd: tmpDir('sess-dt-'), prompt: 'Dispatch with subagent_type "worca-x-n_a-1-a1".',
     agents: { 'worca-x-n_a-1-a1': { prompt: 'SYS' } }, onEvent: (e) => frames.push(e) });
   assert.equal(frames.find((f) => f.raw?.type === 'system')?.raw.subtype, 'init', 'a raw system/init envelope, not a normalized event');
   assert.equal(out.exitCode, 0);
@@ -349,7 +347,7 @@ test('v5 — defaultTransport takes the mock from WORCA_MOCK alone (no opts.mock
   delete process.env.ORCH_MOCK;
   try {
     const frames = [];
-    const out = await defaultTransport({ cwd: mkdtempSync(join(tmpdir(), 'sess-dt-')), prompt: 'Dispatch with subagent_type "worca-x-n_a-1-a1".',
+    const out = await defaultTransport({ cwd: tmpDir('sess-dt-'), prompt: 'Dispatch with subagent_type "worca-x-n_a-1-a1".',
       agents: { 'worca-x-n_a-1-a1': { prompt: 'SYS' } }, onEvent: (e) => frames.push(e) });
     assert.equal(frames.find((f) => f.raw?.type === 'system')?.raw.subtype, 'init', 'the offline host, never runClaude\'s normalized mock (no Agent call there)');
     assert.equal(out.exitCode, 0);

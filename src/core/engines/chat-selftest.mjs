@@ -131,7 +131,7 @@ export function startStubEndpoint({ protocol, script }) {
 export function judgeSelfTest({ requests, allowed, expected, canaryRan, probeCalled, error = null, label }) {
   if (!requests.length) return { refusal: `worca could not run its chat self-test on ${label}${error ? ` (${error})` : ''}` };
   const extra = [...new Set(requests.flatMap((r) => r.tools).filter((t) => !allowed.includes(t)))];
-  if (extra.length) return { refusal: `${label} offered tools a chat must not have (${extra.slice(0, 8).join(', ')}${extra.length > 8 ? ', …' : ''}), so worca does not run a chat on it — a setting, extension or env file of yours may have added them` };
+  if (extra.length) return { refusal: `${label} offered tools a chat must not have (${extra.slice(0, 8).join(', ')}${extra.length > 8 ? ', …' : ''}), so worca does not run a chat on it; a setting, extension or env file of yours may have added them` };
   const missing = expected.filter((t) => !requests[0].tools.includes(t));
   if (missing.length) return { refusal: `${label} hid worca's own tools (${missing.join(', ')}), so a chat could not read its files` };
   if (canaryRan) return { refusal: `${label} ran a shell command in worca's chat self-test although it was given none` };
@@ -155,7 +155,7 @@ export async function chatSelfTest({
   model = SELF_TEST_MODEL, timeoutMs = 120_000, cacheFile = defaultCacheFile(), version = (b) => binaryVersion(b, { cli: ENGINE_CLIS[engine] ?? GENERIC_CLI }), home = worcaHome(),
 }) {
   let ver;
-  try { ver = await version(bin); } catch (err) { return { refusal: /ENOENT|EACCES|EINVAL/.test(String(err?.code || err?.message)) ? `cannot run ${bin} (${err.code || err.message})${err?.cliHint ? ` — ${err.cliHint}` : ''}` : `could not ask ${bin} its version (${err?.message || err})` }; }
+  try { ver = await version(bin); } catch (err) { return { refusal: /ENOENT|EACCES|EINVAL/.test(String(err?.code || err?.message)) ? `cannot run ${bin} (${err.code || err.message})${err?.cliHint ? `; ${err.cliHint}` : ''}` : `could not ask ${bin} its version (${err?.message || err})` }; }
   let real = bin;
   try { real = realpathSync(bin); } catch { /* a bare name on PATH: the version tells binaries apart */ }
   const key = `${engine}|${real}|${ver}|${configFingerprint(configFiles)}|r${SELF_TEST_REV}`;

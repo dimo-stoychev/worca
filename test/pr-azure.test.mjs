@@ -8,7 +8,8 @@ import { checkRows } from './helpers/rows.mjs';
 
 const ENV = { WORCA_ADO_TOKEN: 'pat' };
 const REPO = { name: 'origin', host: 'dev.azure.com', org: 'acme', project: 'My Project', owner: 'acme/My Project', repo: 'api', forge: 'azure' };
-const res = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body });
+const res = (status, body, headers = {}) => ({ status, ok: status >= 200 && status < 300,
+  headers: { get: (k) => headers[k.toLowerCase()] ?? null }, json: async () => body });
 function fakeFetch(routes) {
   const calls = [];
   const fn = async (url, init = {}) => {
@@ -63,7 +64,7 @@ test('Azure PR provider', async () => {
       az._testing.setFetch(f);
       const r = await az.createPr({ base: 'm', head: 'h', title: 'T', baseRepo: REPO, pushRepo: { ...REPO, name: 'fork', repo: 'api-fork' }, env: ENV });
       assert.equal(r.kind, 'unsupported');
-      assert.match(r.error, /forks\) are not supported yet — push to origin/);
+      assert.match(r.error, /forks\) are not supported yet; push to origin/);
       assert.equal(f.calls.length, 0);
     } },
     { name: 'create: workItemRefs when a work item id is given', run: async () => {
@@ -247,4 +248,36 @@ test('chat chips: prSummary and workItemSummaries read a title and a lifecycle, 
       assert.equal((await az.workItemSummaries({ org: 'acme', ids: [1], env: ENV })).size, 0, 'a refused token is an empty answer');
     } },
   ]);
+});
+
+test('strict lookups throw classified errors; a 404 is still null; non-strict stays null', async () => {
+  const PR = 'https://dev.azure.com/acme/My%20Project/_git/api/pullrequest/12';
+  const lookups = [
+    ['viewPr', (strict) => az.viewPr({ prUrl: PR, env: ENV, strict })],
+    ['findPrForBranch', (strict) => az.findPrForBranch({ head: 'feat/x', baseRepo: REPO, env: ENV, strict })],
+  ];
+  const answers = [
+    ['429 with Retry-After', () => res(429, null, { 'retry-after': '30' }), 'rate-limited'],
+    ['403', () => res(403, {}), 'auth'],
+    ['401', () => res(401, {}), 'auth'],
+    ['203 sign-in page', () => res(203, {}), 'auth'],
+    ['500', () => res(500, {}), 'failed'],
+    ['network', () => { throw new TypeError('fetch failed'); }, 'network'],
+    ['timeout', () => { throw Object.assign(new Error('slow'), { name: 'TimeoutError' }); }, 'timeout'],
+  ];
+  await checkRows(lookups.flatMap(([name, lookup]) => [
+    ...answers.map(([label, answer, kind]) => ({ name: `${name}: ${label}`, run: async () => {
+      az._testing.setFetch(async () => answer());
+      await assert.rejects(lookup(true), (e) => e.kind === kind && (kind !== 'rate-limited' || Number.isFinite(e.retryAt)));
+      assert.equal(await lookup(false), null);
+    } })),
+    { name: `${name}: an unreadable answer`, run: async () => {
+      az._testing.setFetch(async () => res(200, { nope: true }));
+      await assert.rejects(lookup(true), (e) => e.kind === 'failed');
+    } },
+    { name: `${name}: 404 is null`, run: async () => {
+      az._testing.setFetch(async () => res(404, {}));
+      assert.equal(await lookup(true), null);
+    } },
+  ]));
 });

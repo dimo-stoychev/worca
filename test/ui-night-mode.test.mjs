@@ -120,7 +120,7 @@ test('run view: the switch paints r.night.override and posts /api/run/night on c
   assert.equal(screen.querySelector('.rd-night-wrap').hidden, true, 'hidden on a finished run');
 });
 
-test('run view: stored answers load on open; a night-decision frame updates the card\'s away note; "See the answers" opens Q&A', async () => {
+test('run view: stored answers load on open; a night-decision frame updates the row that needs you; "See the answers" opens Q&A', async () => {
   const ctx = await boot({ decisions: [{ questionId: 'clarify-a-1', kind: 'clarify', at: '2026-01-01T13:12:00', choice: 'Redis | Live', strategy: 'weights', confidence: 80, flagged: true,
     rationale: 'store: r1\ndelivery: r2', questions: [
       { id: 'store', question: 'Which store?', choice: 'Redis', flagged: false, rationale: 'r1' },
@@ -129,21 +129,24 @@ test('run view: stored answers load on open; a night-decision frame updates the 
   await settle();
   // One level: the "Answered for you" list is gone; each answer and its reason live in the Q&A tab.
   assert.equal(screen.querySelector('.rd-night-sec'), null, 'no "Answered for you" section on the run page');
-  const note = screen.querySelector('.rd-sheet .rd-away-note');
-  assert.equal(note.hidden, false, 'the note shows on a live run, at the top of its card');
-  assert.equal(note.querySelector('.rd-away-note-text').textContent, 'Away mode: 2 answers while you were away — 1 to check.');
-  assert.ok(note.classList.contains('has-checks'));
+  // Run page restyle run 07: the Away note is the Progress card's row, case 15 (its checks make it a warning).
+  const note = screen.querySelector('.rd-sheet .rov-lead > .rov-need');
+  assert.equal(screen.querySelector('.rd-away-note'), null, 'no note of its own');
+  assert.equal(note.hidden, false, 'the row shows on a live run');
+  assert.equal(note.dataset.need, 'away');
+  assert.equal(note.querySelector('.rov-need-text').textContent, 'Away mode: 2 answers while you were away, 1 to check.');
+  assert.equal(note.querySelector('.rov-need-ic').dataset.icon, 'warn');
   ctx.dispatch({ type: 'night-decision', runId: RUN.runId, seq: 9, id: 'gate-w-2', kind: 'gate',
     record: { questionId: 'gate-w-2', kind: 'gate', at: '2026-01-01T13:40:00', choice: 'continue', strategy: 'rule', confidence: null, flagged: true, rationale: 'critical remain' } });
   await settle();
-  assert.equal(note.querySelector('.rd-away-note-text').textContent, 'Away mode: 3 answers while you were away — 2 to check.');
+  assert.equal(note.querySelector('.rov-need-text').textContent, 'Away mode: 3 answers while you were away, 2 to check.');
   // A limit row is not an answer.
   ctx.dispatch({ type: 'night-decision', runId: RUN.runId, seq: 11, id: 'clarify-g-3', kind: 'clarify',
     record: { questionId: 'clarify-g-3', kind: 'clarify', choice: null, strategy: 'guardrail', guardrail: 'maxDecisions', confidence: null, flagged: true, rationale: 'Paused: worca answered 1 times on this run, the limit you set.' } });
   await settle();
-  assert.equal(note.querySelector('.rd-away-note-text').textContent, 'Away mode: 3 answers while you were away — 2 to check.', 'a pause is not an answer');
+  assert.equal(note.querySelector('.rov-need-text').textContent, 'Away mode: 3 answers while you were away, 2 to check.', 'a pause is not an answer');
   // "See the answers" opens the Q&A tab.
-  note.querySelector('.rd-away-jump').click();
+  note.querySelector('[data-act="away-answers"]').click();
   ctx.window.dispatchEvent(new ctx.window.Event('hashchange'));
   await settle();
   assert.match(ctx.window.location.hash, /\/details\/qa$/);
@@ -635,17 +638,18 @@ const AWAY_DECISIONS = () => ([
 ]);
 
 // One level: the run page lists no answers (no "Answered for you", so no per-ask model or review cost and no
-// summed heading); the card's away note keeps the counts and the Q&A tab lists each answer with its reason.
-test('away note: counts every answer of every ask, the checks apart; the run page lists none of them', async () => {
+// summed heading); the row that needs you keeps the counts and the Q&A tab lists each answer with its reason.
+test('away row: counts every answer of every ask, the checks apart; the run page lists none of them', async () => {
   const ctx = await boot({ models: DM_MODELS, decisions: AWAY_DECISIONS() });
   const screen = await openDetail(ctx);
   await settle();
   assert.equal(screen.querySelector('.rd-night-sec'), null);
   assert.equal(screen.querySelector('.rd-na'), null);
-  const note = screen.querySelector('.rd-sheet .rd-away-note');
+  const note = screen.querySelector('.rd-sheet .rov-lead > .rov-need');
   assert.equal(note.hidden, false);
-  assert.equal(note.querySelector('.rd-away-note-text').textContent, 'Away mode: 6 answers while you were away — 2 to check.');
-  assert.doesNotMatch(note.textContent, /\$|NaN|undefined/, 'the note names no cost');
+  assert.equal(note.dataset.need, 'away');
+  assert.equal(note.querySelector('.rov-need-text').textContent, 'Away mode: 6 answers while you were away, 2 to check.');
+  assert.doesNotMatch(note.textContent, /\$|NaN|undefined/, 'the row names no cost');
 });
 
 test("Q&A tab: Away's Shaper stops are listed under Answered for you; a graph Clarify round is listed once", async () => {

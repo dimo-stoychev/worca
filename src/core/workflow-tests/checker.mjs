@@ -1,6 +1,8 @@
 // src/core/workflow-tests/checker.mjs — Check the checker (plans/workflow-tests-part4-plan.md D97, board 11). A round takes a good result,
 // plants three mistakes, has the example's model check the four results (each asked twice more, and once with filler), and waits for the
 // person's Right / Wrong on the four. Rounds run in the background; the page polls GET …/checker/:round.
+import { judgeModelOfExample, followedJudge } from './judge-models.mjs';
+import { claudeAuthForRoles } from '../config.mjs';
 import { mockEnabled } from '../claude-runner.mjs';
 import { recordTestJudgeCost, budgetStatus as realBudgetStatus } from '../cost-budget.mjs';
 import { judgeCriterion as realJudge, modelCall as realModelCall, firstLine } from './judge.mjs';
@@ -146,7 +148,10 @@ export function createChecker(deps = {}) {
     const ex = store.readExample(workflowId, exampleId);
     const criterion = ex && ex.criteria.find((c) => c.id === criterionId);
     if (!criterion) throw store.testError(`no criterion ${criterionId}`, 'NOT_FOUND');
-    if (!ex.judge) throw store.testError('pick the AI model that checks your criteria first', 'BAD_REQUEST');
+    // The judge: the example's own, else the followed Deep thinking role (its sign-in read first: a cold memo is 'unknown').
+    try { await claudeAuthForRoles(); } catch { /* unknown */ }
+    const judgeModel = judgeModelOfExample(ex);
+    if (!judgeModel) throw store.testError(followedJudge(ex.workflowId).refusal?.message || 'pick the AI model that checks your criteria first', 'NOT_READY');
     const key = `${ex.id}|${criterion.id}`;
     if (making.has(key)) throw store.testError('Worca is already checking this criterion.', 'BUSY');
     const good = await goodResultOf(ex, d);
@@ -165,7 +170,7 @@ export function createChecker(deps = {}) {
     making.add(key);
     let round;
     try {
-      round = cs.createRound({ workflowId, exampleId: ex.id, criterionId: criterion.id, fp: cs.criterionFp(criterion.text), model: ex.judge.model,
+      round = cs.createRound({ workflowId, exampleId: ex.id, criterionId: criterion.id, fp: cs.criterionFp(criterion.text), model: judgeModel,
         source: { criterionText: criterion.text, kind: good.kind, tryId: good.tryId ?? null, pipelineId: good.pipelineId ?? null, label: good.label, mock: !!good.mock }, by });
     } catch (e) { making.delete(key); throw e; }
     const job = make(round, ex, criterion, good)

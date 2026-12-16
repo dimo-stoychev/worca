@@ -39,6 +39,7 @@
     "CLAUDE_CODE_FORK_SUBAGENT": "0",
     "CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY": "8",
     "CLAUDE_CODE_TMPDIR": "/abs/run/.scratch",
+    "PWTEST_SOCKETS_DIR": "<PW_SOCKETS_DIR>",
     "TMPDIR": "/abs/run/.scratch",
     "WORCA_HOME": "<AGENT_HOME>",
     "WORCA_HOST_PID": "<PID>",

@@ -1,16 +1,16 @@
 // test/readiness-open-prs.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { run } from '../tools/readiness/proc.mjs';
 import { listTargets, fetchHeads, mergeCheck, actionFor, openPrsProblems, keyOf, branchUrl, ACTIONS } from '../tools/readiness/open-prs.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const git = (cwd, ...a) => { const r = run('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...a]); assert.equal(r.code, 0, r.stderr); return r.stdout.trim(); };
 
 test('mergeCheck: clean merge → no conflict; same line changed on both sides → conflict naming the file', () => {
-  const d = mkdtempSync(join(tmpdir(), 'readiness-mt-'));
+  const d = tmpDir('readiness-mt-');
   git(d, 'init', '-q', '-b', 'main'); writeFileSync(join(d, 'a.txt'), 'one\ntwo\n'); git(d, 'add', '.'); git(d, 'commit', '-qm', 'base');
   git(d, 'switch', '-qc', 'x'); writeFileSync(join(d, 'a.txt'), 'ONE\ntwo\n'); git(d, 'commit', '-qam', 'x');
   git(d, 'switch', '-q', 'main'); git(d, 'switch', '-qc', 'y'); writeFileSync(join(d, 'a.txt'), 'uno\ntwo\n'); git(d, 'commit', '-qam', 'y');

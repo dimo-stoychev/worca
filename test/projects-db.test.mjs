@@ -5,8 +5,7 @@
 // resets the DB singleton so getDb() reopens against it.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 
 import { addProject, removeProject, listProjects, insertProject, getProjectByPath, displayPath,
@@ -14,15 +13,16 @@ import { addProject, removeProject, listProjects, insertProject, getProjectByPat
   worcaNestedRepoHint } from '../src/core/projects.mjs';
 import { createProject } from '../src/core/project-create.mjs';
 import { checkRows } from './helpers/rows.mjs';
-import { mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { mkdirSync, symlinkSync, rmSync, writeFileSync, existsSync, lstatSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { withNoGit } from './helpers/git-off.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-projdb-'));
+  const dir = tmpDir('worca-cc-projdb-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -116,7 +116,7 @@ test('two projects with the SAME path collapse to one key (PK), latest name wins
 
 const made = [];
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
-const mk = (prefix) => { const d = mkdtempSync(join(tmpdir(), prefix)); made.push(d); return d; };
+const mk = (prefix) => { const d = tmpDir(prefix); made.push(d); return d; };
 const repoOf = (tag, o) => { const d = templateRepo(tag, o); made.push(d); return d; };
 
 test('vcs is detected once at add time; getProjectByPath finds the stored row; an explicit vcs is validated', async () => {
@@ -191,7 +191,7 @@ test('enclosingRepoOf / worcaNestedRepoOf / the two messages', async () => {
   spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: mine });
   assert.equal(worcaNestedRepoOf(mine), null);
   // A worca-inited repository with no parent repository is not reported either.
-  const lone = mkdtempSync(join(tmpdir(), 'projdb-lone-'));
+  const lone = tmpDir('projdb-lone-');
   spawnSync('git', ['init', '-q'], { cwd: lone }); spawnSync('git', ['config', 'user.email', 'orchestrator@local'], { cwd: lone });
   assert.equal(worcaNestedRepoOf(lone), null);
   rmSync(lone, { recursive: true, force: true });
@@ -221,7 +221,7 @@ test('removeProjectAndFolder: worca\'s own Folder projects go with their folder;
   const pf = join(home, '.worca-cc', 'projects');                   // worcaProjectsFolder() under this WORCA_HOME
   mkdirSync(pf, { recursive: true });
   const dir = (n) => { const d = join(pf, n); mkdirSync(d); return d; };
-  const outside = mkdtempSync(join(tmpdir(), 'worca-cc-projdb-out-')); homes.push(outside);
+  const outside = tmpDir('worca-cc-projdb-out-'); homes.push(outside);
   writeFileSync(join(outside, 'keep.txt'), 'k');
   await checkRows([
     { name: 'eligible: the folder and every file in it are deleted after the row; a symlink inside is unlinked, never followed', run: async () => {
@@ -266,7 +266,7 @@ test('removeProjectAndFolder: worca\'s own Folder projects go with their folder;
       }
     } },
     { name: 'kept: a symlink (or junction) in the projects folder is never followed out', run: async () => {
-      const target = mkdtempSync(join(tmpdir(), 'worca-cc-projdb-tgt-')); homes.push(target);
+      const target = tmpDir('worca-cc-projdb-tgt-'); homes.push(target);
       writeFileSync(join(target, 'mine.txt'), 'm');
       const link = join(pf, 'linked');
       symlinkSync(target, link, LINK);
@@ -298,7 +298,7 @@ test('removeProjectAndFolder: worca\'s own Folder projects go with their folder;
       }
     } },
     { name: 'kept: a project New made under a custom projects root (WORCA_PROJECTS_ROOT)', run: async () => {
-      const custom = mkdtempSync(join(tmpdir(), 'worca-cc-projdb-root-')); homes.push(custom);
+      const custom = tmpDir('worca-cc-projdb-root-'); homes.push(custom);
       const prev = process.env.WORCA_PROJECTS_ROOT;
       process.env.WORCA_PROJECTS_ROOT = custom;
       try {

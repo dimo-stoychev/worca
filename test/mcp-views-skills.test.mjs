@@ -3,9 +3,8 @@
 // catalog view, the Team locks on skills, and viewContext's skill catalog and host facts.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
   buildSetsView, buildSetView, buildSkillCatalogView, skillMemberViews, teamSkillMemberRefusal, teamDuplicateSource,
@@ -14,6 +13,7 @@ import {
 import { createSet, putSkillMember } from '../src/core/mcp/store.mjs';
 import { skillSkipReasonText } from '../src/core/skills-registry/texts.mjs';
 import { canonicalJson, sha256Hex } from '../src/core/mcp/definitions.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -164,7 +164,7 @@ test('Team locks on skills: update only, no add by hand, a never-consented skill
 });
 
 test('viewContext over the real store: the skill catalog and this host\'s installed Claude Code plugins', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-views-skills-'));
+  const home = tmpDir('worca-views-skills-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.HOME = home;   // os.homedir(): HOME on POSIX, USERPROFILE on Windows
   process.env.USERPROFILE = home;

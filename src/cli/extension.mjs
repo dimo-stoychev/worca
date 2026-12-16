@@ -7,7 +7,7 @@ import { EXTENSION_BROWSERS, EXTENSION_BUILD_COMMAND, extensionBuilds, installSt
 
 const LABEL = { chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox' };
 
-export const EXTENSION_HELP = `worca extension — the browser extension packaged with this Worca
+export const EXTENSION_HELP = `worca extension: the browser extension packaged with this Worca
 
 Usage:
   worca extension [--browser chrome|edge|firefox] [--open]

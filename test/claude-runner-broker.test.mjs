@@ -6,8 +6,7 @@
 // the real one does, and prints stream-json.
 import { test, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readBrokerConfig } from '../src/broker/config.mjs';
 import { builtinSlots, mergeSlots } from '../src/broker/slots.mjs';
@@ -22,6 +21,7 @@ import { createFakeE2b } from '../src/core/exec-env/e2b-fake.mjs';
 import { E2bExecEnv } from '../src/core/exec-env/e2b-env.mjs';
 import { scratchDirs, fixture, makeEnvOpts } from './helpers/e2b-fixture.mjs';
 import { STREAM_TIMEOUT_ENV, STREAM_TIMEOUT_ENV_KEYS } from '../src/core/model-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'the stub CLI is a POSIX script' : false };
 const SECRET = 'r'.repeat(48);
@@ -45,7 +45,7 @@ before(async () => {
   up = await startFakeUpstream();
   single = await brokerFor('single');
   multi = await brokerFor('multi');
-  dir = await mkdtemp(join(tmpdir(), 'worca-broker-runner-'));
+  dir = tmpDir('worca-broker-runner-');
   stub = join(dir, 'claude-stub.mjs');
   // The stub: report what credentials it can see, call the broker like the CLI does,
   // echo its own token into the transcript (a prompt injection would), exit.

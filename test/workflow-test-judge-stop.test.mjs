@@ -5,9 +5,7 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests, prepare } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import * as cs from '../src/core/workflow-tests/criteria-store.mjs';
@@ -17,10 +15,11 @@ import { judgeCriterion, judgePair } from '../src/core/workflow-tests/judge.mjs'
 import { checkTry } from '../src/core/workflow-tests/result.mjs';
 import { recordTestJudgeCost } from '../src/core/cost-budget.mjs';
 import { criterionResult } from '../src/shared/workflow-tests/criteria-verdicts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 let home;
-beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'worca-cc-wftjstop-')); homes.push(home); _resetForTests(); process.env.WORCA_HOME = home; });
+beforeEach(async () => { home = tmpDir('worca-cc-wftjstop-'); homes.push(home); _resetForTests(); process.env.WORCA_HOME = home; });
 const holders = new Set();
 after(() => { for (const h of holders) clearInterval(h); });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))); });

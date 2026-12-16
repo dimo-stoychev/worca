@@ -16,13 +16,13 @@ import { getDb, prepare, tx } from './db.mjs';
 import { projectKey } from './store.mjs';
 import { AUTO_WORKFLOW_ID } from './graph/builtin-workflows.mjs';
 import { loadAgentRegistry, registryToSteps } from './agent-registry.mjs';
-import { EFFORTS, CODEX_EFFORTS, ALL_EFFORTS, MODEL_ENGINES, COPILOT_MODEL_PREFIX, prepareModelEnv, withTierModelEnv, withProviderModesOff, PROVIDER_MODE_ENV_KEYS, isSubagentModelValue, subagentModelIssue, BRIDGE_ROUTING_KEYS, bridgeExcludedTools, isTranslatedApi } from './model-env.mjs';
+import { EFFORTS, ALL_EFFORTS, MODEL_ENGINES, COPILOT_MODEL_PREFIX, prepareModelEnv, withTierModelEnv, withProviderModesOff, PROVIDER_MODE_ENV_KEYS, isSubagentModelValue, subagentModelIssue, BRIDGE_ROUTING_KEYS, bridgeExcludedTools, isTranslatedApi } from './model-env.mjs';
 import { findBridgedEntry, providerReadiness } from './bridge/registry.mjs';
-import { engineLabel } from '../shared/engine-switch.mjs';
+import { engineLabel, MODEL_ENGINE_NAMES } from '../shared/engine-switch.mjs';
 import { normaliseTags } from '../shared/run-tags.mjs';
-import { cleanPick } from '../shared/graph/role-slots.mjs';
+import { cleanPick, pickEngine } from '../shared/graph/role-slots.mjs';
 import { ROLE_KEY_RE } from '../shared/graph/role-review-step.mjs';
-import { connectionOf, harnessesOf, runsOn, harnessesLabel, effortsOn } from '../shared/connections.mjs';
+import { connectionOf, harnessesOf, runsOn, harnessesLabel, effortsOn, pickEffortsOn } from '../shared/connections.mjs';
 import { bridgeBaseUrl, bridgeSecret } from './bridge/server.mjs';
 import { copilotBlockHost } from './ghe-host.mjs';
 import { resolveSettingsSecretSync, settingsSecretField, settingsVaultState } from './secrets/settings-resolver.mjs';
@@ -34,10 +34,11 @@ import { brokerEnabled } from './broker-client.mjs';
 // Team policy defaults (team-policy design §6, §8): read from the discovery CACHE only (a leaf module).
 import { policyCatalogModels, teamDefault, cachedFieldsFor } from './policy/cache.mjs';
 import { PREDEFINED_LIST_PRICES, CODEX_PRICES, codexCachedRate } from './list-prices.mjs';
+import { CODEX_BUILTIN_MODELS, codexBuiltinModels, codexModelLabel } from './codex-catalog.mjs';
 import { validateNightPatch } from './night/config.mjs';
 import { normalizeProjectActions, EMPTY_PROJECT_ACTIONS } from './actions/model.mjs';
-import { setCascadeModelOwnerReader, resolveSetting } from './settings-cascade.mjs';
-import { resolveRolePick, roleOf, projectRoles, setRoleModelOwnerReader, setRoleAuthReader } from './model-roles.mjs';
+import { setCascadeModelOwnerReader, stepSlotLayers } from './settings-cascade.mjs';
+import { projectRoles, setRoleModelOwnerReader, setRoleAuthReader, setRoleModelLabelReader, setRoleCatalogReader, stepRolePick } from './model-roles.mjs';
 
 /**
  * Recompute the agent step list FRESH from the layered registry (repo agents/ +
@@ -94,12 +95,20 @@ export { EFFORTS };
  * 2.1.293 — 2.1.292 serves it but warns "unrecognized_model" and caps the window
  * at 200k); nothing is renamed, and the Haiku 4.5 defaults (title model, broker
  * probe) stay put.
+ * Mythos 5.2 (`claude-mythos-5-2`) and Mythos 5.1 (`claude-mythos-5-1`) joined
+ * after Fable 5.1 on 2026-11-28: the same surface and prices as Fable 5.2 and 5.1,
+ * 1M-only with no `[1m]` twin (CLI 2.1.332's model table: window 1e6, native_1m);
+ * Fable 5.2 is 1M-only the same way.
+ * Anthropic serves them only to verified organizations, so a run on one fails at
+ * its first turn on any other account; no default points at them.
  */
 export const PREDEFINED_MODELS = [
   { id: 'claude-opus-5-5',        label: 'Opus 5.5',        efforts: ['medium', 'high', 'xhigh', 'max'] },
   { id: 'claude-opus-5',          label: 'Opus 5',          efforts: ['medium', 'high', 'xhigh', 'max'] },
   { id: 'claude-fable-5-2',       label: 'Fable 5.2',       efforts: ['medium', 'high', 'xhigh', 'max'] },
   { id: 'claude-fable-5-1',       label: 'Fable 5.1 (1M)',  efforts: ['medium', 'high', 'xhigh', 'max'] },
+  { id: 'claude-mythos-5-2',      label: 'Mythos 5.2',      efforts: ['medium', 'high', 'xhigh', 'max'] },
+  { id: 'claude-mythos-5-1',      label: 'Mythos 5.1',      efforts: ['medium', 'high', 'xhigh', 'max'] },
   { id: 'claude-opus-4-8',        label: 'Opus 4.8',        efforts: ['medium', 'high', 'xhigh', 'max'] },
   { id: 'claude-opus-4-8[1m]',    label: 'Opus 4.8 (1M)',   efforts: ['medium', 'high', 'xhigh', 'max'] },
   { id: 'claude-opus-4-7',        label: 'Opus 4.7',        efforts: ['medium', 'high', 'xhigh', 'max'] },
@@ -114,14 +123,7 @@ export const PREDEFINED_MODELS = [
   { id: 'claude-haiku-4-5',       label: 'Haiku 4.5',       efforts: ['medium', 'high'] },
 ];
 
-export function codexModelLabel(id) {
-  const [, version = '', ...rest] = String(id).split('-');
-  const word = (w) => (w ? w[0].toUpperCase() + w.slice(1) : w);
-  return `GPT-${version}${rest.length ? ` ${rest.map(word).join(' ')}` : ''}`;
-}
-export const CODEX_BUILTIN_MODELS = Object.freeze(Object.keys(CODEX_PRICES).map((id) => Object.freeze({
-  id, label: codexModelLabel(id), efforts: Object.freeze([...CODEX_EFFORTS]),
-})));
+export { codexModelLabel, CODEX_BUILTIN_MODELS, codexBuiltinModels };
 // The models `copilot --model` takes (`copilot help config`, GitHub Copilot CLI 1.0.100), as Copilot sign-in rows.
 // Their efforts are the ones every Copilot model was seen to take; a model that refuses one says so in its turn.
 const COPILOT_MODEL_LABELS = [
@@ -140,7 +142,9 @@ export const COPILOT_BUILTIN_MODELS = Object.freeze(COPILOT_MODEL_LABELS.map(([i
 })));
 const engineTag = (m) => (m && MODEL_ENGINES.includes(m.engine) ? m.engine : 'claude');
 // No `/`: a provider/model id (Goose's `claude-acp/sonnet`, an OpenRouter-style `anthropic/claude-…`) is never a Claude Code id.
+// Effort-suffixed Antigravity 3P slugs (`claude-opus-5-5-high`, `claude-sonnet-5-5-low`) are also not Claude Code built-ins.
 const CLAUDE_ID_RE = /^(claude-|opus|sonnet|haiku|fable)[^/]*$/i;
+const isBareClaudeId = (id) => CLAUDE_ID_RE.test(id) && !/-(?:none|low|medium|high|xhigh|max)$/i.test(id);
 
 /** @deprecated config moved to the DB (project_config). Kept for import-compat only. */
 export function configDir(projectDir) { return String(projectDir ?? ''); }
@@ -270,7 +274,6 @@ function composeCatalog(projectCustom = [], { projectDir = null } = {}) {
   // Each harness decides for its own built-ins (builtinsHidden); an un-hidden row gets NO `hidden` key.
   const hides = builtinsHidden({ projectDir });
   const hidden = hides.claude ? { hidden: true } : {};
-  const codexHidden = hides.codex ? { hidden: true } : {};
   const copilotHidden = hides.copilot ? { hidden: true } : {};
   // Bridged entries (model-bridge-design.md §8.5): `bridged` names the provider
   // (false otherwise), `upstreamApi` the wire protocol, `needsSignIn` whether
@@ -322,15 +325,17 @@ function composeCatalog(projectCustom = [], { projectDir = null } = {}) {
   // One row per id: a stored pick names a bare id, so two engines' rows for one id would be
   // ambiguous. Every user layer (global, plugin, team policy) shadows a Codex built-in of the
   // same id — the row keeps the owner's engine, and engineOfModel agrees (catalogEngineRows).
-  for (const m of CODEX_BUILTIN_MODELS) {
+  for (const m of codexBuiltinModels()) {
     const lc = m.id.toLowerCase();
     if (seen.has(lc) || policyByIdLc.has(lc)) continue;   // a policy twin is emitted with the policy rows
     const shadow = globalByIdLc.get(lc);
     const pshadow = pluginByIdLc.get(lc);
+    const rowHidden = hides.codex || m.cacheHidden ? { hidden: true } : {};
+    const caps = m.contextWindow ? { capabilities: { maxPromptTokens: m.contextWindow } } : {};
     out.push(shadow
       ? { id: m.id, label: shadow.label, efforts: [...shadow.efforts], engine: engineTag(shadow), custom: 'global', hasEnv: !!shadow.env, routed: routedOrBridged(shadow), ...unreliable(lc), ...bridgeShape(shadow) }
       : pshadow ? pluginShape(m.id, pshadow, lc)
-        : { id: m.id, label: m.label, efforts: [...m.efforts], engine: 'codex', builtin: true, custom: false, hasEnv: false, routed: false, ...codexHidden });
+        : { id: m.id, label: m.label, efforts: [...m.efforts], engine: 'codex', builtin: true, custom: false, hasEnv: false, routed: false, ...caps, ...rowHidden });
     seen.add(lc);
   }
   for (const m of COPILOT_BUILTIN_MODELS) {
@@ -644,7 +649,8 @@ export function listCostRates(modelId) {
   if (!id) return null;
   const base = id.toLowerCase().replace(/\[1m\]$/, '').replace(/-\d{8}$/, '');
   if (PREDEFINED_LIST_PRICES[base]) return PREDEFINED_LIST_PRICES[base];
-  const cx = CODEX_PRICES[id.toLowerCase()];
+  const lc = id.toLowerCase();
+  const cx = Object.hasOwn(CODEX_PRICES, lc) ? CODEX_PRICES[lc] : null;
   return cx ? { input: cx[0], output: cx[1], cacheRead: codexCachedRate(cx), cacheWrite: cx[0], cacheWrite1h: cx[0] } : null;
 }
 
@@ -659,6 +665,10 @@ export async function listModels(projectDir) {
   const { customModels } = readRaw(projectDir);
   return composeCatalog(customModels, { projectDir });
 }
+
+/** The project-less catalog (listModels('')), synchronously: what a sync reader such as the judge's followed model
+ *  checks against. */
+export function listModelsNow() { return composeCatalog([]); }
 
 /** A vault reference in a model's env, resolved as that env key's settings field ('' when it does not resolve). */
 function resolveModelEnvRef(value, key) {
@@ -748,7 +758,7 @@ export function resolveModelEnv(modelId, { tag } = {}) {
       // the person's own key for the plugin's slot (plugin-broker-slots.mjs).
       const { env, droppedSecrets } = flattenPluginModelEnv(pm, { withSecrets: !brokerEnabled() });
       for (const d of droppedSecrets) {
-        console.warn(`[worca] plugin "${pm.plugin}" model ${JSON.stringify(pm.id)}: dropping env ${d} — set it in the plugin's Model secrets`);
+        console.warn(`[worca] plugin "${pm.plugin}" model ${JSON.stringify(pm.id)}: dropping env ${d}; set it in the plugin's Model secrets`);
       }
       rawEnv = env;
       who = `${JSON.stringify(pm.id)} (plugin "${pm.plugin}")`;
@@ -793,7 +803,7 @@ function catalogEngineRows(projectDir = null) {
     ...listPluginModels().map((m) => row(m)),
     ...PREDEFINED_MODELS.map((m) => row(m, 'claude')),
     ...policyCatalogModels().map((m) => row(m)),
-    ...CODEX_BUILTIN_MODELS.map((m) => row(m, 'codex')),
+    ...codexBuiltinModels().map((m) => row(m, 'codex')),
     ...COPILOT_BUILTIN_MODELS.map((m) => row(m, 'copilot')),
     ...(projectDir ? readRaw(projectDir).customModels.map((m) => row(m, 'claude')) : []),
   ];
@@ -817,7 +827,7 @@ export function enginesOfModel(modelId, { projectDir = null } = {}) {
   const hit = catalogRowOf(modelId, projectDir);
   if (hit) return hit.harnesses;
   const id = typeof modelId === 'string' ? modelId.trim() : '';
-  return id && CLAUDE_ID_RE.test(id) ? ['claude'] : null;
+  return id && isBareClaudeId(id) ? ['claude'] : null;
 }
 
 /** The connection `modelId` reaches its endpoint over (src/shared/connections.mjs), or null for an unknown id. */
@@ -825,7 +835,7 @@ export function modelConnection(modelId, { projectDir = null } = {}) {
   const hit = catalogRowOf(modelId, projectDir);
   if (hit) return hit.connection;
   const id = typeof modelId === 'string' ? modelId.trim() : '';
-  return id && CLAUDE_ID_RE.test(id) ? { kind: 'signin', engine: 'claude' } : null;
+  return id && isBareClaudeId(id) ? { kind: 'signin', engine: 'claude' } : null;
 }
 
 /** Whether a run on `engine` can run `modelId`: true / false, or null for an id no catalog layer knows. */
@@ -846,15 +856,20 @@ export function engineOfModel(modelId, { projectDir = null } = {}) {
 setCascadeModelOwnerReader((id, { projectDir = null } = {}) => enginesOfModel(id, { projectDir }));
 // Roles check their model with the same reader (a role on a model a failed import never created falls back, D3).
 setRoleModelOwnerReader((id) => enginesOfModel(id));
-// #1450 D-n: helpers read Claude's sign-in synchronously from the role probe's memo; cold → 'unknown' → Worca default.
-setRoleAuthReader(() => roleAuthMemo?.state ?? 'unknown');
+// A stored getter-slot id (Run naming, Command summaries…) is checked for catalog membership with this reader.
+setRoleCatalogReader((id, engine) => catalogHasModel(id, { engine }));
+// #1450 D-n: helpers read Claude's sign-in synchronously from the role probe's memo; cold or expired → 'unknown', so
+// the next async job probes again (a stale 'signed-out' would keep refusing after the person signs in).
+setRoleAuthReader(() => (roleAuthMemo && Date.now() - roleAuthMemo.at < ROLE_AUTH_TTL_MS ? roleAuthMemo.state : 'unknown'));
+// Refusal lines name Worca's default by its catalog label.
+setRoleModelLabelReader((id) => modelLabelOf(id));
 
 /** Why a run-level model cannot run on `engine` (no harness of its connection is that engine), else null. */
 export function foreignRunModel(model, engine, projectDir = null) {
   const id = typeof model === 'string' ? model.trim() : '';
   const harnesses = id ? enginesOfModel(id, { projectDir }) : null;
   if (!harnesses || harnesses.includes(engine)) return null;
-  return `model "${id}" runs on ${harnesses.join(' or ')}, not on ${engine} — pick a model ${engine} can run, or start the run with --engine ${harnesses[0]}`;
+  return `model "${id}" runs on ${harnesses.join(' or ')}, not on ${engine}; pick a model ${engine} can run, or start the run with --engine ${harnesses[0]}`;
 }
 
 /**
@@ -885,8 +900,8 @@ export async function assertSlotModels(items, { projectDir = '', pending = [] } 
     // `pending`: catalog rows a setup apply is about to import ({id, harnesses}); a slot may name one (setup D20).
     const hit = models.find((model) => model?.id?.toLowerCase() === lc)
       || (Array.isArray(pending) ? pending.find((p) => p?.id?.toLowerCase() === lc) : null);
-    if (!hit) throw bad(`unknown model "${value.model}" — add it to the catalog first`);
-    if (!runsOn(hit, engine)) throw bad(`"${hit.id}" runs on ${harnessesLabel(hit)} — this slot picks a model ${engineLabel(engine)} can run`);
+    if (!hit) throw bad(`unknown model "${value.model}"; add it to the catalog first`);
+    if (!runsOn(hit, engine)) throw bad(`"${hit.id}" runs on ${harnessesLabel(hit)}; this slot picks a model ${engineLabel(engine)} can run`);
     // A pending row has no efforts yet; only a catalog row is checked (role efforts never reach here, A7).
     // A model that offers no effort accepts the pick with or without one: the effort is inert. That covers every
     // Cursor model (cursor-agent has no effort lever) and an OpenCode Zen `opencode/*`, whose catalog row advertises
@@ -914,7 +929,8 @@ export async function assertDesignModelsSlots(input) {
 export function stepSlotDefaults(engine = 'claude', { projectDir = null, workspace = false } = {}) {
   const eng = MODEL_ENGINES.includes(engine) ? engine : 'claude'; const out = {};
   for (const { key } of agentSteps()) {
-    let layers; try { layers = resolveSetting(`models.${eng}.steps.${key}`, projectDir ? { projectDir, workspace } : { workspace }).layers; } catch { continue; }
+    const layers = stepSlotLayers(eng, key, projectDir ? { projectDir, workspace } : { workspace });
+    if (!layers) continue;
     const pick = eng === 'claude' ? (layers.user !== undefined ? ['user', layers.user] : layers.team !== undefined ? ['team', layers.team] : null)
       : (!workspace && layers.project !== undefined ? ['project', layers.project] : layers.user !== undefined ? ['user', layers.user] : null);
     if (pick) out[key] = { ...pick[1], source: pick[0] };
@@ -934,8 +950,13 @@ async function roleClaudeAuth(now = Date.now()) {
   roleAuthMemo = { state, at: now };
   return state;
 }
+/** Claude Code's sign-in state for role resolution (memoised ROLE_AUTH_TTL_MS): what an async resolver awaits so the
+ *  sync readers (roleAuthState) see a definite state. */
+export const claudeAuthForRoles = roleClaudeAuth;
 /** Test seam: forget the memoised auth state (qa-2-4). */
 export function _resetRoleAuthForTests() { roleAuthMemo = null; }
+/** Test seam: set the memoised auth state ('signed-in' | 'signed-out' | 'unknown'), stored at `at`. */
+export function _setRoleAuthForTests(state, at = Date.now()) { roleAuthMemo = { state, at }; }
 export async function projectRolesFor(engine, projectDir, deps = {}) {
   const user = deps.user ?? modelRolesSetting();
   let team = deps.team !== undefined ? deps.team : (projectDir ? cachedFieldsFor(projectDir)['models.roles'] || null : null);
@@ -968,7 +989,7 @@ export async function resolveStepModels(projectDir, fallbackModel, engine = 'cla
     const sel = own.model || own.effort ? own : (slots[key] || {});
     // Model roles (D3, D15): after the slot's own value and the run's model, before "no --model"; team roles included.
     // #1450: an empty role resolves to Worca's default (filled like a role); "Let <tool> decide" leaves it unset.
-    const pick = !sel.model && !sel.effort && !fallback ? resolveRolePick(eng, roleOf(`steps.${key}`, { name: label }), { roles }) : null;
+    const pick = !sel.model && !sel.effort && !fallback ? stepRolePick(eng, { key, name: label }, { roles }) : null;
     const role = pick && pick.kind !== 'cli-decides' ? pick : null;
     const roleModel = role ? modelForEngine(role.model, eng, { projectDir }) : undefined;
     out[key] = { model: modelForEngine(sel.model || undefined, eng, { projectDir }) || fallback || roleModel || undefined, effort: sel.effort || (roleModel ? role.effort : undefined) };
@@ -1052,8 +1073,11 @@ function inheritOrSubagentModel(next, prev) {
 /**
  * Set (or clear) the model + effort for one agent step. An empty model => inherit
  * the global/CLI default; an empty effort => model default. Effort must be supported
- * by the chosen model. fanOut is preserved when the caller omits it (only the toggle
- * sends it) and set when a boolean. Returns the updated legacy view.
+ * by the chosen model. A model the catalog no longer holds is refused, except the
+ * step's stored one sent back with its stored effort or none and its stored harness
+ * or none (a save of another tunable): that pick is kept unchecked. fanOut is preserved
+ * when the caller omits it (only the toggle sends it) and set when a boolean. Returns
+ * the updated legacy view.
  * @returns {Promise<{steps:object, customModels:Array}>}
  */
 export async function setStep(projectDir, step, selection = {}) {
@@ -1062,15 +1086,11 @@ export async function setStep(projectDir, step, selection = {}) {
   const effort = typeof selection.effort === 'string' ? selection.effort.trim() : '';
 
   const models = await listModels(projectDir);
-  const entry = model ? models.find((m) => m.id === model) : null;
-  if (model && !entry) throw new Error(`unknown model "${model}"`);
-  if (effort) {
-    if (!ALL_EFFORTS.includes(effort)) throw new Error(`unknown effort "${effort}"`);
-    if (!entry) throw new Error('select a model before choosing an effort');
-    if (!entry.efforts.includes(effort)) {
-      throw new Error(`model "${model}" does not support effort "${effort}"`);
-    }
-  }
+  const cfg = readRaw(projectDir);
+  const prev = cfg.steps[step] || {};
+  // The harness the step's pick pins, by the absent / clear / keep rule (writtenEngine checks it, effort included).
+  const engine = writtenEngine(selection.engine, { model, effort, prevModel: prev.model, prevEngine: prev.engine, prevEffort: prev.effort, models });
+  if (!engine) assertCatalogPick(model, effort, models, null, { kept: { model: prev.model, effort: prev.effort } });
 
   {
     const issue = subagentModelIssue(selection.subagentModel);
@@ -1078,8 +1098,6 @@ export async function setStep(projectDir, step, selection = {}) {
   }
 
   const key = projectKey(projectDir);
-  const cfg = readRaw(projectDir);
-  const prev = cfg.steps[step] || {};
   // model/effort keep replace semantics (undefined => cleared); fanOut is preserved
   // when the caller omits it (only the toggle sends it), set when a boolean, and
   // CLEARED on an explicit null — the New-Pipeline accordion prunes a toggle back
@@ -1097,6 +1115,7 @@ export async function setStep(projectDir, step, selection = {}) {
   else steps[step] = {
     ...(model && { model }),
     ...(effort && { effort }),
+    ...(engine && { engine }),
     ...(subagentModel && { subagentModel }),
     ...(fanOut !== undefined && { fanOut }),
     ...(askQuestions !== undefined && { askQuestions }),
@@ -1193,8 +1212,8 @@ export async function promoteCustomModel(projectDir, id) {
 // nested shape from those rows. activeWorkflowId is project_config.active_workflow_id;
 // unknown top-level keys (e.g. webUiTesting) round-trip via project_config.extra.
 
-/** Coerce a per-node selection to a clean {model?,effort?,subagentModel?,fanOut?,askQuestions?}
- *  or null (all empty). */
+/** Coerce a per-node selection to a clean {model?,effort?,engine?,subagentModel?,fanOut?,askQuestions?}
+ *  or null (all empty). `engine` is kept only beside a model (pickEngine). */
 function cleanNodeSel(selection) {
   const model = typeof selection?.model === 'string' ? selection.model.trim() : '';
   const effort = typeof selection?.effort === 'string' ? selection.effort.trim() : '';
@@ -1202,9 +1221,11 @@ function cleanNodeSel(selection) {
   const fanOut = typeof selection?.fanOut === 'boolean' ? selection.fanOut : undefined;
   const askQuestions = typeof selection?.askQuestions === 'boolean' ? selection.askQuestions : undefined;
   if (!model && !effort && !subagentModel && fanOut === undefined && askQuestions === undefined) return null;
+  const engine = pickEngine({ model, engine: selection?.engine });
   return {
     ...(model && { model }),
     ...(effort && { effort }),
+    ...(engine && { engine }),
     ...(subagentModel && { subagentModel }),
     ...(fanOut !== undefined && { fanOut }),
     ...(askQuestions !== undefined && { askQuestions }),
@@ -1225,22 +1246,58 @@ function storedRolePicks(text) {
   return Object.keys(out).length ? out : null;
 }
 
-/** A node or role pick checked against the effective catalog (setStep's rules). */
-function assertCatalogPick(model, effort, models) {
+/** setStep's catalog rules, plus, with `engine`: a harness name (`unknown harness "<x>"`), a model beside it
+ *  (`select a model before choosing a harness`), a model that runs there (`model "<m>" does not run on <Harness>`,
+ *  skipped when `stored`), and an effort from pickEffortsOn(entry, engine). A model the catalog does not hold is
+ *  `unknown model "<m>"`, except `kept.model`, the one already stored, sent back with its stored effort (`kept.effort`)
+ *  or none and its stored harness (`stored`) or none: it cannot be checked, so it is kept unchecked. @throws {Error} */
+function assertCatalogPick(model, effort, models, engine = null, { stored = false, kept = null } = {}) {
   const entry = model ? models.find((m) => m.id === model) : null;
-  if (model && !entry) throw new Error(`unknown model "${model}"`);
+  if (model && !entry) {
+    if (kept?.model === model && (engine === null || stored) && (!effort || effort === kept.effort)) return;
+    throw new Error(`unknown model "${model}"`);
+  }
+  if (engine !== null) {
+    if (typeof engine !== 'string') throw new Error('engine must be a string');
+    if (!MODEL_ENGINE_NAMES.includes(engine)) throw new Error(`unknown harness "${engine.slice(0, 32)}"`);
+    if (!model) throw new Error('select a model before choosing a harness');
+    if (!stored && !runsOn(entry, engine)) throw new Error(`model "${model}" does not run on ${engineLabel(engine)}`);
+  }
   if (effort) {
     if (!ALL_EFFORTS.includes(effort)) throw new Error(`unknown effort "${effort}"`);
     if (!entry) throw new Error('select a model before choosing an effort');
-    if (!entry.efforts.includes(effort)) {
+    if (!(engine ? pickEffortsOn(entry, engine) : entry.efforts).includes(effort)) {
       throw new Error(`model "${model}" does not support effort "${effort}"`);
     }
   }
 }
 
+/** The engine a write leaves on a node or legacy-step pick (spec "The contract"):
+ *  absent: `prevEngine` when `model === prevModel`, unchecked (stored); else null.
+ *  null or '': null.  Not a string: throws 'engine must be a string'.
+ *  A string equal to `prevEngine` beside `model === prevModel`: kept, checked as `stored`.  Any other string: fully checked.
+ *  A kept or written engine is checked with the pick's effort (assertCatalogPick); a null one is left to the caller.
+ *  The stored pick (`prevModel`, `prevEffort`) is `kept`: a stored model the catalog lost passes with its stored
+ *  engine and effort, or none, and with no other. */
+function writtenEngine(raw, { model, effort, prevModel, prevEngine, prevEffort, models }) {
+  const sameModel = !!model && model === prevModel;
+  const prev = typeof prevEngine === 'string' && MODEL_ENGINE_NAMES.includes(prevEngine) ? prevEngine : null;
+  const kept = { model: prevModel, effort: prevEffort };
+  if (raw === undefined) {
+    if (!sameModel || !prev) return null;
+    assertCatalogPick(model, effort, models, prev, { stored: true, kept });
+    return prev;
+  }
+  if (raw === null || raw === '') return null;
+  if (typeof raw !== 'string') throw new Error('engine must be a string');
+  assertCatalogPick(model, effort, models, raw, { stored: sameModel && raw === prev, kept });
+  return raw;
+}
+
 const MAX_ROLE_PICKS = 12;
 
-/** `selection.roles` of setNodeModel, checked and cleaned: `{ key: { model?, effort? } }` (blank picks dropped). */
+/** `selection.roles` of setNodeModel, checked and cleaned: `{ key: { model?, effort?, engine? } }` (blank picks dropped).
+ *  A role's raw `engine` must be a string naming a harness that runs its model. */
 function cleanRolePicks(raw, models) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('roles must be an object keyed by role');
   const keys = Object.keys(raw);
@@ -1248,9 +1305,12 @@ function cleanRolePicks(raw, models) {
   const out = {};
   for (const k of keys) {
     if (!ROLE_KEY_RE.test(k)) throw new Error(`role key ${JSON.stringify(k.slice(0, 64))} must be 1–24 lowercase letters`);
+    const rawEngine = raw[k] && typeof raw[k] === 'object' ? raw[k].engine : undefined;
+    const engine = rawEngine === undefined || rawEngine === null || rawEngine === '' ? null : rawEngine;
+    if (engine !== null && typeof engine !== 'string') throw new Error('engine must be a string');
     const pick = cleanPick(raw[k]);
-    if (!pick) continue;
-    assertCatalogPick(pick.model || '', pick.effort || '', models);
+    if (!pick) { if (engine !== null) assertCatalogPick('', '', models, engine); continue; }
+    assertCatalogPick(pick.model || '', pick.effort || '', models, engine);
     out[k] = pick;
   }
   return out;
@@ -1276,11 +1336,13 @@ function readWorkflowsMap(key) {
     return workflows[wf];
   };
   for (const r of prepare(
-    'SELECT workflow_id, node_id, model, effort, fan_out, ask_questions, subagent_model, roles FROM config_workflow_nodes WHERE project_key = ?'
+    'SELECT workflow_id, node_id, model, effort, engine, fan_out, ask_questions, subagent_model, roles FROM config_workflow_nodes WHERE project_key = ?'
   ).all(key)) {
     const sel = {};
     if (r.model) sel.model = r.model;
     if (r.effort) sel.effort = r.effort;
+    const engine = pickEngine({ model: r.model, engine: r.engine });
+    if (engine) sel.engine = engine;
     if (isSubagentModelValue(r.subagent_model)) sel.subagentModel = r.subagent_model;
     if (r.fan_out !== null && r.fan_out !== undefined) sel.fanOut = !!r.fan_out;
     if (r.ask_questions !== null && r.ask_questions !== undefined) sel.askQuestions = !!r.ask_questions;
@@ -1353,8 +1415,8 @@ export async function readRunConfig(projectDir) {
  * row), set when a boolean, and cleared on an explicit null. Writes only the config_workflow_nodes table
  * (legacy view + extra untouched). Model/effort validate against the effective
  * catalog exactly like setStep (design §4.5 — the two write paths must not
- * disagree); rows persisted before this hardening are validated only when
- * next written.
+ * disagree), the stored model the catalog lost sent back unchanged included;
+ * rows persisted before this hardening are validated only when next written.
  * @param {string} projectDir
  * @param {string} workflowId
  * @param {string} nodeId
@@ -1365,7 +1427,13 @@ export async function setNodeModel(projectDir, workflowId, nodeId, selection = {
   const model = typeof selection.model === 'string' ? selection.model.trim() : '';
   const effort = typeof selection.effort === 'string' ? selection.effort.trim() : '';
   const models = await listModels(projectDir);
-  assertCatalogPick(model, effort, models);
+  const key = projectKey(projectDir);
+  getDb();
+  const prev = prepare(
+    'SELECT model, effort, engine, fan_out, ask_questions, subagent_model, roles FROM config_workflow_nodes WHERE project_key = ? AND workflow_id = ? AND node_id = ?'
+  ).get(key, workflowId, nodeId);
+  const engine = writtenEngine(selection.engine, { model, effort, prevModel: prev?.model, prevEngine: prev?.engine, prevEffort: prev?.effort, models });
+  if (!engine) assertCatalogPick(model, effort, models, null, { kept: { model: prev?.model, effort: prev?.effort } });
   const roles = selection.roles === undefined ? undefined : cleanRolePicks(selection.roles, models);
 
   {
@@ -1373,17 +1441,12 @@ export async function setNodeModel(projectDir, workflowId, nodeId, selection = {
     if (issue) throw new Error(issue);
   }
 
-  const key = projectKey(projectDir);
-  getDb();
-  const prev = prepare(
-    'SELECT fan_out, ask_questions, subagent_model, roles FROM config_workflow_nodes WHERE project_key = ? AND workflow_id = ? AND node_id = ?'
-  ).get(key, workflowId, nodeId);
   const prevFanOut = prev && prev.fan_out !== null && prev.fan_out !== undefined ? !!prev.fan_out : undefined;
   const fanOut = inheritOr(selection.fanOut, prevFanOut);
   const prevAsk = prev && prev.ask_questions !== null && prev.ask_questions !== undefined ? !!prev.ask_questions : undefined;
   const askQuestions = inheritOr(selection.askQuestions, prevAsk);
   const subagentModel = inheritOrSubagentModel(selection.subagentModel, prev && prev.subagent_model);
-  const sel = cleanNodeSel({ model: selection.model, effort: selection.effort, subagentModel, fanOut, askQuestions });
+  const sel = cleanNodeSel({ model: selection.model, effort: selection.effort, engine, subagentModel, fanOut, askQuestions });
   // Role picks are inherited when omitted; an empty map clears them. A row holding only role picks is kept.
   const rolesJson = roles === undefined ? (prev?.roles ?? null) : (Object.keys(roles).length ? JSON.stringify(roles) : null);
 
@@ -1395,16 +1458,17 @@ export async function setNodeModel(projectDir, workflowId, nodeId, selection = {
       return;
     }
     prepare(`
-      INSERT INTO config_workflow_nodes (project_key, workflow_id, node_id, model, effort, fan_out, ask_questions, subagent_model, roles)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO config_workflow_nodes (project_key, workflow_id, node_id, model, effort, engine, fan_out, ask_questions, subagent_model, roles)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(project_key, workflow_id, node_id)
-      DO UPDATE SET model = excluded.model, effort = excluded.effort,
+      DO UPDATE SET model = excluded.model, effort = excluded.effort, engine = excluded.engine,
                     fan_out = excluded.fan_out, ask_questions = excluded.ask_questions,
                     subagent_model = excluded.subagent_model, roles = excluded.roles
     `).run(
       key, workflowId, nodeId,
       sel?.model ?? null,
       sel?.effort ?? null,
+      sel?.engine ?? null,
       sel?.fanOut === undefined ? null : (sel.fanOut ? 1 : 0),
       sel?.askQuestions === undefined ? null : (sel.askQuestions ? 1 : 0),
       sel?.subagentModel ?? null,
@@ -1565,7 +1629,7 @@ export const TEAM_METRICS_KEY = 'teamMetrics';
  */
 function assertProjectKey(key) {
   if (typeof key !== 'string' || !/^[a-z0-9][a-z0-9-]*-[0-9a-f]{8}$/.test(key)) {
-    throw new TypeError(`project prefs take a projectKey(), not ${JSON.stringify(key)} — did you pass a directory?`);
+    throw new TypeError(`project prefs take a projectKey(), not ${JSON.stringify(key)}. Did you pass a directory?`);
   }
   return key;
 }
@@ -1905,7 +1969,7 @@ function allProjectConfigRows() {
  */
 export function globalModelRefs(id) {
   const lc = (typeof id === 'string' ? id : '').trim().toLowerCase();
-  if ([PREDEFINED_MODELS, CODEX_BUILTIN_MODELS, COPILOT_BUILTIN_MODELS].some((list) => list.some((m) => m.id.toLowerCase() === lc))) {
+  if ([PREDEFINED_MODELS, codexBuiltinModels(), COPILOT_BUILTIN_MODELS].some((list) => list.some((m) => m.id.toLowerCase() === lc))) {
     return { predefinedShadow: true, steps: [], nodes: [] };
   }
   const defrag = memoryDefragModel().model;

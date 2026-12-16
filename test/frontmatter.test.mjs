@@ -1,13 +1,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFrontmatter, stripFrontmatter, readFrontmatterSync, FRONTMATTER_HEAD_BYTES, FRONTMATTER_RE } from '../src/core/frontmatter.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
-const file = (name, body) => { const d = mkdtempSync(join(tmpdir(), 'worca-fm-')); dirs.push(d); const p = join(d, name); writeFileSync(p, body); return p; };
+const file = (name, body) => { const d = tmpDir('worca-fm-'); dirs.push(d); const p = join(d, name); writeFileSync(p, body); return p; };
 const FM = 'name: worca-cc-x\ndescription: Does X for the pipeline. Never asks questions.\ntools: Read, Write, Bash, mcp__plugin_playwright_playwright__browser_click\nmodel: inherit\n';
 
 test('parseFrontmatter reads the four keys, splits tools, keeps unknown keys, and stops at the fence', () => {

@@ -1,8 +1,7 @@
 // test/ask-mcp-import.test.mjs — propose_mcp_change kind "import" (src/core/ask/mcp-import.mjs) over a real discovery.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { discoverMcpConfigs } from '../src/core/mcp/discover.mjs';
 import { createMcpImportValidator, suggestName, worcaMatch, MCP_IMPORT_ERRORS, MCP_IMPORT_UI_ERRORS } from '../src/core/ask/mcp-import.mjs';
@@ -10,9 +9,10 @@ import { createMcpChangeValidator } from '../src/core/ask/mcp-proposal.mjs';
 import { validateMcpDefinition } from '../src/core/mcp/definitions.mjs';
 import { createAskTools } from '../src/core/ask/tools.mjs';
 import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SECRET = 'sk-live-123';
-const home = realpathSync(mkdtempSync(join(tmpdir(), 'worca-mcp-import-')));
+const home = realpathSync(tmpDir('worca-mcp-import-'));
 const cursorFile = join(home, '.cursor', 'mcp.json');
 mkdirSync(dirname(cursorFile), { recursive: true });
 writeFileSync(cursorFile, JSON.stringify({ mcpServers: {
@@ -120,7 +120,7 @@ test('servers that cannot be imported are skipped with a reason; the rest still 
   }
   const mixed = await validate({ kind: 'import', servers: [idOf('leaky'), idOf('files')] });
   assert.equal(mixed.ok, true);
-  assert.ok(mixed.card.warnings.some((w) => w.startsWith(`Not imported: leaky (${FROM}) — argument 2 looks like a secret`)));
+  assert.ok(mixed.card.warnings.some((w) => w.startsWith(`Not imported: leaky (${FROM}): argument 2 looks like a secret`)));
   assert.equal(JSON.stringify(mixed).includes('abc123'), false);
   assert.equal(JSON.stringify(await validate({ kind: 'import', servers: [idOf('pg')] })).includes('hunter2'), false);
   assert.equal(/plain9|pw8/.test(JSON.stringify(await validate({ kind: 'import', servers: [idOf('dock'), idOf('files')] }))), false);
@@ -176,10 +176,10 @@ test('UI error table: no chat tool names', async () => {
   assert.equal(Object.isFrozen(MCP_IMPORT_UI_ERRORS), true);
   const cases = [
     [{ servers: [] }, ['pick 1–10 servers to import']],
-    [{ servers: ['cursor:user:nope'] }, ["a picked server is no longer in the other tools' files (cursor:user:nope) — list them again"]],
-    [{ servers: [idOf('文書')] }, ['"文書" is not a worca name (1–20 lowercase letters, digits or -, starting with a letter) — change it']],
-    [{ servers: [idOf('files'), { id: idOf('openai'), as: 'files' }] }, ['two picked servers would both be named "files" — give one another name']],
-    [{ servers: [idOf('docs')] }, ['the name "docs" is taken — choose another']],
+    [{ servers: ['cursor:user:nope'] }, ["a picked server is no longer in the other tools' files (cursor:user:nope); list them again"]],
+    [{ servers: [idOf('文書')] }, ['"文書" is not a worca name (1–20 lowercase letters, digits or -, starting with a letter); change it']],
+    [{ servers: [idOf('files'), { id: idOf('openai'), as: 'files' }] }, ['two picked servers would both be named "files"; give one another name']],
+    [{ servers: [idOf('docs')] }, ['the name "docs" is taken; choose another']],
     [{ servers: [idOf('github')] }, ['nothing to import: every picked server is already in worca or cannot be imported']],
   ];
   for (const [inp, errors] of cases) {

@@ -1,7 +1,7 @@
 # Statistics
 
 The Statistics page shows spend, time worked and outcomes across all pipelines, archived ones
-included. It can also split that spend by cost tag, person, project, workflow or status, with hours and value,
+included. It can also split that spend by tag, person, project, workflow or status, with hours and value,
 and export the split as CSV.
 
 [Workflow test](workflow-tests.md) tries (Labs) and the AI checks of their criteria are left out of every figure here,
@@ -24,7 +24,7 @@ equally long period for Custom.
 
 ## Filters
 
-- **Cost tags**: only runs that carry every tag in the field. A
+- **Tags**: only runs that carry every tag in the field. A
   `client:acme` tag matches exactly; a bare `client` matches any client value.
 - **Person**: only runs started by that person.
 
@@ -32,7 +32,7 @@ Every tile, chart and grouped row follows the filters. Chat, Requirements and De
 so any active filter leaves them out, and the Spent tile drops its budget meter (the limit covers
 the whole account, not the filtered slice).
 
-The **Cost** view has its own filter bar instead (see below): there the Cost tags field and the Person
+The **Cost** view has its own filter bar instead (see below): there the Tags field and the Person
 select are hidden.
 
 ## View
@@ -57,9 +57,9 @@ The Cost and value report splits the period's spend and asks what it bought.
 - **Filters**: chips such as `client = acme` and `status = Finished`, AND-ed. **Add filter** picks a
   dimension, then a value. A second chip on the same dimension replaces the first. Clicking a value in
   the table adds its chip; when that value is the Allocate by dimension, then by moves up to Allocate by.
-- **Allocate by → then by**: any cost tag key, or the built-ins Person, Project, Workflow and Status.
+- **Allocate by → then by**: any key, or the built-ins Person, Project, Workflow and Status.
   The picker lists policy dimensions first (in their configured order), then the built-ins, then
-  every other cost tag key a run in the period carries, by share of spend. Type to search by label or
+  every other key a run in the period carries, by share of spend. Type to search by label or
   key. Then by can be None.
 - **Rows**: the top 5 values by spend, then **Other (n)** when 2 or more values are left over (a single
   leftover value shows as itself), then **Unallocated** (runs without the value, only when there are
@@ -74,7 +74,7 @@ The Cost and value report splits the period's spend and asks what it bought.
   [Human hours and "Saved"](team-metrics.md#human-hours-and-saved).
 - **Chart**: stacked areas per row over the period, switchable between **AI spend** and **Human hours**
   (Chat has no hours, so the hours chart leaves it out). Unallocated is hatched; when Allocate by
-  is a cost tag its legend item offers **Tag N runs**, which opens the Runs list with those runs ticked.
+  is a key its legend item offers **Tag N runs**, which opens the Runs list with those runs ticked.
   The chart is drawn from the cost ledger, so for All time it can show less than the table for runs
   recorded before the ledger.
 - **Saved views**: **Save view** keeps Allocate by, then by, the chart metric and the filters under a

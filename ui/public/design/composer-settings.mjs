@@ -1,5 +1,5 @@
 // ui/public/design/composer-settings.mjs
-// The one settings button of a Design composer (the start composer and the chat dock): a quiet cog (the account menu's Settings icon) that opens a small
+// The one settings button of a Design composer (a new design's gear and the chat dock): a quiet cog (the account menu's Settings icon) that opens a small
 // popup holding the Lead and Builders model pickers (model-pills.mjs), the Build fast switch, the Pictures row and, in
 // the chat dock, the Sound row, so the
 // composer row keeps to Attach, the project or Point, this button and Send. The popup is a side-flyout popup; each

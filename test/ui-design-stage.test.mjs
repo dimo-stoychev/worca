@@ -562,3 +562,119 @@ test('a new round\'s Agents popover counts that round\'s pictures only', async (
   pictures.push(made(B2, 2, 3)); paint();
   assert.deepEqual([q('.dz-arow-pics .dz-aact').textContent, q('.dz-arow-pics .dz-acost').textContent], ['1 made', '$0.04']);
 });
+
+// A design chat's Design tab built again: the person's view comes back (stage.mjs viewState / restoreView).
+const PLAN3 = { canvas: { w: 1280 }, sections: [{ id: 'a', job: 'A', estHeight: 600 }, { id: 'b', job: 'B', estHeight: 600 }, { id: 'c', job: 'C', estHeight: 600 }] };
+const FIN = { ...DONE, design: { ...DONE.design, version: 2 }, plan: PLAN3, sections: [] };
+const RECT = (y, docH = 6000) => ({ scrollX: 0, scrollY: y, vw: 1440, vh: 900, docH, sections: [] });
+const scrolls = (r) => r.sent().filter((m) => m.t === 'scroll');
+async function leftAt() {
+  const a = await rig(FIN);
+  a.readyFrame('run'); await a.tick();
+  a.stage.setViewport('phone');
+  a.fireMsg('rects', RECT(640)); await a.tick();
+  return a;
+}
+
+test('viewState: reads the viewport, the scroll and the HUD; null before the stage opened a design with a page', async () => {
+  const a = await leftAt();
+  assert.deepEqual(a.stage.viewState(), { sig: { kind: 'web', canvasW: 1280, sections: 3, version: 2 }, viewport: 'phone', scale: null, y: 640, hud: false, slide: null, filmT: null });
+  const empty = await rig({ ...LIVE, build: null, design: { ...LIVE.design, version: 0 } });
+  assert.equal(empty.stage.viewState(), null, 'a design with no page');
+  assert.equal((await rig(LIVE)).stage.viewState(), null, 'a design with no page yet (version 0)');
+});
+
+test('restoreView applied: the viewport at once, the scroll after the run doc is ready; the HUD round-trips', async () => {
+  const a = await leftAt();
+  const saved = { ...a.stage.viewState(), hud: true };
+  const b = await rig(FIN);
+  assert.equal(b.stage.restoreView(saved), 'applied');
+  assert.equal(b.stage.model().view.viewport, 'phone');
+  b.readyFrame('run'); await b.tick();
+  assert.deepEqual([scrolls(b).at(-1)?.y, scrolls(b).at(-1)?.behavior], [640, 'auto'], JSON.stringify(b.sent().slice(-3)));
+  assert.equal(b.stage.model().camera.on, false);
+  assert.equal(b.stage.viewState().hud, true);
+});
+
+test('restoreView dropped: another version, canvas width or section count shows the default view', async () => {
+  const a = await leftAt();
+  const saved = a.stage.viewState();
+  for (const [name, sig] of [['version', { version: 3 }], ['canvasW', { canvasW: 1100 }], ['sections', { sections: 4 }], ['kind', { kind: 'document' }]]) {
+    const b = await rig(FIN);
+    assert.equal(b.stage.restoreView({ ...saved, sig: { ...saved.sig, ...sig } }), 'dropped', name);
+    assert.equal(b.stage.model().view.viewport, 'desktop', name);
+    b.readyFrame('run'); await b.tick();
+    assert.equal(scrolls(b).length, 0, name);
+  }
+  const c = await rig(FIN);
+  assert.equal(c.stage.restoreView(null), 'dropped');
+});
+
+test('restoreView partial: a live round gets the viewport only and its camera keeps following', async () => {
+  const a = await leftAt();
+  const saved = { ...a.stage.viewState() };
+  const b = await rig({ ...FIN, build: { ...ROW, status: 'building' } });
+  saved.sig = { ...saved.sig, version: b.stage.viewState().sig.version };
+  assert.equal(b.stage.restoreView(saved), 'partial');
+  assert.equal(b.stage.model().view.viewport, 'phone');
+  assert.equal(b.stage.model().camera.on, true);
+  b.readyFrame('run'); await b.tick();
+  assert.equal(scrolls(b).filter((m) => m.y === 640).length, 0);
+  assert.equal(b.stage.model().camera.on, true);
+});
+
+test('a pending restore is cancelled by the person\'s zoom or a new round before the run doc is ready', async () => {
+  const a = await leftAt();
+  const saved = { ...a.stage.viewState(), viewport: 'desktop' };   // a phone page is too narrow to zoom
+  const s = await rig(FIN);
+  assert.equal(s.stage.restoreView(saved), 'applied');
+  s.q('.dz-wrap').dispatchEvent(new s.win.WheelEvent('wheel', { ctrlKey: true, deltaY: 120, clientY: 300, bubbles: true, cancelable: true }));
+  assert.equal(s.stage.model().camera.on, false, 'the zoom was the person\'s');
+  s.readyFrame('run'); await s.tick();
+  assert.equal(scrolls(s).filter((m) => m.y === 640).length, 0, 'it never lands');
+  const n = await rig(FIN);
+  assert.equal(n.stage.restoreView(saved), 'applied');
+  n.stage.pushFrame(build('planning', { buildId: 'b_000000000009' })); await n.tick();
+  n.readyFrame('run'); await n.tick();
+  assert.equal(scrolls(n).filter((m) => m.y === 640).length, 0, 'a new round cancels it');
+  const bd = await rig(FIN);
+  assert.equal(bd.stage.restoreView(saved), 'applied');
+  bd.readyFrame('build'); await bd.tick();
+  assert.equal(bd.stage.model().camera.on, true, 'a build doc\'s ready cancels it');
+});
+
+test('the restore is clamped again at the first measured page height', async () => {
+  const a = await leftAt();
+  const saved = { ...a.stage.viewState(), y: 5000 };
+  const b = await rig(FIN);
+  assert.equal(b.stage.restoreView(saved), 'applied');
+  b.readyFrame('run'); await b.tick();
+  b.fireMsg('rects', RECT(0, 1200)); await b.tick();
+  assert.ok(b.stage.model().camera.y <= 1200, String(b.stage.model().camera.y));
+});
+
+test('a round that ends on screen bumps the saved view\'s version: a first build and a second round', async () => {
+  const first = await rig(LIVE);
+  first.readyFrame('build');
+  first.stage.pushFrame(build()); first.stage.pushFrame(plan(['a']));
+  assert.equal(first.stage.viewState(), null, 'a live first build has no page yet');
+  first.stage.pushFrame(build('done'));
+  assert.equal(first.stage.viewState()?.sig.version, 1, 'version 0 -> done');
+  const live2 = await rig({ ...FIN, build: { ...ROW, round: 2, status: 'building' } });
+  live2.stage.pushFrame(build('done'));
+  assert.equal(live2.stage.viewState().sig.version, 3, 'a round 2 on a version-2 design');
+  const done = await rig(FIN);
+  done.stage.pushFrame(build('done'));
+  assert.equal(done.stage.viewState().sig.version, 2, 'a design that opened finished is not bumped by a repeated done');
+});
+
+test('a pending restore is cancelled by a round that ends with a new build id, and a later run-doc ready never lands it', async () => {
+  const a = await leftAt();
+  const saved = { ...a.stage.viewState(), viewport: 'desktop' };
+  const n = await rig(FIN);
+  assert.equal(n.stage.restoreView(saved), 'applied');
+  n.stage.pushFrame(build('done', { buildId: 'b_00000000000a' })); await n.tick();
+  n.readyFrame('run'); await n.tick();
+  assert.equal(scrolls(n).filter((m) => m.y === 640).length, 0, 'a new build id cancels it');
+  assert.equal(n.stage.model().camera.on, true);
+});

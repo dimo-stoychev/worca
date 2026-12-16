@@ -2,21 +2,21 @@
 // (vcs 'none', or no git installed): its runs work on a copy of the folder, and worca never runs git in it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpdir } from 'node:os';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { getReadiness } from '../src/core/repo-readiness/projects.mjs';
 import { writeReadinessSnapshot } from '../src/core/repo-readiness/snapshot.mjs';
 import { readRunManifest } from '../src/core/run-manifest.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const POSIX = { skip: process.platform === 'win32' ? 'the git shim is a POSIX shell script' : false };
 
 /** Runs `fn` with a `git` on PATH that logs each call's cwd, then calls the real git. */
 async function withGitShim(fn) {
-  const shim = mkdtempSync(join(tmpdir(), 'readiness-gitshim-'));
+  const shim = tmpDir('readiness-gitshim-');
   const log = join(shim, 'calls.tsv');
   const real = execSync('command -v git', { encoding: 'utf8' }).trim();
   writeFileSync(join(shim, 'git'), `#!/bin/sh\nprintf '%s\\t%s\\n' "$PWD" "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
@@ -31,7 +31,7 @@ async function withGitShim(fn) {
 }
 
 function folderProject(name) {
-  const dir = mkdtempSync(join(tmpdir(), `readiness-${name}-`));
+  const dir = tmpDir(`readiness-${name}-`);
   writeFileSync(join(dir, 'CLAUDE.md'), '# c');
   after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -50,7 +50,7 @@ test('getReadiness on a Folder project runs no git, and its CLAUDE.md makes Clau
 
 test('the run-start snapshot of a Folder project runs no git', POSIX, async () => {
   const dir = folderProject('snap');
-  const runRoot = mkdtempSync(join(tmpdir(), 'readiness-snap-run-'));
+  const runRoot = tmpDir('readiness-snap-run-');
   after(() => rmSync(runRoot, { recursive: true, force: true }));
   mkdirSync(join(runRoot, '.worca'), { recursive: true });
   await withGitShim(async (calls) => {

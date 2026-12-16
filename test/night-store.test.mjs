@@ -1,17 +1,16 @@
 // test/night-store.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { recordCostDelta } from '../src/core/cost-budget.mjs';
 import { writeNightDecision, readNightDecisions, nightSpendSinceUsd, countNightDecisions, nightCounts, nightGateCycles, nightAnsweredSince } from '../src/core/night/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
-async function tmpProject() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-nstore-')); dirs.push(d); return d; }
+async function tmpProject() { const d = tmpDir('worca-cc-nstore-'); dirs.push(d); return d; }
 after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 
 test('night decisions round-trip in order; counters derive from rows', async () => {

@@ -1,16 +1,15 @@
 // test/workflow-test-liked.test.mjs — D101: one result you liked per example, text or a project's changes, at most 2 MB, UTF-8.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import * as cs from '../src/core/workflow-tests/criteria-store.mjs';
 import { likedFromPipeline } from '../src/core/workflow-tests/criteria-read.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
-beforeEach(async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-wftliked-')); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
+beforeEach(async () => { const d = tmpDir('worca-cc-wftliked-'); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))); });
 
 test('put, read, replace and delete; refused when empty, too large or not text', async () => {

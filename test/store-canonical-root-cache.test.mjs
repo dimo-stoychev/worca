@@ -2,14 +2,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { canonicalProjectRoot, _resetCanonicalRootCache } from '../src/core/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const made = [];
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
-const tmp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), 'worca-cc-croot-'))); made.push(d); return d; };
+const tmp = () => { const d = realpathSync(tmpDir('worca-cc-croot-')); made.push(d); return d; };
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
 const withPath = (p, fn) => { const old = process.env.PATH; process.env.PATH = p; try { return fn(); } finally { process.env.PATH = old; } };
 

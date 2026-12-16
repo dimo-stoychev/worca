@@ -514,7 +514,7 @@ export default function createTaskSource(ctx, deps = {}) {
     },
     // ---- A6: export (plans/requirements-a6-design.md §4, §5); each op through exportOp (Jira's words, never a status or path) ----
     exportOptions: exportOp(async ({ project, issueType } = {}) => {
-      const projects = (await projectList()).map((p) => ({ value: p.key, label: `${p.key} — ${p.name}` }));
+      const projects = (await projectList()).map((p) => ({ value: p.key, label: `${p.key}: ${p.name}` }));
       const doneStatus = String(ctx.config?.transitionOnComplete || '').trim() || null;
       if (!project) return { projects, doneStatus };
       let types;
@@ -614,7 +614,7 @@ export default function createTaskSource(ctx, deps = {}) {
       return null;
     }),
     // ---- A6.1: import (plans/requirements-a61-design.md §4, §5); read-only, each op through exportOp ----
-    importOptions: exportOp(async () => ({ projects: (await projectList()).map((p) => ({ value: p.key, label: `${p.key} — ${p.name}` })) })),
+    importOptions: exportOp(async () => ({ projects: (await projectList()).map((p) => ({ value: p.key, label: `${p.key}: ${p.name}` })) })),
     searchTickets: exportOp(async ({ project, search, cursor } = {}) => {
       // never the user's saved filter: the import searches the whole project
       const r = await searchIssues({ project, search, cursor, fields: IMPORT_SEARCH_FIELDS, max: IMPORT_PAGE, missing: notVisible });

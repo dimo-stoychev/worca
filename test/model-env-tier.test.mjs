@@ -5,14 +5,13 @@
 // probe calls never fall back to a first-party id the endpoint does not serve.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { withTierModelEnv, TIER_MODEL_ENV_KEYS, isReservedModelEnvKey, withProviderModesOff, PROVIDER_MODE_ENV_KEYS } from '../src/core/model-env.mjs';
 import { resolveModelEnv } from '../src/core/config.mjs';
 import { addGlobalModel } from '../src/core/settings.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 const prevEnv = {
@@ -20,8 +19,8 @@ const prevEnv = {
   WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK,
 };
 before(async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-tier-home-'));
-  const whome = await mkdtemp(join(tmpdir(), 'worca-cc-tier-whome-'));
+  const home = tmpDir('worca-cc-tier-home-');
+  const whome = tmpDir('worca-cc-tier-whome-');
   dirs.push(home, whome);
   _resetForTests();
   process.env.HOME = home; process.env.USERPROFILE = home;

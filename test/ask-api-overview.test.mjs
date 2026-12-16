@@ -4,9 +4,9 @@
 // the DB join exist only in the real server, hence the in-process app. Every response body is read.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ENV_KEYS = ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_MOCK'];
 const prev = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -14,7 +14,7 @@ let homeDir, srv, base, mod, store, A, B, C, ARCH, OUT_REAL, DZ, DZ_ID;
 const P1 = 'aaaa0001', P2 = 'aaaa0002', P3 = 'aaaa0003', P4 = 'aaaa0004', PB = 'bbbb0001';
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askoverview-'));
+  homeDir = tmpDir('worca-cc-askoverview-');
   Object.assign(process.env, { WORCA_HOME: homeDir, HOME: homeDir, USERPROFILE: homeDir, WORCA_MOCK: '1' });
   const db = await import('../src/core/db.mjs');
   db._resetForTests();
@@ -148,6 +148,19 @@ test('a design chat lists its design under Artifacts; a plain chat has none', as
   assert.deepEqual(dz.body.artifacts.filter((x) => x.source === 'design').map((x) => [x.designId, x.name, x.kind]), [[DZ_ID, 'Launch deck', 'presentation']], 'its design is an artifact too');
   const a = await get(`/api/ask/threads/${A}/overview`);
   assert.equal(a.body.artifacts.some((x) => x.source === 'design'), false);
+});
+
+test('a chat with two designs lists both under Artifacts', async () => {
+  const { createDesignThread } = await import('../src/core/design/chat-thread.mjs');
+  const designs = await import('../src/core/design/store.mjs');
+  const tid = createDesignThread({ design: { title: 'Two' } }).id;
+  const one = designs.createDesign({ kind: 'web', title: 'First of two', threadId: tid });
+  const two = designs.createDesign({ kind: 'pitch', title: 'Second of two', threadId: tid });
+  try {
+    const r = await get(`/api/ask/threads/${tid}/overview`);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.artifacts.filter((x) => x.source === 'design').map((x) => x.designId).sort(), [one.id, two.id].sort());
+  } finally { designs.deleteDesign(one.id); designs.deleteDesign(two.id); }
 });
 
 test('a plain chat lists the designs it asked for (designs.origin_thread_id), though no message names them; another chat does not', async () => {

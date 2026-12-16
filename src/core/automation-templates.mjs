@@ -14,6 +14,8 @@ const ROOT_CAUSE_HINTS = 'This is a bug report. Reproduce it first where you can
   + 'and say how you confirmed it. The plan starts with "## Root cause" and ends with the fix and the test that proves it.';
 const PLAN_ONLY_HINTS = 'Write the plan for a person to approve before any code changes: what is wrong or missing, the change, '
   + 'the files it touches and the tests. Keep it short enough to read in an issue comment.';
+const TRIAGE_HINTS = 'Triage the issue for the people who will work on it. Change no code. Your plan is the issue comment itself: '
+  + 'short, friendly, what is clear and what is missing, then the fenced value block the task asks for, as its last lines.';
 const REVIEW_HINTS = 'You review a pull request someone else wrote. Nothing was implemented in this run: review the diff the task '
   + 'names. Give every finding a location as path/to/file.ext:line.';
 
@@ -31,6 +33,12 @@ export const AUTOMATION_TEMPLATES = Object.freeze({
       { id: 'n_refine', kind: 'agent', key: 'refiner', x: 600, y: 200, config: {} }, end(880)],
     wires: [w('w1', 'n_task', 'task', 'n_plan', 'task'), w('w2', 'n_plan', 'plan', 'n_refine', 'plan'),
       w('w3', 'n_refine', 'revise', 'n_refine', 'revise', { maxCycles: 2 }), w('w4', 'n_refine', 'plan', 'n_end', 'result')],
+  },
+  // One planner whose plan is the round's comment (with its value block): the triage rule posts it and sets the labels.
+  triage: {
+    id: 'wf_auto_issue_triage', name: 'Issue → triage comment and labels', domain: 'coding', codeGraph: false,
+    nodes: [task, { id: 'n_plan', kind: 'agent', key: 'planner', x: 320, y: 200, config: { promptHints: TRIAGE_HINTS } }, end(600)],
+    wires: [w('w1', 'n_task', 'task', 'n_plan', 'task'), w('w2', 'n_plan', 'plan', 'n_end', 'result')],
   },
   fix: {
     id: 'wf_auto_issue_fix', name: 'Issue → fix and open a draft PR', domain: 'coding',
@@ -65,7 +73,7 @@ export const AUTOMATION_TEMPLATES = Object.freeze({
 });
 
 /** Which template an action runs (a "run" rule names its own workflow). */
-export const TEMPLATE_FOR_ACTION = Object.freeze({ propose: 'rootCause', fix: 'fix', review: 'review' });
+export const TEMPLATE_FOR_ACTION = Object.freeze({ propose: 'rootCause', fix: 'fix', review: 'review', triage: 'triage' });
 
 /** The template's workflow id, writing the row first when it does not exist. */
 export async function ensureAutomationTemplate(key) {

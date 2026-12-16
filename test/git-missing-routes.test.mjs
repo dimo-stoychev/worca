@@ -3,7 +3,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkRows } from './helpers/rows.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -13,13 +12,14 @@ import { seedBuiltinMarketplace, refreshAllMarketplaces } from '../src/core/mark
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { _testing as ghTesting } from '../src/core/git-free/github.mjs';
 import { readPluginsLock, writePluginsLock } from '../src/core/plugins-lock.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 ghTesting.setFetch(async () => { throw new TypeError('fetch failed'); });
 
 const BODY = { error: 'git is not installed on this machine', code: 'GIT_MISSING' };
 let home, app, srv, base, prev, T, addProject, runs;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-p0-routes-'));
+  home = tmpDir('worca-p0-routes-');
   prev = {}; for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = join(home, 'worca-home');
   (await import('../src/core/db.mjs'))._resetForTests();
@@ -147,13 +147,13 @@ test('routes while git is missing', async (t) => {
 // plan removes (P5 drops the two scan entries, P6 the nine team and two plugin entries — this row survives both).
 test('the git-only table keeps every route whose whole purpose is git', async () => {
   await checkRows([
-    { name: 'GIT_ONLY_ROUTES holds the 26 non-U2a, non-scan entries', run: () => {
+    { name: 'GIT_ONLY_ROUTES holds the 25 non-U2a, non-scan entries', run: () => {
       const have = new Set(T.GIT_ONLY_ROUTES.map(([m, p]) => `${m} ${p}`));
       for (const r of ['post /api/projects/clone', 'post /api/projects/:key/git-init', 'delete /api/projects/:key/terminal/worktrees',
         'post /api/runs/:id/checkout', 'delete /api/runs/:id/checkout', 'get /api/runs/:id/checkout/diff',
         'post /api/projects/:key/actions/:actionId/try',
         'get /api/pr/remotes', 'post /api/pr', 'post /api/pr/resolve', 'post /api/runs/:id/publish',
-        'post /api/push', 'post /api/shape/features/:id/ship',
+        'post /api/push',
         'get /api/run-groups/:id/combine', 'post /api/run-groups/:id/ship',
         'post /api/sync', 'post /api/projects/:key/sync', 'post /api/sync/all', 'post /api/workspaces/:id/sync',
         'post /api/runs/:id/base-check', 'post /api/runs/:id/update-branch',
@@ -182,7 +182,7 @@ test('a chained schedule ticket while git is missing', async (t) => {
 // test/git-missing-routes.test.mjs — new test (v3). Uses the file's T, withNoGit, seedPipeline, mkdtemp, rm, tmpdir, join.
 test('P1 (S3): with git missing a paused Folder run is not refused for git; its deleted copy answers 400', async (t) => {
   withNoGit(t);
-  const dir = await mkdtemp(join(tmpdir(), 'worca-p1-folder-resume-'));
+  const dir = tmpDir('worca-p1-folder-resume-');
   try {
     const gone = join(dir, 'gone');
     const { id } = await seedPipeline(dir, { status: 'paused', branch: { workMode: 'folder', runRootMode: 'detached', copyDir: gone }, resumePoint: { version: 2 } });

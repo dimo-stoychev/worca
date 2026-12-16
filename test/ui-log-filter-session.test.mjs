@@ -1,13 +1,18 @@
 // test/ui-log-filter-session.test.mjs — one session's lines: the main agent's and its steps'.
-import { test } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileLogFilter, logFacets } from '../ui/public/log-filter.mjs';
 import { projectLogRecord } from '../ui/public/log-line.mjs';
 import { SID as FIX_SID, SESSION_STEPPER, groupedRunningState } from './helpers/session-run-state.mjs';
-import { bootApp, helloRun } from './helpers/run-page-boot.mjs';
-import { bootDetail, openDetail, settle as settleHd, DETAIL } from './helpers/history-detail-boot.mjs';
+import { runPageOn, helloRun } from './helpers/run-page-boot.mjs';
+import { openDetail, settle as settleHd, DETAIL, detailOn, historyFetch, detailHash } from './helpers/history-detail-boot.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
+import { useSharedApp } from './helpers/shared-app-boot.mjs';
+
+const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: historyFetch() });
+const bootApp = runPageOn(app);
+const bootDetail = detailOn(app).detail;
 
 const SID = 's_aaaaaaaa';
 const lines = [
@@ -273,6 +278,9 @@ test('v4 — History: a card\'s Open in Logs after a footer row\'s clears the ex
   assert.equal(drawer.hidden, false, 'the footer row opens the drawer on its execution');
   drawer.querySelector('.wf-log-full').click();
   await settleHd(window, 6);
+  // The address follows Logs (its only pin left with the removed chat run panel's tests, review cycle 3 M2): a reload or a
+  // copied link lands on Logs.
+  assert.equal(window.location.hash, `#${detailHash}/details/logs`);
   const sec = doc.querySelector('#hist-detail .hd-sec[data-sec="logs"]');
   assert.equal(sec.querySelector('.log-f-exec').hidden, false, 'a footer row is one execution');
   doc.querySelector('#hist-detail .hd-tab[data-sec="workflow"]').click();

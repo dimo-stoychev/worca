@@ -2,9 +2,8 @@
 // for prompt | markdown | plugin, plus source_type/source_ref persistence.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb } from '../src/core/db.mjs';
@@ -13,10 +12,11 @@ import { writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs
 import { setMockSourceResponses } from '../src/core/plugin-shim.mjs';
 import { listTaskSources, resolveTaskInput, ticketRunTitle, sourcePlaceholderTitle } from '../src/core/sources.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'worca-cc-sources-'));
+const tmp = () => tmpDir('worca-cc-sources-');
 
 // ── resolveTaskInput ────────────────────────────────────────────────────────────
 

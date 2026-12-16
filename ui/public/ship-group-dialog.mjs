@@ -1,42 +1,34 @@
-// ui/public/ship-group-dialog.mjs — one ship flow, slice 2: the Create PR dialog's Pull requests zone for a Shaper
-// feature or a Run-after chain, or a user group (slice 3). One or N stacked, the suggestion under it; the title and the
-// confirm follow the pick (createPrLabel). Pure DOM over the shared #shipit-modal; app.js opens, posts and closes it.
-import { createPrLabel } from './ship-words.mjs';
-import { SMALL_RUNS_SHIP } from '../../src/shared/shape/ship-ledger.mjs';
+// ui/public/ship-group-dialog.mjs — one ship flow, slice 2: the Create PR dialog's Pull requests zone for a Run-after
+// chain, or a user group (slice 3). One or N stacked; the title and the confirm follow the pick (createPrLabel). Pure
+// DOM over the shared #shipit-modal; app.js opens, posts and closes it.
+import { createPrLabel, PR_CREATED } from './ship-words.mjs';
 
 export const PER_RUN_NOTE = 'Each PR takes its own run summary';
-export const ONE_FEATURE_NOTE = 'The PR takes every run\'s summary';
 export const ONE_OFF_REASON = 'A run already has a PR';
 // Slice 3: a user group's One waits on the server's combine check (GET /api/run-groups/:id/combine).
 export const CHECKING_COMBINE = 'Checking whether the runs combine…';
 export const ONE_RUN_GROUP = 'A group of one run ships as its own PR';
 export const ONE_GROUP_NOTE = 'A new branch combines the runs\' branches';
 export const ONE_LOOSE_REASON = 'A run does not start from the previous run\'s branch';
-// Feature D1: a small-runs feature ships a PR per run (the server refuses One with STACKED_ONLY): the one shared string.
-export const SMALL_RUNS_REASON = SMALL_RUNS_SHIP;
 
-/** A member's own PR: open, and not an in-flight feature's slice draft (stacked marks those ready, One closes them). */
-const ownsPr = (kind, pr) => !!(pr && pr.url && pr.state !== 'CLOSED' && !(kind === 'feature' && pr.draft));
+/** A member's own PR: open, not closed. */
+const ownsPr = (pr) => !!(pr && pr.url && pr.state !== 'CLOSED');
 
 /**
- * view: { kind: 'feature'|'chain'|'user', suggested?: 'one'|'stacked'|null, members: [{ position, pr: { url, state?, draft? } | null,
- *   stacks? }] }: a chain member with `stacks: false` did not start from the previous run's branch, so One would ship
- *   only the last run's work.
+ * view: { kind: 'chain'|'user', members: [{ position, pr: { url, state? } | null, stacks? }] }: a chain member with
+ *   `stacks: false` did not start from the previous run's branch, so One would ship only the last run's work.
  * check: a user group's combine check ({ oneOff, line }) or null while it has not answered (slice 3).
- * smallRuns: a marked feature (Feature D1): One is off with SMALL_RUNS_REASON, stacked is the pick.
  * → { n: members that still need a PR, oneOff: '' or why One is disabled, mode: the default pick }
  */
-export function groupShipChoice({ kind, members, suggested = null, check = null, smallRuns = false }) {
-  const owned = members.filter((m) => ownsPr(kind, m.pr));
-  if (smallRuns === true) return { n: members.length - owned.length, oneOff: SMALL_RUNS_REASON, mode: 'stacked' };
+export function groupShipChoice({ kind, members, check = null }) {
+  const owned = members.filter((m) => ownsPr(m.pr));
   const loose = kind === 'chain' && members.some((m, i) => i > 0 && m.stacks === false);
   const oneOff = owned.length ? ONE_OFF_REASON
     : loose ? ONE_LOOSE_REASON
     : kind !== 'user' ? ''
     : members.length < 2 ? ONE_RUN_GROUP
     : !check ? CHECKING_COMBINE : check.oneOff || '';
-  const mode = oneOff || kind !== 'feature' || suggested === 'stacked' ? 'stacked' : 'one';
-  return { n: members.length - owned.length, oneOff, mode };
+  return { n: members.length - owned.length, oneOff, mode: 'stacked' };
 }
 
 /** The single-run and workspace openers call this first: no Pull requests zone, the description and Generate back. */
@@ -52,6 +44,11 @@ export function resetGroupShip(modal) {
   // Slice 3: a user group's open put its title in the Title placeholder (app.js); give the input its own back.
   const t = q('.shipit-title-input');
   if (t && t.dataset.ph !== undefined) { t.placeholder = t.dataset.ph; delete t.dataset.ph; }
+}
+
+/** The toast of a successful ship. */
+export function shipNotice() {
+  return { tone: 'ok', title: PR_CREATED };
 }
 
 /** Paint the zone and wire the radios; `setLabel(label)` sets the dialog's title and confirm (app.js setShipItLabel).
@@ -76,8 +73,8 @@ export function paintGroupShip(modal, view, { setLabel }) {
     one.disabled = !!choice.oneOff;
     why.textContent = choice.oneOff;
     why.hidden = !choice.oneOff;
-    // A feature's suggestion, or (slice 3) a user group's clean check line while One is on.
-    const line = view.hint || (user && check && !choice.oneOff ? check.line || '' : '');
+    // Slice 3: a user group's clean check line while One is on.
+    const line = user && check && !choice.oneOff ? check.line || '' : '';
     hint.textContent = line;
     hint.hidden = !line;
   };
@@ -90,10 +87,9 @@ export function paintGroupShip(modal, view, { setLabel }) {
   const mode = () => (one.checked ? 'one' : user ? 'separate' : 'stacked');
   const paint = () => {
     setLabel(createPrLabel(mode() === 'one' ? 1 : choice.n));
-    // A chain's or a user group's One is a single createRunPr the user words; a feature's builds its own body.
-    const own = (view.kind === 'chain' || user) && mode() === 'one';
-    desc.hidden = !own;
-    note.textContent = mode() !== 'one' ? PER_RUN_NOTE : user ? ONE_GROUP_NOTE : own ? '' : ONE_FEATURE_NOTE;
+    // A chain's or a user group's One is a single createRunPr the user words.
+    desc.hidden = mode() !== 'one';
+    note.textContent = mode() !== 'one' ? PER_RUN_NOTE : user ? ONE_GROUP_NOTE : '';
     note.hidden = !note.textContent;
     if (view.onMode) view.onMode(mode());
   };
@@ -108,7 +104,7 @@ export function paintGroupShip(modal, view, { setLabel }) {
   };
   const markCreated = (k) => {
     let left = k;
-    members = members.map((m) => (left > 0 && !ownsPr(view.kind, m.pr)
+    members = members.map((m) => (left > 0 && !ownsPr(m.pr)
       ? (left--, { ...m, pr: { url: `created:${m.position}`, state: 'OPEN' } }) : m));
     recompute();
   };

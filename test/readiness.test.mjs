@@ -1,12 +1,13 @@
 // test/readiness.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, rmSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, rmSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseArgs, runReadiness, postFrom, splitAt, e2eScripts, runbookInputs, main } from '../tools/readiness.mjs';
 import { validateReport, GATE_NOTE, SPLITTER_NOTE } from '../tools/readiness/report.mjs';
 import { keyOf } from '../tools/readiness/open-prs.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SHA = 'a'.repeat(40);
 const PARITY = { pass: true, timingGated: true, routeDiffs: [], visualDiffs: [], failedFlows: [],
@@ -66,7 +67,7 @@ function fakeDeps({ failOpenPrs = false, noAuth = false, badSha = false, gateFai
     catchUpAll: async ({ targets: ts }) => { calls.push('catchUpAll'); return ts.map((t) => ({ key: keyOf(t), verdict: 'works', reasons: [] })); },
   };
 }
-const outDir = () => join(mkdtempSync(join(tmpdir(), 'readiness-run-')), 'out');
+const outDir = () => join(tmpDir('readiness-run-'), 'out');
 const go = (deps, extra = {}) => { const lines = []; return runReadiness({ root: '.', out: outDir(), log: (l) => lines.push(l), now: () => new Date('2026-10-30T12:00:00Z'), deps, ...extra }).then((r) => ({ ...r, lines })); };
 
 test('parseArgs: run, post and split; anything else throws the usage line', () => {
@@ -141,7 +142,7 @@ test('runReadiness keeps OUT/trees only with --keep, and removes it after a fata
 });
 
 test('runReadiness refuses a non-empty out dir before fetching anything', async () => {
-  const out = mkdtempSync(join(tmpdir(), 'readiness-full-')); writeFileSync(join(out, 'x'), '');
+  const out = tmpDir('readiness-full-'); writeFileSync(join(out, 'x'), '');
   const deps = fakeDeps(); let fetched = false; deps.runLogged = () => { fetched = true; return { code: 0, text: '' }; };
   await assert.rejects(() => runReadiness({ root: '.', out, deps, log: () => {} }), (e) => e.fatal && /is not empty/.test(e.message));
   assert.equal(fetched, false);
@@ -286,7 +287,7 @@ test('a failed split removes its half-built out dir, and an empty out dir it was
   const out = outDir();
   await assert.rejects(() => splitAt({ root: '.', rev: 'HEAD', splitterRev: 'HEAD', out, deps }), /the split plan has 1 problem/);
   assert.equal(existsSync(out), false);
-  const given = mkdtempSync(join(tmpdir(), 'readiness-split-empty-'));
+  const given = tmpDir('readiness-split-empty-');
   await assert.rejects(() => splitAt({ root: '.', rev: 'HEAD', splitterRev: 'HEAD', out: given, deps }));
   assert.deepEqual(readdirSync(given), []);
 });
@@ -307,7 +308,7 @@ test('every open-PR row carries its catch-up verdict; a hand fix does not fail t
 
 test('--catch-up-from is reused only when its M^ is the dev commit and its M tree is the migration tree', async () => {
   assert.equal(parseArgs(['run', '--catch-up-from', 'x.json']).catchUpFrom, join(process.cwd(), 'x.json'));
-  const dir = mkdtempSync(join(tmpdir(), 'readiness-cu-'));
+  const dir = tmpDir('readiness-cu-');
   const file = (mTree) => { const f = join(dir, `${mTree[0]}.json`); writeFileSync(f, JSON.stringify({ mParent: SHA, m: 'b'.repeat(40), mTree, rows: [{ key: '#1049', verdict: 'works', reasons: [] }] })); return f; };
   const calls = [];
   const { report } = await go(fakeDeps({ calls }), { catchUpFrom: file(SHA) });
@@ -332,7 +333,7 @@ test('the parity row is parity and the crawl: a failing crawl fails it, both pas
 
 test('--crawl-from is reused only when its A and first B trees are the base and migrated trees', async () => {
   assert.equal(parseArgs(['run', '--crawl-from', 'c']).crawlFrom, join(process.cwd(), 'c'));
-  const dir = (tree) => { const d = mkdtempSync(join(tmpdir(), 'readiness-crawl-')); writeFileSync(join(d, 'report.json'), JSON.stringify({ ...CRAWL, bs: [{ spec: 'x', tree }, { spec: 'package:.', tree: null }] })); writeFileSync(join(d, 'report.md'), 'reused\n'); mkdirSync(join(d, 'a1')); writeFileSync(join(d, 'records.ndjson'), ''); return d; };
+  const dir = (tree) => { const d = tmpDir('readiness-crawl-'); writeFileSync(join(d, 'report.json'), JSON.stringify({ ...CRAWL, bs: [{ spec: 'x', tree }, { spec: 'package:.', tree: null }] })); writeFileSync(join(d, 'report.md'), 'reused\n'); mkdirSync(join(d, 'a1')); writeFileSync(join(d, 'records.ndjson'), ''); return d; };
   const calls = [];
   const { report, out } = await go(fakeDeps({ calls }), { crawlFrom: dir(SHA) });
   assert.ok(!calls.some((c) => / crawl /.test(c)), calls.join('\n'));
@@ -378,7 +379,7 @@ test('post refuses a report with a waived row', async () => {
 });
 
 test('--crawl-from with other trees is reused under the crawl reuse rule (same dev, same served output); another dev re-crawls', async () => {
-  const dir = (dev) => { const d = mkdtempSync(join(tmpdir(), 'readiness-crawl-')); writeFileSync(join(d, 'report.json'), JSON.stringify({ ...CRAWL, dev, a: { spec: 'x', tree: '1'.repeat(40), served: FP }, bs: [{ spec: 'y', tree: '2'.repeat(40), served: FP }] })); writeFileSync(join(d, 'report.md'), 'reused\n'); return d; };
+  const dir = (dev) => { const d = tmpDir('readiness-crawl-'); writeFileSync(join(d, 'report.json'), JSON.stringify({ ...CRAWL, dev, a: { spec: 'x', tree: '1'.repeat(40), served: FP }, bs: [{ spec: 'y', tree: '2'.repeat(40), served: FP }] })); writeFileSync(join(d, 'report.md'), 'reused\n'); return d; };
   const calls = [];
   const { report } = await go(fakeDeps({ calls }), { crawlFrom: dir(SHA) });
   assert.ok(!calls.some((c) => / crawl /.test(c)), calls.join('\n'));

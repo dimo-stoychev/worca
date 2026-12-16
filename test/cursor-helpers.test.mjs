@@ -4,7 +4,6 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -15,10 +14,11 @@ import { WORKSPACE_SCAN_WORKFLOW_ID } from '../src/core/graph/builtin-workflows.
 import { testModel } from '../src/core/model-test.mjs';
 import { CURSOR_SIGNED_OUT_HINT } from '../src/core/engines/cursor.mjs';
 import { fakeCursor } from './helpers/fake-cursor.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const home = mkdtempSync(join(tmpdir(), 'worca-cursor-helpers-home-'));
+const home = tmpDir('worca-cursor-helpers-home-');
 process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {
   for (const [k, v] of [['HOME', prev.HOME], ['USERPROFILE', prev.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prev.ALLOW]]) {
@@ -32,15 +32,16 @@ beforeEach(() => writeUser({}));
 const FAKE_BIN = '/nonexistent/cursor-agent-must-not-spawn';
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 
-test('title: Claude, no cursor-agent bin, no run model, no sandbox', () => {
+test('title: Claude, no cursor-agent bin, no run model, no sandbox', async () => {
   const o = createOrchestrator({ projectDir: '/tmp/cursor-helpers', claude: { mock: true, engine: 'cursor', bin: FAKE_BIN, model: 'my-cursor-m' } });
-  const t = o._titleGenOpts();
+  const t = await o._titleGenOpts();
   assert.equal(t.engine, 'claude');
   assert.equal(t.bin, undefined);
-  assert.equal(t.runModel, null);
+  assert.notEqual(t.pick.source, 'run-model');
+  assert.notEqual(t.pick.model, 'my-cursor-m');
   assert.equal('sandbox' in t, false);
   // A Claude run keeps its own bin.
-  assert.equal(createOrchestrator({ projectDir: '/tmp/cursor-helpers', claude: { mock: true, bin: '/x/claude' } })._titleGenOpts().bin, '/x/claude');
+  assert.equal((await createOrchestrator({ projectDir: '/tmp/cursor-helpers', claude: { mock: true, bin: '/x/claude' } })._titleGenOpts()).bin, '/x/claude');
 });
 
 test('a mock Cursor run: agent nodes on cursor, the title spawn on Claude with no bin', { timeout: 120000 }, async () => {
@@ -99,7 +100,7 @@ test('memory defrag on Cursor: Cursor\'s default unless a model is named at star
 });
 
 test('the Test button on a Cursor model: a temp cwd, removed after; a signed-out cursor-agent names its login', POSIX, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cursor-test-bin-'));
+  const dir = tmpDir('worca-cursor-test-bin-');
   try {
     const fake = fakeCursor(dir, 'OK');
     const ok = await testModel('my-cursor-t', { engine: 'cursor', bin: fake.bin });

@@ -6,12 +6,12 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { readPluginsLock, writePluginsLock } from '../src/core/plugins-lock.mjs';
 import { WebSocket } from 'ws';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const run = promisify(execFile);
@@ -37,7 +37,7 @@ async function commit(manifest, message) {
 
 before(async () => {
   process.env.WORCA_MOCK = '1';
-  repoDir = await mkdtemp(join(tmpdir(), 'worca-cc-detailrepo-'));
+  repoDir = tmpDir('worca-cc-detailrepo-');
   await mkdir(join(repoDir, 'connector'), { recursive: true });
   await writeFile(join(repoDir, 'connector', 'index.mjs'), 'export default () => ({ async validateConfig() { return { ok: true }; } });\n');
   await mkdir(join(repoDir, 'agents'), { recursive: true });
@@ -138,7 +138,7 @@ test('POST /api/plugins/:name/update: versions, previewedAt and access in the pr
   for (const bad of [v1.slice(0, 7), `x${v2}`]) assert.equal((await call('POST', '/api/plugins/detail-src/update', { confirm: true, candidateSha: bad })).status, 400, bad);
   assert.equal((await call('POST', '/api/plugins/detail-src/update', { candidateSha: 'not-a-sha' })).status, 200, 'a preview never validates candidateSha');
   assert.deepEqual(await call('POST', '/api/plugins/detail-src/update', { confirm: true, candidateSha: v1 }), { status: 409, body: {
-    error: `plugin "detail-src" moved on since the preview (${v1.slice(0, 7)} → ${v2.slice(0, 7)}) — review the update again`,
+    error: `plugin "detail-src" moved on since the preview (${v1.slice(0, 7)} → ${v2.slice(0, 7)}); review the update again`,
     code: 'STALE_PREVIEW', candidateSha: v2 } });
   assert.equal((await call('GET', '/api/plugins/detail-src')).body.sha, v1, 'nothing applied');
   const ok = await call('POST', '/api/plugins/detail-src/update', { confirm: true, candidateSha: v2 });
@@ -154,8 +154,8 @@ test('plugins-changed reaches every open tab after install, config, update, enab
   assert.equal((await call('DELETE', '/api/plugins/detail-src')).status, 200);   // its saved token stays: an orphan
   assert.deepEqual(await call('DELETE', '/api/plugins/detail-src/data'), { status: 200, body: { ok: true, name: 'detail-src' } });
   assert.equal((await call('DELETE', '/api/plugins/detail-src/data')).status, 404, 'nothing left to purge');
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-detail-link-'));
-  const folder = await mkdtemp(join(tmpdir(), 'worca-cc-detail-folder-'));
+  const dir = tmpDir('worca-cc-detail-link-');
+  const folder = tmpDir('worca-cc-detail-folder-');
   after(() => Promise.all([dir, folder].map((d) => rm(d, { recursive: true, force: true }))));
   await writeFile(join(dir, 'worca-cc-plugin.json'), JSON.stringify({ name: 'detail-linked', version: '0.1.0' }));
   assert.equal((await call('POST', '/api/plugins/link', { dir })).status, 200);

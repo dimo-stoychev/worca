@@ -170,7 +170,7 @@ export async function importMcpServers({ projects = [], servers, digest }, io = 
   const preview = await previewMcpImport({ projects, servers }, io);
   if (!preview.ok) return preview;
   if (digest !== preview.digest) {
-    return { ok: false, code: 'IMPORT_CHANGED', errors: ['the other tools’ files or worca’s servers changed since the review — review the import again'],
+    return { ok: false, code: 'IMPORT_CHANGED', errors: ['the other tools’ files or worca’s servers changed since the review; review the import again'],
       alreadyPresent: preview.review.alreadyPresent, skipped: preview.review.skipped };
   }
   const ctx = await (io.viewContext ?? viewContext)();
@@ -222,7 +222,7 @@ export async function applyMcpChange(card, io = {}) {
     // The card holds MASK where the chat kept a stored literal it may not show; the digest check under the lock
     // proves `entry.def` is still the definition those literals come from.
     const def = keepMasked(c.def || {}, entry.def);
-    if (!def) throw new Error(`${c.name} changed since this card was made — ask the chat again`);
+    if (!def) throw new Error(`${c.name} changed since this card was made; ask the chat again`);
     await (io.edit ?? editManualServer)(c.name, def, { expect: c.expect });
     void (io.retest ?? retestServers)((s) => s === c.serverId);
     return { ok: true, serverId: c.serverId, detail: `Saved ${c.name} · re-testing its sets` };

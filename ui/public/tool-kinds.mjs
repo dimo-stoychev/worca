@@ -23,7 +23,9 @@ const KIND_RE = /^[a-z][a-z0-9-]{0,31}$/;
  *   unmount?(tab), close?(tab) → Promise<boolean> (false keeps the tab), focus?(tab),
  *   strip?: true                                           — a kind outside ICON_SLOTS that wants a header icon,
  *   onlyWhenAvailable?: true                               — its icon and + row show only where it can open (Design),
- *   folderless?: true                                      — it needs the chat, not a project folder (opens in a No-project chat).
+ *   folderless?: true                                      — it needs the chat, not a project folder (opens in a No-project chat),
+ *   pick?(candidates) → tab | 'fresh' | null               — the tab its icon shows among its tabs in view (Design: the
+ *                                                            active design's); 'fresh' opens a new one, null the newest.
  */
 export function createToolRegistry() {
   const kinds = new Map();

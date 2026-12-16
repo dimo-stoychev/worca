@@ -1,19 +1,18 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { readRunConfig, setHumanInLoop, setActiveWorkflow } from '../src/core/config.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let proj, srv, base, homeDir, prevHome;
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-hitl-home-'));
+  homeDir = tmpDir('worca-cc-hitl-home-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-cc-hitl-proj-'));
+  proj = tmpDir('worca-cc-hitl-proj-');
   const { app } = await import('../ui/server.mjs');
   srv = appServer(app);
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));

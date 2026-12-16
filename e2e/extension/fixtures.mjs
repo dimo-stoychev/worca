@@ -6,7 +6,7 @@ import { test as base, chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,9 @@ export async function startWorca() {
   // (review m1). Only MOCK_SLOW turns/quotes are slowed; every other mock answer is immediate.
   const env = { ...process.env, PORT: String(port), WORCA_MOCK: '1', WORCA_MOCK_SLOW_MS: '900', HOME: home, USERPROFILE: home, WORCA_HOME: home };
   for (const k of ['WORCA_HOST_PID', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME', 'WORCA_ALLOWED_HOSTS']) delete env[k];   // no agent isolation, local mode
+  // The secret vault off in the temp home: the end-to-end server never asks the OS key store.
+  mkdirSync(join(home, '.worca-cc'), { recursive: true });
+  writeFileSync(join(home, '.worca-cc', 'settings.json'), JSON.stringify({ secretVault: { enabled: false } }));
   const logFile = join(home, 'server.log');
   const fd = openSync(logFile, 'a');
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'ui/server.mjs'], { cwd: ROOT, env, stdio: ['ignore', fd, fd] });
@@ -54,9 +57,6 @@ export async function startWorca() {
   // z-index 50 overlay) over the transcript and block visual.spec's clicks. Same fix as tools/verify-theme-cdp.mjs:120.
   const onb = await fetch(`${url}/api/onboarding`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ welcomeSeen: true }) });
   if (!onb.ok) throw new Error(`POST /api/onboarding → ${onb.status}; the welcome modal would block the Chat page (v7)`);
-  // The worca-level welcome is a second boot-time modal, tracked apart from welcomeSeen: acknowledge it too.
-  const lvl = await fetch(`${url}/api/worca-level/ack`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what: 'welcome' }) });
-  if (!lvl.ok) throw new Error(`POST /api/worca-level/ack → ${lvl.status}; the level welcome would block the Chat page`);
   return { url, port, home, child, stop };
 }
 

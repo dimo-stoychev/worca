@@ -2,12 +2,11 @@
 // preset is read at fire time, and a broken or deleted preset fails the ticket with a reason that names the item.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { presetRunBody } from '../src/shared/run-presets.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -21,8 +20,8 @@ const post = (p, b, who) => send('POST', p, b ?? {}, who);
 const DAY = () => new Date(Date.now() + 86400000).toISOString();
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-presets-home-'));
-  projectsRoot = await mkdtemp(join(tmpdir(), 'worca-cc-presets-proot-'));
+  sandboxHome = tmpDir('worca-cc-presets-home-');
+  projectsRoot = tmpDir('worca-cc-presets-proot-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_PROJECTS_ROOT', 'WORCA_MOCK', 'WORCA_IDENTITY_HEADER']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -31,6 +30,7 @@ before(async () => {
   process.env.WORCA_IDENTITY_HEADER = H;   // a request without the header is the local install (sees every preset)
   process.env.WORCA_IDENTITY_TRUSTED_PROXIES = '127.0.0.1,::1';   // X1: the in-process server's callers are loopback
   const mod = await import('../ui/server.mjs');
+  await (await import('../src/core/settings.mjs')).setChatPrefs({ replyToRuns: false });   // no flag gates the chat's reply to a card's run: off in this HOME
   srv = mod.server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;

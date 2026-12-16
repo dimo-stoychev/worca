@@ -3,17 +3,17 @@
 // deletes the key for the default, and the POST key list knows it.
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   settingsFile, theme, setTheme, assertThemeInput, SETTINGS_POST_KEYS,
 } from '../src/core/settings.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, prevProfile;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-theme-settings-'));
+  home = tmpDir('worca-theme-settings-');
   prevHome = process.env.HOME; prevProfile = process.env.USERPROFILE;
   process.env.HOME = home; process.env.USERPROFILE = home;
 });

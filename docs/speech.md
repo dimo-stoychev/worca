@@ -1,6 +1,6 @@
 # Voice mode for Chat
 
-Chat can listen and talk back — hands-free. Out of the box it needs no
+Chat can listen and talk back; hands-free. Out of the box it needs no
 setup: **Whisper** (speech-to-text) and **Kokoro** (text-to-speech) run inside
 your browser, and audio never leaves this computer. If you would rather use
 speech servers **you run** (whisper.cpp, Kokoro-FastAPI, a hosted OpenAI-compatible
@@ -10,14 +10,17 @@ Worca never uses the browser's own Web Speech API (Chrome sends that audio to Go
 
 ## Using it
 
-- **Click the mic** in the Ask composer: speak once; the text lands in the box (not sent).
+- **Click the mic** in the Ask composer: it starts the voice mode you used last, and
+  stays that way after a reload. Until you pick another, that is *Dictate once*: speak
+  once; the text lands in the box (not sent). The mic's tip names the mode a click
+  will start, and the ▾ menu ticks it. Pick *Dictate once* in the ▾ menu to go back.
 - **▾ menu → *Talk, read the replies*** (voice in, text out): worca listens, sends
-  when you stop talking, shows the reply as text, then listens again — a
+  when you stop talking, shows the reply as text, then listens again, a
   conversation without typing and without the reply read aloud. No voice model is
   loaded for it.
 - **Hold the mic** (or the ▾ menu → *Hands-free conversation*): worca listens,
   sends when you stop talking, reads a short spoken version of the reply aloud,
-  then listens again. Talk over the reply to interrupt — playback and the running
+  then listens again. Talk over the reply to interrupt, playback and the running
   answer stop, and what you said becomes the next question.
 - In hands-free, worca asks the model to begin its answer with a short version
   written for listening: two or three plain sentences. That is what you hear.
@@ -83,30 +86,30 @@ Worca never uses the browser's own Web Speech API (Chrome sends that audio to Go
 ## Built in: Whisper and Kokoro in the browser (the default)
 
 Nothing to install. The first time you use the mic, worca downloads the speech
-engine and models once (about 500 MB with WebGPU, 200 MB without) — the input's
-placeholder shows *Downloading speech model… NN MB* — into `~/.worca-cc/speech-cache`. That is the only
+engine and models once (about 500 MB with WebGPU, 200 MB without), the input's
+placeholder shows *Downloading speech model… NN MB*; into `~/.worca-cc/speech-cache`. That is the only
 copy: the browser keeps none, and later sessions load from worca in a few seconds.
 
 - **Memory.** Loaded models take several hundred MB in the browser tab. They stay
   loaded between voice sessions and are released after 30 minutes with voice off
-  (or when the page closes). Loading them again from disk takes a few seconds —
+  (or when the page closes). Loading them again from disk takes a few seconds;
   the input's placeholder says *Starting voice…* (only a real first download says
   *Downloading*).
   Once you have used voice, opening the Ask panel preloads them in the background,
   so the mic is usually ready when you click it.
 - **Disk.** Models › Providers › Speech shows how much is downloaded and has
-  *Remove speech models*. Voice keeps working — the next mic use downloads again.
+  *Remove speech models*. Voice keeps working; the next mic use downloads again.
 
 | | Speech-to-text | Text-to-speech |
 |---|---|---|
 | Model | Whisper base (multilingual), `onnx-community/whisper-base` | Kokoro 82M, `onnx-community/Kokoro-82M-v1.0-ONNX` |
 | With WebGPU (Chrome, Edge, Safari 26+) | ~150 MB, well under a second per sentence | ~325 MB, several times faster than real time |
-| Without WebGPU (WASM) | ~80 MB, a few seconds per sentence | ~90 MB, about real time — expect pauses between sentences |
+| Without WebGPU (WASM) | ~80 MB, a few seconds per sentence | ~90 MB, about real time; expect pauses between sentences |
 
 - The engines run in a Web Worker, so the page stays responsive.
 - **Language** (Models › Providers › Speech) steers Whisper; `auto` detects it.
 - **Voice** picks a Kokoro voice: `af_heart` (default), `af_bella`, `bf_emma`,
-  `am_michael`, … — American (`a…`) and British (`b…`) English only. Anything else
+  `am_michael`, …. American (`a…`) and British (`b…`) English only. Anything else
   (e.g. OpenAI's `alloy`) falls back to `af_heart`. **Speed** applies too.
 - How Kokoro is driven: text → our English phonemizer (`src/shared/speech-g2p.mjs`:
   misaki's pronunciation dictionaries, its -s/-ed/-ing rules, number reading, and a
@@ -118,7 +121,7 @@ copy: the browser keeps none, and later sessions load from worca in a few second
   runtime (jsDelivr, pinned npm version) and misaki's dictionaries (jsDelivr, pinned
   GitHub commit, ~12 MB for both accents) are checked against SHA-256 hashes; the
   models are pinned to a Hugging Face commit. Worca's server fetches them and the
-  page loads them only from worca — never from a CDN. Nothing outside that
+  page loads them only from worca: never from a CDN. Nothing outside that
   allow-list is fetched. They are not npm dependencies on purpose: transformers.js's
   Node build would add hundreds of MB of native packages to every install for a
   browser-only feature.
@@ -127,7 +130,7 @@ copy: the browser keeps none, and later sessions load from worca in a few second
 ## Languages
 
 Listening works in ~99 languages (Whisper; set **Language** for anything but
-English). The built-in voice speaks **English only** — for other languages set
+English). The built-in voice speaks **English only**, for other languages set
 text-to-speech to *Off* or use your own server. Details, known gaps and the plan
 for more languages: [speech-languages.md](speech-languages.md).
 
@@ -158,14 +161,14 @@ Worca asks for `response_format: "wav"`.
 
 ### Pointing worca at them
 
-Models › Providers › **Speech** — set **Engine** to *Your server*
+Models › Providers › **Speech**; set **Engine** to *Your server*
 (the server fields show then; they stay saved when you switch back):
 
 | Field | Speech-to-text | Text-to-speech |
 |---|---|---|
 | Engine | *In the browser* (default) or *Your server* | *In the browser* (default), *Your server* or *Off* |
 | Base URL | default `http://127.0.0.1:8080/v1` | e.g. `http://127.0.0.1:8880/v1` |
-| API key | optional — literal or `${VAR}`, stored masked | optional — literal or `${VAR}`, stored masked |
+| API key | optional (literal or `${VAR}`, stored masked | optional) literal or `${VAR}`, stored masked |
 | Model | default `whisper-1` (whisper.cpp ignores it) | default `tts-1` |
 | Language | `auto`, or an ISO 639 code such as `bg` | — |
 | Pause before sending | pause after a finished sentence (any engine), default 0.7; unfinished sentences wait 2.5×, up to 5 s (browser speech-to-text); Dictate and *Your server* wait at least 1.2 s | — |
@@ -174,7 +177,7 @@ Models › Providers › **Speech** — set **Engine** to *Your server*
 
 *Test speech-to-text* and *Test text-to-speech* try what is on screen, saved or
 not. A test aimed at a different server than the saved one never sends the saved
-key — type the key again to test it there. *Save* stores the card in
+key; type the key again to test it there. *Save* stores the card in
 `~/.worca-cc/settings.json` under `providers.speech`; clearing a field puts its
 default back.
 
@@ -193,14 +196,14 @@ Everything the built-in engines download is under a permissive licence:
 
 `src/shared/speech-g2p.mjs` follows misaki's English G2P (Apache-2.0) and says so.
 No GPL code is downloaded: kokoro-js was dropped because its `phonemizer` package
-bundles eSpeak NG (GPL-3.0) while being labelled Apache-2.0. Keep it that way —
+bundles eSpeak NG (GPL-3.0) while being labelled Apache-2.0. Keep it that way:
 anything added to `SPEECH_LIBS` / `SPEECH_MODELS` (src/core/speech-assets.mjs) needs
 its licence checked, including what it bundles.
 
 ## How it works / privacy
 
 Browser: Silero VAD (@ricky0123/vad-web + onnxruntime-web, served by worca from its
-own install — no CDN, loaded only when you first use the mic) finds each utterance.
+own install; no CDN, loaded only when you first use the mic) finds each utterance.
 
 - Built in: utterance → Whisper in a Web Worker → text. Reply text → sentences →
   Kokoro in the worker → audio. Nothing leaves the browser; worca only serves the

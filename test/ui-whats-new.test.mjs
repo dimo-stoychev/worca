@@ -1,44 +1,15 @@
-// test/ui-whats-new.test.mjs — runs redesign §5a.9: a one-time "What's new" note on the Runs list, dismissible and
-// remembered per browser. The app boot follows test/ui-runs-view.test.mjs's boot() (no shared harness, by convention).
+// test/ui-whats-new.test.mjs — the Runs list carries no "What's new" note: the one-time note of the runs redesign
+// (§5a.9) is retired. The app boot follows test/ui-runs-view.test.mjs's boot() (no shared harness, by convention).
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { WHATS_NEW, WHATS_NEW_KEY, paintWhatsNew, markWhatsNewSeen } from '../ui/public/whats-new.mjs';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 
 const trackDom = useDomRelease(afterEach);
-const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
-const page = () => trackDom(new JSDOM('<!doctype html><body><h2 class="runs-head-title">Runs</h2><div id="runs-whats-new"></div></body>')).window.document;
-
-test('shows once: Got it hides it, stores the key, focuses the Runs heading', () => {
-  const doc = page(); const storage = mem(); const host = doc.getElementById('runs-whats-new');
-  paintWhatsNew(host, { storage, focusAfter: doc.querySelector('.runs-head-title') });
-  const note = host.querySelector('aside.whats-new');
-  assert.equal(note.getAttribute('aria-label'), "What's new");
-  assert.equal(note.querySelector('.whats-new-title').textContent, WHATS_NEW.title);
-  assert.equal(note.querySelector('.whats-new-body').textContent, WHATS_NEW.body);
-  assert.match(note.querySelector('button.whats-new-ok').className, /\bbtn\b.*\bbtn-sm\b.*\bbtn-secondary\b/);
-  paintWhatsNew(host, { storage });
-  assert.equal(host.querySelectorAll('aside').length, 1, 'a repaint never adds a second note');
-  note.querySelector('button.whats-new-ok').click();
-  assert.equal(host.querySelector('aside'), null);
-  assert.equal(storage.getItem(WHATS_NEW_KEY), '1');
-  assert.equal(doc.activeElement, doc.querySelector('.runs-head-title'));
-  assert.equal(doc.querySelector('.runs-head-title').getAttribute('tabindex'), '-1');
-  paintWhatsNew(host, { storage });
-  assert.equal(host.querySelector('aside'), null, 'stays dismissed');
-});
-
-test('a throwing storage still shows the note and never throws', () => {
-  const doc = page(); const host = doc.getElementById('runs-whats-new');
-  const bad = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
-  paintWhatsNew(host, { storage: bad });
-  assert.ok(host.querySelector('aside.whats-new'));
-  assert.doesNotThrow(() => host.querySelector('button.whats-new-ok').click());
-  assert.equal(host.querySelector('aside'), null);
-});
+/** The key the retired note stored its dismissal under. */
+const OLD_KEY = 'worca-cc.whatsNew.runsRedesign';
 
 const appPath = fileURLToPath(new URL('../ui/public/app.js', import.meta.url));
 async function boot(saved, { blocked = false } = {}) {
@@ -83,18 +54,15 @@ async function boot(saved, { blocked = false } = {}) {
   return { window, doc: window.document, keys };
 }
 
-test('app: with site data blocked the app still boots, shows the list and the note, and Got it hides it', async () => {
+test('app: with site data blocked the app still boots and shows the list, with no note', async () => {
   const errors = [];
   const onErr = (e) => errors.push(e);
   process.on('uncaughtException', onErr);
   process.on('unhandledRejection', onErr);
   try {
     const { doc } = await boot(new Map(), { blocked: true });
-    const note = doc.querySelector('#runs-whats-new aside.whats-new');
-    assert.ok(note, 'the note shows');
     assert.ok(doc.querySelector('#runs-list').textContent.trim(), 'the list paints its state');
-    note.querySelector('.whats-new-ok').click();
-    assert.equal(doc.querySelector('#runs-whats-new aside'), null);
+    assert.equal(doc.querySelector('#runs-whats-new, .whats-new'), null);
     assert.deepEqual(errors.map(String), []);
   } finally {
     process.off('uncaughtException', onErr);
@@ -102,22 +70,11 @@ test('app: with site data blocked the app still boots, shows the list and the no
   }
 });
 
-test('app: the note shows on #runs, Got it, and after a reload it is gone', async () => {
-  const a = await boot(new Map());
-  const note = a.doc.querySelector('#runs-whats-new aside.whats-new');
-  assert.ok(note, 'first visit: the note shows above the list');
-  assert.equal(a.doc.getElementById('runs-whats-new').nextElementSibling.id, 'runs-list');
-  note.querySelector('.whats-new-ok').click();
-  assert.equal(a.doc.querySelector('#runs-whats-new aside'), null);
-  assert.equal(a.doc.activeElement, a.doc.querySelector('.runs-head-title'), 'focus moves to the Runs heading');
-  const saved = a.keys();
-  assert.equal(saved.get(WHATS_NEW_KEY), '1');
-  const b = await boot(saved);
-  assert.equal(b.doc.querySelector('#runs-whats-new aside.whats-new'), null, 'stays dismissed after a reload');
-});
-
-test('markWhatsNewSeen: a first start never gets the note', () => {
-  const store = new Map();
-  markWhatsNewSeen({ setItem: (k, v) => store.set(k, v) });
-  assert.equal(store.get(WHATS_NEW_KEY), '1');
+test('app: #runs shows no note, on a first visit and in a browser that dismissed the old one', async () => {
+  for (const saved of [new Map(), new Map([[OLD_KEY, '1']])]) {
+    const { doc, keys } = await boot(saved);
+    assert.equal(doc.querySelector('#runs-whats-new, .whats-new'), null, `saved keys: ${[...saved.keys()]}`);
+    assert.ok(doc.querySelector('#runs-list'), 'the list is there');
+    assert.equal(keys().get(OLD_KEY), saved.get(OLD_KEY), 'the old key is neither written nor cleared');
+  }
 });

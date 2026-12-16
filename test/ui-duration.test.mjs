@@ -45,10 +45,10 @@ async function boot({ fetchHandler } = {}) {
 const runsList = (pipelines, live = []) => Promise.resolve({ ok: true, status: 200, json: async () => ({ pipelines, live }) });
 const ok = (body) => Promise.resolve({ ok: true, status: 200, json: async () => body });
 
-// The glance's labelled fact tiles (Time · Cost · Changes): { label: value }.
+// The Progress card's numerals (Time · Cost · Changes, run page restyle run 06): { id: value }.
 const factTiles = (window) => Object.fromEntries(
-  [...window.document.querySelectorAll('#hist-detail .rd-facts .rd-stats > div')]
-    .map((t) => [t.querySelector('span').textContent, t.querySelector('b').textContent]));
+  [...window.document.querySelectorAll('#hist-detail .rov-lead .rov-nums > .rov-num')]
+    .map((n) => [n.dataset.num, n.querySelector('dd.rov-num-v').dataset.text]));
 
 test('duration: the saved run\'s glance shows the total active time; durByNode buckets per nodeId', async () => {
   const KEY = 'proj-a1b2c3d4';
@@ -75,8 +75,7 @@ test('duration: the saved run\'s glance shows the total active time; durByNode b
   ]);
 });
 
-// ── The run time is the saved elapsed clock; the summed step time is "agent time" ──
-const AGENT_TIP = 'Total time of all agents, parallel work added up';
+// ── The run time is the saved elapsed clock; the summed step time is not shown on run cards ──
 const KEY2 = 'proj-a1b2c3d4';
 async function openSaved(state) {
   const row = { id: 'p1', projectKey: KEY2, title: 'Run', status: 'done', startedAt: '2026-01-01T00:00:00Z', totalActiveMs: state.totalActiveMs, elapsedMs: state.elapsedMs ?? null };
@@ -90,34 +89,27 @@ async function openSaved(state) {
   return ctx;
 }
 const hdDur = (window) => window.document.querySelector('#hist-detail .hd-meta .hd-dur').textContent;
-const agentTile = (window) => [...window.document.querySelectorAll('#hist-detail .rd-facts .rd-stats > div')]
-  .find((t) => t.querySelector('span').textContent === 'agent time') || null;
+const timeItem = (window) => window.document.querySelector('#hist-detail .rov-lead .rov-nums > .rov-num[data-num="time"]');
+/** The Time numeral's tooltip, or null when it has none. */
+const timeTip = (window) => timeItem(window).getAttribute('title');
 
-test('History shows the saved elapsed time in header and tile', async () => {
+test('History shows the saved elapsed time in header and Time numeral', async () => {
   const ctx = await openSaved({ totalActiveMs: 200_000, elapsedMs: 83_000 });
-  assert.equal(factTiles(ctx.window).time, '1m 23s', 'the tile reads elapsed, not the 3m 20s sum');
+  assert.equal(factTiles(ctx.window).time, '1m 23s', 'the numeral reads elapsed, not the 3m 20s sum');
   assert.equal(hdDur(ctx.window), '1m 23s', 'the header reads the same figure');
 });
 
-test('History shows agent time with its tooltip only when it is larger', async () => {
-  const par = await openSaved({ totalActiveMs: 200_000, elapsedMs: 83_000 });
-  const tile = agentTile(par.window);
-  assert.ok(tile, 'parallel work: the summed time is larger');
-  assert.equal(tile.querySelector('b').textContent, '3m 20s');
-  assert.equal(tile.title, AGENT_TIP);
-  assert.equal(tile.querySelector('b').classList.contains('run-agent-time'), false, 'a saved run does not tick');
-  const tiles = [...par.window.document.querySelectorAll('#hist-detail .rd-facts .rd-stats > div')];
-  assert.equal(tiles.indexOf(tile), 1, 'right after the time tile');
-
-  const seq = await openSaved({ totalActiveMs: 60_000, elapsedMs: 83_000 });
-  assert.equal(agentTile(seq.window), null, 'a sequential run: not larger');
-  const same = await openSaved({ totalActiveMs: 83_400, elapsedMs: 83_000 });
-  assert.equal(agentTile(same.window), null, 'larger, but both read 1m 23s: the fact shows once');
+test('History: a parallel run shows only the Time numeral, no agent time', async () => {
+  const ctx = await openSaved({ totalActiveMs: 200_000, elapsedMs: 83_000 });
+  assert.equal(factTiles(ctx.window).time, '1m 23s', 'the summed time (3m 20s) is larger than the run time');
+  assert.deepEqual(Object.keys(factTiles(ctx.window)), ['time', 'cost'], 'no agent time numeral');
+  assert.equal(timeItem(ctx.window).querySelector('dd.rov-num-v').classList.contains('rov-time'), false, 'a saved run does not tick');
+  assert.equal(ctx.window.document.querySelector('#hist-detail .rov-nums > .rov-num[title]'), null, 'no tooltip');
 });
 
-test('a run without an elapsed figure shows its summed time and no agent time tile', async () => {
+test('a run without an elapsed figure shows its summed time and no agent time tooltip', async () => {
   const ctx = await openSaved({ totalActiveMs: 83_000, elapsedMs: null });
   assert.equal(factTiles(ctx.window).time, '1m 23s');
   assert.equal(hdDur(ctx.window), '1m 23s');
-  assert.equal(agentTile(ctx.window), null);
+  assert.equal(timeTip(ctx.window), null);
 });

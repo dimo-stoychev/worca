@@ -345,7 +345,7 @@ test('4. a provider that cannot list says why and offers the one next step; noth
       await settle();
       assert.equal(shown(doc), false, 'the dialog closed');
       assert.ok(doc.getElementById('setup-modal'), 'the setup assistant is up');
-      assert.equal(doc.querySelector('#setup-modal h2#setup-title').textContent, 'Where should Worca get its models?', 'on Model access, as the Catalogue\'s fix');
+      assert.equal(doc.querySelector('#setup-modal h2#setup-title').textContent, 'Add models from your providers', 'on Models, as the Catalogue\'s fix');
       assert.equal(window.location.hash, '#models');
     } },
     { name: 'OpenRouter without a key: "Needs key" + "Set key", which opens its Providers row', run: async () => {
@@ -1374,7 +1374,7 @@ test('23. a sign-in on OpenCode: step 1\'s tile leads to ITS list, a tick import
   assert.ok(cb, 'the CLI\'s models are listed');
   const listed = doc.querySelector('#mimp-body .mvi-cb[value="opencode/beam-free"]');
   assert.ok(listed, 'an already-catalogued model is still listed');
-  assert.equal(listed.disabled, false);
+  assert.deepEqual([listed.checked, listed.disabled], [true, true], 'ticked and locked: never imported twice');
   assert.equal(doc.querySelector('#mimp-body tr[data-id="opencode/beam-free"] .mvi-status').textContent, 'In catalogue');
   edit(window, cb, true);
   await settle();
@@ -1397,4 +1397,78 @@ test('23. a sign-in on OpenCode: step 1\'s tile leads to ITS list, a tick import
   assert.equal(shown(doc), false, 'the dialog closed');
   assert.ok(doc.querySelector('#models-list .mdl-grp[data-engine="opencode"] .mdl-row[data-id="openrouter/z-ai/glm-5.3-prime"]'),
     'the imported model sits in the OpenCode group');
+});
+
+// Add model opened from Chat's model picker (More harnesses › a harness with no model yet, app.js addModelOn) goes back
+// to the chat: after an import, with the model imported as the chat's pick, and when it is left without one.
+const CHAT_CATALOG = { models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['medium', 'high'], custom: false }],
+  efforts: ['medium', 'high'], default: { model: 'claude-opus-5-5', effort: 'high' }, defaults: { claude: { model: 'claude-opus-5-5', effort: 'high' } }, askEngine: 'claude' };
+const OC_ADDED = { id: 'openrouter/z-ai/glm-5.3-prime', label: 'glm-5.3-prime (OpenCode)', efforts: ['medium'], custom: 'global', engine: 'opencode' };
+async function chatBoot(arms = [], catalog = () => CHAT_CATALOG) {
+  return boot({ hash: 'chat', arms: [
+    ['GET', '/api/ask/models', () => ok(catalog())],
+    ['GET', '/api/ask/threads', ok({ threads: [], total: 0 })],
+    ['GET', '/api/providers/opencode/models', () => ok({ models: [
+      { id: OC_ADDED.id, provider: 'openrouter', name: 'glm-5.3-prime', inCatalog: false },
+      { id: 'opencode/beam-free', provider: 'opencode', name: 'beam-free', inCatalog: true },
+    ] })],
+    ...arms,
+  ] });
+}
+const chatModelBtn = (doc) => doc.querySelector('[data-chat-page] [data-ask-model-btn]');
+async function addFromChatPicker(window, doc) {
+  press(window, chatModelBtn(doc));
+  await settle();
+  press(window, doc.querySelector('.ask-pop-model [data-ask-more-harnesses]'));
+  await settle();
+  press(window, doc.querySelector('.ask-pop-model [data-ask-harness="opencode"]'));
+  await settle(14);
+  assert.equal(doc.defaultView.location.hash, '#models', 'Models, to add a model');
+  assert.ok(shown(doc) && step2(doc), 'Add model at OpenCode\'s own list');
+}
+
+test('24. Add model from Chat\'s More harnesses: an import goes back to the chat with the model imported as its pick', async () => {
+  let imported = [];
+  const { window, doc } = await chatBoot([
+    ['POST', '/api/providers/opencode/import-models', (body) => { imported = body.ids; return ok({ created: body.ids, updated: [], skipped: [] }); }],
+  ], () => (imported.length ? { ...CHAT_CATALOG, models: [...CHAT_CATALOG.models, OC_ADDED] } : CHAT_CATALOG));
+  await settle();
+  assert.equal(chatModelBtn(doc).dataset.engine, 'claude');
+  await addFromChatPicker(window, doc);
+  edit(window, doc.querySelector(`#mimp-body .mvi-cb[value="${OC_ADDED.id}"]`), true);
+  await settle();
+  press(window, step2(doc).querySelector('.mimp-go'));
+  await settle(20);
+  assert.deepEqual(imported, [OC_ADDED.id]);
+  assert.equal(shown(doc), false, 'the dialog closed');
+  assert.equal(window.location.hash, '#chat', 'back to the chat');
+  assert.equal(chatModelBtn(doc).dataset.engine, 'opencode', 'the chat moved to the harness the model was added on');
+  assert.match(chatModelBtn(doc).textContent, /glm-5\.3-prime/, 'the model imported is the pick');
+});
+
+test('25. Add model from Chat\'s More harnesses left without a model (Close, Back where it opened) goes back to the chat and picks nothing; one opened in Models stays', async () => {
+  const { window, doc, calls } = await chatBoot();
+  await settle();
+  await addFromChatPicker(window, doc);
+  press(window, step2(doc).querySelector('.mdl-close'));
+  await settle(6);
+  assert.equal(shown(doc), false);
+  assert.equal(window.location.hash, '#chat', 'Close: back to the chat');
+  assert.equal(chatModelBtn(doc).dataset.engine, 'claude', 'nothing picked');
+  await addFromChatPicker(window, doc);
+  press(window, step2(doc).querySelector('.mv-back'));
+  await settle(6);
+  assert.equal(shown(doc), false, 'Back on the screen it opened at leaves the dialog');
+  assert.equal(window.location.hash, '#chat', 'Back: back to the chat');
+  assert.equal(chatModelBtn(doc).dataset.engine, 'claude', 'nothing picked');
+  assert.equal(calls.filter((c) => c.startsWith('POST /api/providers/opencode/import-models')).length, 0, 'nothing imported');
+  // Add model opened in Models itself: Close stays there (the chat's way back was used up).
+  window.location.hash = '#models';
+  await settle(8);
+  press(window, doc.getElementById('model-create-btn'));
+  await settle(2);
+  press(window, step1(doc).querySelector('.mv-cancel'));
+  await settle(6);
+  assert.equal(shown(doc), false);
+  assert.equal(window.location.hash, '#models', 'stays in Models');
 });

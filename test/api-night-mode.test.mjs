@@ -6,18 +6,17 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, userHome, srv, base, mod;
 const prev = {};
 const projects = [];
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-nightapi-'));
-  userHome = await mkdtemp(join(tmpdir(), 'worca-cc-nightapi-home-'));
+  homeDir = tmpDir('worca-cc-nightapi-');
+  userHome = tmpDir('worca-cc-nightapi-home-');
   prev.WORCA_HOME = process.env.WORCA_HOME;
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = userHome; }
   process.env.WORCA_HOME = homeDir;
@@ -37,7 +36,7 @@ const api = async (method, path, body) => {
   const res = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, body: await res.json().catch(() => null) };
 };
-const projectDir = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-nightapi-proj-')); projects.push(d); return d; };
+const projectDir = async () => { const d = tmpDir('worca-cc-nightapi-proj-'); projects.push(d); return d; };
 async function until(pred, what) {
   for (let i = 0; i < 600; i += 1) { const v = pred(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); }
   throw new Error(`timed out waiting for ${what}`);

@@ -6,9 +6,9 @@ import { readStyleCss } from '../src/core/read-style-css.mjs';
 const css = readStyleCss();
 
 test('three light-dark tokens', () => {
-  assert.match(css, /--sess-fill:light-dark\(#F2F2F0,#232321\);/);
-  assert.match(css, /--sess-head:light-dark\(#E9E9E8,#2B2B29\);/);
-  assert.match(css, /--sess-line:light-dark\(#D4D4D2,#3F3F3D\);/);
+  assert.match(css, /--sess-fill:light-dark\(#F2F2F0,#151515\);/);
+  assert.match(css, /--sess-head:light-dark\(#E9E9E8,#1C1C1C\);/);
+  assert.match(css, /--sess-line:light-dark\(#D4D4D2,#333333\);/);
 });
 
 test('layer z 0 and pointer-events none; tray corners are a radius token; selection mirrors .node.sel', () => {

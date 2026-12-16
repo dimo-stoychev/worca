@@ -6,9 +6,8 @@
 // store, the card shape and the event text, the reducer hook, and the route over WORCA_MOCK.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { rm, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -23,6 +22,7 @@ import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
 import { JSDOM } from 'jsdom';
 import { cardKit, scriptApprovalCardView } from '../ui/public/workflows/card-views.mjs';
 import { redactAskText } from '../src/core/ask/redact.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -152,7 +152,7 @@ test('card + event text: the card carries exactly what the click will run or sav
       assert.match(scriptEventPrompt({ cardId: 'card_2', state: 'applied', card: save, result: { ok: true } }), /applied: the user saved script mark/);
       assert.equal(scriptNoticeText({ state: 'applied', card }), 'Ran the draft script mark');
       assert.equal(scriptNoticeText({ state: 'applied', card: save }), 'Saved script mark');
-      assert.equal(scriptNoticeText({ state: 'declined', card }), 'Declined — Run the draft script "mark"');
+      assert.equal(scriptNoticeText({ state: 'declined', card }), 'Declined: Run the draft script "mark"');
     } },
   ]);
 });
@@ -254,8 +254,8 @@ async function waitFor(pred, ms = 10000) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askscript-'));
-  osHome = await mkdtemp(join(tmpdir(), 'worca-cc-askscript-os-'));
+  homeDir = tmpDir('worca-cc-askscript-');
+  osHome = tmpDir('worca-cc-askscript-os-');
   prevHome = process.env.WORCA_HOME;
   prevOs = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.WORCA_HOME = homeDir;
@@ -310,7 +310,7 @@ test('route: a declined run card runs nothing; Run runs the draft and the event 
       assert.equal(r.status, 200, await r.clone().text());
       assert.equal((await r.json()).block.state, 'declined');
       assert.equal(existsSync(marker), false);
-      assert.deepEqual(await waitFor(async () => { const n = await noticeOf(threadId); return n.length ? n : null; }), ['Declined — Run the draft script "markDraft"']);
+      assert.deepEqual(await waitFor(async () => { const n = await noticeOf(threadId); return n.length ? n : null; }), ['Declined: Run the draft script "markDraft"']);
       assert.equal((await post(`/api/ask/threads/${threadId}/cards/${cardId}`, { state: 'applied' })).status, 409);
     } },
     { name: 'apply: the draft runs in the bench, the result lands on the card, the event turn follows', run: async () => {

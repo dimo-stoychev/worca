@@ -43,6 +43,15 @@ export function insertJudgement({ workflowId, exampleId, criterionId = null, fp,
   return readJudgement(Number(info.lastInsertRowid));
 }
 
+/** The model of the example's latest answered check (a try, a pair or a checker round; failed calls skipped), or null.
+ *  An example with no judge of its own keeps this model while it stays ready (judge-models.mjs judgeModelOfExample). */
+export function lastJudgeModel(workflowId, exampleId) {
+  getDb();
+  const r = prepare(`SELECT model FROM wf_test_judgements WHERE workflow_id = ? AND example_id = ? AND error IS NULL
+      ORDER BY id DESC LIMIT 1`).get(workflowId, Number(exampleId));
+  return r && typeof r.model === 'string' && r.model ? r.model : null;
+}
+
 export function readJudgement(id) {
   getDb();
   return judgementOf(prepare(`SELECT ${J_COLS} FROM wf_test_judgements WHERE id = ?`).get(Number(id)));

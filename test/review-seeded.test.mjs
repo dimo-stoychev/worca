@@ -4,7 +4,7 @@
 // finished run's pipelines.review_stats row and reviewQuality then report the same counts. Mock mode, a git dir, no server.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import { writeState } from '../src/core/artifacts.mjs';
 import { getDb } from '../src/core/db.mjs';
 import { reviewQuality } from '../src/core/stats.mjs';
 import { roleCounts } from '../src/shared/review/findings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -27,7 +28,7 @@ let sandboxHome;
 const prevEnv = {};
 const ENV = ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK_ROLE_REVIEW', 'WORCA_MOCK_DISPOSITIONS', 'WORCA_MOCK_CONFLICTS'];
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-review-seeded-home-'));
+  sandboxHome = tmpDir('worca-review-seeded-home-');
   for (const k of ENV) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;

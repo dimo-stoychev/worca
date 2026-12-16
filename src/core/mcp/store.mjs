@@ -66,7 +66,7 @@ const testOk = (t) => (t.tools === undefined || (Array.isArray(t.tools) && t.too
 // empty snapshot would replace the file — the orphan sweep would drop every secret, one secret PUT would keep
 // only its own secret, retired ids (§4.2) and bases (§4.4) would be handed out again. A damaged tests.json (the
 // last Test results) is replaced by the next write. A leading BOM (some Windows editors write one) is not damage.
-const damaged = (name) => fail(409, `MCP registry file mcp/${name}.json is damaged — fix it or remove it`);
+const damaged = (name) => fail(409, `MCP registry file mcp/${name}.json is damaged; fix it or remove it`);
 function readJson(name, strict) {
   let text;
   try { text = readFileSync(join(mcpDir(), `${name}.json`), 'utf8'); } catch (e) {
@@ -220,8 +220,8 @@ function secretRefs(raw) {
   return out;
 }
 
-// While the vault is in use (flag on, or a vault file a migration left): the lock-order check (a store lock never waits
-// while this operation holds the vault lock), the store-vault module and `sealing` (the flag: with it off, new values
+// While the vault is in use (on, or a vault file a migration left): the lock-order check (a store lock never waits
+// while this operation holds the vault lock), the store-vault module and `sealing` (the vault is on: with it off, new values
 // stay in the config file and only releases run). Otherwise null, and nothing but flag.mjs is loaded.
 async function vaultGate() {
   const { secretVaultEnabled, vaultInUse } = await import('../secrets/flag.mjs');
@@ -238,7 +238,7 @@ const holding = new AsyncLocalStorage();
  * Run `fn(tx)` under the registry lock. `tx.snapshot` is read inside the lock (orphans already swept
  * from disk); `await tx.write(name, obj = <that file from tx.snapshot>)` writes one file, 0600,
  * atomically, at once. Never nest: a store operation inside `fn` rejects. While the vault is in use,
- * `tx.vault` is the store-vault module (null otherwise) and `tx.sealing` whether new values are sealed (the flag), and after `fn` returns the vault entries its
+ * `tx.vault` is the store-vault module (null otherwise) and `tx.sealing` whether new values are sealed (the vault on), and after `fn` returns the vault entries its
  * writes dropped from secrets.json are released inside the lock (store lock first, vault lock second);
  * every seal into and release from the vault's `mcp` entries runs under this lock.
  */
@@ -671,7 +671,7 @@ function checkManual(name, raw) {
 function checkFreeName(s, name, catalogNames) {
   const held = Object.entries(s.bases).some(([id, base]) => base === name && id !== `manual:${name}`);
   if (Object.hasOwn(s.manual, name) || held || catalogNames.includes(name)) {
-    fail(409, `the name "${name}" is taken — choose another`);
+    fail(409, `the name "${name}" is taken; choose another`);
   }
 }
 
@@ -695,7 +695,7 @@ export async function addManualServers(list, { catalogNames = [] } = {}) {
   const defs = list.map((x) => checkManual(x.name, x.def));
   const names = list.map((x) => x.name);
   const twice = names.find((n, i) => names.indexOf(n) !== i);
-  if (twice !== undefined) fail(409, `the name "${twice}" is taken — choose another`);
+  if (twice !== undefined) fail(409, `the name "${twice}" is taken; choose another`);
   return withMcpLock(async (tx) => {
     const s = tx.snapshot;
     for (const n of names) checkFreeName(s, n, catalogNames);
@@ -744,7 +744,7 @@ export async function editManualServer(name, rawDef, { expect } = {}) {
     const s = tx.snapshot;
     if (!Object.hasOwn(s.manual, name)) fail(404, `no manual MCP server "${name}"`);
     // A chat card pins the definition it was made from (docs/mcp-servers.md "Chat"); compared here, under the lock.
-    if (expect !== undefined && defDigest(s.manual[name]) !== expect) fail(409, `${name} changed since this card was made — ask the chat again`);
+    if (expect !== undefined && defDigest(s.manual[name]) !== expect) fail(409, `${name} changed since this card was made; ask the chat again`);
     await writeMigration(tx, migrate(s, `manual:${name}`, def));
     s.manual[name] = def;
     await tx.write('servers');
@@ -766,7 +766,7 @@ export async function removeServerEverywhere(serverId, { expect } = {}) {
       // A chat card removes only the Manual definition it showed (docs/mcp-servers.md "Chat").
       const name = serverId.slice(serverId.indexOf(':') + 1);
       if (!serverId.startsWith('manual:') || !Object.hasOwn(s.manual, name)) fail(404, `no manual MCP server "${name}"`);
-      if (defDigest(s.manual[name]) !== expect) fail(409, `${name} changed since this card was made — ask the chat again`);
+      if (defDigest(s.manual[name]) !== expect) fail(409, `${name} changed since this card was made; ask the chat again`);
     }
     let sets = false;
     for (const set of Object.values(s.sets)) {

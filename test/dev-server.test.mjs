@@ -2,17 +2,17 @@
 // the package manager, the tool's port flag when it ignores PORT, and the project Action "Use this" saves.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync, openSync, closeSync, constants as fsc } from 'node:fs';
+import { writeFileSync, rmSync, openSync, closeSync, constants as fsc } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { detectDevServer, devServerAction } from '../src/core/dev-server.mjs';
 import { normalizeProjectActions } from '../src/core/actions/model.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const made = [];
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 function project(pkg, files = []) {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-devserver-'));
+  const dir = tmpDir('worca-devserver-');
   made.push(dir);
   if (pkg !== undefined) writeFileSync(join(dir, 'package.json'), typeof pkg === 'string' ? pkg : JSON.stringify(pkg));
   for (const f of files) writeFileSync(join(dir, f), '');

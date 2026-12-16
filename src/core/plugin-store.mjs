@@ -472,7 +472,7 @@ export async function installPlugin({ repoUrl, subdir = '', name, sha, marketpla
         console.warn(`[plugin-store] ${name}: workflow ${s.file} not imported (${s.errors.join('; ')})`);
       }
     } catch (err) {
-      console.warn(`[plugin-store] ${name}: workflow import failed (${err?.message || err}) — plugin installed; re-import via update`);
+      console.warn(`[plugin-store] ${name}: workflow import failed (${err?.message || err}); plugin installed; re-import via update`);
     }
     await assignPluginBases(name, manifest.mcpServers);
     // The receipt says what actually landed: `inventory` is what the plugin
@@ -488,7 +488,7 @@ export async function installPlugin({ repoUrl, subdir = '', name, sha, marketpla
 /** The refusal of an update whose preview is out of date (CONTRACT §1.4): the route answers it 409. */
 function stalePreview(name, expectSha, candidateSha) {
   return Object.assign(
-    new Error(`plugin "${name}" moved on since the preview (${String(expectSha).slice(0, 7)} → ${candidateSha.slice(0, 7)}) — review the update again`),
+    new Error(`plugin "${name}" moved on since the preview (${String(expectSha).slice(0, 7)} → ${candidateSha.slice(0, 7)}); review the update again`),
     { code: 'STALE_PREVIEW', candidateSha },
   );
 }
@@ -506,7 +506,7 @@ export async function updatePlugin(name, { exec = defaultExec, expectSha = null 
   const lock = readPluginsLock();
   const entry = lock[name];
   if (!entry) throw new Error(`plugin "${name}" is not installed`);
-  if (entry.linked) throw new Error(`plugin "${name}" is dev-linked — update the working dir instead`);
+  if (entry.linked) throw new Error(`plugin "${name}" is dev-linked; update the working dir instead`);
   const cand = await fetchCandidate(name, { exec });
   if (expectSha != null && cand.candidateSha !== expectSha) throw stalePreview(name, expectSha, cand.candidateSha);
   if (cand.candidateSha === entry.pinnedSha) return { ok: true, updated: false, ...cand };
@@ -548,7 +548,7 @@ export async function updatePlugin(name, { exec = defaultExec, expectSha = null 
         console.warn(`[plugin-store] ${name}: workflow ${s.file} not imported (${s.errors.join('; ')})`);
       }
     } catch (err) {
-      console.warn(`[plugin-store] ${name}: workflow import failed (${err?.message || err}) — plugin updated; re-import via update`);
+      console.warn(`[plugin-store] ${name}: workflow import failed (${err?.message || err}); plugin updated; re-import via update`);
     }
     await applyMcpUpdate(name, mcpBefore, manifest.mcpServers, { removedSkills });
     const ignored = ignoredContributions(name, versionDir, workflowSkips ? { workflowSkips } : {});
@@ -691,7 +691,7 @@ export async function uninstallPlugin(name, { purge = false } = {}) {
       : (agentRefs.length ? 'agents' : 'scripts');
     const refs = mergeReferences(agentRefs, scriptRefs);
     throw Object.assign(
-      new Error(`plugin "${name}" ${what} are referenced by: ${refs.map((r) => r.name).join(', ')} — remove those references first`),
+      new Error(`plugin "${name}" ${what} are referenced by: ${refs.map((r) => r.name).join(', ')}; remove those references first`),
       // Payload field is `references` — the one name the server's 409 handler
       // and the CLI catch both read (code mirrors deleteAgent).
       { code: 'REFERENCED', references: refs },
@@ -705,7 +705,7 @@ export async function uninstallPlugin(name, { purge = false } = {}) {
     const lines = modelRefs.map((r) =>
       `${r.id} (${r.nodes.length + r.steps.length} selection${r.nodes.length + r.steps.length === 1 ? '' : 's'})`);
     throw Object.assign(
-      new Error(`plugin "${name}" models are still selected in pipeline configuration: ${lines.join(', ')} — clear those selections (or copy the model to your catalog) first`),
+      new Error(`plugin "${name}" models are still selected in pipeline configuration: ${lines.join(', ')}; clear those selections (or copy the model to your catalog) first`),
       { code: 'REFERENCED', references: modelRefs },
     );
   }
@@ -737,7 +737,7 @@ export async function uninstallPlugin(name, { purge = false } = {}) {
   if (!dataKept) await removeDataWithSecrets(name, () => rmSync(pluginDir(name), { recursive: true, force: true }));
   return {
     ok: true, dataKept,
-    note: dataKept ? `config/secrets/state kept at ${dataDir} — "worca plugin purge ${name}" removes them` : null,
+    note: dataKept ? `config/secrets/state kept at ${dataDir}; "worca plugin purge ${name}" removes them` : null,
   };
 }
 
@@ -761,7 +761,7 @@ export function listOrphanPluginData() {
 export async function purgePluginData(name) {
   if (Object.hasOwn(readPluginsLock(), name)) {   // own keys: "constructor" is a name, not an installed plugin
     throw Object.assign(
-      new Error(`plugin "${name}" is still installed — uninstall with purge instead`),
+      new Error(`plugin "${name}" is still installed; uninstall with purge instead`),
       { code: 'INSTALLED' },
     );
   }
@@ -889,7 +889,7 @@ export async function doctorPlugin(name) {
     const ignored = ignoredContributions(name, cur);
     c('contributions', ignored.length === 0,
       ignored.length
-        ? `${ignored.length} ignored: ${ignored.map((i) => `${i.file} — ${i.reason}`).join('; ')}`
+        ? `${ignored.length} ignored: ${ignored.map((i) => `${i.file}: ${i.reason}`).join('; ')}`
         : 'every shipped contribution loaded');
   }
   if (manifest?.setup?.node && !entry.linked) {
@@ -902,10 +902,10 @@ export async function doctorPlugin(name) {
     try { await defaultExec('uv', ['--version']); } catch { onPath = false; }
     c('uv', onPath, onPath ? 'uv on PATH' : 'uv not found on PATH (required by setup.python)');
   }
-  if (entry.linked) c('linked', true, 'dev-linked plugin — pin/hash checks reduced');
+  if (entry.linked) c('linked', true, 'dev-linked plugin: pin/hash checks reduced');
   for (const s of pluginModelSecretStatus(name)) {
     c(`model-secret:${s.key}`, s.set,
-      s.set ? `"${s.label}" set` : `model secret "${s.key}" is not set — configure it under Model secrets`);
+      s.set ? `"${s.label}" set` : `model secret "${s.key}" is not set; configure it under Model secrets`);
   }
   if (manifest && (manifest.taskSources || []).length) {
     let shim = null;
@@ -923,7 +923,7 @@ export async function doctorPlugin(name) {
         // upgrade flipped the source to multiProfile — a plugin nothing can run.
         const profiles = s.multiProfile ? listProfileIds(name) : [];
         if (s.multiProfile && !profiles.length) {
-          c(`config:${s.id}`, false, 'no profiles yet — create one on the Marketplace page (every run is rejected until then)');
+          c(`config:${s.id}`, false, 'no profiles yet; create one on the Marketplace page (every run is rejected until then)');
           continue;
         }
         for (const profile of profiles.length ? profiles : [undefined]) {
@@ -976,7 +976,7 @@ export async function linkPlugin(name, absDir) {
       console.warn(`[plugin-store] ${name}: workflow ${s.file} not imported (${s.errors.join('; ')})`);
     }
   } catch (err) {
-    console.warn(`[plugin-store] ${name}: workflow import failed (${err?.message || err}) — plugin linked; re-import with \`worca plugin reimport ${name}\``);
+    console.warn(`[plugin-store] ${name}: workflow import failed (${err?.message || err}); plugin linked; re-import with \`worca plugin reimport ${name}\``);
   }
   return { ok: true, name, dir, workflows };
 }

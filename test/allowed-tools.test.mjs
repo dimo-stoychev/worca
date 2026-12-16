@@ -1,13 +1,12 @@
 // test/allowed-tools.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { effectiveAllowedTools } from '../src/core/phases.mjs';
 import { resolveGraph, writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // Declared ONCE for the whole module — both the unit and integration tests reuse it.
 const BASE = ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob', 'Skill'];
@@ -71,8 +70,8 @@ test('effectiveAllowedTools fanOut: adds Task+Agent once, off by default', async
 // ── integration: frontmatter → resolveGraph node.tools → effectiveAllowedTools ──
 
 test('resolved manualWebUiTesting node + base union grants browser tools AND keeps Write', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-home-'));
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-proj-'));
+  const home = tmpDir('worca-cc-home-');
+  const proj = tmpDir('worca-cc-proj-');
   const prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;            // the template store lives under WORCA_HOME (lazy read)
   _resetForTests();                           // the store hits the DB workflows table; reopen at THIS home

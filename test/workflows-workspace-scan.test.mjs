@@ -4,9 +4,7 @@
 // listed, while a SAVED copy of it is still refused — by the run gate (V4) and by resolveGraph.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
@@ -22,6 +20,7 @@ import { validateGraph } from '../src/shared/graph/validate.mjs';
 import { registryPortsFn } from '../src/core/graph/registry-ports.mjs';
 import { _runOptsForTests as runOpts } from '../src/core/phases.mjs';
 import { WORKSPACE_SCAN_OUTPUT_FILE } from '../src/core/workspace-scan-run.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // runOpts' spawnEnv honours a LOWER ambient cap (min(8, ambient)); start from none so the cap test
@@ -29,7 +28,7 @@ useTempHome(after);
 delete process.env.CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY;
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-wfscan-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-wfscan-'); dirs.push(d); return d; };
 
 /** The index's wire list (P2 "Workflow v3"), in template order. */
 const WIRES = [

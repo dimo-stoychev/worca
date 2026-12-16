@@ -14,11 +14,12 @@ import { listPipelines, readPipelineStateById, rowElapsedMs, writeState } from '
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home;
 async function freshProj() {
   if (!home) {
-    home = await mkdtemp(join(tmpdir(), 'worca-cc-dur-home-'));
+    home = tmpDir('worca-cc-dur-home-');
     process.env.WORCA_HOME = home;
     _resetForTests();
   }

@@ -4,14 +4,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, mkdir, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, srv, base, prev, settingsFile, projDir;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-uilevel-'));
+  home = tmpDir('worca-cc-uilevel-');
   projDir = join(home, 'proj');
   await mkdir(projDir, { recursive: true });
   prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME };

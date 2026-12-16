@@ -4,15 +4,16 @@
 // workflow-test-plugins-off.test.mjs and workflow-test-try-guard.test.mjs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { tryPayloadParts, addTryHooks, carriesFileSettings, settingsFilePlan, settingsCanary, STAGING_PREFIX, TRY_STAGING_PREFIX, stagingPrefixFor } from '../src/core/workflow-tests/try-spawn.mjs';
 import { pretendTryCarry, carryStageOpts, carryEnv, CARRY_WARNING_PREFIX } from '../src/core/workflow-tests/try-carry.mjs';
 import { TRY_DENY, tryGuardHookEntry, SETTINGS_CANARY_PREFIX, SETTINGS_IGNORED_FILE, SETTINGS_IGNORED_TEXT } from '../src/core/workflow-tests/try-guard-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-cc-tspawn-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-cc-tspawn-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 test('tryPayloadParts: no try, no carry: only the permission lists, nothing else', () => {

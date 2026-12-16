@@ -19,7 +19,7 @@ const withNodes = (o, nodes) => { o.resolved = { nodeCtx: nodes }; return o; };
 
 test('copilot: every missing capability is one audit line with its fallback', () => {
   const lines = withNodes(orch({ engine: 'copilot' }), {})._engineGate();
-  const caps = lines.filter((l) => /^engine copilot: no \w+ — /.test(l));
+  const caps = lines.filter((l) => /^engine copilot: no \w+: /.test(l));
   assert.deepEqual(caps.map((l) => l.split(':')[1].trim().split(' ')[1]).sort(), ['cost', 'hookTelemetry', 'turnBudget']);
 });
 
@@ -37,7 +37,7 @@ test('copilot refuses a set with rules it cannot hold, and asks consent for thos
   allowed.guardrailsId = 'cmds';
   const lines = allowed._engineGate();
   assert.ok(lines.includes('engine copilot: deny rules enforced on copilot: mcp__github, Bash'), lines.join('\n'));
-  assert.ok(lines.includes(`engine copilot: deny rules held on copilot only in part, as command and write rules — ${COPILOT_COMMAND_RULE_REACH} (--allow-unguarded-engine): Bash(git push:*), Edit(secrets.txt)`), lines.join('\n'));
+  assert.ok(lines.includes(`engine copilot: deny rules held on copilot only in part, as command and write rules: ${COPILOT_COMMAND_RULE_REACH} (--allow-unguarded-engine): Bash(git push:*), Edit(secrets.txt)`), lines.join('\n'));
 });
 
 test('copilot names its models its own way: its catalog models run, another engine\'s are dropped, any other id runs as named', () => {
@@ -50,8 +50,8 @@ test('copilot names its models its own way: its catalog models run, another engi
   assert.equal(o._engineModel('opus'), undefined);
   assert.equal(o._engineModel('gpt-5.6-sol'), undefined);
   const lines = withNodes(orch({ engine: 'copilot' }), { a: { key: 'planner', model: 'opus' }, b: { key: 'implementer', model: 'gpt-5.6-sol' }, c: { key: 'reviewer', model: 'claude-sonnet-4.6' } })._engineGate();
-  assert.ok(lines.includes('engine copilot: model "opus" runs on Claude Code — the nodes that name it run on copilot\'s default model, so their cost stays unknown'), lines.join('\n'));
-  assert.ok(lines.includes('engine copilot: model "gpt-5.6-sol" runs on OpenAI Codex — the nodes that name it run on copilot\'s default model'), lines.join('\n'));
+  assert.ok(lines.includes('engine copilot: model "opus" runs on Claude Code; the nodes that name it run on copilot\'s default model, so their cost stays unknown'), lines.join('\n'));
+  assert.ok(lines.includes('engine copilot: model "gpt-5.6-sol" runs on OpenAI Codex; the nodes that name it run on copilot\'s default model'), lines.join('\n'));
   assert.ok(!lines.some((l) => l.includes('claude-sonnet-4.6')));
 });
 
@@ -69,9 +69,9 @@ test('copilot has step slots but no helper slots: an unset step runs the run\'s 
 test('copilot attaches remote MCP copies too; a copy with no command or url is refused', () => {
   const o = orch({ engine: 'copilot' });
   assert.equal(o._engineMcpRefusal({ copies: [{ name: 'gh' }], servers: { gh: { type: 'http', url: 'https://mcp.example' } } }), null);
-  assert.equal(o._engineMcpRefusal({ copies: [{ name: 'odd' }], servers: { odd: { type: 'stdio' } } }), 'this run attaches MCP servers copilot cannot attach — no command and no url: odd');
+  assert.equal(o._engineMcpRefusal({ copies: [{ name: 'odd' }], servers: { odd: { type: 'stdio' } } }), 'this run attaches MCP servers copilot cannot attach: no command and no url: odd');
   assert.equal(o._engineMcpRefusal({ copies: [{ name: 'odd' }, { name: 'a.b' }], servers: { odd: {}, 'a.b': { type: 'http', url: 'https://mcp.example' } } }),
-    'this run attaches MCP servers copilot cannot attach — a name copilot cannot use (only letters, digits, _ and -, at most 64 characters): a.b; no command and no url: odd',
+    'this run attaches MCP servers copilot cannot attach: a name copilot cannot use (only letters, digits, _ and -, at most 64 characters): a.b; no command and no url: odd',
     'a remote server is fine on copilot; its name is not');
 });
 

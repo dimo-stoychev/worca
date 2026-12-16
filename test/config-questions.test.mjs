@@ -2,24 +2,23 @@
 // askQuestions per-role (legacy steps JSON) + per-node (config_workflow_nodes).
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { readConfig, setStep, setNodeModel, resolveRunConfig } from '../src/core/config.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 const projects = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-qcfg-home-'));
+  const dir = tmpDir('worca-cc-qcfg-home-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
   return dir;
 }
 async function freshProject() {
-  const d = await mkdtemp(join(tmpdir(), 'worca-cc-qcfg-proj-'));
+  const d = tmpDir('worca-cc-qcfg-proj-');
   projects.push(d);
   return d;
 }

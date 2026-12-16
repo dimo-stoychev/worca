@@ -2,22 +2,22 @@
 // D13, D15, D16; Task 0's record in plans/ask-on-codex-spike.md).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, readFileSync, chmodSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   buildCodexArgs, createCodexNormalizer, codexMcpOverrides, mcpResultText, codexModelPriced, codexResumeNotFound,
   CODEX_ASK_LOCKDOWN, CODEX_ASK_FEATURES, CODEX_DEFAULT_MODEL, runCodexProcess, codexCapabilities, codexAskSupport, parseCodexFeatures,
-  codexRolloutUsage, codexRolloutLimits, estimateCodexCostUsd, expandMcpRefs,
+  codexRolloutUsage, codexRolloutLimits, latestCodexRolloutLimits, codexLimitsPoll, CODEX_TAIL_BYTES, estimateCodexCostUsd, expandMcpRefs,
 } from '../src/core/engines/codex.mjs';
 import { usageLimits, _resetUsageLimitsForTests } from '../src/core/usage-limits.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { fakeCodex } from './helpers/fake-codex.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX fake bin' } : {};
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-codex-ask-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-codex-ask-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 // The spawn tests below pass a short list explicitly (askLockdown accepts a list): what they cover is the MCP / image /
@@ -54,7 +54,7 @@ test('codexAskSupport: a codex with every lockdown feature passes; one missing a
   const all = CODEX_ASK_FEATURES.map((f) => `${f}  stable  true`).join('\n');
   assert.deepEqual(await codexAskSupport({ bin: bin('new', `cat <<'X'\n${all}\nX`) }), {});
   const old = await codexAskSupport({ bin: bin('old', `cat <<'X'\n${CODEX_ASK_FEATURES.filter((f) => f !== 'view_image').map((f) => `${f} stable true`).join('\n')}\nX`) });
-  assert.match(old.refusal, /cannot switch off view_image for a chat — update codex to 0\.162 or newer/);
+  assert.match(old.refusal, /cannot switch off view_image for a chat; update codex to 0\.162 or newer/);
   assert.match((await codexAskSupport({ bin: bin('ancient', 'echo "unknown subcommand" >&2; exit 2') })).refusal, /update codex/);
   assert.match((await codexAskSupport({ bin: join(dir, 'missing') })).refusal, /cannot run .*ENOENT/);
 });
@@ -173,7 +173,7 @@ test('runCodexProcess: a pipeline spawn attaches its stdio servers, fills ${VAR}
   const args = fake.args();
   assert.ok(args.includes('mcp_servers.pg.required=true'));
   assert.equal(args.some((a) => a.startsWith('mcp_servers.web.')), false, 'codex takes stdio servers only');
-  assert.ok(events.some((e) => e.type === 'stderr' && /not attached on codex — remote, and codex attaches stdio servers only: web$/.test(e.text)));
+  assert.ok(events.some((e) => e.type === 'stderr' && /not attached on codex; remote, and codex attaches stdio servers only: web$/.test(e.text)));
   assert.equal(args.join(' ').includes('tok-SECRET'), false, 'values never ride argv');
   assert.equal(fake.env().MCPCHILD_PGPASS, 'tok-SECRET', 'the reference is filled from the spawn env');
   assert.equal(fake.env().MCPSECRET_PG, undefined, 'the secret reaches codex only through the reference');
@@ -336,6 +336,112 @@ test('codexRolloutLimits: rate_limits null or absent gives no reading', () => {
 test('codexRolloutLimits: a torn last line falls back to the previous token_count line', () => {
   const home = codexHomeWithRollout([tokenCount(1, 1, 0, { timestamp: TS, rate_limits: { primary: win(33, 300) } }), '{"type":"event_msg","payload":{"type":"token_count","rate_li']);
   assert.deepEqual(codexRolloutLimits(home, CAPPED).windows, [{ kind: 'session', pct: 33, resetsAt: 1790439000000 }]);
+});
+
+test('codexRolloutLimits: skips trailing empty rate_limits (e.g. codex 0.177+ premium bucket with null primary/secondary)', () => {
+  const home = codexHomeWithRollout([
+    tokenCount(1, 1, 0, { timestamp: '2026-12-12T19:03:09.801Z', rate_limits: { limit_id: 'codex', primary: win(100, 300, { resets_at: 1797116906 }), secondary: win(31, 10080, { resets_at: 1797659979 }) } }),
+    tokenCount(1, 1, 0, { timestamp: '2026-12-12T19:03:10.202Z', rate_limits: { limit_id: 'premium', primary: null, secondary: null } }),
+  ]);
+  assert.deepEqual(codexRolloutLimits(home, CAPPED), {
+    observedAt: Date.parse('2026-12-12T19:03:09.801Z'),
+    windows: [
+      { kind: 'session', pct: 100, resetsAt: 1797116906000 },
+      { kind: 'week', pct: 31, resetsAt: 1797659979000 },
+    ],
+  });
+});
+
+test('latestCodexRolloutLimits: finds newest valid rollout reading across homes, skipping empty-window rollouts', () => {
+  const home = tmp();
+  const dir = join(home, 'sessions', '2026', '12', '12');
+  mkdirSync(dir, { recursive: true });
+  const older = join(dir, 'rollout-2026-12-12T19-57-54-01a26b9e-6c43-7732-9c70-f286a7ee640e.jsonl');
+  const newerEmpty = join(dir, 'rollout-2026-12-12T20-13-41-01a26bac-df5c-7c71-8060-a697bbfc1197.jsonl');
+  writeFileSync(older, [
+    tokenCount(1, 1, 0, { timestamp: '2026-12-12T19:03:09.801Z', rate_limits: { limit_id: 'codex', primary: win(100, 300, { resets_at: 1797116906 }) } }),
+    tokenCount(1, 1, 0, { timestamp: '2026-12-12T19:03:10.202Z', rate_limits: { limit_id: 'premium', primary: null, secondary: null } }),
+  ].join('\n') + '\n');
+  writeFileSync(newerEmpty, tokenCount(0, 0, 0, { timestamp: '2026-12-12T19:13:43.661Z', rate_limits: { limit_id: 'premium', primary: null, secondary: null } }) + '\n');
+  const lim = latestCodexRolloutLimits([home]);
+  assert.deepEqual(lim, {
+    observedAt: Date.parse('2026-12-12T19:03:09.801Z'),
+    windows: [{ kind: 'session', pct: 100, resetsAt: 1797116906000 }],
+  });
+});
+
+// Review of PR 1933, finding 3: the rings read the main `codex` bucket only; a later bucket of the same turn
+// (`premium`, a per-model limit) never stands in for it, with windows or without.
+test('codexRolloutLimits: the codex bucket wins over a later premium bucket that has windows', () => {
+  const home = codexHomeWithRollout([
+    tokenCount(1, 1, 0, { timestamp: '2026-12-12T10:00:00.000Z', rate_limits: { limit_id: 'codex', primary: win(100, 300, { resets_at: 1797116906 }), secondary: win(31, 10080, { resets_at: 1797659979 }) } }),
+    tokenCount(1, 1, 0, { timestamp: '2026-12-12T10:00:00.400Z', rate_limits: { limit_id: 'premium', primary: win(3, 300, { resets_at: 1797116906 }), secondary: null } }),
+  ]);
+  assert.deepEqual(codexRolloutLimits(home, CAPPED), {
+    observedAt: Date.parse('2026-12-12T10:00:00.000Z'),
+    windows: [{ kind: 'session', pct: 100, resetsAt: 1797116906000 }, { kind: 'week', pct: 31, resetsAt: 1797659979000 }],
+  });
+});
+
+test('codexRolloutLimits: a file with only a premium bucket gives no reading; no limit_id counts as codex', () => {
+  const premiumOnly = codexHomeWithRollout([tokenCount(1, 1, 0, { timestamp: TS, rate_limits: { limit_id: 'premium', primary: win(3, 300) } })]);
+  assert.equal(codexRolloutLimits(premiumOnly, CAPPED), null);
+  const noId = codexHomeWithRollout([tokenCount(1, 1, 0, { timestamp: TS, rate_limits: { limit_id: null, primary: win(9, 300) } })]);
+  assert.deepEqual(codexRolloutLimits(noId, CAPPED).windows, [{ kind: 'session', pct: 9, resetsAt: 1790439000000 }]);
+});
+
+// Review of PR 1933, finding 2: across the newest rollouts the reading with the newest `observedAt` wins, not the one in
+// the file touched last.
+function rolloutAt(home, name, lines, mtimeIso) {
+  const dir = join(home, 'sessions', '2026', '12', '12');
+  mkdirSync(dir, { recursive: true });
+  const f = join(dir, name);
+  writeFileSync(f, lines.join('\n') + '\n');
+  utimesSync(f, new Date(mtimeIso), new Date(mtimeIso));
+  return f;
+}
+const THREAD_A = 'rollout-2026-12-12T09-00-00-aaaaaaaa-0000-4000-8000-000000000001.jsonl';
+const THREAD_B = 'rollout-2026-12-12T09-30-00-bbbbbbbb-0000-4000-8000-000000000002.jsonl';
+const RESET_S = 1797116906;
+function twoThreads(home) {
+  rolloutAt(home, THREAD_A, [tokenCount(1, 1, 0, { timestamp: '2026-12-12T10:00:00.000Z', rate_limits: { limit_id: 'codex', primary: win(100, 300, { resets_at: RESET_S }) } })],
+    '2026-12-12T10:00:00.000Z');
+  rolloutAt(home, THREAD_B, [tokenCount(1, 1, 0, { timestamp: '2026-12-12T09:58:00.000Z', rate_limits: { limit_id: 'codex', primary: win(97, 300, { resets_at: RESET_S }) } }),
+    JSON.stringify({ timestamp: '2026-12-12T10:00:05.000Z', type: 'event_msg', payload: { type: 'error', message: 'x' } })], '2026-12-12T10:00:05.000Z');
+}
+
+test('latestCodexRolloutLimits: the newest observedAt wins over the most recently written file', () => {
+  const home = tmp();
+  twoThreads(home);
+  assert.deepEqual(latestCodexRolloutLimits([home]), {
+    observedAt: Date.parse('2026-12-12T10:00:00.000Z'),
+    windows: [{ kind: 'session', pct: 100, resetsAt: RESET_S * 1000 }],
+  });
+});
+
+test('latestCodexRolloutLimits: only the last CODEX_TAIL_BYTES of a file are read', () => {
+  const home = tmp();
+  const reading = tokenCount(1, 1, 0, { timestamp: TS, rate_limits: { primary: win(5, 300) } });
+  const filler = JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', output: 'x'.repeat(CODEX_TAIL_BYTES) } });
+  const f = rolloutAt(home, THREAD_A, [reading, filler], '2026-12-12T10:00:00.000Z');
+  assert.equal(latestCodexRolloutLimits([home]), null, 'the reading is further back than the cap');
+  writeFileSync(f, [filler, reading].join('\n') + '\n');
+  assert.deepEqual(latestCodexRolloutLimits([home]).windows, [{ kind: 'session', pct: 5, resetsAt: 1790439000000 }], 'a big line before the cap is cut, not misread');
+});
+
+test('codexLimitsPoll: a reading when one of the newest rollouts moved; null when nothing moved or none has a reading', async () => {
+  const home = tmp();
+  twoThreads(home);
+  const poll = codexLimitsPoll({ homes: [home] });
+  assert.deepEqual(await poll(), { ok: true, reading: { observedAt: Date.parse('2026-12-12T10:00:00.000Z'), windows: [{ kind: 'session', pct: 100, resetsAt: RESET_S * 1000 }] } });
+  assert.equal(await poll(), null, 'nothing moved');
+  rolloutAt(home, THREAD_B, [tokenCount(1, 1, 0, { timestamp: '2026-12-12T10:06:00.000Z', rate_limits: { limit_id: 'codex', primary: win(2, 300, { resets_at: RESET_S + 18000 }) } })],
+    '2026-12-12T10:06:00.000Z');
+  assert.deepEqual(await poll(), { ok: true, reading: { observedAt: Date.parse('2026-12-12T10:06:00.000Z'), windows: [{ kind: 'session', pct: 2, resetsAt: (RESET_S + 18000) * 1000 }] } });
+  const apiKey = tmp();
+  rolloutAt(apiKey, THREAD_A, [tokenCount(1, 1, 0, { timestamp: TS, rate_limits: null })], '2026-12-12T10:00:00.000Z');
+  assert.equal(await codexLimitsPoll({ homes: [apiKey] })(), null, 'an API-key sign-in: no reading, nothing logged');
+  assert.equal(await codexLimitsPoll()(), null, 'under the test runner the real codex homes are never read');
 });
 
 test('runCodexProcess: settleUsage records the reading after a completed turn', POSIX, async () => {

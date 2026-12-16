@@ -125,7 +125,7 @@ test('the attached features show as cards beside the button, each with its statu
   const chips = [...host.querySelectorAll('.ask-chip-feature')];
   assert.equal(chips.length, 2);
   assert.match(chips[0].textContent, /Cancel order/);
-  assert.match(chips[1].textContent, /Archived — remove to send\/run/);
+  assert.match(chips[1].textContent, /Archived: remove to send\/run/);
   chips[1].querySelector('.ask-chip-x').click();
   assert.deepEqual(store.get().items.map((i) => i.seq), [1]);
   host.replaceChildren();

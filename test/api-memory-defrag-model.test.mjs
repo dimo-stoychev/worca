@@ -4,14 +4,14 @@
 // settings.json lives under HOME, so HOME is sandboxed and the test runner's HOME guard lifted.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { memoryRoot, projectScope, writeMemory, readScopeState } from '../src/core/memory-store.mjs';
 import { GRAPH_MEMORY_DEFRAG_WORKFLOW } from '../src/core/graph/builtin-workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);   // outer isolation: the mock run below finishes ASYNC in-process
 
@@ -44,8 +44,8 @@ async function untilStamped(scope, pipelineId, ms = 30000) {
 }
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-dmodel-home-'));
-  projectsRoot = await mkdtemp(join(tmpdir(), 'worca-cc-dmodel-proot-'));
+  sandboxHome = tmpDir('worca-cc-dmodel-home-');
+  projectsRoot = tmpDir('worca-cc-dmodel-proot-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_PROJECTS_ROOT', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -71,7 +71,7 @@ after(async () => {
 });
 
 test('POST /api/settings memoryDefrag: round trip through GET and settings.json; a memoryDefrag-only save leaves the root intact', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-cc-dmodel-root-'));
+  const root = tmpDir('worca-cc-dmodel-root-');
   try {
     assert.equal((await (await post('/api/settings', { root })).json()).root, root);
     let r = await post('/api/settings', { memoryDefrag: { model: 'CLAUDE-OPUS-5-5', effort: 'high' } });
@@ -79,7 +79,7 @@ test('POST /api/settings memoryDefrag: round trip through GET and settings.json;
     assert.equal(r.status, 200, JSON.stringify(j));
     assert.equal(j.root, root, 'a memoryDefrag-only POST must not clear the projects root (the legacy fallback)');
     assert.deepEqual(j.memoryDefrag, { model: 'claude-opus-5-5', effort: 'high' }, 'stored in the catalog\'s casing');
-    assert.equal(j.memoryDefragDefault, 'claude-sonnet-5');
+    assert.equal(j.memoryDefragDefault, 'claude-haiku-5-5', 'Worca\'s Quick jobs default');
     assert.deepEqual((await readSettingsJson()).memory, { defrag: { model: 'claude-opus-5-5', effort: 'high' } });
     j = await (await get('/api/settings')).json();
     assert.deepEqual(j.memoryDefrag, { model: 'claude-opus-5-5', effort: 'high' });

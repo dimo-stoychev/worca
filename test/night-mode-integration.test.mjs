@@ -4,21 +4,20 @@
 // decision reaches the clarify row, night_decisions and the run's actions.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { readClarifyRow } from '../src/core/artifacts.mjs';
 import { readNightDecisions } from '../src/core/night/store.mjs';
 import { readRunActions } from '../src/core/ask/tool-deps.mjs';
 import { setNightMode } from '../src/core/settings.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let home; const prev = {};
 const dirs = [];
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-night-home-'));
+  home = tmpDir('worca-night-home-');
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = home; }
 });
 after(async () => {
@@ -44,7 +43,7 @@ function fakeClock(start = Date.parse('2026-09-27T12:00:00Z')) {
 test('an open clarify question is decided after the grace timeout, by night-mode', async () => {
   await setNightMode({ enabled: false, graceMinutes: 5, window: null, strategy: 'weights' });
   const clock = fakeClock();
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-night-proj-'));
+  const projectDir = tmpDir('worca-night-proj-');
   dirs.push(projectDir);
   const orch = createOrchestrator({ projectDir, workflowId: 'wf_default', prompt: 'demo task',
     claude: { mock: true }, nightMode: true, nightClock: clock });

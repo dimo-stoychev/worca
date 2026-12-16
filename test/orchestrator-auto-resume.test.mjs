@@ -1,8 +1,7 @@
 // test/orchestrator-auto-resume.test.mjs
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, access } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, access } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir, templateRepo } from './helpers/git-dir.mjs';
@@ -13,12 +12,13 @@ import { normalizeShape } from '../src/shared/graph/assemble.mjs';
 import { ClassifierError } from '../src/core/auto/classify.mjs';
 import { readPipelineForResume, listSubAgents, reconcileStaleRunning } from '../src/core/artifacts.mjs';
 import { setPipelineCostLimitUsd } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-auto-resume-home-'));
+  sandboxHome = tmpDir('worca-auto-resume-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });
@@ -120,7 +120,7 @@ test('a rate-limited classifier call is retried and the run proceeds on its shap
     const res = await orch.run();
     assert.equal(res.status, 'done', res.error);
     assert.equal(calls, 3);
-    assert.equal(logs.filter((l) => /auto: classifier rate_limit — retrying in/.test(l.text || '')).length, 2);
+    assert.equal(logs.filter((l) => /auto: classifier rate_limit; retrying in/.test(l.text || '')).length, 2);
     const st = orch.getState();
     assert.notEqual(st.stepper.auto.via, 'fallback', 'the retried classifier decided the workflow');
     const billed = listSubAgents(st.id).find((s) => s.id === 'auto-classify-1');

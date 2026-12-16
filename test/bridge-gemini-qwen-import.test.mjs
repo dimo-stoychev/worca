@@ -5,14 +5,14 @@
 // Providers card is not sent to Google or Alibaba.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { listEndpointModels, catalogEntryForEndpointModel } from '../src/core/bridge/providers/endpoint.mjs';
 import { providerKeyFor, upstreamSettings, providerReadiness } from '../src/core/bridge/registry.mjs';
 import { endpointModelsForImport } from '../src/core/bridge/provider-ops.mjs';
 import { GEMINI_OPENAI_BASE_URL, QWEN_OPENAI_BASE_URL, QWEN_CN_OPENAI_BASE_URL, isQwenBaseUrl, isGeminiBaseUrl } from '../src/core/model-env.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 function stub(routes, log = []) {
@@ -104,7 +104,7 @@ test('providerKeyFor: the provider\'s key only on its own origin', async () => {
 let home;
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK, WORCA_HOME: process.env.WORCA_HOME, GEMINI_TEST_KEY: process.env.GEMINI_TEST_KEY };
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-gemini-import-'));
+  home = tmpDir('worca-cc-gemini-import-');
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   delete process.env.WORCA_HOME;
   process.env.GEMINI_TEST_KEY = 'AIza-from-env';
@@ -121,7 +121,7 @@ test('the bridge: an OpenRouter key on the provider card is never sent to Gemini
   assert.equal(upstreamSettings(gemini).apiKey, '');
   const ready = providerReadiness(gemini);
   assert.equal(ready.ok, false);
-  assert.match(ready.message, /no API key for https:\/\/generativelanguage\.googleapis\.com — the provider's key is for https:\/\/openrouter\.ai/);
+  assert.match(ready.message, /no API key for https:\/\/generativelanguage\.googleapis\.com; the provider's key is for https:\/\/openrouter\.ai/);
   assert.equal(upstreamSettings({ ...gemini, apiKey: '${GEMINI_TEST_KEY}' }).apiKey, 'AIza-from-env');
   assert.equal(providerReadiness({ ...gemini, apiKey: '${GEMINI_TEST_KEY}' }).ok, true);
   const openrouter = { provider: 'openai', api: 'openai-chat', model: 'qwen/qwen3-max' };

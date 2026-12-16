@@ -1,12 +1,12 @@
 // test/parity-reuse.test.mjs — the #919 crawl reuse rule: valid while dev is unchanged and the served output is byte-identical.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { servedFingerprint, reuseVerdict, reuseReport } from '../tools/parity/reuse.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const tree = (css, html) => { const d = mkdtempSync(join(tmpdir(), 'reuse-')); mkdirSync(join(d, 'ui/public'), { recursive: true });
+const tree = (css, html) => { const d = tmpDir('reuse-'); mkdirSync(join(d, 'ui/public'), { recursive: true });
   writeFileSync(join(d, 'ui/public/style.css'), css); writeFileSync(join(d, 'ui/public/index.html'), html); return d; };
 const list = (routes) => () => routes;
 

@@ -5,13 +5,14 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { marketplaceId } from '../src/core/marketplaces.mjs';
 import { pluginsRoot } from '../src/core/plugins-lock.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const run = promisify(execFile);
@@ -51,7 +52,7 @@ after(async () => { for (const d of created) await rm(d, { recursive: true, forc
 
 // fixture: a marketplace repo with two depth-2 plugins (api-marketplaces.test's)
 async function makeMarketRepo() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-mktjob-'));
+  const dir = tmpDir('worca-cc-mktjob-');
   created.push(dir);
   await mkdir(join(dir, 'plugins', 'aa'), { recursive: true });
   await mkdir(join(dir, 'plugins', 'bb'), { recursive: true });
@@ -87,7 +88,7 @@ test('add, refresh, refresh-all and remove each tell every tab: plugins-changed 
 });
 
 test('a plugin folder pasted as a marketplace is linked and tells every tab once: P1\'s link action, no marketplace action (SEAMS SM3)', async () => {
-  const folder = await mkdtemp(join(tmpdir(), 'worca-cc-mktjob-plugdir-'));
+  const folder = tmpDir('worca-cc-mktjob-plugdir-');
   created.push(folder);
   await writeFile(join(folder, 'worca-cc-plugin.json'), PLUGIN_MANIFEST('mktjob-folder-plugin'));
   await writeFile(join(folder, 'index.mjs'), INDEX);
@@ -133,13 +134,13 @@ test('with progress the refusals still answer at once, exactly as the blocking a
   const added = (await (await post('/api/marketplaces', { url: dir })).json()).marketplace;
   assert.deepEqual(await bodyOf(post('/api/marketplaces', { url: dir, progress: true })),
     [409, { error: `marketplace already added: ${dir}`, code: 'EXISTS', existing: { id: added.id, name: 'API Fixture Market' } }]);
-  const folder = await mkdtemp(join(tmpdir(), 'worca-cc-mktjob-plugdir2-'));
+  const folder = tmpDir('worca-cc-mktjob-plugdir2-');
   created.push(folder);
   await writeFile(join(folder, 'worca-cc-plugin.json'), PLUGIN_MANIFEST('mktjob-folder-plugin2'));
   await writeFile(join(folder, 'index.mjs'), INDEX);
   const [status, body] = await bodyOf(post('/api/marketplaces', { url: folder, progress: true }));
   assert.deepEqual([status, body.ok, body.linked, body.plugin.name], [200, true, true, 'mktjob-folder-plugin2']);
-  const broken = await mkdtemp(join(tmpdir(), 'worca-cc-mktjob-plugdir3-'));
+  const broken = tmpDir('worca-cc-mktjob-plugdir3-');
   created.push(broken);
   await writeFile(join(broken, 'worca-cc-plugin.json'), '{ not json');
   const [bStatus, bBody] = await bodyOf(post('/api/marketplaces', { url: broken, progress: true }));

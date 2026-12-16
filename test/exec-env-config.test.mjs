@@ -2,8 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { selectExecEnv, ExecEnvLostError, ExecEnvSyncError, isExecEnvFatal, isSandboxGone, isSandboxUnreachable } from '../src/core/exec-env/index.mjs';
 import { shq, shellJoin, mkdirsScript } from '../src/core/exec-env/shell.mjs';
@@ -13,6 +12,7 @@ import { remotePreflight, remoteRefusesDefault, instanceTag, INSTANCE_ID_FILE } 
 import { REMOTE_ENGINES } from '../src/shared/exec-env.mjs';
 import { ENGINES, ENGINE_NAMES } from '../src/shared/engine-switch.mjs';
 import { engineCredential, sandboxEnv as sbxEnv, ENGINE_SANDBOX } from '../src/core/exec-env/policy.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = []; after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));
 const OK_ENV = { E2B_API_KEY: 'e2b_1234567890abcdef', E2B_API_URL: 'http://localhost:3000', CLAUDE_CODE_OAUTH_TOKEN: 'oat' };
@@ -36,7 +36,8 @@ test('an engine without sandbox support in the catalog (gemini, qwen, goose, ope
     assert.equal(ENGINES[engine].sandbox, false, engine);
     const errs = pre({ engine }).errors;
     assert.equal(errs.length, 1, engine);
-    assert.match(errs[0], new RegExp(`^E2B execution runs the claude, codex, copilot and cursor engines only \\(this run uses ${engine}\\): ${ENGINES[engine].label} runs locally only for now\\. Pick Local, or switch the engine\\.$`));
+    const esc = ENGINES[engine].label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(errs[0], new RegExp(`^E2B execution runs the claude, codex, copilot and cursor engines only \\(this run uses ${engine}\\): ${esc} runs locally only for now\\. Pick Local, or switch the engine\\.$`));
     assert.equal(remoteRefusesDefault({ engine }), `the ${engine} engine`);
   }
   assert.deepEqual(pre({ engine: 'claude' }).errors, []);
@@ -62,7 +63,7 @@ test('the remote engines: claude, codex, copilot and cursor pass; any other engi
     assert.equal(remoteRefusesDefault({ engine }), null, engine);
   }
   assert.match(remotePreflight({ title: 'Loopback', engine: 'gemini' }).join(),
-    /^Loopback execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Gemini CLI runs locally only for now\. Pick Local, or switch the engine\.$/);
+    /^Loopback execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Antigravity \(AGY\) runs locally only for now\. Pick Local, or switch the engine\.$/);
   assert.equal(remoteRefusesDefault({ engine: 'gemini' }), 'the gemini engine');
 });
 
@@ -115,7 +116,7 @@ test('with the broker on no server credential is needed; with it off the credent
 });
 
 test('the instance tag is stored in worca home: stable across calls and hostnames, a stored id wins', () => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-instance-')); scratch.push(home);
+  const home = tmpDir('worca-instance-'); scratch.push(home);
   const first = instanceTag(home);
   assert.match(first, /^[0-9a-f]{12}$/);
   assert.equal(readFileSync(join(home, INSTANCE_ID_FILE), 'utf8').trim(), first, 'seeded with the value used before');
@@ -204,7 +205,7 @@ test('sandboxMcpConfig drops a url server carrying any literal secret, like a Gi
 });
 
 test('the run log names every dropped MCP server and the env vars each kept one reads, never a value (E6)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-mcp-log-')); scratch.push(dir);
+  const dir = tmpDir('worca-mcp-log-'); scratch.push(dir);
   const mcpConfigPath = join(dir, 'mcp.json');
   writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {
     hdr: { type: 'http', url: 'https://mcp.example.com/h', headers: { Authorization: 'Bearer sk-abcdefghijklmnopqrstuvwxyz' } },
@@ -237,14 +238,14 @@ test('shell quoting', () => {
 });
 
 test('mkdirsScript creates every missing component (no chown when not root)', { skip: process.platform === 'win32' }, () => {
-  const root = mkdtempSync(join(tmpdir(), 'worca-mkdirs-')); scratch.push(root);
+  const root = tmpDir('worca-mkdirs-'); scratch.push(root);
   execFileSync('bash', ['-c', mkdirsScript([join(root, 'a b', 'c'), join(root, 'd')])]);
   assert.ok(statSync(join(root, 'a b', 'c')).isDirectory());
   assert.ok(statSync(join(root, 'd')).isDirectory());
 });
 
 test('mkdirsScript tolerates a concurrent run creating the same parents', { skip: process.platform === 'win32' }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'worca-mkdirs-')); scratch.push(root);
+  const root = tmpDir('worca-mkdirs-'); scratch.push(root);
   const { execFile } = await import('node:child_process');
   const run = (leaf) => new Promise((res, rej) => execFile('bash', ['-c', mkdirsScript([join(root, 'p', 'q', leaf)])], (e) => (e ? rej(e) : res())));
   await Promise.all(Array.from({ length: 8 }, (_, i) => run(`x${i}`)));   // two parallel spawns staging prompts
@@ -364,7 +365,7 @@ test('propose_run\'s execEnv and the chat rules name the engines a sandbox runs 
 test('e2b create: no network option unless one is given; a given one reaches Sandbox.create as it is', async () => {
   const { createFakeE2b } = await import('../src/core/exec-env/e2b-fake.mjs');
   const { e2bClient } = await import('../src/core/exec-env/backends/e2b.mjs');
-  const root = mkdtempSync(join(tmpdir(), 'worca-egress-root-')); scratch.push(root);
+  const root = tmpDir('worca-egress-root-'); scratch.push(root);
   const sdk = createFakeE2b({ root });
   const client = e2bClient(sdk, { opts: {} }, { mock: true });
   const open = await client.create({ environment: 'worca-agent', tags: {}, timeoutMs: 60_000 });
@@ -379,10 +380,10 @@ test('e2b create: no network option unless one is given; a given one reaches San
 test('e2b create: a 400 for the network shape is a config error, not a lost sandbox', async () => {
   const { createFakeE2b } = await import('../src/core/exec-env/e2b-fake.mjs');
   const { E2bExecEnv } = await import('../src/core/exec-env/e2b-env.mjs');
-  const root = mkdtempSync(join(tmpdir(), 'worca-egress-root-')); scratch.push(root);
+  const root = tmpDir('worca-egress-root-'); scratch.push(root);
   const sdk = createFakeE2b({ root });
   const env = new E2bExecEnv({ sdk, conn: { opts: {}, template: 'worca-agent' }, worktreeDir: root, pipelineDir: root, metadata: {},
-    scratchDir: mkdtempSync(join(tmpdir(), 'worca-egress-scratch-')), network: { allowOut: ['github.com'] } });
+    scratchDir: tmpDir('worca-egress-scratch-'), network: { allowOut: ['github.com'] } });
   await assert.rejects(env.start(), (err) => {
     assert.equal(err.errorClass, 'config');
     assert.match(err.message, /^E2B refused the sandbox's network settings \(400: .*ALL_TRAFFIC.*\)\. Check WORCA_EGRESS_ALLOW and WORCA_EGRESS_DENY, or set the project's sandbox network back to open\.$/);
@@ -394,7 +395,7 @@ test('e2b create: a 400 for the network shape is a config error, not a lost sand
 
 test('the e2b fake answers like E2B 2.56.0 for each network shape', async () => {
   const { createFakeE2b } = await import('../src/core/exec-env/e2b-fake.mjs');
-  const root = mkdtempSync(join(tmpdir(), 'worca-egress-root-')); scratch.push(root);
+  const root = tmpDir('worca-egress-root-'); scratch.push(root);
   const sdk = createFakeE2b({ root });
   const ok = async (network) => { const sb = await sdk.Sandbox.create('t', { network }); await sdk.Sandbox.kill(sb.sandboxId); };
   await ok({ allowOut: ['github.com'], denyOut: ['0.0.0.0/0'] });

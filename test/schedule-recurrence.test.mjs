@@ -240,6 +240,9 @@ test('countOccurrences and occurrenceStamp', () => {
   assert.equal(countOccurrences(r, a, a + 7 * 86400_000).count, 672);
   assert.equal(occurrenceStamp(Z('2026-09-18T07:15:00Z'), r), '20260918-0915');
   assert.equal(occurrenceStamp(Z('2026-09-18T22:30:00Z'), rule({ freq: 'daily', time: '00:30' })), '20260919');
+  // A Run now extra (#1486): the time to the second, so it never meets a slot's stamp (date, or date-HHMM).
+  assert.equal(occurrenceStamp(Z('2026-09-18T22:30:07Z'), rule({ freq: 'daily', time: '00:30' }), { extra: true }), '20260919-003007');
+  assert.equal(occurrenceStamp(Z('2026-09-18T07:15:00Z'), r, { extra: true }), '20260918-091500');
 });
 
 test('parseEvery: several times a day and every N minutes/hours', () => {

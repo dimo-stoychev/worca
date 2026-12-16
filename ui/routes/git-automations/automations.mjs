@@ -2,6 +2,7 @@
 // the body of register() was moved verbatim from ui/server.mjs. Edit it here from now on.
 import { listAutomationTemplates } from '../../../src/core/automation-templates.mjs';
 import { AUTO_HANDLE, DEFAULT_LIMITS as AUTOMATION_DEFAULT_LIMITS, DEFAULT_WORKSPACE_LIMITS as AUTOMATION_WORKSPACE_LIMITS, autoHandleState, createRule as createAutomationRule, deleteRule as deleteAutomationRule, forgeOfRepo, getRule as getAutomationRule, limitsError as automationLimitsError, listEvents as listAutomationEvents, listRules as listAutomationRules, memberForEvent, normalizeFilter as normalizeAutomationFilter, normalizeLimits as normalizeAutomationLimits, setAutoHandle, updateRule as updateAutomationRule, validateRule as validateAutomationRule, workspaceOwnerKey } from '../../../src/core/automations.mjs';
+import { optionsError as automationOptionsError } from '../../../src/core/automations.mjs';
 import { readGuardrailSet } from '../../../src/core/guardrail-store.mjs';
 import { actorOf } from '../../../src/core/identity.mjs';
 import { projectKey } from '../../../src/core/store.mjs';
@@ -73,7 +74,7 @@ app.get('/api/automations', syncRoute(async (req, res) => {
     polling: String(process.env.WORCA_AUTOMATIONS_POLL ?? '1') !== '0',
   });
 }));
-// POST /api/automations/rules { projectDir | workspaceId, event, action, workflowId?, filter?, limits?, guardrailsId?, enabled? }
+// POST /api/automations/rules { projectDir | workspaceId, event, action, workflowId?, filter?, limits?, options?, guardrailsId?, enabled? }
 app.post('/api/automations/rules', syncRoute(async (req, res) => {
   const body = req.body || {};
   const scope = await automationScope(req, res, body);
@@ -88,7 +89,7 @@ app.post('/api/automations/rules', syncRoute(async (req, res) => {
   broadcast({ type: 'automations-changed' }); kickAutomations();
   res.status(201).json({ rule });
 }));
-// PATCH /api/automations/rules/:id { workflowId?, filter?, limits?, guardrailsId?, enabled? }
+// PATCH /api/automations/rules/:id { workflowId?, filter?, limits?, options?, guardrailsId?, enabled? } (options merge into the rule's)
 app.patch('/api/automations/rules/:id', syncRoute(async (req, res) => {
   const cur = getAutomationRule(req.params.id);
   if (!cur) return res.status(404).json({ error: 'not found' });
@@ -98,8 +99,13 @@ app.patch('/api/automations/rules/:id', syncRoute(async (req, res) => {
   if (b.filter !== undefined) patch.filter = normalizeAutomationFilter(b.filter);
   if (b.limits !== undefined && automationLimitsError(b.limits)) return badRequest(res, automationLimitsError(b.limits));
   if (b.limits !== undefined) patch.limits = normalizeAutomationLimits(b.limits, cur.scope === 'workspace' ? AUTOMATION_WORKSPACE_LIMITS : AUTOMATION_DEFAULT_LIMITS);
+  if (b.options !== undefined) {
+    const oe = automationOptionsError(b.options && typeof b.options === 'object' ? { ...cur.options, ...b.options } : b.options, { event: cur.event, action: cur.action });
+    if (oe) return badRequest(res, oe);
+    patch.options = b.options || {};
+  }
   if (b.workflowId !== undefined) {
-    if (cur.action !== 'run') return badRequest(res, 'only a "run" rule names its workflow');
+    if (cur.action !== 'run' && cur.action !== 'triage') return badRequest(res, 'only a "run" or "triage" rule names its workflow');
     try { await assertRunnableWorkflow(b.workflowId); } catch (err) { return badRequest(res, err.message); }
     patch.workflowId = b.workflowId;
   }

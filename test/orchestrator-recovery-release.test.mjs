@@ -22,14 +22,13 @@
 // offline mock, which is what writes the two-task phase-1 manifest.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { runAgentExecution } from '../src/core/graph/executor.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -43,7 +42,7 @@ before(async () => {
   // tripwire. Pin the scheduler's default (scheduler.mjs#defaultMaxParallel).
   prevEnv.WORCA_MAX_PARALLEL = process.env.WORCA_MAX_PARALLEL;
   process.env.WORCA_MAX_PARALLEL = '4';
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-recrel-home-'));
+  sandboxHome = tmpDir('worca-recrel-home-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;

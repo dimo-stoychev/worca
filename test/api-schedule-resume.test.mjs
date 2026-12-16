@@ -3,14 +3,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { graphResumePoint } from './helpers/graph-templates.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, srv, base, dir, mod, getDb, schedulerTick, runs;
 let prevHome, prevMock;
@@ -32,7 +30,7 @@ async function until(fn, ms = 10000) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-sched-resume-'));
+  homeDir = tmpDir('worca-cc-sched-resume-');
   prevHome = process.env.WORCA_HOME; prevMock = process.env.WORCA_MOCK;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -55,7 +53,7 @@ after(async () => {
 
 /** A paused, resumable fixture: v2 resume point + a real on-disk worktree dir. */
 async function pausedFixture({ pauseReason = null, pauseDetail = null, title = 'Paused feat', guardrailsId = null } = {}) {
-  const wt = await mkdtemp(join(tmpdir(), 'sched-resume-wt-'));
+  const wt = tmpDir('sched-resume-wt-');
   const branch = { source: 'main', feature: 'feat/x', worktreeDir: wt, reusedExisting: false };
   const resumePoint = graphResumePoint({ pipelineDir: dir, ...(pauseReason ? { pauseReason } : {}), ...(pauseDetail ? { pauseDetail } : {}), ...(guardrailsId ? { guardrailsId } : {}) });
   const { id } = await seedPipeline(dir, { title, status: 'paused', branch, resumePoint });

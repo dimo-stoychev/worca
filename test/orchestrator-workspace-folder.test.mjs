@@ -1,9 +1,8 @@
 // test/orchestrator-workspace-folder.test.mjs
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { projectKey } from '../src/core/store.mjs';
@@ -20,6 +19,7 @@ import { workspaceKey } from '../src/core/workspaces.mjs';
 import { WORKSPACE_SCAN_WORKFLOW_ID } from '../src/core/graph/builtin-workflows.mjs';
 import { withNoGit } from './helpers/git-off.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const prevMode = process.env.WORCA_RUN_ROOT;
@@ -30,7 +30,7 @@ const created = [];
 after(() => { for (const d of created) rmSync(d, { recursive: true, force: true }); });
 
 const repo = () => { const d = templateRepo('wsf', { branch: 'main', user: true, files: { 'seed.txt': 'seed\n' } }); created.push(d); return d; };
-const folder = (tag) => { const d = mkdtempSync(join(tmpdir(), `worca-wsf-${tag}-`)); writeFileSync(join(d, 'notes.txt'), 'n\n'); created.push(d); return d; };
+const folder = (tag) => { const d = tmpDir(`worca-wsf-${tag}-`); writeFileSync(join(d, 'notes.txt'), 'n\n'); created.push(d); return d; };
 const norm = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
 const under = (cwd, roots) => !!cwd && roots.some((r) => norm(cwd) === norm(r) || norm(cwd).startsWith(norm(r) + sep));
 const branchList = (dir) => spawnSync('git', ['-C', dir, 'branch', '--format=%(refname:short)']).stdout.toString().split(/\r?\n/).filter(Boolean);
@@ -123,7 +123,7 @@ test('mixed workspace run: the Git member gets a worktree and a branch, the Fold
 test('a Folder primary under run-root mode legacy: its copy still lives in the run root and state.branch mirrors its record', async () => {
   process.env.WORCA_RUN_ROOT = 'legacy';
   const g = repo();
-  const f = mkdtempSync(join(tmpdir(), 'worca-a-')); writeFileSync(join(f, 'notes.txt'), 'n\n'); created.push(f);
+  const f = tmpDir('worca-a-'); writeFileSync(join(f, 'notes.txt'), 'n\n'); created.push(f);
   const kg = projectKey(g), kf = projectKey(f);
   assert.ok(kf < kg, 'the Folder member sorts first: it is the primary');
   const orch = createOrchestrator({ ...wsOpts([[g, 'git'], [f, 'folder']]), prompt: 'Add x', auto: true, claude: { mock: true } });
@@ -253,7 +253,7 @@ test('a resumed workspace whose Folder member copy was swapped for a link ends w
   const orch = createOrchestrator({ workspace: { ...opts.workspace, projects: JSON.parse(saved.row.workspace_meta).projects }, auto: true, claude: { mock: true }, resume: saved });
   const res = await orch.resume();
   assert.equal(res.status, 'error', JSON.stringify(res));
-  assert.equal(res.error, `copy missing: ${copy2} — cannot resume`);
+  assert.equal(res.error, `copy missing: ${copy2}; cannot resume`);
   assert.deepEqual(readdirSync(f2), ['notes.txt']);
 });
 

@@ -1,16 +1,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
   setWireCycles, setFeedbackCycles, setNodeModel, readRunConfig, resolveRunConfig, resetWorkflowConfig,
 } from '../src/core/config.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-cfg-'));
+const projectDir = tmpDir('worca-cc-cfg-');
 
 test('setWireCycles round-trips and coerces to >= 1', async () => {
   await setWireCycles(projectDir, 'wf_g', 'w5', 4);
@@ -57,7 +55,7 @@ test('resetWorkflowConfig clears nodes AND wires for that workflow only', async 
 // next `.wires[id] =` threw — permanently, on every readRunConfig for that
 // project, against a docstring that says "never throws".
 test('a stored workflow id of __proto__ degrades instead of throwing forever', async () => {
-  const poisoned = mkdtempSync(join(tmpdir(), 'worca-cc-cfg-proto-'));
+  const poisoned = tmpDir('worca-cc-cfg-proto-');
   await setWireCycles(poisoned, '__proto__', 'w1', 3);
   const cfg = await readRunConfig(poisoned);                        // must NOT throw
   assert.ok(Object.prototype.hasOwnProperty.call(cfg.workflows, '__proto__'),

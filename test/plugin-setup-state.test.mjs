@@ -10,6 +10,7 @@ import { writePluginConfig, createProfile } from '../src/core/plugin-config.mjs'
 import { writePluginsLock, readPluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { pluginSetupState, pluginHasSettings } from '../src/core/plugin-setup-state.mjs';
 import { listInstalledPlugins } from '../src/core/plugin-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const SRC = (extra) => ({ id: 'src', module: './index.mjs', inputs: [{ key: 'task', type: 'task-browser' }], ...extra });
@@ -105,13 +106,13 @@ test('pluginSetupState: required fields still empty per task source, profile and
   ]);
 });
 
-test('flag on: a vaulted required secret the vault cannot read right now is not listed as missing', async () => {
+test('vault on: a vaulted required secret the vault cannot read right now is not listed as missing', async () => {
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const { readPluginConfig } = await import('../src/core/plugin-config.mjs');
   const { clearSettingsVaultReader } = await import('../src/core/secrets/settings-resolver.mjs');
-  const dir = mkdtempSync(join(tmpdir(), 'worca-setup-vault-'));
+  const dir = tmpDir('worca-setup-vault-');
   try {
     await fakeVault(dir).vaultOn(async () => {
       const m = man({ taskSources: [SRC({ configSchema: [{ key: 'token', secret: true, required: true }] })] });

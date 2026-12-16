@@ -124,7 +124,7 @@ export function normalizeCases(raw, meta, { shipped = false, lenient = false } =
           const d = declared.get(pid);
           if (!d) {
             if (lenient) continue;
-            bad(`unknown param "${pid}" — script "${key}" declares ${declared.size ? [...declared.keys()].join(', ') : 'no params'}`);
+            bad(`unknown param "${pid}"; script "${key}" declares ${declared.size ? [...declared.keys()].join(', ') : 'no params'}`);
             continue;
           }
           const why = paramValueError(d, value);
@@ -148,7 +148,7 @@ export function normalizeCases(raw, meta, { shipped = false, lenient = false } =
           // lenient: the port was RETYPED under the stored spec — skipped like a
           // removed one, because a dropped case is a deleted case one save later.
           if (port.type === 'void') {
-            if (spec.fired !== true) { if (!lenient) bad(`input "${pid}" is a void port — use { fired: true }`); }
+            if (spec.fired !== true) { if (!lenient) bad(`input "${pid}" is a void port; use { fired: true }`); }
             else inputs[pid] = { fired: true };
             continue;
           }

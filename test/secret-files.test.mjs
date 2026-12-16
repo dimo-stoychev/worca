@@ -4,16 +4,16 @@
 // file it read once: the egress sidecar's secret, the GitHub App key (and the broker secret, test/broker-secret-seal).
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
 
 import { secretFileProblem, secretFileRefusals, recordSecretFile, recordedSecretFile, _resetSecretFiles, BOX_SECRET_FILES, sudoAccessProbe, mountFsType } from '../src/core/secret-files.mjs';
 import { sealEgressSecret, _resetSealedEgressSecret, sidecarApiConfig } from '../src/core/egress-sidecar-client.mjs';
 import { sealGithubAppKey, _resetSealedGithubAppKey, loadAppConfig } from '../src/core/github-app.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const dir = mkdtempSync(join(tmpdir(), 'worca-secret-files-'));
+const dir = tmpDir('worca-secret-files-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 const AGENTS = { WORCA_AGENT_USER: 'worca-agent', WORCA_AGENT_HOME: '/data/agent-home' };
 const SECRET = 's'.repeat(40);

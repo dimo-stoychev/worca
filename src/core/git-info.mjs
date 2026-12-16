@@ -2,15 +2,17 @@
 // Read-only git facts + gh (GitHub CLI) actions that the History UI needs.
 // Leaf module: depends only on node:child_process so artifacts.mjs and the UI
 // server can both import it without the worktree.mjs <-> artifacts.mjs cycle.
+// Read-only host calls pass the shared limit window (ghRead); Worca's own PR writes drop the shared PR-status answers.
 // Every command goes through an injectable runner (_testing.setRunner) so tests
 // never shell out to real git/gh/GitHub. Nothing here ever throws.
 
 import { spawn } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdtemp, mkdir, writeFile, rm, readFile, copyFile, rename, stat } from 'node:fs/promises';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, isAbsolute } from 'node:path';
-import { githubEnv } from './github-credentials.mjs';
+import { join, isAbsolute, dirname, resolve, resolve as resolvePath } from 'node:path';
+import { githubEnv, credentialEnv } from './github-credentials.mjs';
 import { gitEnvFor, githubOnlyEnv, hostLookupNeeded, stripHostCredentials } from './host-credentials.mjs';
 import { parseRemoteUrl, parseGithubPrUrl, remoteRepoSlug, sshUrlHost, forgeOf, forgeOfPrUrl, FORGE_LABEL } from './forge.mjs';
 import { redactSecrets } from './redact.mjs';
@@ -20,8 +22,12 @@ import { parseAzurePrUrl } from '../shared/azure-remote.mjs';
 import * as bitbucketPr from './pr/bitbucket.mjs';
 import { readBitbucketCredentials } from './bitbucket-credentials.mjs';
 import { parseBitbucketPrUrl } from '../shared/bitbucket-remote.mjs';
+import * as bbServerPr from './pr/bitbucket-server.mjs';
+import { readBitbucketServerCredentials, bitbucketServerHosts } from './bitbucket-server-credentials.mjs';
 import { gitAvailable, gitMissingResult } from './git-available.mjs';
 import { guardedGitEnv } from './git-guard.mjs';
+import { limitTracking, limitBlocked, noteLimited, isRateLimitText, probeGhReset, RateLimitedError, _testing as limitsTesting } from './host-rate-limit.mjs';
+import { forgetPrStatus, _testing as prStatusTesting } from './pr-status-cache.mjs';
 export { parseRemoteUrl, remoteRepoSlug, sameRepo } from './forge.mjs';
 
 /** Default runner: spawn `cmd args` in `cwd`, resolve { ok, stdout, stderr, code }.
@@ -56,6 +62,12 @@ async function defaultRun(cmd, args, { cwd, timeout = 0, env = null } = {}) {
   });
 }
 
+/** `git args` in `cwd` through the guarded runner: stdout, or null when git fails or does not finish in `timeout` ms. */
+export async function gitOutput(cwd, args, { timeout = 10_000 } = {}) {
+  const r = await _run('git', args, { cwd, timeout });
+  return r.ok ? r.stdout : null;
+}
+
 /** Bound for the diff helpers below (persisted-diff generation on every terminal path). */
 export const DIFF_TIMEOUT_MS = 120_000;
 
@@ -64,6 +76,55 @@ export const DIFF_TIMEOUT_MS = 120_000;
 const ghRunsGit = (args) => args[0] === 'pr' && (args[1] === 'create' || (!args.includes('--repo') && !/^https?:\/\//.test(String(args[2] ?? ''))));
 let _runner = defaultRun; const _run = (cmd, args, o) => ((cmd === 'git' || (cmd === 'gh' && ghRunsGit(args))) && !gitAvailable() ? Promise.resolve(gitMissingResult()) : _runner(cmd, args, o));
 let _ghCache = null;
+
+// ── The host limit gate ─────────────────────────────────────────────────────
+
+const defaultGhHost = (env) => String((env || process.env).GH_HOST || 'github.com').trim() || 'github.com';
+
+/** The host a gh call talks to: --hostname, a URL argument, a HOST/OWNER/REPO --repo, else (`gh api`) gh's default,
+ *  else the checkout's base remote. */
+async function ghHostOf(args, { cwd = null, env = null } = {}) {
+  const named = args.indexOf('--hostname');
+  if (named >= 0) return String(args[named + 1]);
+  if (args[0] === 'api') return defaultGhHost(env);
+  const url = args.find((a) => /^https?:\/\//.test(String(a)));
+  if (url) { try { return new URL(url).hostname; } catch { /* not a URL after all */ } }
+  const at = args.indexOf('--repo');
+  if (at >= 0) { const parts = String(args[at + 1]).split('/'); return parts.length > 2 ? parts[0] : defaultGhHost(env); }
+  return (await projectHost(cwd)) || defaultGhHost(env);
+}
+
+const heldText = (key, until) => `API rate limit exceeded: ${new RateLimitedError({ ...key, retryAt: until }).message}`;
+
+/** A gh answer said the limit is hit: record the window (gh names no reset, so ask once). → { until } */
+async function noteGhLimit(key, env = null) {
+  const open = limitBlocked(key);
+  if (open) return open;
+  const resetAt = await probeGhReset(key, (args) => _run('gh', args, env ? { env } : {}));
+  return noteLimited(key, { resetAt });
+}
+
+/**
+ * The one gate for read-only gh calls: while the host's `resource` limit ('graphql' | 'core') is used up it spawns
+ * nothing and answers like a rate-limited gh; a rate-limited answer records the window. Either way the result carries
+ * `rateLimited: { until }`. Writes never pass through here (ghWrite).
+ */
+async function ghRead(resource, args, opts = {}) {
+  if (!limitTracking()) return _run('gh', args, opts);
+  const key = { host: await ghHostOf(args, opts), resource };
+  const blocked = limitBlocked(key);
+  if (blocked) return { ok: false, stdout: '', code: -1, rateLimited: blocked, stderr: heldText(key, blocked.until) };
+  const r = await _run('gh', args, opts);
+  if (r.ok || !isRateLimitText(r.stderr)) return r;
+  return { ...r, rateLimited: await noteGhLimit(key, opts.env) };
+}
+
+/** A gh write: never held, but a rate-limited answer records the window for the reads. */
+async function ghWrite(resource, args, opts = {}) {
+  const r = await _run('gh', args, opts);
+  if (!r.ok && limitTracking() && isRateLimitText(r.stderr)) await noteGhLimit({ host: await ghHostOf(args, opts), resource }, opts.env);
+  return r;
+}
 
 /** Parse `git diff --shortstat` output into { added, removed }. */
 export function parseShortstat(out) {
@@ -362,9 +423,118 @@ export const parseRefTips = (out) => new Map(String(out || '').split(/\r?\n/).ma
 export const scopedRefTips = (projectDir) => (refScope.getStore() ? refSnapshot(projectDir) : null);
 function refSnapshot(projectDir) {
   if (!projectDir) return null;
-  return refScopeOnce(`git-info\0${projectDir}`, () => _run('git', ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], { cwd: projectDir })
-    .then((r) => (r.ok ? parseRefTips(r.stdout) : null)));
+  return refScopeOnce(`git-info\0${refKey(projectDir)}`, () => readRefTips(projectDir));
 }
+// One repository, however the caller spells it (a trailing separator; on Windows the case and slashes).
+const refKey = (dir) => { const r = resolvePath(String(dir)); return process.platform === 'win32' ? r.toLowerCase() : r; };
+
+// ── Across requests: a repository's tips are read again only once its refs changed ──────────────────────────────
+// The UI lists History several times a page load, and a workspace row asks every member: on Windows each
+// for-each-ref costs ~100 ms of a blocked event loop. A snapshot is reused while every place git keeps those refs is
+// unchanged: packed-refs (inode, size, mtime, ctime) and each directory under refs/heads, refs/remotes and refs/tags
+// (git writes a loose ref through a lock file renamed into its directory, so any create, move or delete changes that
+// directory's mtime). Stamps are taken BEFORE the read, so a change during it shows as a mismatch next time; a stamp
+// within REF_RACY_MS of the read is never trusted (a write in the same timestamp tick would look unchanged). A
+// reftable repository, an unresolvable .git, too many ref directories or a test runner: no reuse, read every time.
+const REF_TTL_MS = 15_000;   // also bounds a ref file rewritten in place by a non-git tool (no lock-file rename)
+const refRacy = { ms: 2_000 };   // REF_RACY_MS (a test seam lowers it)
+const REF_MAX_DIRS = 4_000;
+const REF_CACHE_MAX = 256;
+const refTipsCache = new Map();   // refKey -> { stamp, tips, at }
+let refReads = 0;                 // for-each-ref listings actually run (tests)
+
+/** The common git dir of the repository holding `dir` (spawn-free: the .git walk, gitdir pointer, commondir), or null. */
+function commonGitDir(dir) {
+  try {
+    // From the physical folder, as git discovers (a project reached through a symlink belongs to the repository above
+    // the link's target).
+    for (let top = realpathSync.native(resolvePath(dir)); ;) {
+      const dotGit = join(top, '.git');
+      if (existsSync(dotGit)) {
+        let gitDir = dotGit;
+        if (!existsSync(join(dotGit, 'HEAD'))) {
+          const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, 'utf8'));
+          if (!m) return null;
+          gitDir = resolvePath(top, m[1]);
+        }
+        const cd = join(gitDir, 'commondir');
+        return existsSync(cd) ? resolvePath(gitDir, readFileSync(cd, 'utf8').trim()) : gitDir;
+      }
+      // As git discovers: after `.git`, the folder itself as a git directory (a bare repository, the inside of a .git).
+      if (existsSync(join(top, 'HEAD')) && existsSync(join(top, 'objects')) && existsSync(join(top, 'refs'))) {
+        const cd = join(top, 'commondir');
+        return existsSync(cd) ? resolvePath(top, readFileSync(cd, 'utf8').trim()) : top;
+      }
+      const up = dirname(top);
+      if (up === top) return null;
+      top = up;
+    }
+  } catch { return null; }
+}
+
+/** The change stamp of every place `dir`'s branch, remote-tracking and tag tips live, or null (cannot be watched). */
+function refsStamp(dir, startedAtMs) {
+  if (process.env.GIT_DIR || process.env.GIT_COMMON_DIR || process.env.GIT_WORK_TREE) return null;
+  const common = commonGitDir(dir);
+  if (!common || existsSync(join(common, 'reftable'))) return null;
+  const floor = BigInt(Math.floor(startedAtMs - refRacy.ms)) * 1_000_000n;
+  const parts = [common];
+  let dirs = 0;
+  const one = (p, isDirExpected) => {
+    let st;
+    try { st = statSync(p, { bigint: true }); } catch (err) {
+      if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') { parts.push(`${p}\0-`); return 'absent'; }
+      return null;
+    }
+    if (st.mtimeNs >= floor || st.ctimeNs >= floor) return null;
+    if (isDirExpected && !st.isDirectory()) return null;
+    parts.push(`${p}\0${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`);
+    return 'ok';
+  };
+  const walk = (p) => {
+    const r = one(p, true);
+    if (r === null) return false;
+    if (r === 'absent') return true;
+    if (++dirs > REF_MAX_DIRS) return false;
+    let ents;
+    try { ents = readdirSync(p, { withFileTypes: true }); } catch { return false; }
+    for (const e of ents) if (e.isDirectory() && !walk(join(p, e.name))) return false;
+    return true;
+  };
+  if (one(join(common, 'packed-refs'), false) === null) return null;
+  if (one(join(common, 'refs'), true) === null) return null;
+  for (const ns of ['heads', 'remotes', 'tags']) if (!walk(join(common, 'refs', ns))) return null;
+  return parts.join('\n');
+}
+
+async function readRefTips(projectDir) {
+  const key = refKey(projectDir);
+  const cacheable = _runner === defaultRun;
+  const startedAt = Date.now();
+  const stamp = cacheable ? refsStamp(projectDir, startedAt) : null;
+  const hit = stamp && refTipsCache.get(key);
+  if (hit && hit.stamp === stamp && startedAt - hit.at < REF_TTL_MS) return hit.tips;
+  // A read of the same refs already on its way (History asked twice at once): its answer is this one's.
+  const running = stamp && refTipsInflight.get(key);
+  if (running && running.stamp === stamp) return running.promise;
+  const promise = (async () => {
+    refReads += 1;
+    const r = await _run('git', ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], { cwd: projectDir });
+    const tips = r.ok ? parseRefTips(r.stdout) : null;
+    if (stamp && tips) {
+      if (refTipsCache.size >= REF_CACHE_MAX && !refTipsCache.has(key)) refTipsCache.delete(refTipsCache.keys().next().value);
+      refTipsCache.set(key, { stamp, tips, at: startedAt });
+    } else refTipsCache.delete(key);
+    return tips;
+  })();
+  if (stamp) {
+    const entry = { stamp, promise };
+    refTipsInflight.set(key, entry);
+    promise.finally(() => { if (refTipsInflight.get(key) === entry) refTipsInflight.delete(key); }).catch(() => {});
+  }
+  return promise;
+}
+const refTipsInflight = new Map();   // refKey -> { stamp, promise }: the read running now
 
 export async function branchExists(projectDir, branch) {
   if (!projectDir || !branch) return false;
@@ -374,9 +544,9 @@ export async function branchExists(projectDir, branch) {
   return r.ok && !!r.stdout.trim();
 }
 
-/** True iff the GitHub CLI is on PATH. Memoized (reset via _testing.reset()). */
-export async function hasGh() {
-  if (_ghCache !== null) return _ghCache;
+/** True iff the GitHub CLI is on PATH. Memoized (reset via _testing.reset()); `fresh` asks gh again and updates the memo. */
+export async function hasGh({ fresh = false } = {}) {
+  if (_ghCache !== null && !fresh) return _ghCache;
   const r = await _run('gh', ['--version']);
   _ghCache = r.ok;
   return _ghCache;
@@ -442,14 +612,18 @@ export async function pushBranch(projectDir, branch, remote = 'origin', { gcWait
   const cred = await pushEnv(projectDir, r0);
   if (cred.error) return { ok: false, stderr: cred.error };
   const r = await _run('git', ['push', '-u', r0, branch], { cwd: projectDir, env: cred.env });
+  if (r.ok) await forgetPrStatus({ projectDir, head: branch });
   if (r.ok || !isRemotePackFailure(r.stderr)) return { ok: r.ok, stderr: (r.stderr || '').trim() };
   await waitForGc(projectDir, gcWait);
   const again = await _run('git', ['push', '--no-thin', '-u', r0, branch], { cwd: projectDir, env: cred.env });
-  if (again.ok) return { ok: true, stderr: (again.stderr || '').trim(), retried: true };
+  if (again.ok) {
+    await forgetPrStatus({ projectDir, head: branch });
+    return { ok: true, stderr: (again.stderr || '').trim(), retried: true };
+  }
   return {
     ok: false,
     retried: true,
-    stderr: `${(again.stderr || '').trim()}\n(the remote could not read the pack git sent, twice — a second push waited for ` +
+    stderr: `${(again.stderr || '').trim()}\n(the remote could not read the pack git sent, twice; a second push waited for ` +
       'any running git gc and sent a self-contained pack. Check the local repository with `git fsck --full`.)',
   };
 }
@@ -473,7 +647,7 @@ async function ghCreatePr({ projectDir, base, head, title, body = '', repo = nul
     '--title', title || head, '--body', body || title || head, ...(draft === true ? ['--draft'] : [])];
   const cred = await githubEnv('write', { repo: ownerRepo(repo) });
   if (cred.error) return { ok: false, error: cred.error };
-  const r = await _run('gh', args, { cwd: projectDir, env: cred.env });
+  const r = await ghWrite('graphql', args, { cwd: projectDir, env: cred.env });
   if (r.ok) {
     // gh prints the PR URL as the last stdout line.
     const url = (r.stdout.trim().split(/\r?\n/).pop() || '').trim();
@@ -528,6 +702,37 @@ export function issueClosingLine({ sourceUrl, baseRepo = null, body = '' } = {})
   const already = new RegExp(`(?<![\\w-])${CLOSING_KEYWORD}:?\\s+(?:${refs.join('|')})(?!\\d)`, 'i');
   if (already.test(String(body ?? ''))) return '';
   return inBase ? `Closes #${n}` : `Closes ${slug}#${n}`;
+}
+
+// An issue the prompt names on purpose: the issue's URL, `owner/repo#N`, or `#N` after a word that says it is
+// an issue ("issue #12", "fixes #12", "refs #12"). A bare `#N` is not one: "step #2" is not an issue.
+const PROMPT_ISSUE_RE = new RegExp(
+  'https://github\\.com/([\\w.-]+)/([\\w.-]+)/issues/(\\d+)'
+  + '|(?<![\\w/.-])([\\w.-]+)/([\\w.-]+)#(\\d+)'
+  + `|\\b(?:issues?|${CLOSING_KEYWORD}|refs?|see|part of|related to):?\\s+#(\\d+)`,
+  'gi',
+);
+const BODY_ISSUE_RE = new RegExp(
+  `\\b(?:${CLOSING_KEYWORD}|refs?|part of|related to):?\\s+(?:(?:[\\w.-]+/[\\w.-]+)?#\\d+|https://github\\.com/[\\w.-]+/[\\w.-]+/issues/\\d+)`, 'i');
+
+/**
+ * The `Refs` line for a run with no source issue whose prompt names issues of the PR's repository, or '' when
+ * the prompt names none or `body` already links an issue. Only issues of `baseRepo` (OWNER/REPO, case-insensitive)
+ * count; `#N` counts only after a word that marks it as an issue. `Refs`, not `Closes`: the prompt may name an issue
+ * the run only touches. At most five issues, in the order the prompt names them. Pure.
+ */
+export function promptIssueRefLine({ prompt = '', baseRepo = null, body = '' } = {}) {
+  if (typeof baseRepo !== 'string' || !baseRepo.includes('/')) return '';
+  if (BODY_ISSUE_RE.test(String(body ?? ''))) return '';
+  const base = baseRepo.toLowerCase();
+  const nums = [];
+  for (const m of String(prompt ?? '').matchAll(PROMPT_ISSUE_RE)) {
+    const slug = m[1] ? `${m[1]}/${m[2]}` : m[4] ? `${m[4]}/${m[5]}` : base;
+    const n = Number(m[3] || m[6] || m[7]);
+    if (slug.toLowerCase() === base && n > 0 && !nums.includes(n)) nums.push(n);
+    if (nums.length === 5) break;
+  }
+  return nums.length ? `Refs ${nums.map((n) => `#${n}`).join(', ')}` : '';
 }
 
 // ── gh issue create ───────────────────────────────────────────────────────────
@@ -625,12 +830,49 @@ async function ghPrMergeable({ projectDir, head, repo = null, headOwner = null, 
   const selector = prUrl || (head ? prHeadRef(head, headOwner) : '');
   if (!selector) return 'UNKNOWN';
   const repoArgs = !prUrl && repo ? ['--repo', repo] : [];
-  const r = await _run('gh', ['pr', 'view', selector, ...repoArgs, '--json', 'mergeable', '-q', '.mergeable'], { cwd: projectDir, env: (await githubEnv('read', { repo: prUrl ? ownerRepoOfPrUrl(prUrl) : ownerRepo(repo) })).env });
+  const r = await ghRead('graphql', ['pr', 'view', selector, ...repoArgs, '--json', 'mergeable', '-q', '.mergeable'], { cwd: projectDir, env: (await githubEnv('read', { repo: prUrl ? ownerRepoOfPrUrl(prUrl) : ownerRepo(repo) })).env });
   if (!r.ok) return 'UNKNOWN';
   return normalizeMergeable(r.stdout.trim());
 }
 
 const CHECK_FAILED = new Set(['FAILURE', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR']);
+
+const workflowOf = (c) => c?.workflowName || c?.checkSuite?.workflowRun?.workflow?.name || '';
+const cancelled = (c) => String(c?.conclusion || '').toUpperCase() === 'CANCELLED';
+const checkStamp = (c) => Date.parse(c.startedAt || c.completedAt || c.createdAt || '');
+
+/**
+ * Drops the CANCELLED runs a later run of the same check superseded, as GitHub's merge box hides them. A check's
+ * identity is its workflow and name for a CheckRun (the name alone when the item names no workflow) and its context
+ * for a StatusContext. A CANCELLED entry is dropped when another entry of the identity is not CANCELLED and did not
+ * start before it; when either lacks a timestamp (a queued run has none yet), any such entry is enough. Nothing
+ * else is ever dropped, so a failure always counts, even when another run of the same name passed (a workflow run
+ * for both `push` and `pull_request`, or two apps posting one name). A lone CANCELLED run stays. Entries without a
+ * name pass through; order is kept.
+ */
+export function latestChecks(items) {
+  const list = Array.isArray(items) ? items : [];
+  const groups = new Map();
+  for (const c of list) {
+    const status = c?.__typename === 'StatusContext' || c?.type === 'status';
+    const name = status ? c?.context : c?.name;
+    if (!name) continue;
+    const key = status ? `s:${name}` : `c:${workflowOf(c)}\u0000${name}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  const drop = new Set();
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    for (const c of g) {
+      if (!cancelled(c)) continue;
+      const at = checkStamp(c);
+      const later = (o) => !cancelled(o) && (!Number.isFinite(at) || !Number.isFinite(checkStamp(o)) || checkStamp(o) >= at);
+      if (g.some(later)) drop.add(c);
+    }
+  }
+  return list.filter((c) => !drop.has(c));
+}
 
 /**
  * Fold gh's `statusCheckRollup` (CheckRun and StatusContext items) into one PR-level answer:
@@ -642,7 +884,7 @@ const CHECK_FAILED = new Set(['FAILURE', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUI
 export function rollupChecks(items, { baseFailing = [] } = {}) {
   const out = { state: 'none', total: 0, failed: 0, pending: 0, skipped: 0, inherited: 0 };
   const inherited = new Set(baseFailing);
-  for (const c of Array.isArray(items) ? items : []) {
+  for (const c of latestChecks(items)) {
     const status = c?.__typename === 'StatusContext'
       ? String(c.state || '').toUpperCase()                     // SUCCESS | PENDING | EXPECTED | FAILURE | ERROR
       : String(c?.status || '').toUpperCase() === 'COMPLETED' ? String(c.conclusion || '').toUpperCase() : 'PENDING';
@@ -708,7 +950,7 @@ export async function ghPrChecks({ projectDir, prUrl }) {
   if (!repo || !(await ghUsable())) return null;
   try {
     const [r, base] = await Promise.all([
-      _run('gh', ['pr', 'view', prUrl, '--json', 'mergeable,mergeStateStatus,reviewDecision,isDraft,statusCheckRollup'],
+      ghRead('graphql', ['pr', 'view', prUrl, '--json', 'mergeable,mergeStateStatus,reviewDecision,isDraft,statusCheckRollup'],
         { cwd: projectDir, env: (await githubEnv('read', { repo })).env }),
       ghPrBaseFailing({ projectDir, prUrl }).catch(() => ({ base: null, failing: [] })),
     ]);
@@ -724,6 +966,8 @@ export async function ghPrChecks({ projectDir, prUrl }) {
 // The PR fields findPrForBranch reads. `isDraft` and `mergeable` ride the same call, so the
 // Runs list's PR glyph (draft, conflicts) costs no extra gh call per PR.
 const PR_FIELDS = 'number,state,url,isDraft,mergeable';
+// A recorded PR read for a caller that wants the verdict: one view answers both.
+const PR_WITH_VERDICT_FIELDS = `${PR_FIELDS},reviewDecision,statusCheckRollup`;
 
 const normalizePr = (pr) => ({
   state: String(pr?.state || '').toUpperCase(),
@@ -756,35 +1000,45 @@ const normalizePr = (pr) => ({
  */
 /** The OPEN PR's verdict by one extra `gh pr view` (merged PRs need none). Null on any failure: the chip keeps today's words. */
 async function ghPrVerdict(projectDir, url) {
-  const v = await _run('gh', ['pr', 'view', url, '--json', VERDICT_FIELDS], { cwd: projectDir, env: (await githubEnv('read', { repo: ownerRepoOfPrUrl(url) })).env });
+  const v = await ghRead('graphql', ['pr', 'view', url, '--json', VERDICT_FIELDS], { cwd: projectDir, env: (await githubEnv('read', { repo: ownerRepoOfPrUrl(url) })).env });
   if (!v.ok) return null;
   try { return prVerdictOf(JSON.parse(v.stdout || 'null')); } catch { return null; }
 }
 /**
- * The gh lookup as a result: { ok:true, pr } | { ok:false, reason } (see lookupPrForBranch). "No PR" needs every gh
- * call the answer depends on to succeed: a failed or unparseable list, or a failed read of the recorded PR with no
- * live PR in the list, is a failure. A failed verdict view is not (the PR comes back without `verdict`).
+ * The gh lookup as a result: { ok:true, pr } | { ok:false, reason, retryAt? } (see lookupPrForBranch). "No PR" needs
+ * every gh call the answer depends on to succeed: a failed or unparseable list, or a failed read of the recorded PR
+ * with no live PR in the list, is a failure; a limit is `rate-limited` with `retryAt`. A failed verdict is not (the
+ * PR comes back without `verdict`).
  */
 async function ghFindPrForBranch({ projectDir, head, prUrl = null, withVerdict = false, includeClosed = false }) {
   const done = async (pr) => ({ ok: true, pr: withVerdict && pr.state === 'OPEN' ? { ...pr, verdict: await ghPrVerdict(projectDir, pr.url) } : pr });
+  const limited = (r) => ({ ok: false, reason: 'rate-limited', retryAt: r.rateLimited.until });
   let closedAtUrl = null;
   let viewFailed = false;
   if (prUrl) {
-    const v = await _run('gh', ['pr', 'view', prUrl, '--json', PR_FIELDS], { cwd: projectDir, env: (await githubEnv('read', { repo: ownerRepoOfPrUrl(prUrl) })).env });
+    const env = (await githubEnv('read', { repo: ownerRepoOfPrUrl(prUrl) })).env;
+    const view = (fields) => ghRead('graphql', ['pr', 'view', prUrl, '--json', fields], { cwd: projectDir, env });
+    let withChecks = withVerdict;
+    let v = await view(withChecks ? PR_WITH_VERDICT_FIELDS : PR_FIELDS);
+    // A credential that may read the PR but not its checks fails the whole view: read the PR alone.
+    if (withChecks && !v.ok && !v.rateLimited) { withChecks = false; v = await view(PR_FIELDS); }
+    if (v.rateLimited) return limited(v);
     let obj = null;
     if (v.ok) { try { obj = JSON.parse(v.stdout || 'null'); } catch { obj = null; } }
     if (obj && typeof obj === 'object' && !Array.isArray(obj) && obj.url) {
       const pr = normalizePr(obj);
-      if (pr.state === 'OPEN' || pr.state === 'MERGED') return done(pr);
+      if (pr.state === 'OPEN' && withVerdict) return { ok: true, pr: { ...pr, verdict: withChecks ? prVerdictOf(obj) : null } };
+      if (pr.state === 'OPEN' || pr.state === 'MERGED') return { ok: true, pr };
       // CLOSED: fall through to the branch search below; includeClosed's last resort.
       if (pr.state === 'CLOSED') closedAtUrl = pr;
     } else viewFailed = true;
   }
-  const r = await _run(
-    'gh',
+  const r = await ghRead(
+    'graphql',
     ['pr', 'list', '--head', head, '--state', 'all', '--json', PR_FIELDS, '--limit', '30'],
     { cwd: projectDir, env: (await githubEnv('read', { repo: null })).env },
   );
+  if (r.rateLimited) return limited(r);
   if (!r.ok) return { ok: false, reason: 'gh-failed' };
   let arr;
   try { arr = JSON.parse(r.stdout || '[]'); } catch { arr = null; }
@@ -805,7 +1059,7 @@ async function ghFindPrForBranch({ projectDir, head, prUrl = null, withVerdict =
 /** A PR's current body via its (repo-agnostic) URL. { ok, body } | { ok:false, error }. Never throws. */
 export async function readPrBody({ projectDir = null, prUrl } = {}) {
   if (!prUrl) return { ok: false, error: 'prUrl is required' };
-  const r = await _run('gh', ['pr', 'view', prUrl, '--json', 'body', '-q', '.body'],
+  const r = await ghRead('graphql', ['pr', 'view', prUrl, '--json', 'body', '-q', '.body'],
     { cwd: projectDir || undefined, env: (await githubEnv('read', { repo: ownerRepoOfPrUrl(prUrl) })).env });
   if (!r.ok) return { ok: false, error: (r.stderr || '').trim() || `gh exited ${r.code}` };
   return { ok: true, body: String(r.stdout || '').replace(/\r?\n$/, '') };
@@ -868,7 +1122,7 @@ export async function ghForkRepo({ repo, waitMs = 60_000, stepMs = 2_000, sleep 
   for (;;) {
     const v = await _run('gh', ['api', `repos/${full}`, '--jq', '.full_name'], { env: cred.env, timeout: 30_000 });
     if (v.ok && String(v.stdout || '').trim()) break;
-    if (Date.now() >= until) return { ok: false, error: `the fork ${full} was not ready after ${Math.round(waitMs / 1000)} s — try again in a minute` };
+    if (Date.now() >= until) return { ok: false, error: `the fork ${full} was not ready after ${Math.round(waitMs / 1000)} s; try again in a minute` };
     await sleep(stepMs);
   }
   const [owner, name] = full.split('/');
@@ -916,6 +1170,11 @@ const sshAliasCache = new Map();
 const SSH_ALIAS_TIMEOUT_MS = 3_000;
 // A plain host name. Anything else (a leading `-` would be an ssh option) is never passed to ssh, nor accepted from it.
 const HOST_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+
+/** One remote URL's identity as listRemotes reads it (an ssh Host alias resolved), or null when it names no hosted repository. */
+export async function resolveRemoteUrl(url) {
+  return resolveSshAlias(url, parseRemoteUrl(url));
+}
 
 /**
  * `parsed` as the real host names it when `url` is an ssh URL whose host is no known forge: `ssh -G` prints the
@@ -986,7 +1245,7 @@ export async function prBaseBranch(projectDir, name, remoteNames = []) {
 
 /** OPEN | MERGED | CLOSED | null — unlike findPrForBranch, CLOSED is reported (keep policy `until-pr`). */
 async function ghPrLifecycleState({ projectDir, prUrl }) {
-  const v = await _run('gh', ['pr', 'view', prUrl, '--json', 'state'],
+  const v = await ghRead('graphql', ['pr', 'view', prUrl, '--json', 'state'],
     { cwd: projectDir, env: (await githubEnv('read', { repo: ownerRepoOfPrUrl(prUrl) })).env });
   if (!v.ok) return null;
   try { const s = JSON.parse(v.stdout || 'null')?.state; return ['OPEN', 'MERGED', 'CLOSED'].includes(s) ? s : null; } catch { return null; }
@@ -1025,7 +1284,7 @@ export async function ghItemSummaries({ repo, numbers, timeout = GH_CHIP_TIMEOUT
   const cred = await githubEnv('read', { repo: `${owner}/${name}` });
   if (cred.error) return out;                      // a failed App mint: never fall back to the server user's own gh login
   // --hostname: these refs are github.com ones even when the server's GH_HOST names an Enterprise host.
-  const r = await _run('gh', ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${query}`], { timeout, env: cred.env });
+  const r = await ghRead('graphql', ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${query}`], { timeout, env: cred.env });
   let body = null;
   try { body = JSON.parse(r.stdout || 'null'); } catch { body = null; }
   // Every number misses one of its two aliases, so gh always exits non-zero here; it still prints the data it has.
@@ -1037,11 +1296,16 @@ export async function ghItemSummaries({ repo, numbers, timeout = GH_CHIP_TIMEOUT
 
 // ── PR providers (dispatch by forge) ────────────────────────────────────────
 // The GitHub provider is the gh code above (so _testing.setRunner keeps intercepting it); Azure DevOps goes to
-// pr/azure.mjs and Bitbucket Cloud to pr/bitbucket.mjs, which export the same names. Only those two divert — GHE and
-// unknown hosts keep gh (D4).
+// pr/azure.mjs, Bitbucket Cloud to pr/bitbucket.mjs and a self-hosted Bitbucket Server to pr/bitbucket-server.mjs,
+// which export the same names. Only those divert — GHE and unknown hosts keep gh (D4).
 const REST = {
   azure: { pr: azurePr, parse: parseAzurePrUrl, configured: () => readAzureCredentials().mode !== 'none' },
   bitbucket: { pr: bitbucketPr, parse: parseBitbucketPrUrl, configured: () => readBitbucketCredentials().mode !== 'none' },
+  // worca: a self-hosted Bitbucket Server (hosts from WORCA_BB_SERVER_HOSTS, see bitbucket-server-credentials.mjs).
+  // configured() needs the host LIST too, not only a token: without an allow-listed server host there is no Server
+  // remote to automate, and prHostsAvailable()/restCredential() must not light up the Create-PR button for one.
+  'bitbucket-server': { pr: bbServerPr, parse: bbServerPr.parseBitbucketServerPrUrl,
+    configured: () => readBitbucketServerCredentials().mode !== 'none' && bitbucketServerHosts(process.env).size > 0 },
 };
 const restFor = (forge) => (typeof forge === 'string' && Object.hasOwn(REST, forge) ? REST[forge] : null);
 const restCredential = () => Object.values(REST).some((r) => r.configured());
@@ -1051,15 +1315,24 @@ const PROVIDERS = {
     available: async () => ((await hasGh()) ? { ok: true } : { ok: false, reason: 'GitHub CLI (gh) is not available' }) },
   azure: { forge: 'azure', label: FORGE_LABEL.azure, available: () => azurePr.available() },
   bitbucket: { forge: 'bitbucket', label: FORGE_LABEL.bitbucket, available: () => bitbucketPr.available() },
+  'bitbucket-server': { forge: 'bitbucket-server', label: FORGE_LABEL['bitbucket-server'], available: () => bbServerPr.available() },
 };
-/** The PR provider for a base remote (a listRemotes entry). Azure DevOps and Bitbucket divert; every other host keeps gh (D4). */
+/** The PR provider for a base remote (a listRemotes entry). Azure DevOps, Bitbucket and a self-hosted Bitbucket Server divert; every other host keeps gh (D4). */
 export const prProviderFor = (remote) => PROVIDERS[restFor(forgeOf(remote)) ? forgeOf(remote) : 'github'];
+
+/** The REST PR host whose PRs cannot be opened between repositories (a fork), by forge: the refusal text when a
+ *  branch would be pushed to another repo than such a base remote. Shared by the server and the Ship-It dialog. */
+export const FORK_REFUSALS = Object.freeze({
+  azure: azurePr.forkRefusal,
+  bitbucket: bitbucketPr.forkRefusal,
+  'bitbucket-server': bbServerPr.forkRefusal,
+});
 
 /** Which PR hosts worca can talk to right now (no network). */
 export async function prHostsAvailable() {
-  return { github: await hasGh(), azure: REST.azure.configured(), bitbucket: REST.bitbucket.configured() };
+  return { github: await hasGh(), azure: REST.azure.configured(), bitbucket: REST.bitbucket.configured(), 'bitbucket-server': REST['bitbucket-server'].configured() };
 }
-export async function anyPrHost() { const h = await prHostsAvailable(); return h.github || h.azure || h.bitbucket; }
+export async function anyPrHost() { const h = await prHostsAvailable(); return h.github || h.azure || h.bitbucket || h['bitbucket-server']; }
 
 /** The remote a project's PRs target with no stored PR URL: upstream, else origin, else the first (gh's own guess). */
 async function prBaseRemote(projectDir) {
@@ -1067,11 +1340,45 @@ async function prBaseRemote(projectDir) {
   if (!rl.ok || !rl.remotes.length) return null;
   return rl.remotes.find((r) => r.name === 'upstream') || rl.remotes.find((r) => r.name === 'origin') || rl.remotes[0];
 }
+// resolved project dir → Promise<the base remote's host | null>; only an answer stays.
+const hostCache = new Map();
+/** The host a project's PRs live on (its base remote's), memoised per directory for this process; null when unknown. */
+export function projectHost(projectDir) {
+  if (!projectDir) return Promise.resolve(null);
+  const key = resolve(projectDir);
+  if (!hostCache.has(key)) {
+    const host = prBaseRemote(projectDir).then((r) => r?.host || null);
+    hostCache.set(key, host);
+    host.then((h) => { if (!h && hostCache.get(key) === host) hostCache.delete(key); });
+  }
+  return hostCache.get(key);
+}
 /** The project's base remote when it is on Azure DevOps or Bitbucket — only looked up when such a credential exists (D6). */
 async function restBaseRemote(projectDir) {
   if (!projectDir || !restCredential()) return null;
   const r = await prBaseRemote(projectDir);
   return restFor(forgeOf(r)) ? r : null;
+}
+
+/** Does gh hold a login for `host`? Local only (gh's config and keyring; no request). The token it prints is unused. */
+export const ghHasLogin = async (host) => (await _run('gh', ['auth', 'token', '--hostname', host], { env: credentialEnv('read') })).ok;
+
+/**
+ * Can a PR host on this machine read this project's pull requests? Local only: no request. false for another forge
+ * (GitLab, Gitea, ...), a local remote, or an Azure DevOps / Bitbucket remote without its credential. Remotes that
+ * cannot be listed answer true: being unsure is not "no PR host".
+ */
+export async function projectHasPrHost(projectDir) {
+  if (!(await anyPrHost())) return false;
+  const rl = await listRemotes(projectDir);
+  if (!rl.ok || !rl.remotes.length) return true;
+  const rest = await restBaseRemote(projectDir);       // lookupPrForBranch asks this forge, not gh
+  if (rest) return restFor(forgeOf(rest)).configured();
+  if (!(await hasGh())) return false;
+  for (const r of rl.remotes) {
+    if (forgeOf(r) === 'github' || (r.host && !restFor(forgeOf(r)) && (await ghHasLogin(r.host)))) return true;
+  }
+  return false;
 }
 
 /**
@@ -1090,8 +1397,10 @@ async function ghUsable() {
  */
 export async function createPr(opts) {
   const rest = restFor(forgeOf(opts.baseRemote));
-  if (rest) return rest.pr.createPr({ ...opts, baseRepo: opts.baseRemote, pushRepo: opts.pushRemote || null });
-  return ghCreatePr(opts);
+  const r = rest ? await rest.pr.createPr({ ...opts, baseRepo: opts.baseRemote, pushRepo: opts.pushRemote || null })
+    : await ghCreatePr(opts);
+  if (r.ok) await forgetPrStatus({ projectDir: opts.projectDir, head: opts.head, url: r.url || null });
+  return r;
 }
 
 /** MERGEABLE | CONFLICTING | UNKNOWN, by the PR URL's forge, else the base remote's (see ghPrMergeable). */
@@ -1117,26 +1426,39 @@ export async function findPrForBranch(opts) {
   return r.ok ? r.pr : null;
 }
 
+/** A thrown Azure DevOps / Bitbucket error as a failed lookup. */
+const restFailure = (e) => ({ ok: false,
+  reason: ['rate-limited', 'auth', 'network'].includes(e?.kind) ? e.kind : e?.kind === 'timeout' ? 'network' : 'failed',
+  ...(Number.isFinite(e?.retryAt) ? { retryAt: e.retryAt } : {}) });
+
+/** The Azure DevOps / Bitbucket half of lookupPrForBranch. Throws on any failure but a 404 (strict). */
+async function restLookup(rest, { head, prUrl, baseRepo, includeClosed }) {
+  const strip = (pr) => (pr ? { state: pr.state, url: pr.url, number: pr.number, isDraft: pr.isDraft === true, mergeable: pr.mergeable || 'UNKNOWN' } : null);
+  const pr = prUrl ? await rest.pr.viewPr({ prUrl, withMergeable: true, strict: true }) : null;
+  if (pr && (pr.state === 'OPEN' || pr.state === 'MERGED')) return strip(pr);
+  // CLOSED: search the branch; the closed PR behind the URL stays the last resort.
+  const found = await rest.pr.findPrForBranch({ head, baseRepo, includeClosed, withMergeable: !prUrl, strict: true });
+  if (!prUrl || (found && found.state !== 'CLOSED')) return strip(found);
+  if (!includeClosed) return null;
+  return strip(pr?.state === 'CLOSED' ? pr : found);
+}
+
 /**
  * findPrForBranch as a result that tells a failed lookup apart from "no PR". Never throws:
- * { ok:true, pr: Pr|null } | { ok:false, reason: 'gh-failed'|'gh-bad-output'|'gh-unavailable' } (`reason` is diagnostic).
- * Only the gh path reports failures; Azure and Bitbucket keep collapsing theirs to `{ ok:true, pr:null }`.
+ * { ok:true, pr: Pr|null } | { ok:false, reason, retryAt? }. `reason` is 'rate-limited' (with `retryAt`, ms),
+ * 'gh-failed' | 'gh-bad-output' | 'gh-unavailable' on the gh path, 'network' | 'auth' | 'failed' on Azure DevOps
+ * and Bitbucket. This is the uncached host read: list and run reads go through pr-status-read.mjs.
  */
 export async function lookupPrForBranch({ projectDir, head, prUrl = null, withVerdict = false, includeClosed = false } = {}) {
   if (!projectDir || !head) return { ok: true, pr: null };
-  const strip = (pr) => (pr ? { state: pr.state, url: pr.url, number: pr.number, isDraft: pr.isDraft === true, mergeable: pr.mergeable || 'UNKNOWN' } : null);
   const byUrl = restFor(forgeOfPrUrl(prUrl));
-  if (byUrl) {
-    const pr = await byUrl.pr.viewPr({ prUrl, withMergeable: true });
-    if (pr && (pr.state === 'OPEN' || pr.state === 'MERGED')) return { ok: true, pr: strip(pr) };
-    // CLOSED: search the branch; the closed PR behind the URL stays the last resort.
-    const found = await byUrl.pr.findPrForBranch({ head, baseRepo: byUrl.parse(prUrl), includeClosed });
-    if (found && found.state !== 'CLOSED') return { ok: true, pr: strip(found) };
-    if (!includeClosed) return { ok: true, pr: null };
-    return { ok: true, pr: strip(pr?.state === 'CLOSED' ? pr : found) };
+  const remote = byUrl || prUrl ? null : await restBaseRemote(projectDir);
+  const rest = byUrl || (remote ? restFor(forgeOf(remote)) : null);
+  if (rest) {
+    try {
+      return { ok: true, pr: await restLookup(rest, { head, prUrl: byUrl ? prUrl : null, baseRepo: byUrl ? byUrl.parse(prUrl) : remote, includeClosed }) };
+    } catch (e) { return restFailure(e); }
   }
-  const r = prUrl ? null : await restBaseRemote(projectDir);
-  if (r) return { ok: true, pr: strip(await restFor(forgeOf(r)).pr.findPrForBranch({ head, baseRepo: r, includeClosed, withMergeable: true })) };
   if (!(await ghUsable())) return { ok: false, reason: 'gh-unavailable' };
   return ghFindPrForBranch({ projectDir, head, prUrl, withVerdict, includeClosed });
 }
@@ -1148,6 +1470,28 @@ export async function prLifecycleState({ projectDir, prUrl }) {
   if (byUrl) return (await byUrl.pr.viewPr({ prUrl }))?.state || null;
   if (!(await ghUsable())) return null;
   return ghPrLifecycleState({ projectDir, prUrl });
+}
+
+/**
+ * The branch a PR merges into, by the PR URL's forge. Never throws:
+ * { ok:true, base } | { ok:false, reason, retryAt? } (`rate-limited` with `retryAt`, `gh-unavailable`, `failed`).
+ * One narrow read: gh's baseRefName on github.com, the Watch snapshot's `base` on Azure DevOps and Bitbucket.
+ */
+export async function prBaseOf({ projectDir = null, prUrl } = {}) {
+  if (!prUrl) return { ok: false, reason: 'failed' };
+  const rest = restFor(forgeOfPrUrl(prUrl))?.pr || null;
+  if (rest) {
+    let snap = null;
+    try { snap = await rest.prWatchSnapshot({ projectDir, prUrl }); } catch { snap = null; }
+    const base = snap && snap.ok && snap.pr ? snap.pr.base : null;
+    return typeof base === 'string' && base ? { ok: true, base } : { ok: false, reason: 'failed' };
+  }
+  if (!(await ghUsable())) return { ok: false, reason: 'gh-unavailable' };
+  const r = await ghRead('graphql', ['pr', 'view', prUrl, '--json', 'baseRefName', '-q', '.baseRefName'],
+    { cwd: projectDir || undefined, env: (await githubEnv('read', { repo: ownerRepoOfPrUrl(prUrl) })).env });
+  if (r.rateLimited) return { ok: false, reason: 'rate-limited', retryAt: r.rateLimited.until };
+  const base = r.ok ? String(r.stdout || '').trim() : '';
+  return base ? { ok: true, base } : { ok: false, reason: 'failed' };
 }
 
 // Shaper s4: ownerRepoOfPrUrl is module-private, which is why createDraftRelease lives here.
@@ -1173,12 +1517,22 @@ export async function createDraftRelease({ projectDir = null, prUrl, tag, target
   return { ok: true, url };
 }
 
-/** The remote whose tracking ref holds `branch` ({ remote }), preferring origin; null = not pushed. No network. */
+/** The remote whose tracking ref holds `branch` ({ remote }), preferring origin; null = not pushed. No network.
+ *  Inside a withRefSnapshot scope it answers from the scope's one read of every ref, not a git process per branch. */
 export async function branchPushedTo(projectDir, branch) {
-  const r = await _run('git', ['for-each-ref', '--format=%(refname)', `refs/remotes/*/${branch}`], { cwd: projectDir });
-  if (!r.ok) return null;
-  const remotes = (r.stdout || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-    .map((ref) => ref.slice('refs/remotes/'.length, ref.length - branch.length - 1));
+  const snap = await scopedRefTips(projectDir);   // null outside a scope, or when that read failed
+  let refs;
+  if (snap) {
+    const tail = `/${branch}`;
+    // As the pattern below: exactly one path segment (the remote) between refs/remotes/ and the branch.
+    refs = [...snap.keys()].filter((ref) => ref.startsWith('refs/remotes/') && ref.endsWith(tail)
+      && /^[^/]+$/.test(ref.slice('refs/remotes/'.length, -tail.length)));
+  } else {
+    const r = await _run('git', ['for-each-ref', '--format=%(refname)', `refs/remotes/*/${branch}`], { cwd: projectDir });
+    if (!r.ok) return null;
+    refs = (r.stdout || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  }
+  const remotes = refs.map((ref) => ref.slice('refs/remotes/'.length, ref.length - branch.length - 1));
   if (!remotes.length) return null;
   return { remote: remotes.includes('origin') ? 'origin' : remotes[0] };
 }
@@ -1253,7 +1607,7 @@ async function watchGraphql(query, vars, { projectDir, repo, role = 'read' }) {
     else if (Number.isSafeInteger(v)) args.push('-F', `${k}=${v}`);
     else return { ok: false, class: 'failed', error: `GraphQL variable ${k} has an unsupported type` };
   }
-  const r = await _run('gh', args, { cwd: projectDir, env: cred.env });
+  const r = await (role === 'read' ? ghRead : ghWrite)('graphql', args, { cwd: projectDir, env: cred.env });
   if (!r.ok) return { ok: false, class: ghWatchFailure(r), error: (r.stderr || '').trim() || `gh exited ${r.code}` };
   let body; try { body = JSON.parse(r.stdout); } catch { return { ok: false, class: 'failed', error: 'GitHub returned invalid JSON' }; }
   if (!body || (Array.isArray(body.errors) && body.errors.length)) return { ok: false, class: 'failed', error: 'GitHub GraphQL returned errors' };
@@ -1262,10 +1616,10 @@ async function watchGraphql(query, vars, { projectDir, repo, role = 'read' }) {
 
 // The base branch head's checks: shared by the watch snapshot and the PR card's checks line (ghPrChecks),
 // so both tell the PR's own failures from the base's with the same fields.
-const BASE_TARGET = 'target{oid ... on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}';
+const BASE_TARGET = 'target{oid ... on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state createdAt}}}}}}';
 // `compare` against refs/pull/<n>/head (it lives in the base repository, fork or not): behindBy is how
 // many base commits the PR lacks.
-const WATCH_QUERY = `query PrWatch($owner:String!,$repo:String!,$number:Int!,$headRef:String!,$contextsCursor:String,$threadsCursor:String,$commentsCursor:String,$reviewsCursor:String,$withContexts:Boolean!,$withThreads:Boolean!,$withComments:Boolean!,$withReviews:Boolean!,$withBase:Boolean!){repository(owner:$owner,name:$repo){pullRequest(number:$number){url state headRefName headRefOid baseRefName baseRefOid mergeable author{login} statusCheckRollup{contexts(first:100,after:$contextsCursor) @include(if:$withContexts){nodes{__typename ... on CheckRun{databaseId name status conclusion detailsUrl isRequired(pullRequestNumber:$number) checkSuite{workflowRun{databaseId}}} ... on StatusContext{context state targetUrl isRequired(pullRequestNumber:$number)}} pageInfo{hasNextPage endCursor}}} reviewThreads(first:100,after:$threadsCursor) @include(if:$withThreads){nodes{id isResolved comments(first:100){nodes{databaseId body author{login} authorAssociation} pageInfo{hasNextPage endCursor}}} pageInfo{hasNextPage endCursor}} issueComments:comments(first:100,after:$commentsCursor) @include(if:$withComments){nodes{databaseId body createdAt lastEditedAt updatedAt isMinimized author{login} authorAssociation} pageInfo{hasNextPage endCursor}} reviews(first:100,after:$reviewsCursor) @include(if:$withReviews){nodes{databaseId body state author{login} authorAssociation} pageInfo{hasNextPage endCursor}} baseRef @include(if:$withBase){compare(headRef:$headRef){behindBy} ${BASE_TARGET}}}}}`;
+const WATCH_QUERY = `query PrWatch($owner:String!,$repo:String!,$number:Int!,$headRef:String!,$contextsCursor:String,$threadsCursor:String,$commentsCursor:String,$reviewsCursor:String,$withContexts:Boolean!,$withThreads:Boolean!,$withComments:Boolean!,$withReviews:Boolean!,$withBase:Boolean!){repository(owner:$owner,name:$repo){pullRequest(number:$number){url state headRefName headRefOid baseRefName baseRefOid mergeable author{login} statusCheckRollup{contexts(first:100,after:$contextsCursor) @include(if:$withContexts){nodes{__typename ... on CheckRun{databaseId name status conclusion startedAt completedAt detailsUrl isRequired(pullRequestNumber:$number) checkSuite{workflowRun{event workflow{name}}}} ... on StatusContext{context state createdAt targetUrl isRequired(pullRequestNumber:$number)}} pageInfo{hasNextPage endCursor}}} reviewThreads(first:100,after:$threadsCursor) @include(if:$withThreads){nodes{id isResolved comments(first:100){nodes{databaseId body author{login} authorAssociation} pageInfo{hasNextPage endCursor}}} pageInfo{hasNextPage endCursor}} issueComments:comments(first:100,after:$commentsCursor) @include(if:$withComments){nodes{databaseId body createdAt lastEditedAt updatedAt isMinimized author{login} authorAssociation} pageInfo{hasNextPage endCursor}} reviews(first:100,after:$reviewsCursor) @include(if:$withReviews){nodes{databaseId body state author{login} authorAssociation} pageInfo{hasNextPage endCursor}} baseRef @include(if:$withBase){compare(headRef:$headRef){behindBy} ${BASE_TARGET}}}}}`;
 const BASE_CHECKS_QUERY = `query PrBaseChecks($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){baseRefName baseRef{${BASE_TARGET}}}}}`;
 const COMMENTS_QUERY = `query PrWatchComments($threadId:ID!,$commentsCursor:String){node(id:$threadId){... on PullRequestReviewThread{comments(first:100,after:$commentsCursor){nodes{databaseId body author{login} authorAssociation} pageInfo{hasNextPage endCursor}}}}}`;
 
@@ -1277,7 +1631,7 @@ export function baseChecks(baseRef) {
   const out = { failing: [], passing: [], pending: [], settled: true };
   if (!Array.isArray(nodes)) return out;
   const sets = { failing: new Set(), passing: new Set(), pending: new Set() };
-  for (const c of nodes) {
+  for (const c of latestChecks(nodes)) {
     const name = c?.name || c?.context;
     if (!name) continue;
     const state = c.__typename === 'StatusContext'
@@ -1322,9 +1676,10 @@ export async function ghPrWatchSnapshot({ projectDir, prUrl } = {}) {
     for (const c of cc.nodes) {
       if (typeof c.isRequired !== 'boolean') return { ok: false, class: 'failed', error: 'GitHub omitted isRequired' };
       if (c.__typename === 'StatusContext') { contexts.push({ ...c, type: 'status', headSha: facts.headSha }); continue; }
-      // The Actions workflow run behind a check run, so its failed jobs can be re-run; null for other apps.
+      // The event that ran a check run's Actions workflow: pull_request_target runs the base branch's code, which no
+      // commit on the PR changes. null for other apps.
       const { checkSuite, ...run } = c;
-      contexts.push({ ...run, type: 'check', runId: checkSuite?.workflowRun?.databaseId || null });
+      contexts.push({ ...run, type: 'check', runEvent: checkSuite?.workflowRun?.event || null, workflowName: checkSuite?.workflowRun?.workflow?.name || null });
     }
     for (const t of tt.nodes) {
       if (!t?.id || !t.comments || !Array.isArray(t.comments.nodes) || !pageOk(t.comments.pageInfo)) return { ok: false, class: 'failed', error: 'malformed review thread' };
@@ -1359,20 +1714,11 @@ export async function ghFailedJobLog({ projectDir, prUrl, databaseId } = {}) {
   const p = parseGithubPrUrl(prUrl); if (!p || !databaseId) return { ok: false, class: 'failed', error: 'invalid job log request' };
   const repo = `${p.owner}/${p.repo}`; const cred = await githubEnv('read', { repo });
   if (cred.error) return { ok: false, class: 'auth', error: cred.error };
-  const r = await _run('gh', ['run', 'view', '--job', String(databaseId), '--log-failed', '--repo', repo], { cwd: projectDir, env: cred.env });
+  const r = await ghRead('core', ['run', 'view', '--job', String(databaseId), '--log-failed', '--repo', repo], { cwd: projectDir, env: cred.env });
   if (!r.ok) return { ok: false, class: ghWatchFailure(r), error: (r.stderr || '').trim() || `gh exited ${r.code}` };
   // `--log-failed` prefixes every line with "<job>\t<step>\t<timestamp> ": keep only the message.
   const text = redactSecrets(String(r.stdout || '').replace(/^[^\t\n]*\t[^\t\n]*\t\uFEFF?(?:\d{4}-\d\d-\d\dT[\d:.]+Z ?)?/gm, ''));
   return { ok: true, text: failedLogTail(text) };
-}
-
-/** Re-run a workflow run's failed jobs once (a flaky check gets one more try before a fix run). */
-export async function ghRerunFailedJobs({ projectDir, prUrl, runId } = {}) {
-  const p = parseGithubPrUrl(prUrl); if (!p || !runId) return { ok: false, class: 'failed', error: 'invalid re-run request' };
-  const repo = `${p.owner}/${p.repo}`; const cred = await githubEnv('write', { repo });
-  if (cred.error) return { ok: false, class: 'auth', error: cred.error };
-  const r = await _run('gh', ['run', 'rerun', String(runId), '--failed', '--repo', repo], { cwd: projectDir, env: cred.env });
-  return r.ok ? { ok: true } : { ok: false, class: ghWatchFailure(r), error: (r.stderr || '').trim() || `gh exited ${r.code}` };
 }
 
 export const PR_WATCH_LOG_BYTES = 12 * 1024;
@@ -1404,7 +1750,7 @@ export async function ghPrComment({ projectDir, prUrl, body } = {}) {
   const p = parseGithubPrUrl(prUrl); if (!p) return { ok: false, class: 'failed', error: 'invalid GitHub pull request URL' };
   const repo = `${p.owner}/${p.repo}`; const cred = await githubEnv('write', { repo });
   if (cred.error) return { ok: false, class: 'auth', error: cred.error };
-  const r = await _run('gh', ['pr', 'comment', String(p.number), '--repo', repo, '--body', String(body || '')], { cwd: projectDir, env: cred.env });
+  const r = await ghWrite('graphql', ['pr', 'comment', String(p.number), '--repo', repo, '--body', String(body || '')], { cwd: projectDir, env: cred.env });
   return r.ok ? { ok: true } : { ok: false, class: ghWatchFailure(r), error: (r.stderr || '').trim() || `gh exited ${r.code}` };
 }
 // The Watch PR adapter by the PR URL's forge: Azure DevOps and Bitbucket go to their REST modules, github.com to gh above.
@@ -1419,12 +1765,6 @@ export async function prWatchJobLog(opts = {}) {
   const r = await rest.failedBuildLog(opts);
   return r.ok ? { ok: true, text: tailBytes(redactSecrets(r.text), PR_WATCH_LOG_BYTES) } : r;
 }
-/** One more try of a failed check: a workflow run's failed jobs on GitHub, a build policy's re-queue on Azure DevOps
- *  (Bitbucket checks carry no runId, so the watcher never asks). */
-export function prWatchRerun(opts = {}) {
-  const rest = restWatch(opts.prUrl);
-  return rest ? rest.requeueEvaluation(opts) : ghRerunFailedJobs(opts);
-}
 export function prWatchReply(opts = {}) {
   const rest = restWatch(opts.prUrl);
   return rest ? rest.replyToThread(opts) : ghReplyToThread(opts);
@@ -1436,25 +1776,31 @@ export function prWatchComment(opts = {}) {
 async function ghMarkPrReady({ projectDir = null, prUrl } = {}) {
   const cred = await githubEnv('write', { repo: ownerRepoOfPrUrl(prUrl) });
   if (cred.error) return { ok: false, error: cred.error };
-  const r = await _run('gh', ['pr', 'ready', prUrl], { cwd: projectDir || undefined, env: cred.env });
+  const r = await ghWrite('graphql', ['pr', 'ready', prUrl], { cwd: projectDir || undefined, env: cred.env });
   // An already-ready PR is a success for "mark ready".
   return r.ok || /not a draft|already/i.test(r.stderr || '') ? { ok: true } : { ok: false, error: (r.stderr || '').trim() || `gh exited ${r.code}` };
 }
 async function ghClosePr({ projectDir = null, prUrl, comment = '' } = {}) {
   const cred = await githubEnv('write', { repo: ownerRepoOfPrUrl(prUrl) });
   if (cred.error) return { ok: false, error: cred.error };
-  const r = await _run('gh', ['pr', 'close', prUrl, ...(comment ? ['--comment', String(comment)] : [])], { cwd: projectDir || undefined, env: cred.env });
+  const r = await ghWrite('graphql', ['pr', 'close', prUrl, ...(comment ? ['--comment', String(comment)] : [])], { cwd: projectDir || undefined, env: cred.env });
   return r.ok ? { ok: true } : { ok: false, error: (r.stderr || '').trim() || `gh exited ${r.code}` };
+}
+/** A successful PR write leaves the shared PR-status answers wrong: drop them before the caller reads again. */
+async function forgetAfter(write, url) {
+  const r = await write;
+  if (r?.ok) await forgetPrStatus({ url });
+  return r;
 }
 /** D24: mark a draft PR ready for review, by the URL's forge. */
 export function markPrReady(opts = {}) {
   if (!opts.prUrl) return Promise.resolve({ ok: false, error: 'prUrl is required' });
-  return restWatch(opts.prUrl) ? restWatch(opts.prUrl).markReady(opts) : ghMarkPrReady(opts);
+  return forgetAfter(restWatch(opts.prUrl) ? restWatch(opts.prUrl).markReady(opts) : ghMarkPrReady(opts), opts.prUrl);
 }
 /** D24: close a PR with a comment, by the URL's forge (Azure: abandoned; Bitbucket: declined). */
 export function closePr(opts = {}) {
   if (!opts.prUrl) return Promise.resolve({ ok: false, error: 'prUrl is required' });
-  return restWatch(opts.prUrl) ? restWatch(opts.prUrl).closePr(opts) : ghClosePr(opts);
+  return forgetAfter(restWatch(opts.prUrl) ? restWatch(opts.prUrl).closePr(opts) : ghClosePr(opts), opts.prUrl);
 }
 /** The PR card's checks rollup, mergeability and merge verdict, by forge (see ghPrChecks). null on any failure. */
 export async function prChecks({ projectDir, prUrl } = {}) {
@@ -1465,6 +1811,21 @@ export async function prChecks({ projectDir, prUrl } = {}) {
   const checks = rollupChecks(f.items, { baseFailing: f.baseFailing });
   return { checks, mergeable: f.mergeable, base: f.base,
     status: prMergeStatus({ checks, mergeable: f.mergeable, mergeState: f.mergeState, reviewDecision: f.reviewDecision, draft: f.draft, base: f.base }) };
+}
+
+/**
+ * The commits `to` has and `from` does not, oldest first and without merges, as [{ subject, body }]: what a pull
+ * request of `to` into `from` carries. The newest `max` when there are more. [] on a git failure.
+ */
+export async function commitMessages(projectDir, from, to, { max = 200 } = {}) {
+  if (!projectDir || !from || !to) return [];
+  const r = await _run('git', ['log', '--no-merges', '--reverse', `--max-count=${max}`, '--format=%x1e%s%x1f%b', `${from}..${to}`, '--'],
+    { cwd: projectDir, timeout: DIFF_TIMEOUT_MS });
+  if (!r.ok) return [];
+  return String(r.stdout || '').split('\x1e').slice(1).map((rec) => {
+    const [subject = '', body = ''] = rec.split('\x1f');
+    return { subject: subject.trim(), body: body.trim() };
+  }).filter((c) => c.subject);
 }
 
 export async function commitSubjects(projectDir, from, to) {
@@ -1503,6 +1864,26 @@ export async function checkConflictMerge(projectDir, { baseSha, from, to } = {})
   return { ok: true, merged: anc.ok, markers: m.markers };
 }
 
+/**
+ * Does the full ref `ref` hold commit `sha`? A ref or a commit that is not there is `holds: false`, not an error (a
+ * never-fetched commit makes `merge-base --is-ancestor` exit 128). → { ok:true, holds } | { ok:false, error }.
+ */
+export async function refHoldsCommit(projectDir, { ref, sha } = {}) {
+  if (!projectDir || !ref || !sha) return { ok: false, error: 'projectDir, ref and sha are required' };
+  const failed = (r) => ({ ok: false, error: (r.stderr || '').trim() || `git exited ${r.code}` });
+  // Both reach git as arguments, so their shape is checked: neither can read as an option. No `--end-of-options`,
+  // whose exit 1 on a git that does not know it would read as "not contained".
+  if (!ref.startsWith('refs/') || !/^[0-9a-f]{4,64}$/i.test(sha)) return { ok: false, error: 'not a full ref name and a commit sha' };
+  for (const name of [ref, sha]) {
+    const r = await _run('git', ['rev-parse', '--verify', '-q', `${name}^{commit}`], { cwd: projectDir });
+    if (r.code === 1) return { ok: true, holds: false };
+    if (!r.ok) return failed(r);
+  }
+  const anc = await _run('git', ['merge-base', '--is-ancestor', sha, ref], { cwd: projectDir });
+  if (!anc.ok && anc.code !== 1) return failed(anc);
+  return { ok: true, holds: anc.ok };
+}
+
 // Test seam: swap the command runner + clear the gh memo. Mirrors server.mjs#_testing.
 // ── Git event automations (#711): one REST call on github.com ───────────────
 
@@ -1525,11 +1906,22 @@ export function parseGhInclude(out) {
  * Never throws: { ok, status, json, etag, link, notModified? } | { ok:false, status, class: 'rate-limit'|'auth'|'failed', error }.
  * `link` is the Link header (pagination), or null.
  */
-export async function ghApi({ role = 'read', repo = null, method = 'GET', path, body = null, etag = null, timeout = 30_000 } = {}) {
+/** The media types ghApi may ask for: GitHub's JSON, and its `full` form (body_html, whose private-repository picture
+ *  links are signed). Anything else is refused, so a caller can never put another header on the command line.
+ *  `asPerson: false` keeps a call on Worca's OWN credential even with "push as me" on (who Worca itself is). */
+const GH_ACCEPT = new Set(['application/vnd.github+json', 'application/vnd.github.full+json']);
+export async function ghApi({ role = 'read', repo = null, method = 'GET', path, body = null, etag = null, timeout = 30_000, asPerson = true, accept = 'application/vnd.github+json' } = {}) {
+  if (!GH_ACCEPT.has(accept)) return { ok: false, status: null, class: 'failed', error: 'unsupported Accept type' };
   if (!path) return { ok: false, status: null, class: 'failed', error: 'path is required' };
-  const cred = await githubEnv(role, { repo: ownerRepo(repo) });
+  const cred = await githubEnv(role, { repo: ownerRepo(repo), asPerson });
   if (cred.error) return { ok: false, status: null, class: 'auth', error: cred.error };
-  const args = ['api', '--include', '-X', method, '-H', 'Accept: application/vnd.github+json', path];
+  const limitKey = (resource) => ({ host: defaultGhHost(cred.env), resource });
+  if (method === 'GET') {
+    const key = limitKey('core');
+    const blocked = limitBlocked(key);
+    if (blocked) return { ok: false, status: null, class: 'rate-limit', error: heldText(key, blocked.until), resetAt: blocked.until };
+  }
+  const args = ['api', '--include', '-X', method, '-H', `Accept: ${accept}`, path];
   if (etag) args.push('-H', `If-None-Match: ${etag}`);
   let dir = null;
   if (body != null) {
@@ -1550,11 +1942,37 @@ export async function ghApi({ role = 'read', repo = null, method = 'GET', path, 
   }
   const err = (r.stderr || '').trim() || res.text.trim().slice(0, 300) || `gh exited ${r.code}`;
   const limited = res.status === 429 || (res.status === 403 && res.headers['x-ratelimit-remaining'] === '0') || /rate limit/i.test(err);
-  return { ok: false, status: res.status, class: limited ? 'rate-limit' : ghFailureKind(err), error: err };
+  if (!limited) return { ok: false, status: res.status, class: ghFailureKind(err), error: err };
+  const failure = { ok: false, status: res.status, class: 'rate-limit', error: err };
+  if (!limitTracking()) return failure;
+  const key = limitKey(res.headers['x-ratelimit-resource'] === 'graphql' ? 'graphql' : 'core');
+  const retryAfter = res.headers['retry-after'] ?? null;
+  // Quota left means a secondary limit (one minute): x-ratelimit-reset then still names the primary window's reset.
+  const remaining = res.headers['x-ratelimit-remaining'];
+  const secondary = remaining != null && remaining !== '0';
+  const reset = res.headers['x-ratelimit-reset'];
+  let resetAt = !secondary && reset ? Number(reset) * 1000 : null;
+  if (retryAfter == null && !secondary && !Number.isFinite(resetAt)) {
+    resetAt = await probeGhReset(key, (a) => _run('gh', a, { env: cred.env }));
+  }
+  const { until } = noteLimited(key, { retryAfter, resetAt, ...(secondary ? { fallbackMs: 60_000 } : {}) });
+  return { ...failure, resetAt: until };
 }
 
 export const _testing = {
   defaultRun,
-  setRunner(fn) { _runner = typeof fn === 'function' ? fn : defaultRun; _ghCache = null; sshAliasCache.clear(); },
-  reset() { _runner = defaultRun; _ghCache = null; sshAliasCache.clear(); relationCache.clear(); shortstatCache.clear(); aheadCache.clear(); },
+  // A scripted runner sees today's calls: no shared PR-status store and no limit window, unless a test names a dir (useDir).
+  setRunner(fn) {
+    _runner = typeof fn === 'function' ? fn : defaultRun; _ghCache = null; sshAliasCache.clear(); hostCache.clear();
+    if (_runner !== defaultRun) { limitsTesting.suspendUnlessDir(); prStatusTesting.suspendUnlessDir(); }
+  },
+  reset() {
+    _runner = defaultRun; _ghCache = null; sshAliasCache.clear(); hostCache.clear(); relationCache.clear(); shortstatCache.clear(); aheadCache.clear();
+    refTipsCache.clear(); refTipsInflight.clear();
+    limitsTesting.reset(); prStatusTesting.reset();
+  },
+  /** for-each-ref tip listings run so far (refSnapshot), and a way to forget the cross-request ones. */
+  refReads: () => refReads,
+  clearRefTips() { refTipsCache.clear(); refTipsInflight.clear(); },
+  setRefRacyMs(ms) { const prev = refRacy.ms; refRacy.ms = ms; return prev; },
 };

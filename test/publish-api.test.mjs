@@ -6,8 +6,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from '../ui/server.mjs';
 import { _testing as gitInfo } from '../src/core/git-info.mjs';
@@ -17,6 +16,7 @@ import { writeStoreMeta, readPrState, findPipelineRowById } from '../src/core/ar
 import { readPrRemotePrefs, setPrRemotePrefs } from '../src/core/config.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
 import { withEnv } from './helpers/with-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WITH_ADO = { WORCA_ADO_TOKEN: 'pat', WORCA_ADO_READ_TOKEN: undefined, WORCA_ADO_WRITE_TOKEN: undefined, AZURE_DEVOPS_EXT_PAT: undefined };
 const FEATURE = 'worca-cc/my-feature-pp';
@@ -26,18 +26,18 @@ const WS_KEY = `workspaces/${WK}`;
 let srv, base, home, prevHome, repo, key, id, runningId, apiDir, webDir, wsId;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-pub-'));
+  home = tmpDir('worca-cc-pub-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
-  repo = await mkdtemp(join(tmpdir(), 'worca-cc-pub-repo-'));
+  repo = tmpDir('worca-cc-pub-repo-');
   const seeded = await seedPipeline(repo, { title: 'My feature', status: 'done', startedAt: '2026-06-01T00:00:00Z',
     branch: { source: 'main', feature: FEATURE, branchKept: true } });
   id = seeded.id; key = seeded.key;
   writeStoreMeta(key, 'project', { key, name: 'Beta', path: repo });
   ({ id: runningId } = await seedPipeline(repo, { title: 'Still going', status: 'running', startedAt: '2026-06-02T00:00:00Z',
     branch: { source: 'main', feature: 'worca-cc/still-going', branchKept: true } }));
-  apiDir = await mkdtemp(join(tmpdir(), 'worca-cc-pub-api-'));
-  webDir = await mkdtemp(join(tmpdir(), 'worca-cc-pub-web-'));
+  apiDir = tmpDir('worca-cc-pub-api-');
+  webDir = tmpDir('worca-cc-pub-web-');
   const members = [
     { projectKey: 'api-00000001', projectDir: apiDir, projectName: 'api' },
     { projectKey: 'web-00000002', projectDir: webDir, projectName: 'web' },
@@ -233,7 +233,7 @@ test('POST publish refuses an Azure fork with 422 before anything is pushed, lik
   assert.equal(r.status, 422);
   const j = await r.json();
   assert.equal(j.kind, 'unsupported');
-  assert.match(j.error, /forks\) are not supported yet — push to origin/);
+  assert.match(j.error, /forks\) are not supported yet; push to origin/);
   assert.equal(pushes(seen).length, 0, 'nothing was pushed');
 }));
 
@@ -287,4 +287,30 @@ test('POST publish follows the remembered push remote when the body names none',
   const j = await (await publish(id, { projectKey: key })).json();
   assert.equal(j.remote, 'upstream');
   assert.deepEqual(pushes(seen)[0].argv, ['git', 'push', '-u', 'upstream', FEATURE]);
+});
+
+test('a branch dropped as unchanged (07-3 C14): GET reads none and POST pushes nothing, though a newer run reuses its name', async () => {
+  const seen = [];
+  const gone = 'fix/login-reused';
+  const dropped = { source: 'main', feature: gone, branchKept: false, branchDeleted: { reason: 'unchanged', at: '2026-12-04T00:00:00Z' } };
+  stubRepo(seen, { refs: { [repo]: { [`refs/heads/${gone}`]: 'bbb' }, [webDir]: { [`refs/heads/${gone}`]: 'ccc' } } });
+  const { id: dropId } = await seedPipeline(repo, { title: 'Dropped', status: 'error', startedAt: '2026-06-03T00:00:00Z', branch: dropped });
+  let members = (await (await status(dropId, { projectKey: key })).json()).members;
+  assert.deepEqual(members.map((m) => [m.branch, m.state]), [[null, 'none']]);
+  let r = await publish(dropId, { projectKey: key, pushRemote: 'origin' });
+  assert.equal(r.status, 400);
+  // A workspace member dropped the same way.
+  const wm = JSON.parse(findPipelineRowById(wsId).workspace_meta);
+  const before = JSON.stringify(wm);
+  wm.branches['web-00000002'] = { ...dropped };
+  getDb().prepare('UPDATE pipelines SET workspace_meta = ? WHERE id = ?').run(JSON.stringify(wm), wsId);
+  try {
+    members = (await (await status(wsId, { projectKey: WS_KEY })).json()).members;
+    assert.deepEqual(members.find((m) => m.memberKey === 'web-00000002') && [members[1].branch, members[1].state], [null, 'none']);
+    r = await publish(wsId, { projectKey: WS_KEY, memberKey: 'web-00000002', pushRemote: 'origin' });
+    assert.equal(r.status, 400);
+    assert.equal(pushes(seen).length, 0, 'nothing pushed');
+  } finally {
+    getDb().prepare('UPDATE pipelines SET workspace_meta = ? WHERE id = ?').run(before, wsId);
+  }
 });

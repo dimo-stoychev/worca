@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -18,11 +17,12 @@ import { addProject } from '../src/core/projects.mjs';
 import { recordCostDelta } from '../src/core/cost-budget.mjs';
 import { normalizePolicyDoc, serializePolicyDoc } from '../src/core/policy/registry.mjs';
 import { _testing as ghTesting } from '../src/core/git-free/github.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);   // the spawned CLI inherits WORCA_HOME: it reads this file's projects, runs and cost ledger
 const gh = await fakeGithub();
 ghTesting.setFetch(gh.fetch);
-const root = mkdtempSync(join(tmpdir(), 'worca-gf-gates-'));   // every fixture folder lives here; the CLI's cwd too
+const root = tmpDir('worca-gf-gates-');   // every fixture folder lives here; the CLI's cwd too
 let srv, base, mod;
 const post = (p, b) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
 before(async () => {

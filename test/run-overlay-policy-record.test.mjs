@@ -3,20 +3,19 @@
 // (run-harness.mjs _resolvePolicy → policyRun.deviations → the run log's "off-policy:" line and team metrics).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { writeTeamPolicyPrefs } from '../src/core/config.mjs';
 import { projectKey } from '../src/core/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome;
 const prevEnv = {};
 before(() => {
-  sandboxHome = mkdtempSync(join(tmpdir(), 'worca-ovlpol-home-'));
+  sandboxHome = tmpDir('worca-ovlpol-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });
@@ -27,7 +26,7 @@ after(() => {
 const REG = loadAgentRegistry(undefined, { userAgentsDir: null, includePlugins: false });
 
 test('an overlay pick outside the team\'s allowed models is recorded as off-policy by the run', async () => {
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-ovlpol-proj-'));
+  const projectDir = tmpDir('worca-ovlpol-proj-');
   try {
     writeTeamPolicyPrefs(projectKey(projectDir), {
       present: true, hasOrigin: true, docKnown: true, slug: 'acme', headSha: 'abc1234', delegateTo: null, unknownSchema: false,

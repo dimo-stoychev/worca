@@ -74,7 +74,7 @@ export function shellDoctorLine(shell, env = process.env) {
     ? `; WORCA_TERMINAL_SHELL=${env.WORCA_TERMINAL_SHELL} was ignored (not found, or WSL's bash)` : '';
   if (shell.kind !== 'other') return `terminal shell: ${shell.file} (${shell.kind}; commands are recorded as blocks${ignored})`;
   const fix = win ? 'install Git for Windows, or set WORCA_TERMINAL_SHELL to the full path of bash.exe' : 'set SHELL to bash or zsh';
-  return `terminal shell: ${shell.file} (no command blocks — ${fix}${ignored})`;
+  return `terminal shell: ${shell.file} (no command blocks: ${fix}${ignored})`;
 }
 
 /**

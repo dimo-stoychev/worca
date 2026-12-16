@@ -4,17 +4,17 @@
 // import cycle. The ONLY setting is `root`, which must live in settings.json.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { readSettings, getWorcaRoot, settingsFile } from '../src/core/settings.mjs';
 import { getDb, _resetForTests, dbPath } from '../src/core/db.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-set-'));
+  const dir = tmpDir('worca-cc-set-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;

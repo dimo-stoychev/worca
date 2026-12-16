@@ -4,16 +4,16 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, srv, base, prevHome;
 const dirs = [];
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'wf-exp-use-api-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('wf-exp-use-api-'); dirs.push(d); return d; };
 const JSONH = { 'Content-Type': 'application/json' };
 const ID = 'wf_api_use';
 const graphBody = (name) => ({
@@ -27,7 +27,7 @@ const graphBody = (name) => ({
 const post = (p, body) => fetch(`${base}${p}`, { method: 'POST', headers: JSONH, body: JSON.stringify(body || {}) });
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wfexpuse-'));
+  homeDir = tmpDir('worca-cc-wfexpuse-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';

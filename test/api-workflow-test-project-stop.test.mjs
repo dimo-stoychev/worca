@@ -7,14 +7,14 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { repoSnapshot } from './helpers/repo-snapshot.mjs';
 import { runSettled } from './helpers/run-settled.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, prevHome, prevEnv, srv, base, runs, _testing, artifacts, real, key, pin, copyDir, settled, remoteDir;
@@ -33,7 +33,7 @@ const GRAPH = {
 
 /** A teammate pushes a new commit to origin/main, so a fetch in the person's repo would change refs and objects. */
 function teammatePush(n) {
-  const b = mkdtempSync(join(tmpdir(), 'worca-cc-wftpstop-b-'));
+  const b = tmpDir('worca-cc-wftpstop-b-');
   extra.push(b);
   execFileSync('git', ['clone', '-q', remoteDir, b]);
   writeFileSync(join(b, `team-${n}.txt`), `${n}\n`);
@@ -43,7 +43,7 @@ function teammatePush(n) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftpstop-'));
+  homeDir = tmpDir('worca-cc-wftpstop-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
@@ -59,7 +59,7 @@ before(async () => {
   base = `http://127.0.0.1:${srv.address().port}`;
   real = templateRepo('wftpstop', { branch: 'main', user: true, files: { '.gitignore': 'node_modules/\n', 'README.md': '# hi\n' } });
   extra.push(real);
-  const r = await mkdtemp(join(tmpdir(), 'worca-cc-wftpstop-origin-'));
+  const r = tmpDir('worca-cc-wftpstop-origin-');
   extra.push(r);
   remoteDir = join(r, 'origin.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remoteDir]);

@@ -7,16 +7,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { PLUGIN_MANIFEST, materializeSkillMount } from '../src/core/skills-registry/mount.mjs';
 import { skillsDir } from '../src/core/skills-registry/library.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = process.platform !== 'win32';
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-skills-mount-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-skills-mount-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const put = (file, text, mode) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, text); if (mode) chmodSync(file, mode); };
 /** Every path under `root` (relative, sorted), dirs with a trailing slash, symlinks marked `@`. */

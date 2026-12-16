@@ -74,14 +74,14 @@ test('1. blocks, order and interface levels', () => {
   assert.equal(def.disabled, true);
   // A role tile: its setting, the picker it opens, the model with its mark and chevron, the effort.
   const deep = root.querySelector('#jobs-roles .mdl-tile[data-setting="models.claude.roles.deep"]');
-  assert.equal(deep.getAttribute('aria-label'), 'Deep thinking: Opus 5.5, xhigh effort');
+  assert.match(deep.getAttribute('aria-label'), /^Deep thinking: Opus 5\.5, xhigh effort\. Covers: the Plan, Plan review/);
   assert.equal(deep.getAttribute('aria-haspopup'), 'menu');
   assert.equal(deep.querySelector('.mdl-tile-sub').textContent, 'Plans and reviews');
   assert.equal(deep.querySelector('.mdl-tile-model').textContent, 'Opus 5.5');
   assert.ok(deep.querySelector('.mdl-tile-model .mdl-mark') && deep.querySelector('.mdl-tile-model .ic'), 'mark and chevron');
   assert.equal(deep.querySelector('.mdl-tile-eff').textContent, 'xhigh effort');
   const quick = root.querySelector('#jobs-roles .mdl-tile[data-setting="models.claude.roles.quick"]');
-  assert.equal(quick.getAttribute('aria-label'), "Quick jobs: each job's own default");
+  assert.ok(quick.getAttribute('aria-label').startsWith("Quick jobs: each job's own default"), quick.getAttribute('aria-label'));
   assert.equal(quick.querySelector('.mdl-tile-model').textContent, "Each job's own default");
   assert.equal(quick.querySelector('.mdl-tile-model .mdl-mark'), null, 'no mark without a model');
   assert.equal(quick.querySelector('.mdl-tile-eff').textContent, '');
@@ -366,7 +366,16 @@ test('#1450: a role tile on a Worca default or "Let Claude Code decide" says so 
   const vm = build({ runEngine: null, roleDefaults, claudeAuth: 'signed-in', modelRoles: { claude: { everyday: { cliDecides: true } } } });
   const { root } = draw(vm);
   const tile = (r) => root.querySelector(`#jobs-roles .mdl-tile[data-setting="models.claude.roles.${r}"]`);
-  assert.equal(tile('deep').getAttribute('aria-label'), 'Deep thinking: Worca default · Opus 5.5');
-  assert.equal(tile('everyday').getAttribute('aria-label'), 'Everyday tasks: Let Claude Code decide');
+  assert.match(tile('deep').getAttribute('aria-label'), /^Deep thinking: Worca default · Opus 5\.5\. Covers: /);
+  assert.ok(tile('everyday').getAttribute('aria-label').startsWith('Everyday tasks: Let Claude Code decide'), tile('everyday').getAttribute('aria-label'));
   assert.equal(tile('everyday').querySelector('.mdl-tile-name').textContent, 'Let Claude Code decide');
+});
+
+test('.mdl-tile-covers text and the aria-label carry the covers', async () => {
+  const { coversOf } = await import('../src/shared/model-jobs.mjs');
+  const { root } = draw(build({ runEngine: null }));
+  const tile = root.querySelector('#jobs-roles .mdl-tile[data-setting="models.claude.roles.quick"]');
+  const text = `Covers: ${coversOf('quick', 'claude').join(', ')}`;
+  assert.equal(tile.querySelector('.mdl-tile-covers').textContent, text);
+  assert.ok(tile.getAttribute('aria-label').endsWith(`. ${text}`));
 });

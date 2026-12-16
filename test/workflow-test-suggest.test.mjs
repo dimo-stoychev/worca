@@ -3,9 +3,7 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests, prepare as prepareDb } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import * as cs from '../src/core/workflow-tests/criteria-store.mjs';
@@ -14,7 +12,7 @@ import { createChecker, LIMIT_TEXT } from '../src/core/workflow-tests/checker.mj
 import { registerCriteriaRoutes, CRITERIA_ROUTES } from '../src/core/workflow-tests/criteria-routes.mjs';
 
 let home;
-before(async () => { home = await mkdtemp(join(tmpdir(), 'worca-cc-wftsug-')); _resetForTests(); process.env.WORCA_HOME = home; process.env.WORCA_FLAGS = 'workflowTests'; });
+before(async () => { home = tmpDir('worca-cc-wftsug-'); _resetForTests(); process.env.WORCA_HOME = home; process.env.WORCA_FLAGS = 'workflowTests'; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; delete process.env.WORCA_FLAGS; await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 const d = (text, extra = {}) => ({ scratch: () => home, userSignIn: () => false, mock: () => false, budget: () => ({ blocked: false }),
   helperCall: async () => ({ text, costUsd: 0.01, costKind: 'billed' }), ...extra });
@@ -235,6 +233,7 @@ test('POST suggest-criteria: a pipelineId that is not a usable past run of the w
 // ---- Fix round 1 ----
 import { suggestPrompt, rewordPrompt } from '../src/core/workflow-tests/suggest.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('suggestPrompt and rewordPrompt: a leaked tag cannot close a block; the leaked closer is escaped', () => {
   const tag = 'abcd1234';

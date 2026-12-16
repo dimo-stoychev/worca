@@ -5,8 +5,7 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
@@ -23,10 +22,11 @@ import { projectKey } from '../src/core/store.mjs';
 import { sweepOrphans } from '../src/core/exec-env/sweep.mjs';
 import { dockerBackend } from '../src/core/exec-env/backends/docker.mjs';
 import { instanceTag } from '../src/core/exec-env/policy.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'remote execution is POSIX-only' : false, timeout: 180_000 };
 useTempHome(after, 'worca-docker-pipeline-home-');
-const userHome = mkdtempSync(join(tmpdir(), 'worca-docker-pipeline-user-'));
+const userHome = tmpDir('worca-docker-pipeline-user-');
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
 const realGitConfig = join(process.env.HOME || '', '.gitconfig');
 before(() => {
@@ -38,7 +38,7 @@ after(() => {
   rmSync(userHome, { recursive: true, force: true });
 });
 const scratch = []; after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 const fake = createFakeDocker({ root: tmp('worca-docker-fake-') });
 _setDockerRunnerForTests(fake.runner); after(() => _setDockerRunnerForTests(null));
 

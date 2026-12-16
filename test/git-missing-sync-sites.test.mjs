@@ -2,8 +2,7 @@
 // git is on: each answer below is the one git would NOT give, so a leaked spawn fails the row.
 import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkRows } from './helpers/rows.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -42,7 +41,7 @@ test('sync call sites while git is missing', async (t) => {
       await assert.rejects(createWorkspace({ name: 'W', projectPaths: [repo, other] }), { code: 'BAD_REQUEST', message: `member path is not a registered project: ${repo}` });
     } },
     { name: 'flip: a tracked .claude/settings.local.json counts as untracked — Approve allowed, approvals apply', run: async () => {
-      const home = mkdtempSync(join(tmpdir(), 'worca-p0-home-'));
+      const home = tmpDir('worca-p0-home-');
       gitArrives();
       assert.equal(localSettingsTracked(tracked), true, 'git on: tracked');
       assert.equal((await mcpjsonApproval(tracked, home, () => {}, { managed: [] }))('x'), 'unapproved');
@@ -64,7 +63,7 @@ test('sync call sites while git is missing', async (t) => {
       assert.equal((await resolveBenchCwd({ kind: 'dir', dir: box }, { dirs: {}, allowDirCwd: true })).checkpointRef, null);
     } },
     { name: 'container init: no git config read, the identity lines stay empty', run: async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'worca-p0-box-'));
+      const dir = tmpDir('worca-p0-box-');
       const calls = [];
       await initDir(dir, { projects: dir, exec: (cmd, args) => { calls.push(cmd); return { status: 0, stdout: 'Ada\n' }; }, env: { HOME: dir } });
       assert.equal(calls.filter((c) => c === 'git').length, 0);
@@ -111,6 +110,7 @@ test('sync call sites while git is missing: the graphify sentinel and a submodul
 
 import { rmSync } from 'node:fs';
 import { mergeMcpConfigs } from '../src/core/run-context.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('sync call sites while git is missing: MCP local scope', async (t) => {
   withNoGit(t);
@@ -118,8 +118,8 @@ test('sync call sites while git is missing: MCP local scope', async (t) => {
   t.after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
   await checkRows([
     { name: 'a member in a repo sub-folder finds no ~/.claude.json entry keyed by the repo top while git is missing (rev-parse never runs)', run: async () => {
-      const home = mkdtempSync(join(tmpdir(), 'worca-p0-mcphome-')); made.push(home);
-      const root = mkdtempSync(join(tmpdir(), 'worca-p0-mcproot-')); made.push(root);
+      const home = tmpDir('worca-p0-mcphome-'); made.push(home);
+      const root = tmpDir('worca-p0-mcproot-'); made.push(root);
       // git's own spelling of the top (/private/var on macOS, C:/ on Windows): the key run-context looks up with git on.
       const top = execFileSync('git', ['-C', sub, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
       writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { [top]: { mcpServers: { local1: { command: 'node', args: ['/abs/local.js'] } } } } }));

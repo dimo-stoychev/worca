@@ -165,8 +165,10 @@ export function createSandbox({ repo, profile, outDir, label, fixture = 'calc', 
 
     settingsFile: join(home, '.worca-cc', 'settings.json'),
     readSettings() { try { return JSON.parse(readFileSync(sb.settingsFile, 'utf8')); } catch { return {}; } },
-    writeSettings(obj) { mkdirSync(dirname(sb.settingsFile), { recursive: true }); writeFileSync(sb.settingsFile, JSON.stringify(obj, null, 2)); },
+    // The secret vault stays off in every sandbox: a saved token would leave an item in the developer's OS key store.
+    writeSettings(obj) { mkdirSync(dirname(sb.settingsFile), { recursive: true }); writeFileSync(sb.settingsFile, JSON.stringify({ secretVault: { enabled: false }, ...obj }, null, 2)); },
   };
+  if (!existsSync(sb.settingsFile)) sb.writeSettings({});
   return sb;
 }
 

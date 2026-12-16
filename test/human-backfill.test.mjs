@@ -4,8 +4,7 @@
 // touched; missing files never throw. Fixtures are seeded the way the PRODUCT writes them.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
@@ -14,13 +13,14 @@ import { recordArtifact, writeReview } from '../src/core/artifacts.mjs';
 import { projectStorePath } from '../src/core/store.mjs';
 import { backfillHumanHours } from '../src/core/human-backfill.mjs';
 import { estimateStepHours, roundHours } from '../src/shared/human-estimate.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 const step = (key, agentKey, over = {}) => ({ key, executionId: key, nodeId: key, kind: 'cycle', ordinal: 1, cycle: 1, agentKey, phase: agentKey, status: 'done', activeMs: 1, runningSince: null, costUsd: 1, ...over });
 
 test('a legacy done run is credited from results.json, plan md versions, review md, decomposition json and the persisted verdicts', async () => {
-  const projectDir = mkdtempSync(join(tmpdir(), 'hb-proj-'));
+  const projectDir = tmpDir('hb-proj-');
   const { id, dir, key } = await seedPipeline(projectDir, { status: 'done',
     steps: [step('a', 'planner'), step('b', 'implementer'), step('c', 'reviewer')] });
   const root = projectStorePath(key);
@@ -61,7 +61,7 @@ test('a legacy done run is credited from results.json, plan md versions, review 
 });
 
 test('missing files credit nothing and never throw; a run with a step estimate is skipped; a running run is skipped', async () => {
-  const projectDir = mkdtempSync(join(tmpdir(), 'hb-proj2-'));
+  const projectDir = tmpDir('hb-proj2-');
   const legacy = await seedPipeline(projectDir, { status: 'stopped', steps: [step('a', 'planner')] });
   recordArtifact(legacy.id, 'plan', 'plans/01-09-26-x.md');      // indexed, never written
   const modern = await seedPipeline(projectDir, { status: 'done', humanHours: 3, steps: [step('a', 'planner', { humanHours: 3 })] });
@@ -74,7 +74,7 @@ test('missing files credit nothing and never throw; a run with a step estimate i
 });
 
 test('a plan-only stopped run: its verdicts count as json, and without a code diff there is no verifier read', async () => {
-  const projectDir = mkdtempSync(join(tmpdir(), 'hb-proj3-'));
+  const projectDir = tmpDir('hb-proj3-');
   const { id } = await seedPipeline(projectDir, { status: 'stopped', steps: [step('a', 'planner'), step('b', 'refiner')] });
   await writeReview(id, 'refine', 1, { issues: [{}], summary: 'one finding' });
   assert.equal(backfillHumanHours(getDb()).credited, 1);

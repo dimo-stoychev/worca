@@ -40,7 +40,7 @@ function api(rec) {
       return { ok: true, status: 202, json: async () => ({ userMessageId: 'askm_u0000009', attachments: [], contexts: [] }) };
     }
     if (url.startsWith(`/api/ask/threads/${TID}`) && method === 'GET') {
-      return { ok: true, status: 200, json: async () => ({ thread: THREAD, messages: [], attachments: [], runLinks: rec.runLinks || [], inFlight: null }) };
+      return { ok: true, status: 200, json: async () => ({ thread: rec.thread || THREAD, messages: [], attachments: [], runLinks: rec.runLinks || [], inFlight: null }) };
     }
     return { ok: true, status: 200, json: async () => ({}) };
   };
@@ -109,7 +109,7 @@ test('the card ctx: ONE object for every card, the CONTRACT members, chatDeps re
   registerChatCard('receipt', (block, c) => { seen.push(c); return { el: c.doc.createElement('div') }; });
   const calls = [];
   const chatDeps = {
-    openRunPanel: (ref, opts) => calls.push(['first', ref, opts]),
+    openRun: (ref, opts) => calls.push(['first', ref, opts]),
     openArtifact: (ref, artifact) => calls.push(['artifact', ref, artifact]),
   };
   const ctx = await openThread({}, { chatDeps });
@@ -119,13 +119,13 @@ test('the card ctx: ONE object for every card, the CONTRACT members, chatDeps re
   assert.equal(seen.length, 2);
   assert.equal(seen[0], seen[1], 'the same ctx object');
   const c = seen[0];
-  for (const k of ['doc', 'win', 'fetch', 'threadId', 'postCard', 'confirm', 'runStore', 'openRunPanel', 'openArtifact', 'openShipIt', 'runLinkFor', 'appendToComposer', 'announce']) {
+  for (const k of ['doc', 'win', 'fetch', 'threadId', 'postCard', 'confirm', 'runStore', 'openRun', 'openArtifact', 'openShipIt', 'runLinkFor', 'appendToComposer', 'announce']) {
     assert.ok(k in c, `ctx.${k}`);
   }
   assert.equal(c.threadId(), TID);
-  c.openRunPanel({ runId: 'r1' }, { tab: 'logs' });
-  chatDeps.openRunPanel = (ref, opts) => calls.push(['swapped', ref, opts]);    // P4 replaces it after the panel exists
-  c.openRunPanel({ runId: 'r1' }, {});
+  c.openRun({ runId: 'r1' }, { tab: 'logs' });
+  chatDeps.openRun = (ref, opts) => calls.push(['swapped', ref, opts]);    // read at call time: a later swap is seen
+  c.openRun({ runId: 'r1' }, {});
   c.openArtifact({ runId: 'r1' }, { relPath: 'plan.md' });
   assert.equal(c.openShipIt({ pipelineId: 'aaaa1111' }), undefined, 'no openShipIt yet: a quiet no-op');
   assert.deepEqual(calls.map((x) => x[0]), ['first', 'swapped', 'artifact']);
@@ -136,13 +136,14 @@ test('the card ctx: ONE object for every card, the CONTRACT members, chatDeps re
   assert.equal(ctx.doc.querySelector('.sr-only[aria-live="polite"]').textContent, 'done');
 });
 
-test('ctx.runLinkFor finds the open chat\'s run link by pipeline id, card id or run id (refreshProgressIdent\'s lookup)', async () => {
+test('ctx.runLinkFor finds the open chat\'s run link by pipeline id, card id or run id, with its status (the run line\'s lookup)', async () => {
   let c = null;
   registerChatCard('receipt', (block, cc) => { c = cc; return { el: cc.doc.createElement('div') }; });
   const rec = { runLinks: [{ runId: '0f0f0f0f-0000-4000-8000-000000000001', pipelineId: 'aaaa1111', cardId: 'card_00000002', status: 'running', phase: 'plan' }] };
   const ctx = await openThread(rec);
   push(ctx, [START, { type: 'ask-card', block: card('card_00000009', 'applied', { type: 'receipt' }) }], 1);
-  const want = { runId: '0f0f0f0f-0000-4000-8000-000000000001', pipelineId: 'aaaa1111' };
+  // Chat flow C18: the status rides along, so a run's line words the run before its first read.
+  const want = { runId: '0f0f0f0f-0000-4000-8000-000000000001', pipelineId: 'aaaa1111', status: 'running' };
   assert.deepEqual(c.runLinkFor({ pipelineId: 'aaaa1111' }), want);
   assert.deepEqual(c.runLinkFor({ cardId: 'card_00000002' }), want);
   assert.deepEqual(c.runLinkFor({ runId: '0f0f0f0f-0000-4000-8000-000000000001' }), want);
@@ -262,7 +263,7 @@ test('composer add-ons: mounted once into the lead row with the CONTRACT ctx, up
   assert.equal(mounts, 1);
   assert.ok(lead && lead.matches('.ask-composer-box > [data-chat-composer-lead].chat-composer-lead'));
   assert.ok(lead.querySelector('.x-chip'));
-  for (const k of ['doc', 'fetch', 'threadId', 'thread', 'runStore', 'setPlaceholder', 'focus', 'announce']) assert.ok(k in actx, `ctx.${k}`);
+  for (const k of ['doc', 'fetch', 'threadId', 'thread', 'runStore', 'setPlaceholder', 'focus', 'announce', 'refit', 'endEl']) assert.ok(k in actx, `ctx.${k}`);
   assert.equal(actx.threadId(), TID);
   assert.equal(actx.thread().id, TID);
   assert.deepEqual(actx.thread().runLinks, []);
@@ -335,4 +336,162 @@ test('New chat hands the add-ons the empty chat at once (update(null)), before a
   assert.equal(seen.at(-1), TID);
   ctx.doc.querySelector('.chat-head [data-ask-new-btn]').click();
   assert.equal(seen.at(-1), null, 'the add-ons see the new (empty) chat');
+});
+
+// ── The add-ons' end slot (ctx.endEl): one generic slot in the bottom row, after the model ──────
+const VOICE = { createVoice: () => ({ active: () => false, preload() {}, destroy() {} }) };   // a voice control in the row, as in the app
+
+test('ctx.endEl: an element at mount time, after the lent end slot and before the voice control, hidden while empty', async () => {
+  let atMount;
+  let actx = null;
+  registerComposerAddon({ id: 'probe', mount: (_lead, c) => { actx = c; atMount = c.endEl; return {}; } });
+  const ctx = await openThread({}, VOICE);
+  const row = ctx.doc.querySelector('.ask-composer-row');
+  assert.ok(atMount && atMount.nodeType === 1, 'an element when the add-on mounts, not undefined');
+  assert.equal(actx.endEl, atMount, 'the same slot on every read');
+  assert.ok(atMount.matches('span.ask-composer-ext.ask-composer-addon-end[data-chat-composer-end]'));
+  assert.equal(atMount.parentElement, row, 'in the bottom row');
+  assert.equal(atMount.previousElementSibling, row.querySelector('[data-ask-composer-ext-end]'), 'right after the lent end slot');
+  assert.ok(atMount.nextElementSibling.matches('.ask-voice'), 'right before the voice control');
+  assert.equal(atMount.hidden, true, 'hidden while empty');
+  assert.equal(atMount.childElementCount, 0);
+});
+
+test('ctx.refit: shows the end slot once it holds a node, gives its titled buttons the styled tip, hides it again once empty, and fits the bar', async () => {
+  let actx = null;
+  registerComposerAddon({ id: 'probe', mount: (_lead, c) => { actx = c; return {}; } });
+  const ctx = await openThread({}, VOICE);
+  const { doc } = ctx;
+  const end = actx.endEl;
+  const wrap = doc.createElement('span');
+  const inner = Object.assign(doc.createElement('button'), { title: 'Models and Build fast' });
+  const label = Object.assign(doc.createElement('span'), { title: 'Not a button' });
+  wrap.append(inner, label);
+  const direct = Object.assign(doc.createElement('button'), { title: 'Open it' });
+  end.append(wrap, direct);
+  assert.equal(end.hidden, true, 'nothing shows before the add-on refits');
+  actx.refit();
+  assert.equal(end.hidden, false, 'a node and a refit: shown');
+  assert.deepEqual([inner.dataset.tip, inner.hasAttribute('title')], ['Models and Build fast', false], 'a child button of a node: the styled tip, no native title');
+  assert.deepEqual([direct.dataset.tip, direct.hasAttribute('title')], ['Open it', false], 'a button that is the node itself');
+  assert.deepEqual([label.title, 'tip' in label.dataset], ['Not a button', false], 'only buttons take the tip');
+  wrap.remove();
+  direct.remove();
+  actx.refit();
+  assert.equal(end.hidden, true, 'the node went and a refit: hidden again');
+  const row = doc.querySelector('.ask-composer-row');
+  Object.defineProperty(row, 'clientWidth', { configurable: true, get: () => 400 });
+  Object.defineProperty(row, 'scrollWidth', { configurable: true, get: () => 900 });   // never fits
+  delete row.dataset.fit;
+  actx.refit();
+  assert.equal(row.dataset.fit, '6', 'refit fits the bar');
+});
+
+test('a design chat\'s lent composer (setComposerExt with end nodes, then null) never touches the add-ons\' end slot', async () => {
+  let actx = null;
+  let mine = null;
+  registerComposerAddon({ id: 'probe', mount: (_lead, c) => {
+    actx = c;
+    mine = Object.assign(c.doc.createElement('button'), { className: 'x-end', title: 'Mine' });
+    c.endEl.append(mine);
+    c.refit();
+    return {};
+  } });
+  let lentGear = null;
+  const designChat = {
+    enabled: () => true,
+    mount(slot, { setComposer }) {
+      lentGear = Object.assign(slot.ownerDocument.createElement('button'), { className: 'x-lent', title: 'Lent' });
+      setComposer({ payload: () => ({}), endNodes: [lentGear] });
+    },
+    unmount() {},
+  };
+  const ctx = await openThread({ thread: { ...THREAD, designId: 'd_00000000000a' } }, { ...VOICE, designChat });
+  const { doc } = ctx;
+  const end = actx.endEl;
+  const lentSlot = doc.querySelector('[data-ask-composer-ext-end]');
+  assert.ok(lentGear && lentSlot.contains(lentGear), 'the design chat lent its gear to its own end slot');
+  assert.deepEqual([...end.children], [mine], 'the add-ons\' slot keeps its own node, and only it');
+  assert.equal(end.hidden, false);
+  assert.equal(mine.dataset.tip, 'Mine');
+  ctx.panel.open({ threadId: null });
+  await ctx.tick(); ctx.flush();
+  assert.deepEqual([lentSlot.childElementCount, lentSlot.hidden], [0, true], 'the lent end slot is cleared');
+  assert.deepEqual([...end.children], [mine], 'the add-ons\' slot still holds its node');
+  assert.deepEqual([end.hidden, mine.dataset.tip, mine.hasAttribute('title')], [false, 'Mine', false], 'its tip is not given back as a title: the add-on owns its node');
+});
+
+// ── A send that meets a running turn ───────────────────────────────
+const DONE = { type: 'ask-done', text: 'ok', blocks: [], usage: null, costUsd: 0, durationMs: 5, model: 'm', status: 'done', threadTotals: {} };
+
+/** A stand-in add-on under `id` whose sendFields() answers `box.fields` as it is at the moment of the call. */
+function fieldsAddon(box, id = 'guide') {
+  registerComposerAddon({ id, mount: () => ({ sendFields: () => box.fields }) });
+}
+const sendTyped = async (ctx, text) => {
+  const input = ctx.doc.querySelector('.ask-input');
+  input.value = text;
+  input.dispatchEvent(new ctx.window.Event('input', { bubbles: true }));
+  ctx.doc.querySelector('.ask-send').click();
+  await ctx.tick(); await ctx.tick(); await ctx.tick();
+  ctx.flush();
+};
+/** A reply runs: a send now joins the queue. */
+const replyRuns = (ctx) => push(ctx, [START, { type: 'ask-delta', text: 'thinking' }], 1);
+/** The reply ends cleanly: the queue drains. */
+const replyEnds = async (ctx) => {
+  push(ctx, [DONE], 3);
+  for (let i = 0; i < 4; i += 1) await ctx.tick();
+  ctx.flush();
+};
+
+test('R-arch-9: a send answered 409 "turn in flight" is re-queued and sent again as it was; an add-on\'s sendFields adds nothing (plan 08, 08-4)', async () => {
+  const box = { fields: { storySwitch: true } };
+  fieldsAddon(box);
+  const posted = [];
+  const base = api({});
+  const ctx = makePanel({ fetchHandler: (url, opts) => {
+    if (url === `/api/ask/threads/${TID}/messages` && (opts.method || 'GET').toUpperCase() === 'POST') {
+      posted.push(JSON.parse(opts.body));
+      return posted.length === 1
+        ? { ok: false, status: 409, json: async () => ({ error: 'turn in flight' }) }
+        : { ok: true, status: 202, json: async () => ({ userMessageId: 'askm_u0000009', attachments: [], contexts: [] }) };
+    }
+    return base(url, opts);
+  } });
+  ctx.storage.setItem('worca-cc.ask.thread', TID);
+  ctx.panel.open();
+  await ctx.tick(); await ctx.tick(); await ctx.tick();
+  ctx.flush();
+  await sendTyped(ctx, 'met a running turn');
+  assert.equal(ctx.doc.querySelectorAll('[data-ask-queue-item]').length, 1, 're-queued');
+  box.fields = {};
+  replyRuns(ctx);
+  await replyEnds(ctx);
+  assert.deepEqual(posted.map((b) => b.text), ['met a running turn', 'met a running turn']);
+  assert.ok(posted.every((b) => !Object.hasOwn(b, 'storySwitch')), 'no Refiner switch rides the POST');
+});
+
+test('addonCtx.attachedFileData returns copies of the chips\' files as { name, dataBase64 }; clearAttachedFiles empties the chips', async () => {
+  let actx = null;
+  registerComposerAddon({ id: 'probe', mount: (_lead, c) => { actx = c; return {}; } });
+  const c = await openThread({});
+  const files = [new c.window.File(['one'], 'a.md', { type: 'text/plain' }), new c.window.File(['two'], 'b.txt', { type: 'text/plain' })];
+  const input = c.doc.querySelector('input[type="file"]');
+  Object.defineProperty(input, 'files', { value: files, configurable: true });
+  input.dispatchEvent(new c.window.Event('change'));
+  for (let i = 0; i < 6; i += 1) await c.tick();
+  assert.equal(actx.attachedFiles(), 2);
+  const data = actx.attachedFileData();
+  assert.deepEqual(data.map((f) => Object.keys(f).sort()), [['dataBase64', 'name'], ['dataBase64', 'name']]);
+  assert.deepEqual(data.map((f) => f.name), ['a.md', 'b.txt']);
+  assert.equal(Buffer.from(data[0].dataBase64, 'base64').toString(), 'one');
+  data[0].name = 'changed';
+  assert.equal(actx.attachedFileData()[0].name, 'a.md', 'a fresh array of copies each time');
+  actx.clearAttachedFiles(actx.attachedFileData().slice(0, 1));
+  assert.deepEqual(actx.attachedFileData().map((f) => f.name), ['b.txt'], 'only the sent file goes: the other stays');
+  actx.clearAttachedFiles();
+  assert.equal(actx.attachedFiles(), 0);
+  assert.deepEqual([...c.doc.querySelectorAll('.ask-chip-name')], [], 'the chips go');
+  assert.deepEqual(actx.attachedFileData(), []);
 });

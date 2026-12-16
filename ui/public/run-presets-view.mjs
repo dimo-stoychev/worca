@@ -2,6 +2,7 @@
 // Rename, Duplicate, Edit scope and Delete. app.js owns the fetches; this module only renders and calls back.
 // Every name goes through textContent (a preset name is user input).
 import { ago } from './branch-sync.mjs';
+import { setRunButton } from './icons.mjs';
 import { presetSetupSummary } from './run-presets-names.mjs';
 
 export const PRESETS_EMPTY_TEXT = 'No presets yet. Set up a run in New run, then use Preset ▾ › Save as preset';
@@ -50,6 +51,7 @@ export function renderPresetsList(doc, presets, { names = {}, workflowNames = nu
       const b = h(doc, 'button', act === 'use' ? 'btn btn-primary btn-sm' : 'btn btn-sm', label);
       b.type = 'button';
       b.dataset.act = act;
+      if (act === 'use') setRunButton(b, 'Use');
       b.addEventListener('click', () => fn && fn(p));
       acts.append(b);
     }

@@ -54,7 +54,7 @@ export const resumedRun = { ...projectDone, runId: 'dddd0001', interventions: { 
 
 export const workspaceTouched = {
   ...projectDone, runId: 'eeee0001',
-  target: { kind: 'workspace', workspace: 'IoT SP Platform', projects: ['acme/device-registry', 'acme/gateway'], touched: ['acme/gateway'] },
+  target: { kind: 'workspace', workspace: 'IoT Platform', projects: ['acme/device-registry', 'acme/gateway'], touched: ['acme/gateway'] },
 };
 
 export const workspaceUntouched = {

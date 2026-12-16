@@ -4,19 +4,19 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdirSync, writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
-import { seedCurrentSourceBranch } from './helpers/source-branch-current.mjs';
+import { setCurrentSourceBranch } from './helpers/source-branch-current.mjs';
 import { setProxyEnv } from './helpers/proxy-net.mjs';
 import { writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { writePluginConfig } from '../src/core/plugin-config.mjs';
 import { findConversation } from '../src/core/chat/conversations.mjs';
 import { _resetForTests as closeDbForTests } from '../src/core/db.mjs';
 import { SAY } from '../src/core/chat/conversation-bridge.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 process.env.WORCA_MOCK = '1';
 useTempHome(after);
@@ -184,12 +184,11 @@ async function startRealWorker() {
 }
 
 before(async () => {
-  cwdSandbox = mkdtempSync(join(tmpdir(), 'worca-cc-tgff-cwd-'));
+  cwdSandbox = tmpDir('worca-cc-tgff-cwd-');
   gitInit(cwdSandbox);
   process.chdir(cwdSandbox);
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-tgff-home-'));
+  home = tmpDir('worca-cc-tgff-home-');
   process.env.HOME = home; process.env.USERPROFILE = home;
-  seedCurrentSourceBranch(home);   // branchless chat cards on git repos keep today's path (Current (checked out))
   await new Promise((r) => api.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${api.address().port}`;
   const cur = pluginCurrentDir(NAME);
@@ -211,10 +210,11 @@ before(async () => {
   srv = mod.server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   await startRealWorker();
-  projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-tgff-proj-'));
+  projectDir = tmpDir('worca-cc-tgff-proj-');
   gitInit(projectDir);
   const { addProject } = await import('../src/core/projects.mjs');
   await addProject({ name: 'demo', path: projectDir });
+  await setCurrentSourceBranch(projectDir);   // branchless chat cards on git repos keep today's path (Auto (HEAD))
 });
 
 after(async () => {

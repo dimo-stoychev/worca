@@ -1,13 +1,13 @@
 // test/git-info-diff.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, mkdir, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, mkdir, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { diffNameStatus, diffNumstat, diffPatch } from '../src/core/git-info.mjs';
 import { splitUnifiedDiff } from '../src/core/ask/tools.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 
@@ -15,7 +15,7 @@ let repo;
 const git = (args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
 
 before(async () => {
-  repo = await mkdtemp(join(tmpdir(), 'worca-cc-diff-'));
+  repo = tmpDir('worca-cc-diff-');
   git(['init', '-q']);
   git(['config', 'user.email', 't@t']); git(['config', 'user.name', 't']);
   await writeFile(join(repo, 'keep.txt'), 'one\n');
@@ -60,7 +60,7 @@ test('the three diff helpers: A/M/D, numstat, patch against the working tree; em
 
 test('ALL THREE helpers keep non-ASCII paths literal (core.quotePath=false)', async () => {
   // its own repo: this one must not disturb the shared fixture's index
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-quote-'));
+  const dir = tmpDir('worca-cc-quote-');
   try {
     const g = (args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
     g(['init', '-q']);
@@ -94,7 +94,7 @@ test('ALL THREE helpers keep non-ASCII paths literal (core.quotePath=false)', as
 // (get_run_diff then fails closed but silently empty) and the persisted patch is
 // unreadable by ui/public/diff-view.mjs.
 test('diffPatch pins a/ … b/ against every prefix-changing git setting', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-prefix-'));
+  const dir = tmpDir('worca-cc-prefix-');
   try {
     const g = (args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
     g(['init', '-q']);
@@ -134,7 +134,7 @@ test('diffPatch pins a/ … b/ against every prefix-changing git setting', async
 // sorted before the submodule path: a credential file inside the submodule ships
 // under that harmless file's name and inflates its counts.
 test('diffPatch pins --submodule=short: an external diff tool cannot smuggle a submodule file into the previous section', POSIX_SHIM, async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-cc-sub-'));
+  const root = tmpDir('worca-cc-sub-');
   const prevExt = process.env.GIT_EXTERNAL_DIFF;
   try {
     const sub = join(root, 'subsrc');
@@ -197,7 +197,7 @@ test('diffPatch pins --submodule=short: an external diff tool cannot smuggle a s
 // on a pairing git actually made, so the pairing has to be ours to pin: `-l0` is
 // unlimited (git falls back to its own ceiling only when the option is absent).
 test('diffPatch pins -l0: diff.renameLimit cannot un-pair a rename out of a credential file', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-rename-'));
+  const dir = tmpDir('worca-cc-rename-');
   try {
     const g = (args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
     g(['init', '-q']);

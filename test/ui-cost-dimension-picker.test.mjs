@@ -16,7 +16,7 @@ test('the dimension picker filters 120 keys by typed text', () => {
   const { doc, options, anchor } = setup();
   openDimensionPicker({ doc, anchor, options, title: 'Allocate by', onPick: () => {} });
   assert.equal(doc.querySelectorAll('.cr-pick-row').length, 120);
-  assert.equal(doc.querySelector('.cr-pick-group').textContent, 'Other cost tags');
+  assert.equal(doc.querySelector('.cr-pick-group').textContent, 'Other keys');
   const search = doc.querySelector('.cr-pick-search');
   search.value = 'key-11';
   search.dispatchEvent(new doc.defaultView.Event('input'));

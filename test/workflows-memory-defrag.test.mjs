@@ -26,7 +26,7 @@ test('wf_memory_defrag: the deep-frozen constant (one agent node, report → res
       assert.deepEqual(wf.nodes.map((n) => [n.id, n.kind, n.key ?? null]), [['n_task', 'task', null], ['n_defrag', 'agent', 'memoryDefragmenter'], ['n_end', 'end', null]]);
       assert.deepEqual(wf.wires.map((w) => `${w.from.node}.${w.from.port}->${w.to.node}.${w.to.port}`), ['n_task.task->n_defrag.task', 'n_defrag.report->n_end.result']);
       assert.ok(Object.isFrozen(wf) && Object.isFrozen(wf.nodes[1]) && Object.isFrozen(wf.wires[0].from), 'deepFreeze, not Object.freeze');
-      assert.deepEqual([...RESERVED_WORKFLOW_IDS], ['wf_default', 'wf_lean_build', 'wf_auto', 'wf_memory_defrag', 'wf_workspace_scan', 'wf_pr_fix', 'wf_shape', 'wf_shape_ux', 'wf_workspace_resynth']);
+      assert.deepEqual([...RESERVED_WORKFLOW_IDS], ['wf_default', 'wf_lean_build', 'wf_auto', 'wf_memory_defrag', 'wf_workspace_scan', 'wf_pr_fix', 'wf_workspace_resynth']);
       for (const id of ['wf_default', 'wf_auto', 'wf_memory_defrag', 'wf_workspace_scan', 'wf_pr_fix', 'wf_workspace_resynth']) assert.equal(isReservedWorkflowId(id), true, id);
       assert.equal(isReservedWorkflowId('wf_memory-defrag'), false);
     } },
@@ -50,7 +50,7 @@ test('runnable: assertRunnableWorkflow validates the graph against the shipped r
   const resolved = await resolveGraph(process.cwd(), 'wf_memory_defrag', registry);
   assert.notEqual(resolved.template, GRAPH_MEMORY_DEFRAG_WORKFLOW, 'a private deep copy, never the frozen constant');
   assert.equal(resolved.template.nodes.find((n) => n.id === 'n_defrag').key, 'memoryDefragmenter');
-  assert.equal(resolved.nodes.n_defrag.model, 'claude-sonnet-5', 'the template pins Sonnet 5 as the default model');
+  assert.equal(resolved.nodes.n_defrag.model, 'claude-haiku-5-5', 'no factory pick: the Quick jobs step\'s Worca default');
 });
 
 // Defence in depth, exactly as test/workflows-auto-id.test.mjs pins for wf_auto: no legitimate path
@@ -75,7 +75,7 @@ test('Auto never mints the id; the Ask catalog lists the built-ins default first
     loadAgentRegistry: () => loadAgentRegistry(),
   });
   const cat = await buildCatalog();
-  assert.deepEqual(cat.workflows.map((w) => w.id), [GRAPH_DEFAULT_WORKFLOW.id, 'wf_lean_build', 'wf_memory_defrag', 'wf_shape', 'wf_x'], 'a stored twin of the built-in id is dropped');
+  assert.deepEqual(cat.workflows.map((w) => w.id), [GRAPH_DEFAULT_WORKFLOW.id, 'wf_lean_build', 'wf_memory_defrag', 'wf_x'], 'a stored twin of the built-in id is dropped');
   assert.equal(cat.workflows[2].name, 'Memory defragment');
   assert.deepEqual(cat.workflows[2].steps, [[{ nodeId: 'n_defrag', key: 'memoryDefragmenter', displayName: 'Memory defragment', description: 'Restructures one memory scope: merges duplicates, splits overgrown topics, drops stale rules, tightens hooks.' }]]);
   assert.ok(!cat.workflows.some((w) => w.id === AUTO_WORKFLOW_ID), 'Auto stays out of the catalog');
@@ -85,7 +85,7 @@ test('the composer treats every graph built-in as read-only (Save is Save-a-copy
   // The composer keeps its OWN twin of the reserved set (a Set, not the core Array): without a
   // pin, shrinking it back to just wf_default would let the UI overwrite the shipped built-in.
   const composer = await import('../ui/public/graph/composer.mjs');
-  assert.deepEqual([...composer.RESERVED_WORKFLOW_IDS].sort(), ['wf_default', 'wf_lean_build', 'wf_memory_defrag', 'wf_shape', 'wf_shape_ux']);
+  assert.deepEqual([...composer.RESERVED_WORKFLOW_IDS].sort(), ['wf_default', 'wf_lean_build', 'wf_memory_defrag']);
   assert.equal(composer.isReservedWorkflowId('wf_memory_defrag'), true);
   assert.equal(composer.isReservedWorkflowId('wf_auto'), false, 'wf_auto never reaches the composer');
   assert.equal(composer.isReservedWorkflowId('wf_memory-defrag'), false);
@@ -99,7 +99,7 @@ test('resolveGraph agentPair: the pair beats the project\'s node pick and carrie
   const registry = loadAgentRegistry();
   const dir = gitDir('dmodel');
   const pick = async (opts) => { const r = await resolveGraph(dir, 'wf_memory_defrag', registry, undefined, opts); return [r.nodes.n_defrag.model, r.nodes.n_defrag.effort]; };
-  assert.deepEqual(await pick({}), ['claude-sonnet-5', undefined], 'no pair, no pick: the template');
+  assert.deepEqual(await pick({}), ['claude-haiku-5-5', undefined], 'no pair, no pick: the template');
   assert.deepEqual(await pick({ agentPair: { model: 'claude-opus-5-5', effort: 'high' } }), ['claude-opus-5-5', 'high']);
   await setNodeModel(dir, 'wf_memory_defrag', 'n_defrag', { model: 'claude-fable-5-1', effort: 'max' });
   assert.deepEqual(await pick({}), ['claude-fable-5-1', 'max'], 'no pair: the project\'s own pick, exactly as before');

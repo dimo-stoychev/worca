@@ -112,10 +112,22 @@ function statusText(snap, r) {
   return !snap && r.status === 'running' && r.phase && r.phase !== r.status ? `${pill.text} · ${r.phase}` : pill.text;
 }
 /**
+ * A chat's run row opens its run on the Runs page (C14): `deps.openRun`, the run cards' opener, with the ids and the
+ * project or workspace key (the live run's, else the saved History address's), so a saved run opens before History
+ * lists it. Without that dep the row goes to the run's page (`route`).
+ */
+function openChatRun(deps, threadId, r, snap, route) {
+  if (typeof deps.openRun !== 'function') { deps.go(route); return; }
+  const saved = /^#history\/(workspaces\/)?([^/]+)\//.exec(r.href || '');
+  const workspaceId = snap?.workspaceId || (saved?.[1] ? saved[2] : null);
+  const projectKey = snap?.projectKey || (saved && !saved[1] ? saved[2] : null);
+  deps.openRun({ runId: snap?.runId || r.runId, pipelineId: r.pipelineId, ...(workspaceId ? { workspaceId } : projectKey ? { projectKey } : {}) }, { threadId });
+}
+/**
  * A run's auto-fix runs as child rows (↳ dot, "Auto-fix N", status/phase, its OWN cost when `cost`), or one
  * "N auto-fixes" line past FIX_ROWS_MAX. `known` collects the run ids a live poke redraws.
  */
-function fixRows(parent, deps, known, { cost }) {
+function fixRows(parent, deps, known, { threadId, cost }) {
   const list = Array.isArray(parent.fixes) ? parent.fixes : [];
   if (!list.length) return [];
   const rs = deps.runStore;
@@ -123,19 +135,19 @@ function fixRows(parent, deps, known, { cost }) {
     for (const f of list) { known.add(f.runId); const snap = liveOf(rs, f); if (snap?.runId) known.add(snap.runId); }
     const last = list.at(-1);
     const snap = liveOf(rs, last);
-    return [{ key: `fixes:${parent.pipelineId}`, child: true, dot: runModel(snap?.run || { status: last.status }), text: `${list.length} auto-fixes`,
+    return [{ key: `fixes:${parent.pipelineId}`, child: true, dot: runModel(snap?.run || { status: last.status }), text: list.every((f) => f.by === 'resolve') ? `${list.length} conflict fixes` : `${list.length} auto-fixes`,
       meta: `Latest: ${statusText(snap, last)}`, title: `PR auto-fix runs of ${parent.title || parent.pipelineId}`,
-      open: () => deps.go(parent.href || progressRoute({ runId: parent.runId, pipelineId: parent.pipelineId }, null)) }];
+      open: () => openChatRun(deps, threadId, parent, liveOf(rs, parent), parent.href || progressRoute({ runId: parent.runId, pipelineId: parent.pipelineId }, null)) }];
   }
   return list.map((f) => {
     const snap = liveOf(rs, f);
     known.add(f.runId);
     if (snap?.runId) known.add(snap.runId);
     const ident = { runId: f.runId, pipelineId: f.pipelineId };
-    const own = cost ? runCostLabel(f.runEngine, snap ? snap.costUsd : f.costUsd, fmtUsd) : '';
-    return { key: `run:${f.pipelineId}`, child: true, dot: runModel(snap?.run || { status: f.status }), text: `Auto-fix ${f.n}`,
-      meta: [statusText(snap, f), own].filter(Boolean).join(' · '), title: `PR auto-fix run ${f.pipelineId}`,
-      open: () => deps.go(snap ? progressRoute(ident, snap) : (f.href || progressRoute(ident, null))) };
+    const own = cost ? runCostLabel(f.runEngine, snap ? snap.costUsd : f.costUsd, fmtUsd, f.runEngines) : '';
+    return { key: `run:${f.pipelineId}`, child: true, dot: runModel(snap?.run || { status: f.status }), text: f.by === 'resolve' ? `Resolve conflicts ${f.n}` : `Auto-fix ${f.n}`,
+      meta: [statusText(snap, f), own].filter(Boolean).join(' · '), title: `${f.by === 'resolve' ? 'Conflict-fix run' : 'PR auto-fix run'} ${f.pipelineId}`,
+      open: () => openChatRun(deps, threadId, f, snap, snap ? progressRoute(ident, snap) : (f.href || progressRoute(ident, null))) };
   });
 }
 
@@ -208,12 +220,12 @@ export function chatOverviewSections(threadId, deps) {
         if (snap?.runId) known.add(snap.runId);
         const pill = runPill(snap || { status: r.status, source: 'rest' });
         const cost = snap ? snap.costUsd : r.costUsd;
-        const costText = runCostLabel(r.runEngine, cost, fmtUsd);   // "cost unknown" on an engine that reports none
+        const costText = runCostLabel(r.runEngine, cost, fmtUsd, r.runEngines);   // "cost unknown" on an engine that reports none
         const ident = { runId: r.runId, pipelineId: r.pipelineId };
         return [{ key: `run:${r.pipelineId}`, icon: 'run', dot: runModel(snap?.run || { status: r.status, title: r.title }),
           text: snap?.title || r.title, meta: [pill.text, costText].filter(Boolean).join(' · '), title: r.branch ? `Branch ${r.branch}` : undefined,
-          open: () => deps.go(snap ? progressRoute(ident, snap) : (r.href || progressRoute(ident, null))) },
-        ...fixRows(r, deps, known, { cost: true })];
+          open: () => openChatRun(deps, threadId, r, snap, snap ? progressRoute(ident, snap) : (r.href || progressRoute(ident, null))) },
+        ...fixRows(r, deps, known, { threadId, cost: true })];
       });
     },
     subscribe(redraw) {
@@ -242,8 +254,8 @@ export function chatOverviewSections(threadId, deps) {
         const ident = { runId: r.runId, pipelineId: r.pipelineId };
         return [{ key: `run:${r.pipelineId}`, dot: runModel(snap?.run || { status: r.status, title: r.title }), text: snap?.title || r.title,
           meta: statusText(snap, r), title: MENTION_WHY[r.source] || undefined,
-          open: () => deps.go(snap ? progressRoute(ident, snap) : (r.href || progressRoute(ident, null))) },
-        ...fixRows(r, deps, knownMentioned, { cost: false })];
+          open: () => openChatRun(deps, threadId, r, snap, snap ? progressRoute(ident, snap) : (r.href || progressRoute(ident, null))) },
+        ...fixRows(r, deps, knownMentioned, { threadId, cost: false })];
       });
     },
     subscribe(redraw) {
@@ -272,7 +284,10 @@ export function chatOverviewSections(threadId, deps) {
     },
     subscribe(redraw) {
       redrawPrs = redraw;
-      return all(data.hook(() => { resolving = null; redraw(); }), () => { redrawPrs = null; });
+      // A run's PR was recorded or changed state (the server's run-pr-changed frame): refetch when it is one of this chat's.
+      const mine = (pid) => { const v = data.value; if (!v) return true; const ids = new Set(); for (const r of [...(v.runs || []), ...(v.mentioned || [])]) { ids.add(r.pipelineId); for (const f of r.fixes || []) ids.add(f.pipelineId); } return ids.has(pid); };
+      const unPr = typeof deps.onRunPr === 'function' ? deps.onRunPr((pid) => { if (mine(pid)) data.refetchSoon(); }) : null;
+      return all(data.hook(() => { resolving = null; redraw(); }), unPr, () => { redrawPrs = null; });
     },
   };
 

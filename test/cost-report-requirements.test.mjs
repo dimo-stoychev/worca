@@ -4,9 +4,7 @@
 // already spent shows.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 import { allocate, allocationSeries, reportCsv } from '../src/shared/cost/allocation.mjs';
 import { createCostReport } from '../ui/public/cost-report.mjs';
@@ -16,6 +14,7 @@ import { getDb } from '../src/core/db.mjs';
 import { getStats } from '../src/core/stats.mjs';
 import { recordCostDelta, recordAskCostDelta, recordRequirementsCostDelta, roundUsd } from '../src/core/cost-budget.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // ---- allocation (pure) ----
 const run = (id, usd, tags) => ({ id, usd, hours: 1, inCohort: true, status: 'finished', pr: null,
@@ -101,7 +100,7 @@ let sandboxHome; const prevEnv = {};
 const NOW = new Date(2026, 8, 10, 12);                  // lastMonth = August 2026
 const at = (m, d, hh = 12) => +new Date(2026, m - 1, d, hh);
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-costreq-'));
+  sandboxHome = tmpDir('worca-costreq-');
   for (const k of ['HOME', 'USERPROFILE']) { prevEnv[k] = process.env[k]; process.env[k] = sandboxHome; }
   const { id } = await seedPipeline('/tmp/p', { status: 'done' });
   getDb().prepare('UPDATE pipelines SET started_at = ?, started_by = ? WHERE id = ?').run(new Date(at(8, 3)).toISOString(), 'alice', id);

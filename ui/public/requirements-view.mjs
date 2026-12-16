@@ -12,7 +12,7 @@
 
 import { gitOn, onGitChange, GIT_MISSING_TEXT } from './git-gate.mjs';
 import { makeSwitch } from './switch.mjs';
-import { icon as sharedIcon } from './icons.mjs';
+import { icon as sharedIcon, runIcon } from './icons.mjs';
 import { openRunSetupOverlay, RUN_IN_PROGRESS_TEXT } from './run-setup-overlay.mjs';
 import { STATE, READY_CHECKS, RUN_LIVE, liveStart, readyText } from './feature-pull/labels.mjs';
 import { START_AGAIN_TEXT } from './feature-pull/run-flow.mjs';
@@ -79,7 +79,6 @@ const ICONS = Object.freeze({
   dots: [['circle', { cx: 5, cy: 12, r: 1.6 }], ['circle', { cx: 12, cy: 12, r: 1.6 }], ['circle', { cx: 19, cy: 12, r: 1.6 }]],
   ask: [['path', { d: 'M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6.5L8 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z' }],
     ['path', { d: 'M9.9 9.1a2.2 2.2 0 1 1 3.2 2c-.7.4-1.1.9-1.1 1.6' }], ['path', { d: 'M12 15v.01' }]],
-  play: [['path', { d: 'M6 4l14 8-14 8V4Z' }]],
   warn: [['path', { d: 'M12 3l9.5 17h-19L12 3z' }], ['path', { d: 'M12 10v4.5M12 17.5v.01' }]],
   // A8 (board 15): the drop zone's clip, a file chip's page and picture, the privacy note's i
   clip: [['path', { d: 'M21 12.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5' }]],
@@ -553,14 +552,18 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
     const mq = sheetQuery();
     // not while the page is hidden (another view is shown): nothing outside this view may stay inert
     if (!sheet || !mq || !mq.matches || host.closest('.hidden, [hidden]')) return;
+    // The page's live regions (the message line, the subtitle) keep announcing. An element that holds one is walked, not
+    // skipped: the region stays live and everything else in it (the intro row's How it works button) is inert like the page.
+    const live = (el) => el === msgEl || el === subEl;
+    const holdsLive = (el) => (msgEl && el.contains(msgEl)) || (subEl && el.contains(subEl));
+    const hold = (el) => {
+      if (live(el) || el.inert || el.classList.contains('req-dlg-wrap')) return;
+      if (holdsLive(el)) { for (const kid of el.children) hold(kid); return; }
+      el.inert = true; el.setAttribute('inert', '');
+      sheetInert.push(el);
+    };
     for (let node = sheet; node && node !== document.body && node.parentElement; node = node.parentElement) {
-      for (const sib of node.parentElement.children) {
-        if (sib === node || sib.inert || sib.classList.contains('req-dlg-wrap')) continue;
-        // the page's live regions (the message line, the subtitle) keep announcing
-        if ((msgEl && sib.contains(msgEl)) || (subEl && sib.contains(subEl))) continue;
-        sib.inert = true; sib.setAttribute('inert', '');
-        sheetInert.push(sib);
-      }
+      for (const sib of node.parentElement.children) if (sib !== node) hold(sib);
     }
   }
   const sheetMq = sheetQuery();
@@ -1532,7 +1535,7 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
     return h('section', { class: 'req-sect', 'data-section': key },
       h('div', { class: 'req-sect-head' },
         h('h4', {}, title, edited ? h('span', { class: 'req-edited', text: ' · edited by you' }) : null),
-        edited ? h('button', { type: 'button', class: 'link-btn req-rewrite', 'aria-label': `Let Worca rewrite this — ${title}`, onclick: rewrite }, 'Let Worca rewrite this') : null,
+        edited ? h('button', { type: 'button', class: 'link-btn req-rewrite', 'aria-label': `Let Worca rewrite this: ${title}`, onclick: rewrite }, 'Let Worca rewrite this') : null,
         icoBtn('pencil', `Edit ${title}`, () => { briefEditing = key; briefEditVal = null; briefFocusNext = 'brief-edit-text'; redrawBrief(); },
           { cls: null, 'data-ui': `brief-edit-${key}` })),
       body);
@@ -2028,7 +2031,7 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
         workflowsFailed && !c.open ? h('p', { class: 'hint warn req-build-warn', role: 'status', text: 'Could not load workflows; only Auto is offered.' }) : null,
         filesForRun(f), reportRow(f, 'card')),   // A6 D15, board 29 (6)
       h('button', { type: 'button', class: 'btn btn-primary req-build-go', 'data-ui': 'start-go', 'data-start': '', disabled: starting,
-        onclick: (e) => startFlow(f, { trigger: e.currentTarget }) }, icon(ICONS.play, { size: 14, fill: 'currentColor', stroke: 'none' }), 'Start in Worca'));
+        onclick: (e) => startFlow(f, { trigger: e.currentTarget }) }, runIcon(document), 'Start in Worca'));
   }
 
   // ---- Started (board Started.dc.html, A2 D10/D11): the runs, the total, what changed since ----
@@ -2064,7 +2067,7 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
         h('button', { type: 'button', class: 'btn btn-sm', 'data-ui': 'start-again', 'data-start': '',
           disabled: !changed || isLocked(f) || starting || !(r.ok || r.overridable),
           title: changed ? null : 'Nothing changed since the last start',
-          onclick: (e) => startFlow(f, { trigger: e.currentTarget }) }, `Start again with v${nextVersion(f)}`)),
+          onclick: (e) => startFlow(f, { trigger: e.currentTarget }) }, runIcon(document), `Start again with v${nextVersion(f)}`)),
       h('div', { class: 'req-run-rows' }, ...starts.flatMap((s) => [row(s), noteBlock(s)])),
       reportRow(f, 'runs'),   // A6 D15: Start again reports back too
       h('p', { class: 'hint req-run-total' }, `Total for ${f.id} so far: `, h('code', { text: `${f.anyEstimated && req > 0 ? '≈' : ''}${usd(req + build)}` }),
@@ -2370,10 +2373,15 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
     const confirm = async (overlay, { note = '', noteOverrides = false } = {}) => {
       const fields = { ...(overlay ? { overlay } : {}), ...(note ? { note, ...(noteOverrides ? { noteOverrides: true } : {}) } : {}),
         ...(confirmRunning ? { confirmRunning: true } : {}) };
+      return send(fields, false);
+    };
+    /** One start; a refusal the consent lifts (a step's harness cannot hold the guardrail rules) asks once, and Yes sends the
+     *  same fields again with allowUnguardedEngine. The resend's own failure reads as today's (no second ask). */
+    const send = async (fields, consented) => {
       starting = true;
       for (const b of host.querySelectorAll('[data-start]')) b.disabled = true;
       try {
-        const data = await postStart(f, { ...(reason ? { reason } : {}), ...fields });
+        const data = await postStart(f, { ...(reason ? { reason } : {}), ...fields, ...(consented ? { allowUnguardedEngine: true } : {}) });
         handle.close();
         started(f, data);
         return {};
@@ -2382,6 +2390,12 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
         redraw();
         if (seqShown !== f.seq) return {};   // the overlay closed with the page: nothing to open or say here
         if (err && err.status === 409 && err.data && err.data.code === 'RUN_IN_PROGRESS') { confirmRunning = true; return { error: RUN_IN_PROGRESS_TEXT + START_AGAIN_TEXT }; }
+        if (!consented && err && err.status === 409 && err.data && err.data.code === 'engine-refused' && err.data.overridable === true) {
+          const yes = await asConfirm({ title: 'Start without some guardrails?', message: err.data.error || '', confirmLabel: 'Allow unguarded' });
+          if (seqShown !== f.seq) return {};
+          if (!yes) return { error: 'Start cancelled.' };
+          return send(fields, true);
+        }
         if (err && err.status === 409 && err.data && Array.isArray(err.data.failing)) {
           const now = current && current.f.seq === f.seq ? current.f : f;
           handle.close();
@@ -2400,6 +2414,7 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
       workflowId: wfId, workflowName: workflowName(wfId), projectDir: setupProjectDir(f),
       scopeRef: { kind: f.scopeType === 'workspace' ? 'workspace' : 'project', ref: f.scopeKey, name: targetName(f) },
       fetchers: deps.setupFetchers || null, trigger, note: true, checkNote, onConfirm: confirm, onCancel: () => {},
+      engines: deps.engineRows || (() => null),
     });
   }
   /** A modal on the page (the start dialog's pattern): Escape closes it when `canClose()`, Tab stays inside, the page
@@ -2418,6 +2433,8 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
         if (e.isComposing) return;   // Escape that ends an IME composition is the input method's, not the dialog's
         e.preventDefault(); e.stopPropagation(); if (canClose()) closeDialog(true); return;
       }
+      // a model picker open over the dialog (on <body>, outside the card) keeps its own Tab
+      if (e.key === 'Tab' && document.activeElement && document.activeElement.closest('.mdl-cols-pop')) return;
       if (e.key !== 'Tab') return;
       // a radio group is one stop: its checked radio. A control hidden by CSS (the sheet's ← FEAT-7 on a desktop) is no stop;
       // checkVisibility is Chrome's (jsdom has none, so there every control counts).
@@ -2500,7 +2517,7 @@ export function createRequirementsView({ host, subEl, msgEl, deps = {} }) {
           r.overridable ? h('button', { type: 'button', class: 'link-btn req-start-anyway', 'data-ui': 'start-anyway', 'data-start': '', disabled: locked,
             onclick: (e) => startFlow(f, { override: true, trigger: e.currentTarget }) }, "Start before it's Ready…") : null,
           cardStarts ? null : h('button', { type: 'button', class: r.ok ? 'btn btn-primary btn-sm req-start' : 'btn btn-sm req-start', 'data-ui': 'start', 'data-start': '', disabled: !r.ok || locked,
-            onclick: (e) => startFlow(f, { override: false, trigger: e.currentTarget }) }, 'Start in Worca'))));
+            onclick: (e) => startFlow(f, { override: false, trigger: e.currentTarget }) }, runIcon(document), 'Start in Worca'))));
   }
 
   // ---- A8: the Files card (board 16; 17 is its dark theme; 20 its phone width) ----

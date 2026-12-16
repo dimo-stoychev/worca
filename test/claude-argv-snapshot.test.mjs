@@ -18,7 +18,7 @@
 //   UPDATE_ARGV_SNAPSHOTS=1 WORCA_HOME=$(mktemp -d) node --test test/claude-argv-snapshot.test.mjs
 import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, chmodSync, existsSync } from 'node:fs';
+import { rmSync, readFileSync, writeFileSync, mkdirSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,8 @@ import { generateTitle } from '../src/core/title.mjs';
 import { addGlobalModel, updateProvider } from '../src/core/settings.mjs';
 import { stopBridge } from '../src/core/bridge/server.mjs';
 import { agentHome } from '../src/core/engines/spawn.mjs';
+import { playwrightSocketsDir } from '../src/core/run-manifest.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = process.platform === 'win32'
   ? { skip: 'the fake claude is a node script with a shebang (no .exe stand-in on Windows)' } : {};
@@ -53,7 +55,7 @@ const portsFn = registryPortsFn(REGISTRY);
 const BUILTIN_KEYS = Object.keys(REGISTRY).sort();
 
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(async () => {
   await stopBridge();
   for (const d of scratch) rmSync(d, { recursive: true, force: true });
@@ -89,7 +91,7 @@ chmodSync(SHIM, 0o755);
 const ENV_KEYS = [
   'WORCA_MOCK', 'ORCH_MOCK', 'WORCA_SUBAGENT_HOOKS', 'WORCA_HOST_GUARD', 'WORCA_EFFORT_FLAG', 'WORCA_DEBUG_SPAWN', 'WORCA_AGENT_USER',
   'WORCA_TEST_CONCURRENCY',   // an agent shell inherits it; the runner then sets its own value, which envAdded must record
-  'ENABLE_TOOL_SEARCH', ...STREAM_TIMEOUT_ENV_KEYS,   // API_TIMEOUT_MS & co. are set only when the shell has not (Claude Code exports one)
+  'ENABLE_TOOL_SEARCH', 'PWTEST_SOCKETS_DIR', ...STREAM_TIMEOUT_ENV_KEYS,   // API_TIMEOUT_MS & co. are set only when the shell has not (Claude Code exports one)
   ...Object.keys(process.env).filter((k) => k.startsWith('ANTHROPIC_') || k.startsWith('CLAUDE_')),
 ];
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -176,6 +178,7 @@ function scrubber(extra = []) {
     [process.execPath, '<NODE>'],
     [worcaHome(), '<WORCA_HOME>'],
     [agentHome(), '<AGENT_HOME>'],   // the throwaway WORCA_HOME every agent gets (a per-process temp folder)
+    [playwrightSocketsDir(), '<PW_SOCKETS_DIR>'],   // Playwright's socket folder, in this machine's temp dir
     [pipelineDir, '<PIPELINE_DIR>'],
     [projectDir, '<PROJECT_DIR>'],
     [projectKey(projectDir), '<STORE_KEY>'],
@@ -245,13 +248,13 @@ async function spawnNode(key, opts = {}) {
 
 // ── the cases ────────────────────────────────────────────────────────────────
 
-test('the pin covers exactly the 37 shipped builtins', () => {
+test('the pin covers exactly the 36 shipped builtins', () => {
   assert.deepEqual(BUILTIN_KEYS, [
     'architect', 'architectSetup', 'clarify', 'deckAudit', 'deckBuilder', 'deckClarify', 'deckExport', 'deckNarrative', 'deckOutputs',
-    'deckReviewer', 'deckSystem', 'decomposer', 'featureVerifier', 'implementer', 'manualTestsChecklist', 'manualWebUiTesting',
-    'memoryDefragmenter', 'planReviewer', 'planner',
+    'deckReviewer', 'deckSystem', 'decomposer', 'implementer', 'manualTestsChecklist', 'manualWebUiTesting',
+    'memoryDefragmenter', 'planReviewer', 'planSizer', 'planSweep', 'planWriter', 'planner',
     'promoCapture', 'promoExplorer', 'promoMascot', 'promoReview', 'promoScenes', 'promoSetup', 'promoVoice', 'promoWriter',
-    'refiner', 'requirementsDrafter', 'requirementsRefiner', 'requirementsReviewer', 'reviewer', 'testWriter', 'workspaceReviewer', 'workspaceScanner',
+    'refiner', 'reviewer', 'testWriter', 'workspaceReviewer', 'workspaceScanner',
     'workspaceSynthesizer', 'workspaceUsageMapper',
   ]);
 });

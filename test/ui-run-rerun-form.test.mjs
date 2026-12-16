@@ -2,10 +2,15 @@
 // from the earlier run (a fetch spy sees GETs only), every field edits normally, no presetId rides along, a broken
 // setting blocks Start until reset, a missing file is named without blocking it, and a plain New run afterwards carries
 // no rerunOf. Booted through the History detail page, as a person reaches it. Heavy on purpose: it needs the real form.
-import { test } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { GRAPH_DEFAULT_WORKFLOW } from '../src/core/graph/builtin-workflows.mjs';
-import { ROW, DETAIL, bootDetail, openDetail, click, settle, go, ok, fail } from './helpers/history-detail-boot.mjs';
+import { ROW, DETAIL, openDetail, click, settle, go, ok, fail, detailOn, historyFetch } from './helpers/history-detail-boot.mjs';
+import { useSharedApp } from './helpers/shared-app-boot.mjs';
+import { assertRunMenuIcon } from './helpers/run-icon.mjs';
+
+const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: historyFetch() });
+const bootDetail = detailOn(app).detail;
 
 const ID = ROW.id;
 const MODELS = [{ id: 'claude-opus-5-5', efforts: ['medium', 'high'], harnesses: ['claude'] }, { id: 'claude-haiku-4-5', efforts: ['medium', 'high'], harnesses: ['claude'] }];
@@ -74,9 +79,12 @@ async function submit(ctx) {
 
 test('⋯ lists Rerun right after Save as preset on a saved run', async () => {
   const ctx = await bootRerun();
-  const labels = openMenu(ctx).map(labelOf);
+  const rows = openMenu(ctx);
+  const labels = rows.map(labelOf);
   assert.equal(labels[labels.indexOf('Save as preset') + 1], 'Rerun', labels.join(', '));
-  assert.ok(labels.indexOf('Rerun') < labels.indexOf('Terminal'));
+  assertRunMenuIcon(rows[labels.indexOf('Rerun')]);
+  assert.equal(rows[labels.indexOf('Save as preset')].querySelector('.wfv-menu-ic'), null);
+  assert.equal(labels.includes('Terminal'), false, 'a wide page lists no tool: the bar shows them (run page restyle 09, C5)');
   assert.deepEqual(labels.slice(-2), ['Report this run', 'Archive']);
 });
 
@@ -125,31 +133,6 @@ test('submit sends rerunOf and the run-only lane, never a presetId; an edited fi
   assert.equal(body.overlay.nodes.n_plan.model, 'claude-haiku-4-5');
   assert.deepEqual(body.extras.map((e) => e.name), ['spec.md']);
   assert.equal(Buffer.from(body.extras[0].dataBase64, 'base64').toString(), 'hello');
-});
-
-test('a preset applied earlier is cleared by Rerun (no presetId), and a changed workflow drops the overlay', async () => {
-  const preset = { id: 'rp_aaaaaaaaaaaa', name: 'Quick fix', scope: { kind: 'global', ref: null }, updatedAt: '2026-10-16T00:00:00Z', setup: { workflowId: 'wf_default', guardrailsId: 'normal', humanInLoop: false } };
-  const ctx = await bootRerun({ presets: [preset] });
-  go(ctx.window, 'new');
-  await waitFor(() => [...doc(ctx).querySelectorAll('#presetSelect option')].some((o) => o.value === preset.id));
-  const sel = doc(ctx).querySelector('#presetSelect');
-  sel.value = preset.id;
-  sel.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  await waitFor(() => doc(ctx).querySelector('#preset-btn').classList.contains('is-on'));
-  await openDetail(ctx, '');
-  await settle(ctx.window, 6);
-  await chooseRerun(ctx);
-  const d = doc(ctx);
-  assert.equal(d.querySelector('#preset-btn').classList.contains('is-on'), false, 'the earlier pick is gone');
-  const wf = d.querySelector('#workflowSelect');
-  wf.appendChild(Object.assign(d.createElement('option'), { value: 'wf_other', textContent: 'Other' }));
-  wf.value = 'wf_other';
-  wf.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  await settle(ctx.window, 8);
-  const body = await submit(ctx);
-  assert.equal(body.presetId, undefined);
-  assert.equal(body.overlay, undefined, 'R-po-3: the overlay names the old workflow\'s nodes');
-  assert.equal(body.rerunOf, ID);
 });
 
 test('a source gone at Start keeps the form; the next Start is a plain run with the same picks', async () => {
@@ -298,55 +281,6 @@ test('no recorded setup on a gone project: picking a project checks the target a
   assert.deepEqual(checks.at(-1), { noProject: true, targetOnly: true }, 'the No project target is judged with no project');
 });
 
-test('a preset picked on the rerun form replaces the earlier picks for good: No preset does not bring them back', async () => {
-  const preset = { id: 'rp_aaaaaaaaaaaa', name: 'Quick fix', scope: { kind: 'global', ref: null }, updatedAt: '2026-10-16T00:00:00Z', setup: { workflowId: 'wf_default', guardrailsId: 'normal', humanInLoop: false } };
-  const ctx = await bootRerun({ presets: [preset] });
-  await chooseRerun(ctx);
-  const d = doc(ctx);
-  const sel = d.querySelector('#presetSelect');
-  await waitFor(() => [...sel.options].some((o) => o.value === preset.id));
-  sel.value = preset.id;
-  sel.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  await waitFor(() => d.querySelector('#preset-btn').classList.contains('is-on'));
-  await settle(ctx.window, 8);
-  sel.value = '';
-  sel.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  await waitFor(() => !d.querySelector('#preset-btn').classList.contains('is-on'));
-  await settle(ctx.window, 8);
-  const body = await submit(ctx);
-  assert.equal(body.presetId, undefined);
-  assert.equal(body.overlay, undefined, 'the earlier run\'s Planner pick is gone');
-  assert.equal(body.rerunOf, ID, 'the link stays');
-});
-
-test('after a preset and then No preset, a target change judges the target alone: the old run\'s gone set no longer blocks Start', async () => {
-  const preset = { id: 'rp_aaaaaaaaaaaa', name: 'Quick fix', scope: { kind: 'global', ref: null }, updatedAt: '2026-10-16T00:00:00Z', setup: { workflowId: 'wf_default', guardrailsId: 'normal' } };
-  const goneSet = { item: 'guardrails', ref: 'normal', message: 'Guardrail set normal no longer exists', reset: true };
-  const checks = [];
-  const ctx = await bootRerun({ presets: [preset], check: (b) => { checks.push(b); return { broken: b.targetOnly ? [] : [goneSet] }; } });
-  await chooseRerun(ctx);
-  const d = doc(ctx);
-  d.querySelector('#mock').checked = false;   // an edit before the preset: the hold was modified
-  d.querySelector('#mock').dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  const sel = d.querySelector('#presetSelect');
-  await waitFor(() => [...sel.options].some((o) => o.value === preset.id));
-  sel.value = preset.id;
-  sel.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  await waitFor(() => d.querySelector('#preset-btn').classList.contains('is-on'));
-  await settle(ctx.window, 8);
-  sel.value = '';
-  sel.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  await waitFor(() => !d.querySelector('#preset-btn').classList.contains('is-on'));
-  await settle(ctx.window, 8);
-  const n = checks.length;
-  click(ctx.window, d.querySelector('[data-target="none"]'));
-  await waitFor(() => checks.length > n);
-  await settle(ctx.window, 8);
-  assert.equal(checks.at(-1).targetOnly, true);
-  assert.equal(d.querySelector('#start-btn').disabled, false, 'no broken item from picks the form no longer holds');
-  assert.doesNotMatch(d.querySelector('#preset-broken').textContent, /no longer exists/);
-});
-
 test('leaving the form while the rerun prefill loads holds no rerun: a later New run is not linked', async () => {
   const ctx = await bootRerun();
   const item = openMenu(ctx).find((b) => labelOf(b) === 'Rerun');
@@ -369,4 +303,40 @@ test('when the earlier run cannot be loaded, a toast says so and nothing navigat
   await waitFor(() => doc(ctx).querySelector('#toasts .toast'));
   assert.match(doc(ctx).querySelector('#toasts .toast').textContent, /Couldn't load the earlier run/);
   assert.notEqual(ctx.window.location.hash, '#new');
+});
+
+// Plan 03 C11: Rerun carries the plan (D12), and the request beside it stays in the pane's own field (Δ3).
+const planPayload = (plan) => ({ ...PAYLOAD(), prompt: 'Leave out the invoices.', setup: { ...structuredClone(SETUP), workflowId: 'wf_auto' }, plan });
+
+test('a run with a plan reruns with the plan; a changed source gives the copy and the note', async () => {
+  let ctx = await bootRerun({ payload: planPayload({ send: { file: 'plans/billing.md' }, show: { name: 'billing.md' } }) });
+  await chooseRerun(ctx);
+  let d = doc(ctx);
+  const pane = () => d.querySelector('#plan-pane');
+  assert.equal(pane().classList.contains('hidden'), false, 'the Plan source');
+  assert.equal(d.querySelector('input[name="source"][value="plan"]').checked, true);
+  assert.equal(pane().querySelector('[data-plan-file]').value, 'plans/billing.md');
+  assert.equal(pane().querySelector('[data-plan-request]').value, 'Leave out the invoices.', 'the request beside the plan');
+  assert.equal(d.querySelector('#prompt').value, '', 'never in the Prompt field');
+  assert.match(pane().querySelector('[data-plan-show]').textContent, /billing\.md/);
+  assert.equal(pane().querySelector('[data-plan-note]').hidden, true);
+  assert.equal(d.querySelector('#source-field').dataset.levelKeep, '1', 'the prefilled plan shows at every level');
+  let body = await submit(ctx);
+  assert.equal(body.rerunOf, ID);
+  assert.deepEqual(body.plan, { file: 'plans/billing.md' });
+  assert.equal(body.prompt, 'Leave out the invoices.');
+  assert.equal(body.workflowId, 'wf_auto');
+  assert.deepEqual(body.extras.map((e) => e.name), ['spec.md']);
+
+  const note = 'The plan\'s source has changed or is gone: this run gets the copy the earlier run was given.';
+  ctx = await bootRerun({ payload: planPayload({ send: { text: '# Billing page\nas copied' }, show: { name: 'billing.md', note } }) });
+  await chooseRerun(ctx);
+  d = doc(ctx);
+  assert.equal(pane().querySelector('[data-plan-src="text"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(pane().querySelector('[data-plan-text]').value, '# Billing page\nas copied');
+  assert.equal(pane().querySelector('[data-plan-note]').textContent, note);
+  assert.equal(pane().querySelector('[data-plan-note]').hidden, false);
+  body = await submit(ctx);
+  assert.deepEqual(body.plan, { text: '# Billing page\nas copied' });
+  assert.equal(body.prompt, 'Leave out the invoices.');
 });

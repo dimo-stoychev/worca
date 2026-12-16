@@ -4,11 +4,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, mkdir, writeFile, readFile, realpath } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, realpath } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 process.env.GIT_CONFIG_GLOBAL = '/dev/null';   // the machine's global gitignore must not decide
@@ -24,7 +24,7 @@ before(async () => {
   srv = appServer(app);
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;
-  repo = await realpath(await mkdtemp(join(tmpdir(), 'worca-api-mcpjson-')));
+  repo = await realpath(tmpDir('worca-api-mcpjson-'));
   execFileSync('git', ['init', '-q'], { cwd: repo });
   await writeFile(join(repo, '.mcp.json'), JSON.stringify({ mcpServers: { db: { command: 'db' }, docs: { command: 'docs' } } }));
   await mkdir(join(repo, '.claude'));

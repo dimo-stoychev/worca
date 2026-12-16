@@ -179,7 +179,7 @@ test('a run that finished at quiescence renders End as skipped with no result ro
   applyDecor(view, decor);
   assert.equal(host.querySelector('[data-node-id="n_end"]').classList.contains('is-skipped'), true);
   assert.equal(host.querySelector('.xresult'), null);
-  assert.equal(decor.warnings[0], 'finished at quiescence — End not reached');
+  assert.equal(decor.warnings[0], 'finished at quiescence: End not reached');
 });
 
 test('applyDecor band order is fan → strip → exec → result with one pip/result card each, and wires the layout through (capped strip leds, wrapped fan, stacked rows)', async () => {
@@ -912,9 +912,19 @@ test('a card click on the Workflow tab opens its log in the drawer under the gra
 });
 
 // ── banner / progress / gate copy / History header + Overview ────────────────
+/** Run page restyle run 07: the run's warnings and scope notices are the Progress card's row that needs you (cases 16
+ *  and 17): open the run's page and read its row. */
+async function needRowOf(window, runId) {
+  window.location.hash = `running/${runId}`;
+  window.dispatchEvent(new window.Event('hashchange'));
+  await new Promise((res) => setTimeout(res, 0));
+  return window.document.querySelector('#run-detail').firstElementChild.querySelector('.rd-sheet.rov > .rov-lead > .rov-need');
+}
+const needWords = (row) => [row.dataset.need, row.querySelector('.rov-need-text').textContent, row.querySelector('.rov-need-more').hidden ? '' : row.querySelector('.rov-need-more').textContent];
+
 test('a v2 run page: progress reads numerically, .rd-step names what runs (no step count), and the run warnings show once each (quiescence when it drained without End)', async () => {
   await checkRows([
-    { name: 'progress reads numerically everywhere and the quiescence banner appears once', run: async () => {
+    { name: 'progress reads numerically everywhere', run: async () => {
       const window = await bootApp();
       const np = window.__np;
       const r = np.makeRun({ runId: 'r1', title: 't', projectDir: '/p', status: 'done' });
@@ -922,15 +932,7 @@ test('a v2 run page: progress reads numerically, .rd-step names what runs (no st
         wireDeliveries: { w1: 2 }, gate: null,
         steps: [{ key: 'x:n_a:1', executionId: 'x:n_a:1', nodeId: 'n_a', ordinal: 1, status: 'done', activeMs: 1000, costUsd: 0.1 }] });
       assert.deepEqual((({ n, m }) => [n, m])(np.runStepLabel(r)), [1, 1]);
-      const banners = window.document.createElement('div');
-      np.paintRunWarnings(banners, np.runDecorFor(r, 'monitor'));
-      np.paintRunWarnings(banners, np.runDecorFor(r, 'monitor'));
-      assert.equal(banners.querySelectorAll('.run-warn').length, 1, 'idempotent');
-      assert.equal(banners.querySelector('.run-warn').textContent, 'finished at quiescence — End not reached');
-      assert.equal(banners.querySelector('.run-warn').hidden, false);
-      assert.equal(banners.querySelector('.run-warn').getAttribute('role'), 'status');
-      np.paintRunWarnings(banners, { quiescent: false, warnings: [] });
-      assert.equal([...banners.querySelectorAll('.run-warn')].filter((el) => !el.hidden).length, 0, 'an empty list leaves none visible');
+      assert.equal(np.paintRunWarnings, undefined, 'the banner painter is gone: the row says the warnings');
       assert.equal(np.progressText(r), 'Finished', 'the P5 line supersedes the "n/m done" counter (spec 2026-10-14 P12)');
       assert.equal(np.histCountsLine({ ...r, stepper: MANIFEST }), '1 execution · 2 loop deliveries');
       const v1 = np.makeRun({ runId: 'r2', title: 't', projectDir: '/p', status: 'running' });
@@ -940,45 +942,39 @@ test('a v2 run page: progress reads numerically, .rd-step names what runs (no st
       const window = await bootApp();
       const np = window.__np;
       const DROP = "Plan: claude-opus-5-5 is not on OpenAI Codex, runs OpenAI Codex's default model";
-      const r = np.makeRun({ runId: 'r1', title: 't', projectDir: '/p', status: 'running' });
+      const r = np.upsertRun({ runId: 'r1', title: 't', projectDir: '/p', status: 'running', kind: 'run', startedAt: '10:00:00', pendingQuestion: null });
       np.onState(r, { status: 'running', stepper: MANIFEST, active: [], warnings: [DROP, DROP], steps: [] });
-      const banners = window.document.createElement('div');
-      np.paintRunWarnings(banners, np.runDecorFor(r, 'monitor'));
-      const shown = () => [...banners.querySelectorAll('.run-warn')].filter((el) => !el.hidden).map((el) => el.textContent);
-      assert.deepEqual(shown(), [DROP], 'one .run-warn per distinct text');
-      np.paintRunWarnings(banners, np.runDecorFor(r, 'monitor'));
-      assert.deepEqual(shown(), [DROP], 'a repaint keeps one');
-      assert.equal(banners.querySelectorAll('.run-warn').length, 1);
+      const row = await needRowOf(window, 'r1');
+      assert.deepEqual(needWords(row), ['warnings', DROP, ''], 'one warning, said once: no "+1 more"');
+      assert.equal(row.querySelector('[data-act="details"]'), null, 'nothing more to open');
       // The scheduler's own list, as it writes it at quiescence (scheduler.mjs): the line, then the dead ends.
-      const QUIET = 'finished at quiescence — End not reached';
-      const DEAD = 'dead-ended output: n_a.extra — fired with no wire';
-      const q = np.makeRun({ runId: 'r2', title: 't', projectDir: '/p', status: 'done' });
+      const QUIET = 'finished at quiescence: End not reached';
+      const DEAD = 'dead-ended output: n_a.extra: fired with no wire';
+      const q = np.upsertRun({ runId: 'r2', title: 't', projectDir: '/p', status: 'done', kind: 'run', startedAt: '10:00:00', pendingQuestion: null });
       np.onState(q, { status: 'done', stepper: MANIFEST, active: [], endReached: false, warnings: [QUIET, DEAD], steps: [] });
-      np.paintRunWarnings(banners, np.runDecorFor(q, 'monitor'));
-      assert.deepEqual(shown(), [QUIET, DEAD], 'quiescence, then the dead end');
+      const qrow = await needRowOf(window, 'r2');
+      assert.deepEqual(needWords(qrow), ['warnings', QUIET, '+1 more'], 'quiescence first');
+      qrow.querySelector('[data-act="details"]').click();
+      assert.deepEqual([...qrow.querySelectorAll('.rov-need-details li')].map((li) => li.textContent), [QUIET, DEAD], 'then the dead end, under Details');
     } },
-    { name: 'E9 in the real app: the run scope notices and a legacy outside-checkout line are ONE muted line under the amber banners', run: async () => {
+    { name: 'E9 in the real app: the run scope notices and a legacy outside-checkout line are ONE scope case, shown once no warning outranks it', run: async () => {
       const window = await bootApp();
       const np = window.__np;
       const DROP = "Plan: claude-opus-5-5 is not on Codex, runs Codex's default model";
       const LEGACY = 'n_a read or wrote 2 paths outside its checkout: /tmp/x.py, /etc/y (see executions.ndjson)';
       const notice = (executionId, path) => ({ nodeId: 'n_a', executionId, count: 1, expectedCount: 3, cross: false, notable: [{ path, tool: 'Bash' }] });
-      const r = np.makeRun({ runId: 'r1', title: 't', projectDir: '/p', status: 'running' });
-      np.onState(r, { status: 'running', stepper: MANIFEST, active: [], warnings: [DROP, LEGACY], steps: [],
-        scopeNotices: [notice('x:n_a:1', '/etc/hosts'), notice('x:n_a:2', '/opt/z'), notice('x:n_a:3', '/etc/hosts')] });
-      const banners = window.document.createElement('div');
-      np.paintRunWarnings(banners, np.runDecorFor(r, 'monitor'));
-      np.paintRunWarnings(banners, np.runDecorFor(r, 'monitor'));
-      assert.deepEqual([...banners.querySelectorAll('.run-warn')].map((el) => el.textContent), [DROP], 'only the real warning is amber');
-      const lines = banners.querySelectorAll('.run-scope');
-      assert.equal(lines.length, 1);
-      assert.equal(lines[0].querySelector('.run-scope-sum').textContent, '1 step touched 4 files outside the checkout');
-      assert.equal(banners.lastElementChild, lines[0], 'under the banners');
-      // A later real warning still lands above the quiet line.
-      np.onState(r, { status: 'running', stepper: MANIFEST, active: [], warnings: ['finished at quiescence — End not reached', DROP], steps: [] });
-      np.paintRunWarnings(banners, np.runDecorFor(r, 'monitor'));
-      assert.equal(banners.querySelectorAll('.run-warn').length, 2);
-      assert.equal(banners.lastElementChild.className, 'run-scope', 'a new banner goes above the line');
+      const notices = [notice('x:n_a:1', '/etc/hosts'), notice('x:n_a:2', '/opt/z'), notice('x:n_a:3', '/etc/hosts')];
+      const r = np.upsertRun({ runId: 'r1', title: 't', projectDir: '/p', status: 'running', kind: 'run', startedAt: '10:00:00', pendingQuestion: null });
+      np.onState(r, { status: 'running', stepper: MANIFEST, active: [], warnings: [DROP, LEGACY], steps: [], scopeNotices: notices });
+      const row = await needRowOf(window, 'r1');
+      assert.deepEqual(needWords(row), ['warnings', DROP, ''], 'the legacy line is no warning: only the real one, said once');
+      // A run with no warning but the legacy line: the one scope case, the notices and that line folded into one count.
+      const q = np.upsertRun({ runId: 'r2', title: 't', projectDir: '/p', status: 'running', kind: 'run', startedAt: '10:00:00', pendingQuestion: null });
+      np.onState(q, { status: 'running', stepper: MANIFEST, active: [], warnings: [LEGACY], steps: [], scopeNotices: notices });
+      const srow = await needRowOf(window, 'r2');
+      assert.deepEqual(needWords(srow), ['scope', '1 step touched 4 files outside the checkout', '']);
+      srow.querySelector('[data-act="details"]').click();
+      assert.ok(srow.querySelector('.rov-need-details .run-scope-step'), 'Details lists the paths by step');
     } },
     { name: 'the detail header .rd-step names what runs on a v2 run, with no step count', run: async () => {
       const window = await bootApp();
@@ -996,7 +992,7 @@ test('a v2 run page: progress reads numerically, .rd-step names what runs (no st
       np.paintRdHeader(screen, v1);
       assert.match(screen.querySelector('.rd-meta .rd-step').textContent, /^step \d+\/\d+ · /, 'v1 keeps `step n/m · name`');
     } },
-    { name: 'paintRunDetail shows the quiescence banner on a v2 run that drained without End', run: async () => {
+    { name: 'the run page says the quiescence warning on a v2 run that drained without End', run: async () => {
       const window = await bootApp();
       const np = window.__np;
       const r = np.upsertRun({ runId: 'r1', title: 't', projectDir: '/p', status: 'done', kind: 'run', startedAt: '10:00:00', pendingQuestion: null });
@@ -1005,16 +1001,16 @@ test('a v2 run page: progress reads numerically, .rd-step names what runs (no st
       window.dispatchEvent(new window.Event('hashchange'));
       await new Promise((res) => setTimeout(res, 0));
       const screen = window.document.querySelector('#run-detail').firstElementChild;
-      const warn = screen.querySelector('.rd-banners .run-warn');
-      assert.ok(warn, 'the banner lives in .rd-banners');
-      assert.equal(warn.hidden, false);
-      assert.equal(warn.textContent, 'finished at quiescence — End not reached');
+      const row = screen.querySelector('.rd-sheet.rov > .rov-lead > .rov-need');
+      assert.deepEqual(needWords(row), ['warnings', 'finished at quiescence: End not reached', ''], 'the row says it');
+      assert.equal(row.hidden, false);
+      assert.equal(screen.querySelector('.rd-banners, .run-warn'), null, 'no banner');
       window.location.hash = '';
     } },
   ]);
 });
 
-test('History: the header meta carries the End chip and the Overview the quiescence note (v2 only; D5 untouched)', async () => {
+test('History: the header meta carries the End chip; the Overview draws no quiescence note of its own (the row says it; D5 untouched)', async () => {
   const window = await bootApp();
   const np = window.__np;
   const doc = window.document;
@@ -1038,19 +1034,13 @@ test('History: the header meta carries the End chip and the Overview the quiesce
   np.paintHdHeaderMeta(screen, record, { state: { ...base, endReached: false, result: { type: 'md', path: '/tmp/p/plan.md' } } });
   assert.equal(screen.querySelector('.hd-meta .hd-result'), null, 'no chip until End binds — a recorded result on a quiescent run is not one');
   assert.equal(screen.querySelector('.hd-meta .hd-model'), null, 'D5: History never shows model/effort');
-  // Overview: the stat cards are gone (time and cost are the card's tiles); the note appears once, v2 only.
+  // Overview: the stat cards are gone (time and cost are the card's tiles), and so is the quiescence note: run page
+  // restyle run 07 says that warning in the row that needs you (test/ui-run-overview-page.test.mjs, "saved, quiescent").
   const sec = doc.createElement('div');
   const done = [{ key: 'x:n_a:1', executionId: 'x:n_a:1', nodeId: 'n_a', ordinal: 1, cycle: 1, status: 'done', activeMs: 1000 }];
   np.buildHdOverview(sec, record, { state: { ...base, endReached: false, wireDeliveries: { w1: 2 }, steps: done }, results: null });
   assert.equal(sec.querySelector('.hd-ov-card-duration'), null, 'no Overview stat cards any more');
-  const note = sec.querySelector('.hd-ov-note.run-warn');
-  assert.ok(note, 'the one-line quiescence note');
-  assert.equal(note.getAttribute('role'), 'status');
-  assert.equal(note.textContent, 'finished at quiescence — End not reached');
-  np.buildHdOverview(sec, record, { state: { ...base, endReached: true, result: { type: 'void' }, steps: done }, results: null });
-  assert.equal(sec.querySelector('.hd-ov-note'), null, 'a run that bound End carries no note');
-  np.buildHdOverview(sec, record, { state: { ...base, stepper: V1_STEPPER, steps: [{ key: 'plan', nodeId: 's0_0', cycle: 1, status: 'done' }] }, results: null });
-  assert.equal(sec.querySelector('.hd-ov-note'), null, 'a v1 run never carries the note');
+  assert.equal(sec.querySelector('.hd-ov-note, .run-warn'), null, 'no note of its own');
 });
 
 // -------------------------------------------------------------------- MAJ-20

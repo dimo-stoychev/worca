@@ -1,14 +1,13 @@
 // test/workflow-live-version-flag-off.test.mjs — D9: with workflowTests off, runs ignore live_version_no.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { writeGraphWorkflow, readRunnableWorkflow } from '../src/core/workflows.mjs';
 import { insertVersionTx, setLiveVersionTx } from '../src/core/workflow-revisions.mjs';
 import { getDb, tx, _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wfoff-'));
+const dir = tmpDir('worca-cc-wfoff-');
 _resetForTests(); process.env.WORCA_HOME = dir; delete process.env.WORCA_FLAGS;
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await rm(dir, { recursive: true, force: true }); });
 

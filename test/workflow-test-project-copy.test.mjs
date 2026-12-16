@@ -4,8 +4,7 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
@@ -15,13 +14,14 @@ import { worcaHome } from '../src/core/projects.mjs';
 import { uncommittedPatch } from '../src/core/git-info.mjs';
 import * as copy from '../src/core/workflow-tests/project-copy.mjs';
 import { guardedGitEnv } from '../src/core/git-guard.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const commit = (cwd, msg) => git(cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-am', msg);
 const dirs = [];
 let home, wh, real, key;   // wh: worcaHome(), which is <WORCA_HOME>/.worca-cc
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'worca-cc-wftcopy-'));
+  home = tmpDir('worca-cc-wftcopy-');
   _resetForTests(); process.env.WORCA_HOME = home; wh = worcaHome();
   real = templateRepo('wftcopy', { branch: 'main', user: true, files: { 'README.md': '# hi\n', 'src/a.mjs': 'export const a = 1;\n' } });
   dirs.push(home, real);
@@ -135,7 +135,7 @@ test('removing a try checkout: the folder, its branch and its run root go; a jun
   const wt = join(runRoot, 'repos', key);
   mkdirSync(join(runRoot, 'repos'), { recursive: true });
   git(dir, 'worktree', 'add', '-q', '-b', 'worca-cc/try-abcd1234', '--', wt, p.startCommit);
-  const outside = mkdtempSync(join(tmpdir(), 'worca-cc-wftstore-'));   // a pnpm store, say
+  const outside = tmpDir('worca-cc-wftstore-');   // a pnpm store, say
   dirs.push(outside);
   writeFileSync(join(outside, 'keep.txt'), 'keep');
   mkdirSync(join(wt, 'node_modules'));
@@ -182,7 +182,9 @@ test('the boot sweep prunes leftover worktrees and deletes leftover try branches
 });
 
 // Review fix 1 (items 1, 2, 7, 9).
-const fold = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+// git prints the physical folder (macOS: /private/var for a temp folder spelled /var; Windows: long names, not 8.3 ones),
+// so both sides are compared as realpaths: the same folder, however it was spelled.
+const fold = (p) => { const r = realpathSync.native(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
 
 test('an enclosing repository is never written: a copy whose .git is an empty folder is made again; removal and the sweep skip a broken copy', async () => {
   // The test's worcaHome sits inside a scratch repository, so git run in a broken copy would walk up into it.
@@ -233,7 +235,7 @@ test('a copy that got a remote is repaired in place (pins, branches and live wor
   assert.equal(git(dir, 'rev-parse', `refs/worca-tests/${p.startCommit}`), p.startCommit, 'the pin is kept');
   assert.equal(git(dir, 'rev-parse', 'refs/heads/worca-cc/try-d00d0001'), p.startCommit, 'the try branch is kept');
   assert.ok(existsSync(join(wt, 'README.md')), 'the live checkout is kept');
-  const bad = mkdtempSync(join(tmpdir(), 'worca-cc-wftnotrepo-'));
+  const bad = tmpDir('worca-cc-wftnotrepo-');
   dirs.push(bad);
   await assert.rejects(copy.ensureTestCopy('not-a-repo-0badc0de', { projectDir: bad }), { code: 'NOT_READY' });
   assert.deepEqual(readdirSync(join(wh, 'workflow-tests', 'repos')), [key], 'no temporary clone folder is left');
@@ -316,7 +318,7 @@ test('final review I2: the copy repair always unsets the settings that run a pro
 test('final review: removing a try checkout refuses a recorded folder outside the try\'s run folder', async () => {
   const p = await copy.pinStart({ key, name: 'real', projectDir: real });
   const dir = join(wh, 'workflow-tests', 'repos', key);
-  const outside = mkdtempSync(join(tmpdir(), 'worca-cc-wftoutside-'));
+  const outside = tmpDir('worca-cc-wftoutside-');
   dirs.push(outside);
   writeFileSync(join(outside, 'keep.txt'), 'keep');
   const r = await copy.removeTryCheckout({ copyDir: dir, worktreeDir: outside, runRoot: join(wh, 'runs', 'abcd0001'), pipelineId: 'abcd0001' });
@@ -337,7 +339,7 @@ test('final review: removing a try checkout refuses a recorded folder outside th
 });
 
 test('final review: a start that names a remote-tracking branch (origin/main, as a past run records it) is read from refs/remotes', async () => {
-  const origin = mkdtempSync(join(tmpdir(), 'worca-cc-wftorigin-'));
+  const origin = tmpDir('worca-cc-wftorigin-');
   dirs.push(origin);
   const bare = join(origin, 'o.git');
   git(origin, 'init', '-q', '--bare', '-b', 'main', bare);
@@ -446,7 +448,7 @@ test('round 4 (P39): a live sibling checkout keeps the shared settings; with non
 test('round 4: a linked .git/worktrees is never followed out of the copy', async () => {
   const p = await copy.pinStart({ key, name: 'real', projectDir: real });
   const dir = join(wh, 'workflow-tests', 'repos', key);
-  const outside = mkdtempSync(join(tmpdir(), 'worca-cc-wftwtlink-'));
+  const outside = tmpDir('worca-cc-wftwtlink-');
   dirs.push(outside);
   mkdirSync(join(outside, 'x'));
   writeFileSync(join(outside, 'x', 'config.worktree'), 'keep');
@@ -480,7 +482,7 @@ test('round 4: Worca removes a checkout of its copy under the try env (no hook o
 /** A project that borrows its objects (`git clone --shared`: objects/info/alternates), as shared object caches do. */
 function sharedProject() {
   const base = templateRepo('wftbase', { branch: 'main', user: true, files: { 'README.md': '# base\n', 'src/a.mjs': 'export const a = 1;\n' } });
-  const parent = mkdtempSync(join(tmpdir(), 'worca-cc-wftshared-'));
+  const parent = tmpDir('worca-cc-wftshared-');
   dirs.push(base, parent);
   const person = join(parent, 'person');
   execFileSync('git', ['clone', '-q', '--shared', base, person]);
@@ -552,7 +554,7 @@ test('round 5: a locked try checkout and a checkout added outside the run folder
   git(dir, 'worktree', 'lock', wt);
   rmSync(wt, { recursive: true, force: true });
   // An agent added a checkout elsewhere.
-  const outside = join(mkdtempSync(join(tmpdir(), 'worca-cc-wftoutwt-')), 'elsewhere');
+  const outside = join(tmpDir('worca-cc-wftoutwt-'), 'elsewhere');
   dirs.push(dirname(outside));
   git(dir, 'worktree', 'add', '-q', '--detach', outside, p.startCommit);
   git(dir, 'config', 'filter.x.clean', 'evil');
@@ -606,8 +608,8 @@ const startOf = (p) => ({ key, startSha: p.startSha, startCommit: p.startCommit,
 const registered = (dir) => git(dir, 'worktree', 'list', '--porcelain').split(/\r?\n/).filter((l) => l.startsWith('worktree ')).length;
 
 test('round 6: with Worca\'s home behind a link, a running try\'s checkout survives another try\'s start', async () => {
-  const realHome = mkdtempSync(join(tmpdir(), 'worca-cc-wftrealhome-'));
-  const linkParent = mkdtempSync(join(tmpdir(), 'worca-cc-wftlinkhome-'));
+  const realHome = tmpDir('worca-cc-wftrealhome-');
+  const linkParent = tmpDir('worca-cc-wftlinkhome-');
   dirs.push(realHome, linkParent);
   const link = join(linkParent, 'home');
   symlinkSync(realHome, link, process.platform === 'win32' ? 'junction' : 'dir');
@@ -633,7 +635,7 @@ test('round 6: an agent\'s own worktree inside a running try survives; locked an
   runRow('r6000002', key);
   const nested = join(wt, '.claude', 'worktrees', 'x');
   git(wt, 'worktree', 'add', '-q', '--detach', nested, p.startCommit);   // the agent's own
-  const outside = join(mkdtempSync(join(tmpdir(), 'worca-cc-wftout6-')), 'elsewhere');
+  const outside = join(tmpDir('worca-cc-wftout6-'), 'elsewhere');
   dirs.push(dirname(outside));
   git(dir, 'worktree', 'add', '-q', '--detach', outside, p.startCommit);
   git(dir, 'worktree', 'lock', outside);
@@ -727,7 +729,7 @@ function shortName(dir) {
 }
 
 test('round 7: with an 8.3 short-name home, the copy is never made again under a running try', async (t) => {
-  const longHome = mkdtempSync(join(tmpdir(), 'worca-cc-longnamehome-'));
+  const longHome = tmpDir('worca-cc-longnamehome-');
   dirs.push(longHome);
   const short = shortName(longHome);
   if (!short) { t.skip('no 8.3 short names on this volume (or not Windows)'); return; }

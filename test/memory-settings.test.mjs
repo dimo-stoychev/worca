@@ -1,7 +1,6 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   memoryCaps, setWorcaRoot, settingsFile,
@@ -16,7 +15,7 @@ import { checkRows } from './helpers/rows.mjs';
 // test/run-root-layout.test.mjs does for the runRootMode precedence test.
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-mem-settings-'));
+  home = tmpDir('worca-mem-settings-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home;
   delete process.env.WORCA_HOME;
@@ -154,6 +153,7 @@ test('assertMemoryDefragModelInput: the pair rule, the catalog casing, and the m
 
 import { writeProjectSettings, assertProjectSettingsPatch } from '../src/core/settings-cascade.mjs';
 import { teamMemoryEnabled, teamMemoryLoad } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('team memory: off by default, per project only; memory.teamMaxFiles is a cap of its own', () => {
   const projectKey = 'teamdemo-0000000a';

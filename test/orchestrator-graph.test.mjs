@@ -8,8 +8,7 @@ import { checkRows } from './helpers/rows.mjs';
 
 useTempHome(after);
 
-import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { before } from 'node:test';
 import { SEED_TEMPLATES } from '../src/core/graph/seed-templates.mjs';
@@ -18,13 +17,14 @@ import { readPipelineForResume, artifactPaths, readPipelineExtras } from '../src
 import { setPipelineCostLimitUsd, addGlobalModel } from '../src/core/settings.mjs';
 import { BOOKEND_EXECUTION_IDS } from '../src/shared/graph/constants.mjs';
 import { formatGateHeader } from '../src/cli/render.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // settings sandbox: settingsFile() resolves under HOME, not WORCA_HOME (the
 // same isolation test/cost-enforcement.test.mjs:18-36 uses).
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-graph-home-'));
+  sandboxHome = tmpDir('worca-graph-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;

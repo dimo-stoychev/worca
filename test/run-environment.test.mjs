@@ -5,8 +5,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 
 import { DEFAULT_RUN_LIMITS, runLimits, setRunLimits, assertRunLimitsInput, testWorkerCap } from '../src/core/settings.mjs';
@@ -18,11 +18,12 @@ import { rescueModifiedMounts } from '../src/core/run-manifest.mjs';
 import { loadFactor, loadBudget } from './helpers/load-budget.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'POSIX cp/git paths' : false };
 const rmOpts = { recursive: true, force: true, maxRetries: 10, retryDelay: 50 };
 const tmp = [];
-const mk = (p = 'worca-runenv-') => { const d = mkdtempSync(join(tmpdir(), p)); tmp.push(d); return d; };
+const mk = (p = 'worca-runenv-') => { const d = tmpDir(p); tmp.push(d); return d; };
 
 let home; const prev = {};
 before(() => {

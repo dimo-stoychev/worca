@@ -2,7 +2,7 @@
 // carry only the sign-in kept there, and every other spawn stays byte-identical.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, existsSync, linkSync, renameSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, linkSync, renameSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSettingsPayload, buildClaudeArgs, planClaudeInvocation, runClaudeProcess, carryOverModelEnv, _testing } from '../src/core/engines/claude.mjs';
@@ -15,11 +15,12 @@ import { composeSpawnEnv } from '../src/core/engines/spawn.mjs';
 import { SETTINGS_IGNORED_FILE, isSettingsIgnoredFile } from '../src/core/workflow-tests/try-guard-env.mjs';
 import { runOpts, taskHeader, fanOutDirective, PLUGINS_OFF_SOURCES } from '../src/core/phases.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 process.env.WORCA_HOST_GUARD = '0';   // as spawn-args.test.mjs: this file's feature only
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-cc-poff-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-cc-poff-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const BASE = { prompt: 'p', permissionMode: 'acceptEdits', allowedTools: ['Read'] };
 const HELPERS = { apiKeyHelper: 'node key.js', awsAuthRefresh: 'aws sso login', awsCredentialExport: 'aws x' };

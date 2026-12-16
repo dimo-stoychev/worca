@@ -3,8 +3,7 @@
 // A paused run's harness closes its recorder; the resumed (or stopping) harness appends its own run…end.
 import { test, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, access } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
@@ -14,11 +13,12 @@ import { execSync } from 'node:child_process';
 import { readPipelineForResume } from '../src/core/artifacts.mjs';
 import { createOrchestratorFor } from '../src/core/engine-select.mjs';
 import { BOOKEND_EXECUTION_IDS } from '../src/shared/graph/constants.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 let prevFlags;
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-tel-home-'));
+  const dir = tmpDir('worca-cc-tel-home-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -34,7 +34,7 @@ after(async () => {
 });
 
 async function mockRun() {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-tel-proj-'));
+  const projectDir = tmpDir('worca-cc-tel-proj-');
   homes.push(projectDir);
   const orch = createOrchestrator({ projectDir, prompt: 'demo task', auto: true, claude: { mock: true } });
   const res = await orch.run();
@@ -72,7 +72,7 @@ const readRecs = async (dir) => (await readFile(join(dir, TELEMETRY_FILE), 'utf8
 
 /** A mock run in a git project, paused through the real pause path once its first graph node is done. */
 async function pausedMockRun() {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-tel-proj-'));
+  const projectDir = tmpDir('worca-cc-tel-proj-');
   homes.push(projectDir);
   execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: projectDir });
   const orch = createOrchestrator({ projectDir, prompt: 'demo task', auto: true, claude: { mock: true } });

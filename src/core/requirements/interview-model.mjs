@@ -1,45 +1,43 @@
-// src/core/requirements/interview-model.mjs — the model and effort of a Claude interview call (A1.1 D2, D8). Split out of
-// interview.mjs so model-choice.mjs (9c) can use it without an import cycle; interview.mjs re-exports all three.
+// src/core/requirements/interview-model.mjs — the model and effort of a Claude interview call (A1.1 D2): the Requirements
+// interview job (model-jobs.mjs `requirementsInterview`). Split out of interview.mjs so model-choice.mjs (9c) can use it
+// without an import cycle; interview.mjs re-exports both.
 import { listModels } from '../config.mjs';
-import { utilityModelFor } from '../settings-cascade.mjs';
-import { withRole } from '../model-roles.mjs';
+import { modelForJob } from '../model-roles.mjs';
+import { jobSlotPair } from '../settings-cascade.mjs';
 
-const DEFAULTS = Object.freeze({
-  listModels,
-  // Model roles (D3): an unset interview slot takes the everyday role; with none stored, D8's Opus (never a Worca default, #1450).
-  interviewSlot: () => withRole(utilityModelFor('claude', 'requirementsInterview'), 'claude', 'requirementsInterview', { floor: false }),
-});
-
-/** D8: the first plain (not [1m]) Opus in the catalog, which lists the newest first. */
-export async function requirementsModel(list = listModels) {
-  try {
-    const m = (await list(null)).find((x) => x && /^claude-opus-/.test(x.id) && !x.id.includes('['));
-    return m ? m.id : undefined;
-  } catch { return undefined; }
-}
+const DEFAULTS = Object.freeze({ listModels, pickModel: modelForJob });
 
 export const DEFAULT_INTERVIEW_EFFORT = 'medium';
 
 /**
- * A1.1 D2: the model and effort of an interview call. The stored `requirementsInterview` pair counts for
- * its model only while the catalog still lists it (a failing catalog read: it counts); otherwise the
- * default Opus applies, with the default effort unless the pair names one. Unset = the default pair.
- * `source` is 'settings' when a stored model or effort was used. Never throws.
+ * A1.1 D2: the model and effort of an interview call: the stored `requirementsInterview` pair while the catalog still
+ * lists it (a failing catalog read: it counts), else the Everyday tasks role (a project's team role too, with
+ * `deps.scope`), else Worca's Everyday default; the effort is the pair's, else the role's, else medium (the job table).
+ * `source` is 'settings' when the stored pair was used. `refusal` when nothing can run (Claude Code signed out, nothing
+ * set). `deps.interviewSlot` stands in for the stored pair (tests). Never throws.
  */
 export async function interviewModel(deps = {}) {
   const d = { ...DEFAULTS, ...deps };
-  let slot = {};
-  try { slot = d.interviewSlot() || {}; } catch { slot = {}; }
-  let stored = null;
-  if (typeof slot.model === 'string' && slot.model) {
-    stored = slot.model;   // a failing catalog read: it counts as stored
+  let own;
+  if (typeof d.interviewSlot === 'function') { try { own = d.interviewSlot() || null; } catch { own = null; } }
+  const ctx = { engine: 'claude', ...(d.scope ? { scope: d.scope } : {}) };
+  let pick;
+  try { pick = await d.pickModel('requirementsInterview', { ...ctx, ...(own !== undefined ? { own } : {}) }); } catch { pick = null; }
+  if (!pick) return { model: null, effort: DEFAULT_INTERVIEW_EFFORT, source: 'default', refusal: null };
+  // The stored effort (its pair, else the slot the resolver read): it stays when the stored model is lost, and an
+  // effort-only pair still counts as a setting.
+  let storedEffort = null;
+  if (own !== undefined) storedEffort = own?.effort || null;
+  else { try { storedEffort = jobSlotPair('claude', 'requirementsInterview', d.scope ?? null).effort || null; } catch { storedEffort = null; } }
+  if (pick.source === 'slot' && pick.model) {
     try {
-      const want = slot.model.toLowerCase();
+      const want = pick.model.toLowerCase();
       const hit = (await d.listModels(null)).find((m) => m && typeof m.id === 'string' && m.id.toLowerCase() === want);
-      stored = hit ? hit.id : null;   // the catalog's spelling, so label and cost lookups agree
+      // The catalog's spelling, so label and cost lookups agree; a stored id the catalog lost falls back to the role.
+      if (hit) pick = { ...pick, model: hit.id };
+      else pick = await d.pickModel('requirementsInterview', { ...ctx, own: storedEffort ? { effort: storedEffort } : null });
     } catch { /* keep it */ }
   }
-  const model = stored || await requirementsModel(d.listModels);
-  const effort = slot.effort || (stored ? null : DEFAULT_INTERVIEW_EFFORT);
-  return { model: model ?? null, effort: effort || null, source: stored || slot.effort ? 'settings' : 'default' };
+  const stored = pick.source === 'slot' || !!storedEffort;
+  return { model: pick.model ?? null, effort: pick.effort || null, source: stored ? 'settings' : 'default', refusal: pick.refusal ?? null };
 }

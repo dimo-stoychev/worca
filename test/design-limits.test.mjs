@@ -281,7 +281,7 @@ test('GET /api/design/limits answers {fast: 12, calm: 3} locally, {fast: 6, calm
   }
 });
 
-// ── The label: the chat dock reads the limits once per instance (the design start's: test/ui-design-studio.test.mjs) ──
+// ── The label: the chat dock reads the limits once per instance (a new design's gear: test/ui-design-start-settings.test.mjs) ──
 const doms = [];
 const made = [];
 afterEach(() => {

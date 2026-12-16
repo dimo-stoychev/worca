@@ -41,7 +41,7 @@ function api(rec, { list = LIST, failList = false, cursor = null, totals = null 
     if (url.startsWith('/api/ask/threads?')) {
       if (failList || rec.failList) return { ok: false, status: 503, json: async () => ({}) };
       const paged = url.includes('cursor=');
-      const page = paged ? (rec.nextPage || []) : list.filter((t) => !url.includes('designs=1') || t.designId);
+      const page = paged ? (rec.nextPage || []) : list.filter((t) => !(url.includes('designs=1') || url.includes('show=designs')) || t.designId);
       return { ok: true, status: 200, json: async () => ({ threads: page, cursor: paged ? null : cursor,
         total: list.length, counts: { all: list.length, needs: 0, archived: 3 } }) };
     }
@@ -57,7 +57,7 @@ function api(rec, { list = LIST, failList = false, cursor = null, totals = null 
 async function bootOn(opts = {}) {
   const rec = { calls: [], patches: [], groupCalls: [], groups: opts.groups || [], onGroupCall: opts.onGroupCall || null };
   const ctx = makePanel({ innerWidth: 1600, now: () => NOW, platform: 'MacIntel', fetchHandler: api(rec, opts), deps: opts.deps,
-    ...(opts.confirm ? { confirm: opts.confirm } : {}) });
+    ...(opts.confirm ? { confirm: opts.confirm } : {}), ...(opts.storage ? { storage: opts.storage } : {}) });
   applyFlags({ ...(opts.flags || {}) }, ctx.doc);
   ctx.panel.open({ threadId: null });
   await ticks(ctx);
@@ -67,6 +67,44 @@ const rowLink = (col, id) => col.querySelector(`a.runs-row[data-row-key="chat:${
 const key = (doc, target, init) => target.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
 const toastTitles = (doc) => [...doc.querySelectorAll('.toast .tt')].map((n) => n.textContent);
 const listGets = (rec) => rec.calls.filter((c) => c.startsWith('GET /api/ask/threads?'));
+
+// app.js hands the page's How it works button over as chatDeps.howtoButton (how-it-works.mjs makes one per call).
+const howtoDeps = (made) => ({ chatDeps: { howtoButton: (d) => { const b = d.createElement('button'); b.className = 'page-howto'; b.textContent = '?'; made.push(b); return b; } } });
+
+test('the page\'s How it works button ends the list\'s head, after New', async () => {
+  const made = [];
+  const { col } = await bootOn({ deps: howtoDeps(made) });
+  const head = col.querySelector('.runs-head');
+  assert.deepEqual([...head.children].map((n) => n.textContent.trim()), ['Chats', 'View', 'New', '?']);
+  assert.equal(head.lastElementChild, made[0], 'the far corner');
+  assert.ok(made[0].previousElementSibling.matches('[data-ask-new-btn].chat-list-new'), 'New is just before it');
+  assert.equal(made[0].hidden, false);
+});
+
+test('with the list folded the chat\'s own head carries How it works as its last control, after the meter and the tools; beside another page neither shows', async () => {
+  const made = [];
+  const { ctx, doc } = await bootOn({ deps: howtoDeps(made) });
+  assert.equal(made.length, 2, 'one for the list, one for the chat head');
+  const [inList, inHead] = made;
+  const chatHead = doc.querySelector('.chat-head');
+  assert.equal(inHead.parentElement, chatHead);
+  assert.equal(chatHead.lastElementChild, inHead, 'the far corner: the last thing on the row, as in the list');
+  assert.ok(inHead.previousElementSibling.matches('[data-tool-icons]'), 'after the tool icons, which come after the meter');
+  const page = doc.querySelector('.chat-page');
+  assert.equal(page.dataset.history, 'open');
+  assert.deepEqual([inList.hidden, inHead.hidden], [false, true], 'list open: the list\'s own, not a second one in the head');
+  doc.querySelector('.chat-history-toggle').click();
+  assert.equal(page.dataset.history, 'closed');
+  assert.equal(inHead.hidden, false, 'list folded: the head carries it, so the page still has one');
+  doc.querySelector('.chat-history-toggle').click();
+  assert.equal(inHead.hidden, true);
+  ctx.panel.setHost('dock');
+  assert.deepEqual([inList.hidden, inHead.hidden], [true, true], 'Ask worca beside a page: that page has its own');
+  ctx.panel.setHost('page');
+  assert.equal(inList.hidden, false);
+  assert.equal(inHead.hidden, page.dataset.history === 'open');
+  assert.equal(chatHead.lastElementChild, inHead, 'still the last after the trip beside a page');
+});
 
 test('head is Chats, View, New (as Runs, View, New); Pinned, then the Runs day sections; no search or trash', async () => {
   const { col } = await bootOn();
@@ -672,35 +710,53 @@ test('the head\'s New chat hides while the list is open; both hide on a new chat
   assert.equal(page.dataset.fresh, 'no', 'a chat with its messages');
 });
 
-test('beside Design the list holds design chats only: its head says so, it asks designs=1, and a flip back in the same task asks nothing', async () => {
+const pickShow = async (ctx, col, doc, label) => {
+  col.querySelector('#chats-view-btn').click();
+  [...doc.querySelectorAll('.wfv-menu [role="menuitemradio"]')].find((b) => b.querySelector('.wfv-menu-l').textContent === label).click();
+  await ticks(ctx);
+};
+
+test('View › Show › Designs: the list asks show=designs and holds design chats only; All brings every chat back', async () => {
   const list = [T('ask_00000001', { designId: 'd_0000000000a1' }), T('ask_00000002'), T('ask_00000003')];
-  const { ctx, rec, col } = await bootOn({ list });
+  const { ctx, rec, col, doc } = await bootOn({ list, flags: { design: true } });
   const title = () => col.querySelector('.runs-head-title').textContent;
   const rows = () => [...col.querySelectorAll('a.runs-row')].map((a) => a.dataset.rowKey);
   assert.equal(title(), 'Chats');
   assert.equal(rows().length, 3, 'every chat');
-  const before = listGets(rec).length;
-  ctx.panel.setListDesigns(true);
-  ctx.panel.setListDesigns(false);                   // a design chat switching to the next: its design leaves, then mounts
-  await ticks(ctx);
-  assert.equal(listGets(rec).length, before, 'a flip back in the same task changes nothing');
-  ctx.panel.setListDesigns(true);
-  await ticks(ctx);
-  assert.match(listGets(rec).at(-1), /[?&]designs=1(&|$)/, 'the list asks for design chats only');
-  assert.equal(title(), 'Design chats');
-  assert.equal(col.querySelector('#chats-list').getAttribute('aria-label'), 'Design chats');
+  await pickShow(ctx, col, doc, 'Designs');
+  assert.match(listGets(rec).at(-1), /[?&]show=designs(&|$)/, 'the list asks for design chats only');
+  assert.doesNotMatch(listGets(rec).at(-1), /designs=1/);
+  assert.equal(title(), 'Chats', 'the title stays');
   assert.deepEqual(rows(), ['chat:ask_00000001'], 'the chat with a design, alone');
-  ctx.panel.setListDesigns(false);
-  await ticks(ctx);
-  assert.doesNotMatch(listGets(rec).at(-1), /designs=/, 'back to every chat');
-  assert.equal(title(), 'Chats');
+  await pickShow(ctx, col, doc, 'All');
+  assert.match(listGets(rec).at(-1), /[?&]show=all(&|$)/, 'back to every chat');
   assert.equal(rows().length, 3);
 });
 
-test('beside Design with no design chat yet, the list says so', async () => {
-  const { ctx, col } = await bootOn({ list: [T('ask_00000002')] });
-  ctx.panel.setListDesigns(true);
+test('View › Show has no Designs row while the design flag is off; a stored Designs view reads as All, is kept, and returns with the flag', async () => {
+  const mem = new Map([['worca-cc.chats.view', JSON.stringify({ show: 'designs', sort: 'activity', groupBy: 'date', runs: 'nested' })]]);
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
+  const before = mem.get('worca-cc.chats.view');
+  const list = [T('ask_00000001', { designId: 'd_0000000000a1' }), T('ask_00000002')];
+  const { ctx, col, doc, rec } = await bootOn({ list, flags: { design: false }, storage });
+  col.querySelector('#chats-view-btn').click();
+  const labels = [...doc.querySelectorAll('.wfv-menu [role="menuitemradio"]')].map((b) => b.querySelector('.wfv-menu-l')?.textContent);
+  assert.ok(labels.includes('Archived') && !labels.includes('Designs'), 'no Designs row');
+  assert.match(listGets(rec).at(-1), /[?&]show=all(&|$)/, 'the stored Designs view reads as All');
+  assert.equal(mem.get('worca-cc.chats.view'), before, 'storage is not overwritten');
+  applyFlags({ design: true }, ctx.doc);
+  ctx.panel.refreshChatFlags();
   await ticks(ctx);
+  assert.match(listGets(rec).at(-1), /[?&]show=designs(&|$)/, 'the pick returns with the flag');
+  applyFlags({ design: false }, ctx.doc);
+  ctx.panel.refreshChatFlags();
+  await ticks(ctx);
+  assert.match(listGets(rec).at(-1), /[?&]show=all(&|$)/, 'and goes again with it');
+});
+
+test('Designs view with no design chat yet: the list says so', async () => {
+  const { ctx, col, doc } = await bootOn({ list: [T('ask_00000002')], flags: { design: true } });
+  await pickShow(ctx, col, doc, 'Designs');
   assert.equal(col.querySelector('#chats-list').textContent.trim(), 'No design chats yet.');
 });
 
@@ -716,14 +772,13 @@ test('designChatLoading: a chat not on screen yet whose row has a design; never 
   assert.equal(ctx.panel.designChatLoading('ask_00000001'), false, 'the chat on screen answers through its mounted design');
 });
 
-test('beside Design the list\'s New is New design: it asks for a new design\'s start and makes no chat; back on Chat it is New chat again', async () => {
+test('under View › Show › Designs the list\'s New is New design: it asks for the Chat home\'s Design tab and makes no chat; under All it is New chat again', async () => {
   const routes = [];
-  const { ctx, rec, col } = await bootOn({ list: [T('ask_00000001', { designId: 'd_0000000000a1' })], deps: { onRoute: (id, o) => routes.push([id, o]) } });
+  const { ctx, rec, col, doc } = await bootOn({ list: [T('ask_00000001', { designId: 'd_0000000000a1' })], flags: { design: true }, deps: { onRoute: (id, o) => routes.push([id, o]) } });
   const btn = col.querySelector('.runs-head > .chat-list-new');
   const chatName = btn.getAttribute('aria-label');
   assert.match(chatName, /^New chat /);
-  ctx.panel.setListDesigns(true);
-  await ticks(ctx);
+  await pickShow(ctx, col, doc, 'Designs');
   assert.equal(btn.getAttribute('aria-label'), 'New design');
   assert.equal(btn.title, 'New design');
   assert.equal(btn.textContent.trim(), 'New', 'the words stay');
@@ -732,13 +787,91 @@ test('beside Design the list\'s New is New design: it asks for a new design\'s s
   routes.length = 0;
   btn.click();
   await ticks(ctx);
-  assert.deepEqual(routes, [[null, { replace: false, design: true }]], 'the new design\'s start, by its address');
+  assert.deepEqual(routes, [[null, { replace: false, design: true }]], 'the Chat home\'s Design tab, by its address (#chat/new/design)');
   assert.equal(posts(), before, 'no chat is made');
-  ctx.panel.setListDesigns(false);
-  await ticks(ctx);
+  await pickShow(ctx, col, doc, 'All');
   assert.equal(btn.getAttribute('aria-label'), chatName, 'New chat again');
   routes.length = 0;
   btn.click();
   await ticks(ctx);
   assert.deepEqual(routes.at(-1), [null, { replace: false }], 'a new chat');
+});
+
+// ── Runs under chats (View › Runs › Under chats): the Runs list's rows under the chat that started them ──
+test('runs a chat started sit under it with the Runs rings; a double click folds them; a run opens its page; Separate drops them', async () => {
+  const { runItemRow } = await import('../ui/public/runs-list.mjs');
+  const refs = [{ runId: 'run-1', pipelineId: 'pa' }, { runId: 'run-2', pipelineId: 'pb' }];
+  const rowsFor = {
+    'run-1': runItemRow({ live: { runId: 'run-1', pipelineId: 'pa', title: 'Pager between runs', status: 'running', startedAt: iso(60e3) } }, NOW),
+    'run-2': runItemRow({ hist: { id: 'pb', projectKey: 'worka-1', title: 'Trail in the top bar', status: 'done', startedAt: iso(3600e3) } }, NOW),
+  };
+  const opened = [];
+  const list = [T('ask_000000d1', { title: 'Plan the API rewrite', startedRuns: 2, startedRunRefs: refs }), T('ask_000000d2')];
+  const { col, doc, ctx } = await bootOn({ list, deps: { chatDeps: {
+    chatRunRows: (rs) => rs.map((r) => rowsFor[r.runId] || null),
+    openRun: (ref) => { opened.push(ref); },
+  } } });
+  const members = () => [...col.querySelectorAll('.runs-item[data-row-key="chat:ask_000000d1"] > .runs-members-chat > .runs-item')];
+  assert.deepEqual(members().map((n) => n.querySelector('.runs-row-title').textContent), ['Pager between runs', 'Trail in the top bar']);
+  assert.deepEqual(members().map((n) => n.querySelector('a.runs-row').dataset.state),
+    [rowsFor['run-1'].model.state, rowsFor['run-2'].model.state], 'each run wears its Runs list state');
+  assert.deepEqual(members().map((n) => n.querySelector('.runs-pick > .status-ring').dataset.form), [rowsFor['run-1'].ring.form, rowsFor['run-2'].ring.form],
+    'and its Runs list ring');
+  assert.equal(col.querySelector('.runs-item[data-row-key="chat:ask_000000d2"] .runs-members'), null, 'a chat with no runs has none');
+  assert.deepEqual(members().map((n) => n.querySelector('a.runs-row > .runs-row-sub')), [null, null], 'a run under its chat has no status text');
+  const { prChip } = await import('../ui/public/runs-list.mjs');
+  const chip = prChip(doc, { id: 'closed', icon: 'git-pull-request-closed', word: 'Closed', title: 'PR #7 closed' }, { word: false });
+  assert.equal(chip.querySelector('.runs-pr-word'), null, 'its PR chip is the icon alone');
+  assert.equal(chip.getAttribute('aria-label'), 'Closed');
+  // Select mode picks chats only: the chat gets a box, its runs keep their ring with none.
+  col.querySelector('.runs-item[data-row-key="chat:ask_000000d1"] > .runs-pick .runs-check').click();
+  await ticks(ctx);
+  assert.ok(col.querySelector('.runs-list').classList.contains('is-selecting'));
+  assert.deepEqual(members().map((n) => !!n.querySelector('.runs-check')), [false, false], 'a run has no box');
+  assert.deepEqual(members().map((n) => n.classList.contains('is-checked')), [false, false]);
+  key(doc, rowLink(col, 'ask_000000d1'), { key: 'Escape' });
+  await ticks(ctx);
+  assert.equal(col.querySelector('.runs-item[data-row-key="chat:ask_000000d1"] > a.runs-row .runs-count'), null, 'no count on a chat');
+  const chatRow = () => rowLink(col, 'ask_000000d1');
+  chatRow().dispatchEvent(new doc.defaultView.MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+  await ticks(ctx);
+  assert.equal(members().length, 0, 'the double click folded them');
+  assert.equal(col.querySelector('.runs-item[data-row-key="chat:ask_000000d1"] .runs-expand').getAttribute('aria-expanded'), 'false');
+  chatRow().dispatchEvent(new doc.defaultView.MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+  await ticks(ctx);
+  assert.equal(members().length, 2, 'and a second one unfolds them');
+  mclick(doc, members()[0].querySelector('a.runs-row'));
+  await ticks(ctx);
+  assert.deepEqual(opened, [{ runId: 'run-1', pipelineId: 'pa', projectKey: '' }]);
+  assert.equal(ctx.panel.threadId(), 'ask_000000d1', 'its chat opened first');
+  col.querySelector('#chats-view-btn').click();
+  [...doc.querySelectorAll('.wfv-menu .wfv-seg [role="menuitemradio"]')].find((b) => b.textContent === 'Separate').click();
+  await ticks(ctx);
+  assert.equal(col.querySelectorAll('.runs-members-chat').length, 0, 'Separate keeps the column to chats');
+});
+
+test('a run under its chat repaints on runsChanged; the chat alone is the selected row (no run opens beside it, C14)', async () => {
+  const { runItemRow } = await import('../ui/public/runs-list.mjs');
+  const hist = (id, title) => runItemRow({ hist: { id, projectKey: 'worka-1', title, status: 'done', startedAt: iso(3600e3) } }, NOW);
+  const live = (title) => runItemRow({ live: { runId: 'run-1', pipelineId: 'pa', title, status: 'running', startedAt: iso(60e3) } }, NOW);
+  const rowsFor = { 'run-1': live('Pager between runs'), 'run-2': hist('pb', 'Trail in the top bar') };
+  const list = [T('ask_000000d1', { startedRuns: 2, startedRunRefs: [{ runId: 'run-1', pipelineId: 'pa' }, { runId: 'run-2', pipelineId: 'pb' }] })];
+  const { col, doc, ctx } = await bootOn({ list, deps: { chatDeps: {
+    chatRunRows: (rs) => rs.map((r) => rowsFor[r.runId] || null),
+  } } });
+  mclick(doc, rowLink(col, 'ask_000000d1'));
+  await ticks(ctx);
+  // Every lit row as [key, aria-current]; no other row may carry aria-current.
+  const lit = () => {
+    const rows = [...col.querySelectorAll('a.runs-row.selected')];
+    assert.equal(col.querySelectorAll('a.runs-row[aria-current]').length, rows.length);
+    return rows.map((a) => [a.dataset.rowKey, a.getAttribute('aria-current')]);
+  };
+  const chatOnly = [['chat:ask_000000d1', 'true']];
+  assert.deepEqual(lit(), chatOnly, 'the chat alone');
+  rowsFor['run-1'] = live('Pager, renamed');
+  ctx.panel.runsChanged();
+  await ticks(ctx);
+  assert.equal(col.querySelector('a.runs-row[data-pipeline-id="pa"] .runs-row-title').textContent, 'Pager, renamed', 'repainted');
+  assert.deepEqual(lit(), chatOnly, 'a repaint keeps the chat row lit, and lights no run');
 });

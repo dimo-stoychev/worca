@@ -4,9 +4,8 @@
 // pipeline id (the client run model has no pipeline id of its own).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { readPipelineForResume } from '../src/core/artifacts.mjs';
@@ -16,12 +15,14 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { posix } from './helpers/posix-path.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { stopAt, afterStarts } from './helpers/engines.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
+import { checkoutNameIn } from '../src/core/worktree.mjs';
 
 useTempHome(after);
 
 const tmpDirs = [];
 async function makeTmpDir() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-title-'));
+  const dir = tmpDir('worca-cc-title-');
   tmpDirs.push(dir);
   return dir;
 }
@@ -137,7 +138,7 @@ test('generateTitle is called with the RUN CWD, never the live projectDir (detac
     assert.equal(cwdAtKickoff, workDirAtKickoff, 'cwd is the run-root worktree');
     // The realpath'd run root differs from the deterministic one only by macOS's
     // /var -> /private/var symlink, so match on the stable tail.
-    assert.match(posix(cwdAtKickoff), new RegExp(`/runs/${orch.getState().id}/repos/${key}$`),
+    assert.match(posix(cwdAtKickoff), new RegExp(`/runs/${orch.getState().id}/repos/${checkoutNameIn(key, projectDir)}$`),
       `cwd sits under the run root: ${cwdAtKickoff}`);
   } finally {
     delete process.env.WORCA_MOCK;
@@ -174,33 +175,27 @@ test('_titleGenOpts mirrors the run\'s claude policy: bin + mock travel with the
     projectDir, prompt: 'Add a settings page', auto: true,
     claude: { mock: true, bin: '/nonexistent/claude-must-not-spawn' },
   });
-  const o = orch._titleGenOpts();
+  const o = await orch._titleGenOpts();
   assert.equal(o.bin, '/nonexistent/claude-must-not-spawn');
   assert.equal(o.mock, true);
   assert.equal(o.signal, orch.abort.signal);
   assert.equal(o.cwd, orch.projectDir, 'before _setupRunRoot the cwd falls back to projectDir');
 });
 
-// ── D18: a slice started from its ticket keeps the title the ticket set ──────────────────────
-const SLICE_OUTLINE = { why: '', slices: [
-  { id: 's1', title: 'Store tags', goal: '', inScope: [], outOfScope: [], acceptance: ['a'], dependsOn: [], estimate: 'small' },
-  { id: 's2', title: 'Run tags', goal: '', inScope: [], outOfScope: [], acceptance: ['b'], dependsOn: ['s1'], estimate: 'small' } ] };
-
-test('a slice run keeps its title: no title generation, not provisional', async () => {
+// ── 08-11: the old Shaper's slice title rule is gone: a request that still names `shape.slice` is titled like any run ──
+test('a run given an old shape.slice is titled like any run: the title call runs', async () => {
   const projectDir = await makeTmpDir();
+  let calls = 0;
   const orch = createOrchestrator({
     projectDir, prompt: 'slice brief', title: 'Tags · 2/2: Run tags', auto: true, claude: { mock: true },
-    shape: { perspectives: ['product'], slices: 'off', slice: { feature: 'feat_x', index: 2, total: 2, outline: SLICE_OUTLINE } },
-    titleRunClaude: async () => { throw new Error('generateTitle must not run for a slice'); },
+    shape: { perspectives: ['product'], slices: 'off', slice: { feature: 'feat_x', index: 2, total: 2 } },
+    titleRunClaude: async () => { calls++; return { text: 'Run tags' }; },
   });
   orch.pipeline = { id: 'p-slice', promptText: 'slice brief' };
   orch.state.titleProvisional = true;
-  const seen = [];
-  orch.on('title', (p) => seen.push(p));
   orch._kickoffTitleGeneration();
   await orch._titlePromise;
-  assert.equal(seen.length, 0);
-  assert.equal(orch.state.titleProvisional, false, 'the provisional re-kick never fires');
+  assert.equal(calls, 1);
 });
 
 test('a "[mock]" title result never replaces the started title (D35)', async () => {
@@ -220,19 +215,30 @@ test('a "[mock]" title result never replaces the started title (D35)', async () 
   assert.equal(orch.state.title, 'Chart definitions');
 });
 
-test('slice 1 started without shape.slice but resumed with runShape.slice index 1 still generates its title', async () => {
+test('no title from the model: a started title that is only the prompt\'s opening is cut to five words; a title someone gave is kept', async () => {
   const projectDir = await makeTmpDir();
-  let calls = 0;
-  const orch = createOrchestrator({
-    projectDir, prompt: 'shape brief', auto: true, claude: { mock: true },
-    shape: { perspectives: ['product'], slices: 'on' },
-    titleRunClaude: async () => { calls++; return { text: 'Tags' }; },
-  });
-  orch.runShape = { ...orch.runShape, slice: { feature: 'feat_x', index: 1, total: 2, outline: SLICE_OUTLINE } };
-  orch.pipeline = { id: 'p-slice1', promptText: 'shape brief' };
-  orch._kickoffTitleGeneration();
-  await orch._titlePromise;
-  assert.equal(calls, 1);
+  const prompt = 'Add a settings page with dark mode and a toggle in the header';
+  const start = async (title) => {
+    const orch = createOrchestrator({
+      projectDir, prompt, title, claude: { mock: true },
+      titleRunClaude: async () => ({ text: '[mock] planner-plan: no MOCK_OUT given' }),
+    });
+    const seen = [];
+    orch.on('title', (p) => seen.push(p));
+    orch.pipeline = { id: 'p-fallback', promptText: prompt };
+    orch.state.title = title;
+    orch.state.titleProvisional = true;
+    orch._kickoffTitleGeneration();
+    await orch._titlePromise;
+    return { orch, seen };
+  };
+  const cut = await start(prompt.slice(0, 80));   // ui/server.mjs fallbackRunTitle: the run started with no title
+  assert.equal(cut.orch.state.title, 'Add a settings page', 'five words, and the cut never ends on "with"');
+  assert.deepEqual(cut.seen, [{ title: 'Add a settings page', provisional: true, pipelineId: 'p-fallback' }]);
+  assert.equal(cut.orch.state.titleProvisional, true, 'still provisional: a resumed run asks the model again');
+  const given = await start('Dark mode settings for every page and sheet');
+  assert.equal(given.orch.state.title, 'Dark mode settings for every page and sheet');
+  assert.equal(given.seen.length, 0);
 });
 
 // ── Away mode cost visibility (T4): the run-title call is worca's own AI spend during the run ──

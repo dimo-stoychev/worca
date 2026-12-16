@@ -38,7 +38,9 @@ export function rowTarget(r) {
   const one = (x) => ({ id: x.pipelineId || x.ticketId || x.runId || x.key, title: x.title, state: x.model.state, prNeeds: !!x.model.prNeeds,
     status: x.run ? x.run.status : x.status, resumable: x.resumable !== false, pipelineId: x.pipelineId || null, runId: x.runId || null,
     ticketId: x.ticketId || (x.kind === 'sched' ? x.key.slice('sched:'.length) : null),
-    labels: Array.isArray(x.labels) ? x.labels : [] });
+    labels: Array.isArray(x.labels) ? x.labels : [],
+    // Plan 04 D17: a run sequence's waiting member is canceled only from its sequence (the server skips it too).
+    ...(x.run && x.run.ticket && x.run.ticket.sequence ? { sequence: true } : {}) });
   if (r.kind !== 'chain') return one(r);
   return { id: r.key, title: r.title, state: r.model.state, groupId: r.groupId, groupKind: r.groupKind, members: r.members.map(one) };
 }

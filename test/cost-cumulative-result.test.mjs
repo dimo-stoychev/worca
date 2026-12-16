@@ -6,7 +6,7 @@
 // harness) starts from it. Usage on a result is per turn, so a {perMtok} model prices each result as is.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -16,10 +16,11 @@ import { readPipelineForResume } from '../src/core/artifacts.mjs';
 import { prepare } from '../src/core/db.mjs';
 import { addGlobalModel } from '../src/core/settings.mjs';
 import { createClaudeNormalizer } from '../src/core/engines/claude-events.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // settings.json lives under $HOME/.worca-cc: the {perMtok} model below must never reach the real one.
-const home = mkdtempSync(join(tmpdir(), 'worca-cumulative-home-'));
+const home = tmpDir('worca-cumulative-home-');
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
 process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {

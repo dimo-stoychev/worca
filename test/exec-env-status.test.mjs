@@ -4,7 +4,6 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createLoopbackBackend } from './helpers/loopback-backend.mjs';
@@ -14,9 +13,10 @@ import { e2bBackend, e2bServerIdentity } from '../src/core/exec-env/backends/e2b
 import { acquireSandboxSlot, slotWaiters, _resetSlotsForTests } from '../src/core/exec-env/slots.mjs';
 import { execEnvStatus, execEnvStatuses, _resetExecEnvStatusForTests } from '../src/core/exec-env/status.mjs';
 import { _registerExecBackendForTests } from '../src/core/exec-env/registry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-exec-status-'));
+const scratch = tmpDir('worca-exec-status-');
 const prevEnv = {};
 before(() => {
   // settings.json lives under $HOME/.worca-cc: never the real one.

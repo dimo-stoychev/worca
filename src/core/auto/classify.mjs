@@ -13,7 +13,7 @@ import { bridgeCostFor, forgetBridgeTag } from '../bridge/telemetry.mjs';
 import { safeParseJson } from '../protocol.mjs';
 import { classifyError } from '../recoverable-error.mjs';
 import { normalizeShape, ShapeError, cleanText, SHAPE_LIMITS } from '../../shared/graph/assemble.mjs';
-import { RECIPE_GUIDE, WORKSPACE_GUIDE, mockShapeFor } from './recipes.mjs';
+import { RECIPE_GUIDE, WORKSPACE_GUIDE, mockShapeFor, givenPlanShape } from './recipes.mjs';
 import { rmSync } from 'node:fs';
 import { join, resolve, isAbsolute } from 'node:path';
 import { worcaHome } from '../projects.mjs';
@@ -275,7 +275,7 @@ export function checkShapeModels(shape, models, { requireModel = false } = {}) {
     } else if (t.effort !== undefined) {
       issues.push({ code: 'EFFORT_WITHOUT_MODEL', message: `stage "${st.id}": an effort needs a model`, stageId: st.id });
     } else if (requireModel) {
-      issues.push({ code: 'MISSING_MODEL', message: `stage "${st.id}": needs a model — this install has no default model (Claude Code is not signed in)`, stageId: st.id });
+      issues.push({ code: 'MISSING_MODEL', message: `stage "${st.id}": needs a model; this install has no default model (Claude Code is not signed in)`, stageId: st.id });
     }
   }
   return issues;
@@ -297,7 +297,7 @@ export async function classifyTask(input, deps = {}) {
   const {
     taskText = '', extras = [], fingerprint = '', models = [], humanInLoop = true, feedback = [], priorShape = null, registry = {}, domain = null, requireModel = false,
     model, modelEnv, engine, cwd = process.cwd(), bin, mock = false, signal, envScrub, envAllowlist, maxAttempts = 2, repoLook: lookAsked = false, timeoutMs, bridgeTag = null,
-    workspace = null, addDirs = [], askLockdown = false, rates = null,
+    workspace = null, addDirs = [], askLockdown = false, rates = null, effort = null, givenPlan = false,
   } = input || {};
   // The repo look is Claude's Read/Grep/Glob. On codex the classifier is a read-only spawn with its shell off
   // (codex.mjs CODEX_SHELL_OFF): it looks through worca's own read_file/grep/glob over the checkout instead
@@ -308,6 +308,10 @@ export async function classifyTask(input, deps = {}) {
   const usage = { input_tokens: 0, output_tokens: 0 };
   // The vocabulary is pure and offline, and BOTH arms stamp its size into the signals (A9).
   const agents = agentVocabulary(registry, { domain });
+  // Plan 03 C6: a run given a plan builds it as written. Its first round answers Auto's own recipe and spawns nothing.
+  if (givenPlan === true) {
+    return { shape: withCardsSignal(normalizeShape(givenPlanShape()), agents.length), warnings: [], attempts: 0, costUsd: 0, usage, raw: '', model: model || null };
+  }
   if (mockEnabled({ mock })) {
     return { shape: withCardsSignal(normalizeShape(mockShapeFor(taskText, { humanInLoop })), agents.length), warnings: [], attempts: 0, costUsd: 0, usage, raw: '', model: model || null };
   }
@@ -343,7 +347,7 @@ export async function classifyTask(input, deps = {}) {
         // A locked-down chat's classifier (ask/workflow-deps.mjs) runs on that chat's engine through the chat's own
         // lockdown with no MCP server (askLockdown): text only, no read-only helper mode needed.
         ...(onClaude ? {} : { engine, sandbox: 'read-only', ...(askLockdown ? { askLockdown: true } : {}), ...(mcpConfigPath ? { mcpConfigPath } : {}) }),
-        effort: 'medium', permissionMode: 'acceptEdits',
+        effort: effort || 'medium', permissionMode: 'acceptEdits',
         // Text-only: no built-in tools at all. Repo look: the three read-only tools, hard-capped
         // by --max-turns (the prompt budget is smaller, so a normal reply lands first).
         allowedTools: repoLook ? [...REPO_LOOK_TOOLS] : [], tools: repoLook ? [...REPO_LOOK_TOOLS] : [],

@@ -3,16 +3,17 @@
 // with no profile yet. Guards, 502 with A6's sentence, 409 without the capability, 404 with the flag off.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { linkPlugin } from '../src/core/plugin-store.mjs';
 import { createProfile, writePluginConfig, readTicketUpdates, writeTicketUpdates } from '../src/core/plugin-config.mjs';
 import { setMockSourceResponses, PluginOpError } from '../src/core/plugin-shim.mjs';
+import { registerTicketUpdatesRoutes } from '../src/core/ticket-updates-routes.mjs';
 import { WebSocket } from 'ws';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-tu-api-');
 const prev = { flags: process.env.WORCA_FLAGS, mock: process.env.WORCA_MOCK };
@@ -31,7 +32,7 @@ before(async () => {
   createProfile('jira-source', 'acme', 'Acme');
   createProfile('jira-source', 'beta', 'Beta');
   await writePluginConfig('jira-source', SCHEMA, { baseUrl: 'https://acme.atlassian.net', email: 'ann@example.test', token: 'tok-SECRET-1234' }, 'acme');
-  fixtureDir = await mkdtemp(join(tmpdir(), 'worca-tu-fixture-'));
+  fixtureDir = tmpDir('worca-tu-fixture-');
   await writeFile(join(fixtureDir, 'worca-cc-plugin.json'), JSON.stringify(FIXTURE, null, 2));
   await mkdir(join(fixtureDir, 'connector'), { recursive: true });
   await writeFile(join(fixtureDir, 'connector', 'index.mjs'),
@@ -240,19 +241,36 @@ test("POST /api/sources/call filters listProjects by the call's profile, only wi
   try { assert.deepEqual(await values('acme'), SIX, 'flag off: no filter'); } finally { process.env.WORCA_FLAGS = 'ticketUpdates'; }
 });
 
-test('secretVault on: a pasted vault reference on a plugin config save answers 400 with its code, and secrets.json is unchanged', async () => {
+test('vault on: a pasted vault reference on a plugin config save answers 400 with its code, and secrets.json is unchanged', async () => {
   const { newVaultRef } = await import('../src/core/secrets/refs.mjs');
   const { pluginDataDir } = await import('../src/core/plugins-lock.mjs');
   const file = join(pluginDataDir('jira-source'), 'secrets.json');
   const bytes = readFileSync(file);
-  const flags = process.env.WORCA_FLAGS;
-  process.env.WORCA_FLAGS = `${flags},secretVault`;
-  try {
-    const r = await call('PUT', '/api/plugins/jira-source/config', { sourceId: 'jira', profile: 'acme', values: { token: newVaultRef() } });
-    assert.equal(r.status, 400, r.raw);
-    assert.equal(r.json.code, 'VAULT_REF_REFUSED');
-    assert.match(r.json.error, /^The secret was not saved: /);
-    assert.ok(!r.raw.includes('worca:vault:'));
-    assert.ok(readFileSync(file).equals(bytes));
-  } finally { process.env.WORCA_FLAGS = flags; }
+  const r = await call('PUT', '/api/plugins/jira-source/config', { sourceId: 'jira', profile: 'acme', values: { token: newVaultRef() } });
+  assert.equal(r.status, 400, r.raw);
+  assert.equal(r.json.code, 'VAULT_REF_REFUSED');
+  assert.match(r.json.error, /^The secret was not saved: /);
+  assert.ok(!r.raw.includes('worca:vault:'));
+  assert.ok(readFileSync(file).equals(bytes));
+});
+
+// In-process with a recording callSource: the server tests above run in mock mode, where no op limit shows.
+test("listProjects runs in 60 s, or the source's longer timeoutMs", async () => {
+  for (const [declared, expected] of [[90_000, 90_000], [45_000, 60_000], [undefined, 60_000]]) {
+    // The already-normalized manifest readManifest answers with.
+    const manifest = { taskSources: [{ id: 'main', displayName: 'Limit', inputs: [{ key: 'task', type: 'task-browser' }], configSchema: [],
+      multiProfile: false, ...(declared ? { timeoutMs: declared } : {}) }] };
+    const handlers = {};
+    const mount = (method) => (path, ...fns) => { handlers[`${method} ${path}`] = fns.at(-1); };   // the last one: past the flag gate
+    const seen = [];
+    registerTicketUpdatesRoutes({ get: mount('GET'), put: mount('PUT') }, {
+      requirePlugin: () => 'tu-limit', readManifest: () => manifest,
+      callSource: async (o) => { seen.push(o); return [{ value: 'P1', label: 'P1' }]; },
+    });
+    let body = null;
+    const res = { headersSent: false, status() { return this; }, json(v) { body = v; return this; } };
+    await handlers['GET /api/plugins/:name/ticket-updates/projects']({ query: { sourceId: 'main' } }, res);
+    assert.deepEqual(seen.map((c) => [c.op, c.timeoutMs]), [['listProjects', expected]], `declared ${declared}`);
+    assert.deepEqual(body, { projects: [{ value: 'P1', label: 'P1' }] });
+  }
 });

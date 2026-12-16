@@ -2,17 +2,16 @@
 // (typed, or suggested on the form) is kept; only an empty title still gets the generated one.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 async function make(extra) {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-title-locked-'));
+  const projectDir = tmpDir('worca-cc-title-locked-');
   dirs.push(projectDir);
   let calls = 0;
   const orch = createOrchestrator({
@@ -64,7 +63,7 @@ test('a tracker task titles its run "[key] title" with no AI call; a given title
   try {
     const source = { type: 'plugin', plugin: 'jira-source', sourceId: 'jira', taskId: 'TECH-104' };
     for (const [title, want, wantCalls] of [['jira-source: TECH-104', '[TECH-104] Fix the login redirect', 0], [undefined, '[TECH-104] Fix the login redirect', 0], ['My own title', 'My own title', 1]]) {
-      const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-title-ticket-'));
+      const projectDir = tmpDir('worca-cc-title-ticket-');
       dirs.push(projectDir);
       let calls = 0;
       const orch = createOrchestrator({ projectDir, source, title, auto: true, claude: { mock: true },
@@ -90,7 +89,7 @@ test('a tracker task titles its run "[key] title" with no AI call; a given title
 test('run() with titleLocked starts non-provisional; without it, provisional (the resume re-kick keys off this)', async () => {
   const { stopAt, afterStarts } = await import('./helpers/engines.mjs');
   for (const [locked, want] of [[true, false], [false, true]]) {
-    const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-title-locked-'));
+    const projectDir = tmpDir('worca-cc-title-locked-');
     dirs.push(projectDir);
     const orch = createOrchestrator({ projectDir, prompt: 'Add a settings page', title: 'My own title', auto: true, claude: { mock: true }, titleLocked: locked });
     await stopAt(orch, afterStarts(1));

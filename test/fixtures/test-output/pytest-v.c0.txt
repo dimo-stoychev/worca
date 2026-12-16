@@ -1,7 +1,7 @@
 ============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/tomica/tool-formats/venv/bin/python
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/me/tool-formats/venv/bin/python
 cachedir: .pytest_cache
-rootdir: /home/tomica/tool-formats/py
+rootdir: /home/me/tool-formats/py
 collecting ... collected 8 items
 
 test_a.py::test_top_pass PASSED                                          [ 12%]

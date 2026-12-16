@@ -4,12 +4,12 @@
 // With OpenRouter on the provider card, its key never reaches either host. Sandboxes HOME (settings.json) + WORCA_HOME.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { cmdModels } from '../src/cli/models.mjs';
 import { listGlobalModels, updateProvider } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, worcaHomeDir;
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK, GEMINI_API_KEY: process.env.GEMINI_API_KEY, DASHSCOPE_API_KEY: process.env.DASHSCOPE_API_KEY };
@@ -18,8 +18,8 @@ const calls = [];
 const json = (b) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } });
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-gqcli-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-cc-gqcli-whome-'));
+  homeDir = tmpDir('worca-cc-gqcli-home-');
+  worcaHomeDir = tmpDir('worca-cc-gqcli-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = worcaHomeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   process.env.GEMINI_API_KEY = 'AIza-gemini-secret';

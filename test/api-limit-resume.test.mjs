@@ -4,13 +4,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { graphResumePoint } from './helpers/graph-templates.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, dir, mod, getDb, runs, resumeTicketsFor, getTicket, setResumeAfterUsageLimit;
 let prevHome, prevMock;
@@ -18,7 +17,7 @@ const HOUR = 3600_000;
 const MARGIN = 5 * 60_000;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-limit-resume-'));
+  homeDir = tmpDir('worca-cc-limit-resume-');
   prevHome = process.env.WORCA_HOME; prevMock = process.env.WORCA_MOCK;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -39,7 +38,7 @@ after(() => {
 
 /** A paused usage-limit run: v2 resume point + a real on-disk worktree dir. */
 async function limitFixture({ resetAt, pauseReason = 'usage_limit', autoLimitResumes, archived = false } = {}) {
-  const wt = await mkdtemp(join(tmpdir(), 'limit-resume-wt-'));
+  const wt = tmpDir('limit-resume-wt-');
   const branch = { source: 'main', feature: 'feat/x', worktreeDir: wt, reusedExisting: false };
   const limitResetAt = resetAt || new Date(Date.now() + 2 * HOUR).toISOString();
   const resumePoint = graphResumePoint({

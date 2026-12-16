@@ -7,16 +7,16 @@ import { validateModelEffort } from '../../../src/core/ask/models.mjs';
 import { chatScopeOf, sameScope } from '../../../src/core/ask/scope.mjs';
 import { revealTargetFor as askRevealTargetFor } from '../../../src/core/ask/show-files-deps.mjs';
 import { isSurfaceMode } from '../../../src/core/ask/thread-modes.mjs';
-import { THREAD_SORTS, attachmentPath as askAttachmentPath, countThreads as askCountThreads, createThread as askCreateThread, getAttachment as askGetAttachment, getThread as askGetThread, listAttachments as askListAttachments, listMessages as askListMessages, listRunLinks as askListRunLinks, listThreadIds as askListThreadIds, listThreads as askListThreads, listThreadsPage as askListThreadsPage, readAttachmentText as askReadAttachmentText, setArchived as askSetArchived, setPinned as askSetPinned, updateThread as askUpdateThread, askOutDir, findCard as askFindCard, attachmentSourcePath as askAttachmentSourcePath } from '../../../src/core/ask/store.mjs';
+import { THREAD_SORTS, attachmentPath as askAttachmentPath, setActiveDesign as askSetActiveDesign, countThreads as askCountThreads, createThread as askCreateThread, getAttachment as askGetAttachment, getThread as askGetThread, listAttachments as askListAttachments, listMessages as askListMessages, listRunLinks as askListRunLinks, listThreadIds as askListThreadIds, listThreads as askListThreads, listThreadsPage as askListThreadsPage, readAttachmentText as askReadAttachmentText, setArchived as askSetArchived, setPinned as askSetPinned, updateThread as askUpdateThread, askOutDir, findCard as askFindCard, attachmentSourcePath as askAttachmentSourcePath, browserThread } from '../../../src/core/ask/store.mjs';
 import { removeAskWorktree as askRemoveWorktree } from '../../../src/core/ask/worktrees.mjs';
 import { buildThreadOverview } from '../../../src/core/ask/overview.mjs';
-import { roundsOf } from '../../../src/core/shape/rounds.mjs';
+import { roundsOf } from '../../../src/core/run-rounds.mjs';
 import { findPipelineRowById, readPrState } from '../../../src/core/artifacts.mjs';
 import { getDb } from '../../../src/core/db.mjs';
 import { chatOrigins } from '../../../src/core/chat/conversations.mjs';
-import { createDesignThread, designIdForThread } from '../../../src/core/design/chat-thread.mjs';
+import { attachDesignToThread, createDesignThread, designIdForThread, designIdsForThread, designsForThread, selectThreadDesign } from '../../../src/core/design/chat-thread.mjs';
 import { DESIGN_ID_RE } from '../../../src/core/design/ids.mjs';
-import { getDesign, listDesignsByOrigin, updateDesign } from '../../../src/core/design/store.mjs';
+import { getDesign, listDesignsByOrigin } from '../../../src/core/design/store.mjs';
 import { flagEnabled } from '../../../src/core/flags.mjs';
 import { actorOf } from '../../../src/core/identity.mjs';
 import { attachmentDisposition } from '../../../src/core/download-filename.mjs';
@@ -24,7 +24,7 @@ import { isInlineServableMime } from '../../../src/shared/artifact-kinds.mjs';
 import { CHAT_BUSY } from '../../../src/shared/chat-busy.mjs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { ASK_SCOPE_BUSY, ASK_TEXT_PREVIEW_MAX, REMOTE_MODE, SETTLED_RUN, agentMayBeCaller, askBusyReason, askChatEngine, askCommands, askFollowers, askIdParam, askInFlight, askLinkIsPrFix, askTrackingCount, askValidateScope, askViewer, askWorktreesEnvelope, badRequest, broadcast, builtins, channelHost, chatToolFolder, closeChatTerminals, deleteAskThreadFully, emitAskWorktrees, emitChanged, followedRunOf, liveRunEntry, rejectRawTerminalFields, requireTerminal, sendOfficePdf, switchThreadScope, terminalError, terminals, toolTabs } from '../../server.mjs';
+import { ASK_SCOPE_BUSY, ASK_TEXT_PREVIEW_MAX, REMOTE_MODE, SETTLED_RUN, agentMayBeCaller, askBusyReason, askChatEngine, askCommands, askFollowers, askIdParam, askInFlight, askLinkIsPrFix, askTrackingCount, askValidateScope, askViewer, askWorktreesEnvelope, badRequest, broadcast, broadcastDesignAttached, builtins, channelHost, chatToolFolder, closeChatTerminals, deleteAskThreadFully, emitAskWorktrees, emitChanged, followedRunOf, liveRunEntry, rejectRawTerminalFields, requireTerminal, sendOfficePdf, switchThreadScope, terminalError, terminals, toolTabs } from '../../server.mjs';
 import { currentBranch } from '../../../src/core/worktree.mjs';
 import { tabScope } from '../../../src/core/tool-tabs-mirror.mjs';
 import { isOfficePath } from '../../../src/shared/artifact-kinds.mjs';
@@ -112,19 +112,25 @@ app.get('/api/ask/threads', (req, res) => {
     // #948 s2: the Chats column pages (show / sort / cursor). Without them the answer keeps today's top-level keys.
     const cursor = typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : null;
     // A cursor alone pages Show = All, so `total` and the rows describe the same set.
-    const show = ['all', 'needs', 'archived'].includes(req.query.show) ? req.query.show : (cursor ? 'all' : null);
+    const designsOn = flagEnabled('design');
+    // show=designs: the chats with a design (the View menu's Designs). With the design flag off it reads as All.
+    const asked = req.query.show === 'designs' && !designsOn ? 'all' : req.query.show;
+    const show = ['all', 'needs', 'archived', 'designs'].includes(asked) ? asked : (cursor ? 'all' : null);
     if (show) {
       const sort = THREAD_SORTS.includes(req.query.sort) ? req.query.sort : 'activity';
       const needIds = [...askFollowers.keys()].filter((tid) => askWaitingCount(tid) > 0);
-      // designs=1: the column beside Design lists only chats with a design; `total` and `counts` count those too.
+      // show=designs lists only chats with a design (`counts.designs`); the other counts stay over every chat. The old designs=1 narrows them all.
       const base = { visibleTo, mode, query, designs: req.query.designs === '1' };
-      const page = askListThreadsPage({ ...base, limit, sort, cursor, show: show === 'needs' ? 'all' : show, ids: show === 'needs' ? needIds : null });
+      const pageBase = { ...base, designs: show === 'designs' || base.designs };
+      const pageShow = show === 'needs' || show === 'designs' ? 'all' : show;
+      const page = askListThreadsPage({ ...pageBase, limit, sort, cursor, show: pageShow, ids: show === 'needs' ? needIds : null });
       const counts = {
         all: askCountThreads({ ...base, show: 'all' }),
         needs: askCountThreads({ ...base, show: 'all', ids: needIds }),
         archived: askCountThreads({ ...base, show: 'archived' }),
+        ...(designsOn ? { designs: askCountThreads({ visibleTo, mode, query, designs: true, show: 'all' }) } : {}),
       };
-      return res.json({ threads: withOrigins(page.threads), cursor: page.cursor, total: counts[show], counts });
+      return res.json({ threads: withOrigins(page.threads), cursor: page.cursor, total: counts[show] ?? counts.all, counts });
     }
     const threads = withOrigins(askListThreads({ limit, visibleTo, mode, query }));
     // total = EVERY saved chat (the History popover's meter), not the capped page above; while searching, the chats
@@ -191,19 +197,27 @@ app.post('/api/ask/threads', (req, res) => {
       if (!design || (viewer && design.createdBy && design.createdBy !== viewer)) return res.status(404).json({ error: 'design not found' });
       if (design.threadId && askGetThread(design.threadId)) return res.status(409).json({ error: 'this design already has its chat', threadId: design.threadId });
       const thread = createDesignThread({ design, by: actorOf(req) });
-      updateDesign(design.id, { threadId: thread.id });
-      return res.status(201).json({ thread: askGetThread(thread.id) });
+      attachDesignToThread(design.id, thread.id);
+      return res.status(201).json({ thread: browserThread(askGetThread(thread.id)) });
     }
     // Workflows view (D9): the editor's chat is a composer thread — its own toolset, prompt and history list.
     if (body.mode !== undefined && body.mode !== null && body.mode !== 'composer') return badRequest(res, 'mode must be "composer"');
     const thread = askCreateThread({ createdBy: actorOf(req), mode: body.mode === 'composer' ? 'composer' : null });
     askUpdateThread(thread.id, { context: { pinned: false } });   // P4 (U5): a new chat starts in No project
     if (title) askUpdateThread(thread.id, { title });
-    res.status(201).json({ thread: askGetThread(thread.id) });
+    res.status(201).json({ thread: browserThread(askGetThread(thread.id)) });
   } catch (err) {
     res.status(500).json({ error: err && err.message ? err.message : String(err) });
   }
 });
+
+/** The thread as the GET and the design switch answer it: the engine lock, and for a chat with designs `designId` (its
+ *  ACTIVE design, which the Chat page mounts with its Design tab) and `designs` (all of them, oldest first, for the
+ *  head's switch). A chat with none has neither key. */
+function threadView(id, thread) {
+  const designId = designIdForThread(id);
+  return { ...browserThread(thread), engine: askChatEngine(id, thread), ...(designId ? { designId, designs: designsForThread(id) } : {}) };
+}
 
 app.get('/api/ask/threads/:id', (req, res) => {
   const id = askIdParam(res, req.params.id, 'thread');
@@ -216,8 +230,7 @@ app.get('/api/ask/threads/:id', (req, res) => {
     res.json({
       // `engine`: the lock the server enforces (D12), so the panel locks on the same answer even when the chat's model
       // has left the catalog.
-      // `designId`: the chat's design (designs.thread_id), so the Chat page mounts its design and its Design tab.
-      thread: { ...thread, engine: askChatEngine(id, thread), ...(designIdForThread(id) ? { designId: designIdForThread(id) } : {}) },
+      thread: threadView(id, thread),
       messages: askListMessages(id),
       // show_files copies (message_id null, docs/show-files.md) are not uploads: they never join the run card's @ picker.
       attachments: askListAttachments(id).filter((a) => a.messageId != null),
@@ -245,7 +258,7 @@ app.get('/api/ask/threads/:id/overview', async (req, res) => {
       listMessages: askListMessages, listAttachments: askListAttachments, outDir: askOutDir, followedRunOf,
       sourcePathOf: askAttachmentSourcePath, prFixOf, roundsOf,
       // Artifacts › designs: only the designs this viewer may see (listDesigns' rule: unowned, or theirs).
-      designOfThread: (tid) => designIdForThread(tid),
+      designIdsOfThread: (tid) => designIdsForThread(tid),
       originDesignIds: (tid) => listDesignsByOrigin(tid).map((d) => d.id),
       getDesign: (did) => { const d = getDesign(did); const who = askViewer(req); return d && (!who || !d.createdBy || d.createdBy === who) ? d : null; },
     }));
@@ -275,7 +288,22 @@ app.patch('/api/ask/threads/:id', async (req, res) => {
       if (body.archived !== undefined) askSetArchived(id, body.archived);
       if (body.archived === true) { await closeChatTerminals(id, 'chat archived'); toolTabs.dropScope(tabScope('chat', id)); }
       if (body.pinned !== undefined) askSetPinned(id, body.pinned);
-      return res.json({ thread: askGetThread(id) });
+      return res.json({ thread: browserThread(askGetThread(id)) });
+    }
+    // Several designs per chat: the head's switch makes another design of the chat its active one, alone in the body.
+    // Refused while a reply runs (its tools read the active design on every call). Never bumps Last activity.
+    if (body.activeDesignId !== undefined) {
+      if (Object.keys(body).some((k) => k !== 'activeDesignId')) return badRequest(res, 'activeDesignId is sent on its own');
+      if (!askGetThread(id)) return res.status(404).json({ error: 'thread not found' });
+      if (askInFlight(id)) return res.status(409).json({ error: 'Wait for the reply to finish, then switch designs.', code: 'TURN_IN_FLIGHT' });
+      const pick = body.activeDesignId === null || body.activeDesignId === ''
+        ? { ok: false, code: 'BAD_INPUT', error: 'activeDesignId must be a design of this chat' }
+        : selectThreadDesign(id, body.activeDesignId);
+      if (!pick.ok && pick.code === 'NOT_IN_CHAT') return res.status(404).json({ error: 'design not found in this chat', code: 'NOT_IN_CHAT' });
+      if (!pick.ok) return res.status(400).json({ error: pick.error, code: 'BAD_INPUT' });
+      askSetActiveDesign(id, pick.id);
+      broadcastDesignAttached(id);
+      return res.json({ thread: threadView(id, askGetThread(id)) });
     }
     const patch = {};
     // The Ask panel's model · effort picker, moved while this chat is open: the pair
@@ -323,7 +351,7 @@ app.patch('/api/ask/threads/:id', async (req, res) => {
     if (scopeNext) { try { await switchThreadScope(id, scopeNext.body, { divider: scopeNext.divider }); } catch (err) { if (err.code === 'TURN_IN_FLIGHT') return res.status(409).json({ error: ASK_SCOPE_BUSY, code: 'TURN_IN_FLIGHT' }); throw err; } }
     const thread = Object.keys(patch).length ? askUpdateThread(id, patch) : askGetThread(id);
     if (!thread) return res.status(404).json({ error: 'thread not found' });
-    res.json({ thread });
+    res.json({ thread: browserThread(thread) });
   } catch (err) {
     res.status(500).json({ error: err && err.message ? err.message : String(err) });
   }
@@ -335,7 +363,9 @@ app.delete('/api/ask/threads/:id', async (req, res) => {
   try {
     const t = askGetThread(id);
     if (!t) return res.status(404).json({ error: 'thread not found' });
-    await deleteAskThreadFully(id);
+    const r = await deleteAskThreadFully(id);
+    // No threadId, as ask-history-cleared: the row an owner lookup would read is gone.
+    if (r.deleted) broadcast({ type: 'ask-thread-deleted', threadIds: [id] });
     if (t.groupId) emitChanged('ask-groups-changed', 'removed');   // #948 s3: its delete may have dropped the group
     res.json({ ok: true });
   } catch (err) {

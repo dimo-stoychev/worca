@@ -41,7 +41,7 @@ const map = () => Object.create(null);
 const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 const NEWER = 'the skill library needs a newer Worca';
-const DAMAGED = 'the skill library file skills/library.json is damaged — fix it or remove it';
+const DAMAGED = 'the skill library file skills/library.json is damaged; fix it or remove it';
 const present = (p) => { try { return !!lstatSync(p, { throwIfNoEntry: false }); } catch { return false; } };
 
 // A missing file reads as empty. A file that cannot be trusted — unreadable, not JSON, not an object, `skills` not an
@@ -130,7 +130,7 @@ function readStage(stageDir) {
   if (st && !st.isDirectory()) fail(400, 'not an import stage');
   let meta = null;
   try { meta = JSON.parse(readFileSync(`${dir}.json`, 'utf8')); } catch { /* gone */ }
-  if (!st || !isMap(meta) || !(meta.origin === null || isMap(meta.origin))) fail(404, 'this import is no longer staged — start it again');
+  if (!st || !isMap(meta) || !(meta.origin === null || isMap(meta.origin))) fail(404, 'this import is no longer staged; start it again');
   return { dir, meta };
 }
 
@@ -187,7 +187,7 @@ function copyIn(stageDir) {
  */
 export async function commitImport(stageDir, name) {
   const stage = readStage(stageDir);
-  if (stage.meta.update) fail(400, 'this stage holds an update — apply it with Update');
+  if (stage.meta.update) fail(400, 'this stage holds an update; apply it with Update');
   const inspection = checked(stage.dir, name);
   const entry = await withSkillsLock(async (tx) => {
     readStage(stage.dir); // a discard or another commit may have removed it while this one waited: 404, not ENOENT

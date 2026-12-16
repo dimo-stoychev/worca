@@ -6,17 +6,17 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fileFakeOsStore, writeFakeState } from './helpers/os-store-fake.mjs';
 import { CANARY, liveEntries, readSecrets, secretSlots, seedLiterals } from './helpers/secret-literals.mjs';
 import { osItemName } from '../src/core/secrets/os-store.mjs';
 import { createVault } from '../src/core/secrets/vault.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REPO = fileURLToPath(new URL('../', import.meta.url));
 const CHILD = fileURLToPath(new URL('./fixtures/secrets/settings-child.mjs', import.meta.url));
-const ROOT = mkdtempSync(join(tmpdir(), 'worca-migrate-crash-'));
+const ROOT = tmpDir('worca-migrate-crash-');
 const KEYS = ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_FLAGS', 'WORCA_TEST_OS_STORE'];
 const prev = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 after(() => {
@@ -46,7 +46,7 @@ function fresh() {
   seedLiterals({ home, worca });
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, WORCA_HOME: home, WORCA_TEST_ALLOW_HOME_FALLBACK: '1',
-    WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: state, WORCA_TEST_DEPLOYMENT: 'local',
+    WORCA_TEST_OS_STORE: state, WORCA_TEST_DEPLOYMENT: 'local',
   };
   delete env.WORCA_TEST_SECRETS_CRASH;
   const vault = createVault({ home: worca, store: fileFakeOsStore(state, { item: osItemName(worca) }) });
@@ -83,7 +83,7 @@ for (const point of CASES) {
 
     // A settle past the lockless grace (a later start) removes the crash's orphans and keeps every reference.
     Object.assign(process.env, { HOME: c.home, USERPROFILE: c.home, WORCA_HOME: c.env.WORCA_HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: '1',
-      WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: c.state });
+      WORCA_TEST_OS_STORE: c.state });
     const { settleDroppedRefs, LOCKLESS_GRACE_MS } = await import('../src/core/secrets/store-vault.mjs');
     const byStore = (store) => new Set(secretSlots().filter((s) => s.store === store).map((s) => got[s.id].raw));
     const r = await settleDroppedRefs(byStore, { home: c.worca, now: () => Date.now() + LOCKLESS_GRACE_MS + 1, log: () => {} });

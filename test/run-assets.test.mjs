@@ -6,12 +6,12 @@
 // found it by globbing the filesystem under permissive guardrails.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
+import { rm, mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isValidAssetName, collectRequiredAssets, stageAssets, APP_ROOT_MARKER } from '../src/core/run-assets.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('isValidAssetName rejects the path-segment escapes', () => {
   for (const ok of ['deck-kit', 'a', 'A.b_c-1']) assert.equal(isValidAssetName(ok), true, ok);
@@ -33,8 +33,8 @@ test('collectRequiredAssets unions across agents, sorted and deduped', () => {
 });
 
 test('stageAssets copies the folder tree into the run folder', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-assets-root-'));
-  const target = await mkdtemp(join(tmpdir(), 'worca-assets-target-'));
+  const root = tmpDir('worca-assets-root-');
+  const target = tmpDir('worca-assets-target-');
   try {
     await mkdir(join(root, 'assets', 'deck-kit', 'nested'), { recursive: true });
     await writeFile(join(root, 'assets', 'deck-kit', 'build-standalone.mjs'), 'export const v = 1;\n');
@@ -47,8 +47,8 @@ test('stageAssets copies the folder tree into the run folder', async () => {
 });
 
 test('stageAssets records worca\'s package root in each staged folder (.worca-app-root) so a staged kit can resolve worca\'s deps', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-assets-root-'));
-  const target = await mkdtemp(join(tmpdir(), 'worca-assets-target-'));
+  const root = tmpDir('worca-assets-root-');
+  const target = tmpDir('worca-assets-target-');
   try {
     await mkdir(join(root, 'assets', 'kit'), { recursive: true });
     await writeFile(join(root, 'assets', 'kit', 'f.js'), 'x\n');
@@ -59,8 +59,8 @@ test('stageAssets records worca\'s package root in each staged folder (.worca-ap
 });
 
 test('staging overwrites an agent edit from a previous cycle — the shipped asset is canonical', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-assets-root-'));
-  const target = await mkdtemp(join(tmpdir(), 'worca-assets-target-'));
+  const root = tmpDir('worca-assets-root-');
+  const target = tmpDir('worca-assets-target-');
   try {
     await mkdir(join(root, 'assets', 'kit'), { recursive: true });
     await writeFile(join(root, 'assets', 'kit', 'f.js'), 'canonical\n');
@@ -75,8 +75,8 @@ test('staging overwrites an agent edit from a previous cycle — the shipped ass
 test('stageAssets: a missing asset throws (no partial set) naming every place looked; an invalid name is refused', async () => {
   await checkRows([
     { name: 'stageAssets throws rather than staging a partial set', run: async () => {
-      const root = await mkdtemp(join(tmpdir(), 'worca-assets-root-'));
-      const target = await mkdtemp(join(tmpdir(), 'worca-assets-target-'));
+      const root = tmpDir('worca-assets-root-');
+      const target = tmpDir('worca-assets-target-');
       try {
         await mkdir(join(root, 'assets', 'real'), { recursive: true });
         await writeFile(join(root, 'assets', 'real', 'f'), 'x');
@@ -85,8 +85,8 @@ test('stageAssets: a missing asset throws (no partial set) naming every place lo
       } finally { await rm(root, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }); }
     } },
     { name: 'a genuinely missing asset still names every place it was looked for', run: async () => {
-      const root = await mkdtemp(join(tmpdir(), 'worca-assets-root3-'));
-      const target = await mkdtemp(join(tmpdir(), 'worca-assets-target3-'));
+      const root = tmpDir('worca-assets-root3-');
+      const target = tmpDir('worca-assets-target3-');
       try {
         await mkdir(join(root, 'assets'), { recursive: true });
         await assert.rejects(
@@ -135,9 +135,9 @@ test('every asset a shipped agent requires exists under assets/ and ships in the
 // and failed the whole run at setup, with no way for the plugin to satisfy it.
 // Skills already get a plugin layer (pluginSkillDirs); assets now do too.
 test('stageAssets resolves an asset from a plugin layer when worca has none', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-assets-root-'));
-  const plug = await mkdtemp(join(tmpdir(), 'worca-assets-plug-'));
-  const target = await mkdtemp(join(tmpdir(), 'worca-assets-target-'));
+  const root = tmpDir('worca-assets-root-');
+  const plug = tmpDir('worca-assets-plug-');
+  const target = tmpDir('worca-assets-target-');
   try {
     await mkdir(join(root, 'assets'), { recursive: true });                 // worca ships nothing
     await mkdir(join(plug, 'assets', 'brand-kit'), { recursive: true });
@@ -155,9 +155,9 @@ test('stageAssets resolves an asset from a plugin layer when worca has none', as
 });
 
 test("worca's own asset wins over a plugin of the same name", async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-assets-root2-'));
-  const plug = await mkdtemp(join(tmpdir(), 'worca-assets-plug2-'));
-  const target = await mkdtemp(join(tmpdir(), 'worca-assets-target2-'));
+  const root = tmpDir('worca-assets-root2-');
+  const plug = tmpDir('worca-assets-plug2-');
+  const target = tmpDir('worca-assets-target2-');
   try {
     await mkdir(join(root, 'assets', 'deck-kit'), { recursive: true });
     await writeFile(join(root, 'assets', 'deck-kit', 'VERSION'), 'shipped', 'utf8');

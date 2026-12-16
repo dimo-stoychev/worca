@@ -241,9 +241,6 @@
 @media (max-width:1080px){ .stat-row.tm-kpis:has(> .stat-tile:nth-child(7)), .stat-row:not(.tm-kpis):has(> .stat-tile:nth-child(8)){grid-template-columns:repeat(2,minmax(0,1fr));} }
 /* One tile style (Stats, Cost, Team metrics, Timeline): one column on a phone. */
 @media (max-width:480px){.stat-row,.stat-row.tm-kpis,.stat-row.cr-kpis,.stat-row.tm-kpis:has(> .stat-tile:nth-child(7)),.stat-row:not(.tm-kpis):has(> .stat-tile:nth-child(8)){grid-template-columns:minmax(0,1fr);}}
-.cost-banner.cb-policy{background:var(--blue-bg);color:var(--blue-ink);}
-/* The policy home inside the sentence: bold like the figures, but inline (`.cost-banner b` is the block heading). */
-.cost-banner .cb-home{font-weight:600;color:var(--ink);}
 /* History meta segment (board 10) */
 .hd-policy.st-info{color:var(--blue-ink);}
 /* Plugins page strip + checklist (boards 10, 11) */

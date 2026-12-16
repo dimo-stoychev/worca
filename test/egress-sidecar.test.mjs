@@ -5,13 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { statSync, writeFileSync, readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { statSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { startFakeUpstream } from './helpers/fake-upstream-proxy.mjs';
 import { startSidecar, echoOrigin, connectVia, until, SECRET } from './helpers/egress-sidecar.mjs';
 import { callSidecar } from '../src/core/egress-sidecar-client.mjs';
 import { readSidecarConfig } from '../src/egress/main.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const HASH = 'a4f49c406510bdcab6824ee7c30fd852';   // NT hash of "Password", the fake's password
 const LOGIN = { domain: 'Domain', user: 'User', password: 'Password' };
@@ -160,7 +160,7 @@ test('a wrong password trips the lockout breaker once: proxy needs login, no sec
 });
 
 test('managed mode: the operator\'s login file logs in, and every write is refused', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-egress-op-'));
+  const dir = tmpDir('worca-egress-op-');
   const file = join(dir, 'proxy-login.secret.json');
   writeFileSync(file, JSON.stringify({ v: 1, domain: 'Domain', user: 'User', ntHash: HASH }), { mode: 0o600 });
   const r = await rig({ env: { WORCA_EGRESS_LOGIN_FILE: file } });
@@ -197,7 +197,7 @@ test('config: the secret is required to be long, the ports must differ, no API w
   assert.match(readSidecarConfig({ WORCA_EGRESS_DATA_DIR: '/x', WORCA_EGRESS_PORT: '3128', WORCA_EGRESS_API_PORT: '3128' }).errors.join(), /must differ/);
   assert.match(readSidecarConfig({}).errors.join(), /WORCA_EGRESS_DATA_DIR is required/);
   assert.equal(readSidecarConfig({ WORCA_EGRESS_DATA_DIR: '/x' }).config.policy.mode, 'open');
-  const dir = mkdtempSync(join(tmpdir(), 'worca-egress-sf-'));
+  const dir = tmpDir('worca-egress-sf-');
   writeFileSync(join(dir, 's'), `${'f'.repeat(40)}\n`);
   assert.equal(readSidecarConfig({ WORCA_EGRESS_DATA_DIR: '/x', WORCA_EGRESS_SECRET_FILE: join(dir, 's') }).config.secret, 'f'.repeat(40));
   rmSync(dir, { recursive: true, force: true });

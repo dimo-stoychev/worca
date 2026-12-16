@@ -4,6 +4,7 @@ import {
   readSettings, setProjectLayerReader, nightModeSettings, memoryDefragModel,
   runEngineSetting, execEnvSetting, stepModelsSetting, utilityModelsSetting, normalizeModelPair, SETTING_CHECKS,
   askEngineSetting, askModelsSetting, requirementsInterviewSetting, secondOpinionModelSetting,
+  namingModel, agentGenModel, commandSummaryModel,
   assertAskWebInput, askWebStoreShape, assertSmartNamingInput, SMART_NAMING_DEFAULTS, UTILITY_JOBS,
   DEFAULT_CONTEXT_MAX_BYTES_PER_FILE, DEFAULT_CONTEXT_MAX_BYTES_TOTAL, DEFAULT_SKILL_MOUNT,
   DEFAULT_MEMORY_SOFT_BYTES_PER_FILE, DEFAULT_MEMORY_HARD_BYTES_PER_FILE, DEFAULT_MEMORY_MAX_FILES_PER_SCOPE,
@@ -15,8 +16,8 @@ import { cachedPolicyForKey } from './policy/cache.mjs';
 import { fieldsForRun } from './policy/effective.mjs';
 import { MODEL_ENGINES, HELPER_ENGINES, ASK_ENGINES } from './model-env.mjs';
 import { NIGHT_FIELDS, NIGHT_DEFAULTS, fieldError as nightFieldError } from './night/config.mjs';
-import { PR_OPEN, PR_SLICES } from '../shared/pr-auto.mjs';
-import { CHAT_SOURCE_BRANCH_ID, CHAT_SOURCE_BRANCH_MODES, DEFAULT_CHAT_SOURCE_BRANCH, SOURCE_BRANCH_TEXT, normalizeChatSourceBranch } from '../shared/chat-source-branch.mjs';
+import { PR_OPEN } from '../shared/pr-auto.mjs';
+import { CHAT_SOURCE_BRANCH_ID, CHAT_SOURCE_BRANCH_FIXED_ID, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_SETTING, DEFAULT_CHAT_SOURCE_BRANCH, SOURCE_BRANCH_TEXT, normalizeChatSourceBranch, isFixedBranchName } from '../shared/chat-source-branch.mjs';
 import { EXEC_ENVS, selectExecEnv } from './exec-env/index.mjs';
 import { getExecBackend } from './exec-env/registry.mjs';
 import { remoteRefusesDefault } from './exec-env/policy.mjs';
@@ -79,7 +80,6 @@ const SCALARS = [
   scalar({ id: 'memory.team', path: ['memory', 'team'], check: SETTING_CHECKS.teamMemory, def: false, hint: 'must be true, false or "only"', readUser: () => undefined }),
   // Create a PR when a run finishes: project-only (no user layer); the team layer is the policy's pr.* default.
   scalar({ id: 'pr.open', path: ['pr', 'open'], check: (value) => PR_OPEN.includes(value), def: 'none', teamKey: 'pr.open', hint: 'must be one of none | draft | ready', readUser: () => undefined }),
-  scalar({ id: 'pr.slices', path: ['pr', 'slices'], check: (value) => PR_SLICES.includes(value), def: 'each', teamKey: 'pr.slices', hint: 'must be one of each | one', readUser: () => undefined }),
   scalar({ id: 'memory.teamMaxFiles', path: ['memory', 'teamMaxFiles'], check: SETTING_CHECKS.byteCap, def: DEFAULT_MEMORY_TEAM_MAX_FILES, hint: 'must be a positive whole number' }),
   scalar({ id: 'memory.maxFilesPerScope', path: ['memory', 'maxFilesPerScope'], check: SETTING_CHECKS.byteCap, def: DEFAULT_MEMORY_MAX_FILES_PER_SCOPE }),
   scalar({ id: 'memory.hookMaxChars', path: ['memory', 'hookMaxChars'], check: SETTING_CHECKS.byteCap, def: DEFAULT_MEMORY_HOOK_MAX_CHARS }),
@@ -87,12 +87,16 @@ const SCALARS = [
   scalar({ id: 'memory.defrag.files', path: ['memory', 'defrag', 'files'], check: SETTING_CHECKS.byteCap, def: DEFAULT_MEMORY_DEFRAG_FILES }),
   scalar({ id: 'memory.defrag.bytesPct', path: ['memory', 'defrag', 'bytesPct'], check: SETTING_CHECKS.pct, def: DEFAULT_MEMORY_DEFRAG_BYTES_PCT }),
   scalar({ id: 'memory.defrag.alwaysOnBytes', path: ['memory', 'defrag', 'alwaysOnBytes'], check: SETTING_CHECKS.byteCap, def: DEFAULT_MEMORY_DEFRAG_ALWAYS_ON_BYTES }),
-  // Chat runs: source branch. No team layer. A present value outside the modes reads 'ask' at ITS layer (D4), so a
-  // corrupt project value never falls through to the user's 'current'; writes still refuse it.
+  // Chat runs: source branch. Project only (no user layer, no team layer): a value an older Worca left in
+  // settings.json is never read. A retired 'ask' reads 'require'; any other present value outside the modes reads the default
+  // 'current' at the project layer (not a blocking mode: nothing is held back on a hand-edited value); writes refuse it.
   { ...scalar({ id: CHAT_SOURCE_BRANCH_ID, path: ['chat', 'sourceBranch'], check: (value) => CHAT_SOURCE_BRANCH_MODES.includes(value),
     def: DEFAULT_CHAT_SOURCE_BRANCH, hint: SOURCE_BRANCH_TEXT.invalid.slice(CHAT_SOURCE_BRANCH_ID.length + 1),
-    readUser: (ctx) => presentMode(dig(ctx.settings(), ['chat', 'sourceBranch'])) }),
+    readUser: () => undefined }),
   readProject: (ctx) => presentMode(dig(ctx.projectSettings(), ['chat', 'sourceBranch'])) },
+  // The branch the Fixed branch mode starts from: project-only, read only while the mode is 'fixed'.
+  scalar({ id: CHAT_SOURCE_BRANCH_FIXED_ID, path: ['chat', 'sourceBranchFixed'], check: isFixedBranchName, def: null,
+    hint: SOURCE_BRANCH_TEXT.fixedInvalid.slice(CHAT_SOURCE_BRANCH_FIXED_ID.length + 1), readUser: () => undefined }),
   // Project-only (not scalar()): scalar() defaults readUser to the user layer, which would inherit.
   { id: 'readiness.ignore', path: ['readiness', 'ignore'], store: 'settings', default: [],
     readUser: () => undefined, readProject: (ctx) => dig(ctx.projectSettings(), ['readiness', 'ignore']), team: null,
@@ -196,7 +200,7 @@ function layerValue(entry, layer, raw, ctx) {
   try { valid = !!entry.validate(raw, layer, ctx); } catch {}
   if (valid) return raw;
   const key = `${entry.id}|${layer}|${JSON.stringify(raw)}`;
-  if (!warned.has(key)) { warned.add(key); console.warn(`[worca] ignoring invalid ${entry.id} ${JSON.stringify(raw)} in ${WHERE[layer]} — the next layer applies`); }
+  if (!warned.has(key)) { warned.add(key); console.warn(`[worca] ignoring invalid ${entry.id} ${JSON.stringify(raw)} in ${WHERE[layer]}; the next layer applies`); }
   return undefined;
 }
 const safeRead = (reader, ctx) => { try { return reader ? reader(ctx) : undefined; } catch { return undefined; } };
@@ -267,11 +271,25 @@ export function writeProjectSettings(scope, patch, { roles = null } = {}) {
         if (value === null) delete night[entry.path[0]]; else night[entry.path[0]] = value;
       } else setPath(settings, entry.path, value);
     }
+    const touchesSource = items.some(({ entry }) => entry.id === CHAT_SOURCE_BRANCH_ID || entry.id === CHAT_SOURCE_BRANCH_FIXED_ID);
+    if (touchesSource && settings.chat?.sourceBranch === 'fixed' && !settings.chat.sourceBranchFixed) throw badPatch(SOURCE_BRANCH_TEXT.fixedNeedsBranch);
     if (Object.keys(settings).length) extra.settings = settings; else delete extra.settings;
     if (Object.keys(night).length) extra.nightMode = night; else delete extra.nightMode;
     prepare(`INSERT INTO project_config (project_key, steps, custom_models, active_workflow_id, extra) VALUES (?, ?, '[]', NULL, ?)
       ON CONFLICT(project_key) DO UPDATE SET steps = excluded.steps, extra = excluded.extra`).run(key, JSON.stringify(steps), JSON.stringify(extra));
   });
+}
+
+/** Add project's "Chat runs: source branch" pick, written once the project is registered (null or undefined = no own
+ *  value; a Fixed branch pick writes its branch in the same patch). The project exists by now, so a failed write is
+ *  logged and the add still succeeds: it reads Auto (HEAD). Callers check the input first (assertChatSourceBranchInput),
+ *  before they create anything. */
+export function applyCreationSourceBranch(projectDir, value, fixedName = null) {
+  if (value === null || value === undefined) return;
+  const patch = { [CHAT_SOURCE_BRANCH_ID]: value };
+  if (value === 'fixed') patch[CHAT_SOURCE_BRANCH_FIXED_ID] = fixedName;
+  try { writeProjectSettings({ projectDir }, patch); }
+  catch (error) { console.warn(`worca: "${CHAT_SOURCE_BRANCH_SETTING}" was not saved for ${projectDir}: ${error.message}`); }
 }
 
 export function hasProjectSetting(id, scope) {
@@ -281,12 +299,14 @@ export function hasProjectSetting(id, scope) {
   return ctx.projectLayer && layerValue(entry, 'project', safeRead(entry.readProject, ctx), ctx) !== undefined;
 }
 
-/** The chat-card source branch mode for a scope: { mode, source }. Never throws (a failed read is 'ask'). */
+/** The chat-card source branch mode for a scope: { mode, source, branch }. `branch` is the stored Fixed branch name or
+ *  null (only meaningful under 'fixed'). Never throws: a failed read is the default 'current' (not a blocking mode). */
 export function chatSourceBranchMode(scope = null) {
   try {
     const result = resolveSetting(CHAT_SOURCE_BRANCH_ID, scope);
-    return { mode: normalizeChatSourceBranch(result.value), source: result.source };
-  } catch { return { mode: DEFAULT_CHAT_SOURCE_BRANCH, source: 'default' }; }
+    const branch = resolveSetting(CHAT_SOURCE_BRANCH_FIXED_ID, scope).value;
+    return { mode: normalizeChatSourceBranch(result.value), source: result.source, branch: typeof branch === 'string' ? branch : null };
+  } catch { return { mode: DEFAULT_CHAT_SOURCE_BRANCH, source: 'default', branch: null }; }
 }
 
 export function resolveRunEngine({ explicit = null, projectDir = null, projectKey = null, workspace = false } = {}) {
@@ -321,17 +341,16 @@ export function resolveRunExecEnv({ explicit = null, projectDir = null, projectK
  */
 export function runExecEnvOpts(body, scope = {}, engine = 'claude') {
   if (body.execEnv != null && body.execEnv !== '' && typeof body.execEnv !== 'string') return { error: 'execEnv must be a string' };
-  let execEnv; let fallback;
+  let execEnv; let fallback; let source;
   try {
     const resolved = resolveRunExecEnv({ explicit: typeof body.execEnv === 'string' ? body.execEnv : null, ...scope, engine });
     fallback = resolved.fallback;
+    source = resolved.source;
     execEnv = selectExecEnv(resolved.execEnv);
   } catch (err) { return { error: err.message }; }
-  if (execEnv !== 'local') return { opts: { execEnv } };
+  // `execEnvDefault`: the remote environment is the saved default, not this start's pick (a mixed-harness run steps aside).
+  if (execEnv !== 'local') return { opts: { execEnv, ...(source !== 'run' ? { execEnvDefault: true } : {}) } };
   return { opts: fallback ? { execEnvFallback: fallback } : {} };
-}
-export function resolvedModelPair(engine, family, name, scope = null) {
-  return resolveSetting(`models.${engine}.${family}.${name}`, scope).value;
 }
 export function scopeForRunKey(key) {
   if (typeof key !== 'string' || !key) return null;
@@ -346,9 +365,35 @@ export function utilityModelFor(engine, job, scope = null) {
   const result = resolveWith(entry, makeCtx(scope)); const value = result.value || {};
   return { model: value.model || null, effort: value.effort || null, source: result.source };
 }
-export function defragSlotPair(engine, projectDir = null) {
-  const slot = utilityModelFor(engine, 'memoryDefrag', projectDir ? { projectDir } : null);
-  return { model: slot.model, effort: slot.effort };
+// The Claude-only, user-only helper slots kept by their own settings.mjs getters (each `{ model, effort }`).
+const GETTER_SLOTS = Object.freeze({ naming: namingModel, agentGen: agentGenModel, commandSummary: commandSummaryModel });
+const EMPTY_SLOT = () => ({ model: null, effort: null, source: 'default' });
+/** Whether jobSlotPair's own read of `slotJob` is checked against the catalog (the helper slots, utilityModelFor) or
+ *  left to its reader (the Ask slot; the getter slots, which keep any stored id). */
+export const slotCatalogChecked = (slotJob) => slotJob !== 'ask' && !Object.hasOwn(GETTER_SLOTS, slotJob);
+/** The own slot a job reads (model-jobs.mjs MODEL_JOBS `slot`) on `engine`: `'ask'` (Chat's slot, Ask engines only),
+ *  `'naming'|'agentGen'|'commandSummary'` (Claude only), else the helper slot (utilityModelFor). The ONE place
+ *  a job's `models.*` setting is read. Never throws: an engine without the slot gets an empty pair.
+ *  @returns {{model:(string|null), effort:(string|null), source:string}} */
+export function jobSlotPair(engine, slotJob, scope = null) {
+  const e = engine || 'claude';
+  if (slotJob === 'ask') {
+    try {
+      const result = resolveSetting(`models.${e}.ask`, scope); const value = result.value || {};
+      return { model: value.model || null, effort: value.effort || null, source: result.source };
+    } catch { return EMPTY_SLOT(); }
+  }
+  if (Object.hasOwn(GETTER_SLOTS, slotJob)) {
+    if (e !== 'claude') return EMPTY_SLOT();
+    let pair = null;
+    try { pair = GETTER_SLOTS[slotJob](); } catch { pair = null; }
+    return pair && pair.model ? { model: pair.model, effort: pair.effort || null, source: 'user' } : EMPTY_SLOT();
+  }
+  try { return utilityModelFor(e, slotJob, scope); } catch { return EMPTY_SLOT(); }
+}
+/** The cascade layers of `engine`'s step slot `key` (config.mjs stepSlotDefaults), or null for an unknown slot. */
+export function stepSlotLayers(engine, key, scope = null) {
+  try { return resolveSetting(`models.${engine}.steps.${key}`, scope).layers; } catch { return null; }
 }
 export function nightRawLayers(projectDir) {
   const ctx = makeCtx(projectDir ? { projectDir } : null);

@@ -439,7 +439,7 @@ test('New pipeline: MCP servers paints under Guardrails; an unticked membership 
   assert.equal(JSON.parse(defrag.at(-1).opts.body).mcpOptOut, undefined);
 });
 
-test('Running: a cost_pipeline_policy pause shows the blue banner; "Continue past" prompts, then resumes with pastTeamCap', async () => {
+test('Running: a cost_pipeline_policy pause is the row\'s team-cap case; "Continue past" prompts, then resumes with pastTeamCap', async () => {
   const ctx = await boot();
   const { doc, recv, settle, fetchCalls } = ctx;
   await ctx.go('running');
@@ -454,17 +454,17 @@ test('Running: a cost_pipeline_policy pause shows the blue banner; "Continue pas
   const needs = doc.querySelector('#runs-list .runs-sec[data-section="needs"] .runs-row[data-run-id="r1"]');
   assert.ok(needs, 'Needs you says the run is parked');
   assert.equal(word(needs), 'Paused · team cap');
-  await ctx.go('running/r1');                                  // the banner lives on the run page
+  await ctx.go('running/r1');                                  // the row that needs you lives on the run page
   await settle(6);
-  const banner = doc.querySelector('#run-detail .cost-banner');
-  assert.ok(banner, 'the run page carries the cost banner');
-  assert.equal(banner.hidden, false);
-  assert.ok(banner.classList.contains('cb-policy'), 'the blue team-cap variant');
-  assert.match(banner.textContent, /Paused: team cost cap reached/);
+  const need = doc.querySelector('#run-detail .rov-lead > .rov-need[data-need="cost"]');
+  assert.ok(need, 'the run page\'s row says the team cap (run page restyle run 07)');
+  assert.equal(need.hidden, false);
+  assert.equal(need.querySelector('.rov-need-text').textContent, 'Team cost cap reached');
+  assert.equal(doc.querySelector('#run-detail .cost-banner'), null, 'no banner');
   assert.equal(word(row()), 'Paused · team cap', 'the row names the team cap');
-  assert.ok(banner.querySelector('.cb-past-team-cap'));
-  assert.equal(banner.querySelector('.cb-override'), null);
-  banner.querySelector('.cb-past-team-cap').click();
+  assert.ok(need.querySelector('[data-act="open-policy"]'), 'Open Team policy');
+  assert.equal(need.querySelector('[data-act="cost-override"]'), null);
+  need.querySelector('[data-act="past-team-cap"]').click();
   await settle();
   const modal = doc.getElementById('confirm-modal');
   assert.equal(modal.classList.contains('hidden'), false, 'the prompt opens first');

@@ -5,18 +5,18 @@
 // its `passAt` param names, so both the loop and the gate are exercised.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { runGraphOffline } from './helpers/graph-run.mjs';
 import { loadScriptRegistry } from '../src/core/script-registry.mjs';
 import { registryPortsFn } from '../src/core/graph/registry-ports.mjs';
 import { validateGraph } from '../src/shared/graph/validate.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
 
 /** Custom mock agents: a worker with the fix loop, a finisher that seals the run. */

@@ -33,7 +33,7 @@ const FREE = { enabled: true, known: true, limit: 50, remaining: 4, resetAt: new
 // width: a viewport (the nav tiers read `(max-width: …)` queries); hover: a mouse (`(hover: hover)` matches);
 // budget: false makes GET /api/budget fail (no snapshot ever arrives). keepAwake: the setting GET /api/settings reports;
 // keepAwakeSave: 'ok', or the { status, error } the server answers a {keepAwake} save with.
-async function boot({ whoami = { name: 'ada.lovelace@acme.dev', source: 'access', shared: true }, free = FREE, width = null, hover = false, budget = true, levelSave = 'ok', keepAwake = true, keepAwakeSave = 'ok', usage = { harnesses: [] }, levelView = null } = {}) {
+async function boot({ whoami = { name: 'ada.lovelace@acme.dev', source: 'access', shared: true }, free = FREE, width = null, hover = false, budget = true, levelSave = 'ok', keepAwake = true, keepAwakeSave = 'ok', usage = { harnesses: [] } } = {}) {
   const dom = trackDom(new JSDOM(readIndexHtml(), { url: 'http://localhost:4317/', pretendToBeVisual: true }));
   const { window } = dom;
   window.Element.prototype.scrollIntoView = function () {};
@@ -68,8 +68,7 @@ async function boot({ whoami = { name: 'ada.lovelace@acme.dev', source: 'access'
       return ok(body);
     }
     if (url.endsWith('/api/settings')) return ok({ keepAwake, chat: {} });
-    if (url.endsWith('/api/whoami')) return ok(whoami);
-    if (levelView && url.includes('/api/worca-level')) return ok(levelView);
+    if (url.endsWith('/api/whoami')) return whoami instanceof Promise ? whoami.then(ok) : ok(whoami);   // a Promise: the answer comes later
     if (url.endsWith('/api/usage-limits')) return ok(usageBox.answer);
     if (url.includes('/api/budget')) return budget ? ok(BUDGET()) : Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) });
     if (url.includes('/api/openrouter/free-daily')) return ok(free || { enabled: false });
@@ -149,15 +148,9 @@ test('stylesheet: the rail keeps the avatar, ring and dot; the popups are fixed;
   assert.doesNotMatch(css, /\[data-level[^\]]*\][^{]*\.acct/, 'no interface-mode rule reaches the corner');
 });
 
-const CORNER_LEVEL_VIEW = {
-  level: { index: 2, key: 'runner', name: 'Runner', tagline: 'Runs things', avatar: '/assets/worca-levels/runner.svg' },
-  nextLevel: { name: 'Hooked' }, top: false, progress: { done: 1, total: 4 },
-  next: [{ label: 'Open Runs', hint: 'See runs', href: '#runs', done: false }], welcome: null, celebration: null,
-};
-
 test('resting the pointer on the corner for 2 s opens nothing', async () => {
   const realSet = globalThis.setTimeout;
-  const { window, doc, $ } = await boot({ hover: true, levelView: CORNER_LEVEL_VIEW });
+  const { window, doc, $ } = await boot({ hover: true });
   await settle();
   const timers = [];
   globalThis.setTimeout = (fn, ms, ...rest) => { timers.push({ fn, ms }); return timers.length; };
@@ -167,31 +160,29 @@ test('resting the pointer on the corner for 2 s opens nothing', async () => {
   } finally { globalThis.setTimeout = realSet; }
   await settle();
   assert.equal($('acct-menu').hidden, true, 'the menu stays shut');
-  assert.equal(doc.querySelectorAll('[role="group"][aria-label="Your worca level"], .worca-hover-card').length, 0, 'and no card appears');
 });
 
 test('focusing the corner opens nothing', async () => {
-  const { window, doc, $ } = await boot({ levelView: CORNER_LEVEL_VIEW });
+  const { window, doc, $ } = await boot();
   await settle();
   $('side-acct').focus();
   $('side-acct').dispatchEvent(new window.FocusEvent('focus'));
   await settle(12);
   assert.equal($('acct-menu').hidden, true);
-  assert.equal(doc.querySelectorAll('.worca-hover-card').length, 0);
 });
 
-test('click opens the menu with the level card first; Enter opens it and focuses the first menuitem; Escape and an outside click close it', async () => {
-  const { doc, $, click, key } = await boot({ levelView: CORNER_LEVEL_VIEW });
+test('click opens the menu; Enter opens it and focuses the first menuitem; Escape and an outside click close it', async () => {
+  const { doc, $, click, key } = await boot();
   await settle(12);
-  const first = () => doc.querySelector('#acct-menu')?.firstElementChild;
-  assert.equal(first()?.id, 'acct-level-card', 'the card is the menu\'s first child');
   click($('side-acct'));
   assert.equal($('acct-menu').hidden, false, 'a click opens it');
   click(doc.body);
   assert.equal($('acct-menu').hidden, true, 'an outside click closes it');
   click($('side-acct'), 0);   // Enter on a button clicks it with detail 0
   assert.equal($('acct-menu').hidden, false, 'Enter opens it');
-  assert.equal(doc.activeElement, $('acct-level-card'), 'the level card, the first menuitem, has focus');
+  const firstItem = [...$('acct-menu').querySelectorAll('[role^="menuitem"]')].find((el) => !el.closest('[hidden]'));
+  assert.ok(firstItem, 'a visible menuitem exists');
+  assert.equal(doc.activeElement, firstItem, 'the first visible menuitem has focus');
   key('Escape');
   assert.equal($('acct-menu').hidden, true, 'Escape closes it');
   assert.equal(doc.activeElement, $('side-acct'), 'and hands focus back');
@@ -448,15 +439,11 @@ test('account menu: a hairline only between shown groups, never doubled or orpha
   const GENERIC = '.acct-menu > :not([hidden]) ~ :not([hidden])';
   assert.match(cssRule(`${GENERIC}::before`) || '', /background:var\(--line\);/, 'the generic hairline rule');
   const overrides = [...CORNER_CSS.matchAll(/(?:^|\})\s*([^{}]+?)::before\s*\{content:none;\}/g)].map((m) => m[1].trim());
-  assert.deepEqual(overrides.sort(), ['.acct-menu > .acct-spend:not([hidden]) + .usage-sect:not([hidden])', '.acct-menu > .wl-card + .id-card:not([hidden])'],
-    'card then identity, spend then Usage: the only pairs with no hairline');
+  assert.deepEqual(overrides.sort(), ['.acct-menu > .acct-spend:not([hidden]) + .usage-sect:not([hidden])'],
+    'spend then Usage: the only pair with no hairline');
   for (const sel of overrides) assert.match(cssRule(sel, CORNER_CSS) || '', /margin-top:(0|6px);/, `${sel}: its own gap`);
   const menu = $('acct-menu');
-  const card = doc.createElement('button');
-  card.className = 'wl-card';
-  card.id = 'acct-level-card';
-  const setUp = ({ level, id, spend, usage }) => {
-    if (level) menu.prepend(card); else card.remove();
+  const setUp = ({ id, spend, usage }) => {
     $('acct-id').hidden = !id;
     $('acct-spend').hidden = !spend;
     menu.querySelector('.usage-sect').hidden = !usage;
@@ -465,22 +452,22 @@ test('account menu: a hairline only between shown groups, never doubled or orpha
     .map((el) => el.id || el.className);
   await checkRows([
     { name: '(a) everything shown', run: () => {
-      setUp({ level: true, id: true, spend: true, usage: true });
+      setUp({ id: true, spend: true, usage: true });
       assert.deepEqual(lined(), ['acct-spend', 'msect sw-sect', 'msect']);
     } },
-    { name: '(b) no level card, no spend, Usage hidden, identity and team setup shown', run: () => {
-      setUp({ level: false, id: true, spend: false, usage: false });
+    { name: '(b) no spend, Usage hidden, identity and team setup shown', run: () => {
+      setUp({ id: true, spend: false, usage: false });
       $('acct-team-setup').hidden = false;
       assert.deepEqual(lined(), ['msect sw-sect', 'msect']);
       assert.equal([...menu.children].find((el) => !el.hidden).id, 'acct-id', 'the first shown group opens on no hairline');
       $('acct-team-setup').hidden = true;
     } },
-    { name: '(c) level card only, spend hidden, Usage shown', run: () => {
-      setUp({ level: true, id: false, spend: false, usage: true });
+    { name: '(c) identity only, spend hidden, Usage shown', run: () => {
+      setUp({ id: true, spend: false, usage: true });
       assert.deepEqual(lined(), ['msect usage-sect', 'msect sw-sect', 'msect']);
     } },
-    { name: '(d) spend shown, Usage hidden, no level card, identity hidden', run: () => {
-      setUp({ level: false, id: false, spend: true, usage: false });
+    { name: '(d) spend shown, Usage hidden, identity hidden', run: () => {
+      setUp({ id: false, spend: true, usage: false });
       assert.deepEqual(lined(), ['msect sw-sect', 'msect']);
     } },
     { name: 'no headings: the hairlines do the grouping', run: () => {
@@ -489,17 +476,12 @@ test('account menu: a hairline only between shown groups, never doubled or orpha
   ]);
 });
 
-test('account menu: the spend, identity and level cards have no --field / --surface fill', () => {
+test('account menu: the spend and identity cards have no --field / --surface fill', () => {
   const cards = [...CORNER_CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => /\.(mcard|spend-card|id-card)\b/.test(m[1]));
   assert.ok(cards.length > 0);
   for (const [, sel, body] of cards) {
     for (const [, val] of body.matchAll(/background:([^;]*)/g)) assert.match(val, /^(none|transparent)$/, `${sel.trim()}: no fill`);
   }
-  const wl = readFileSync(new URL('../ui/public/worca-level/worca-level.css', import.meta.url), 'utf8');
-  assert.match(cssRule('.acct-menu > .wl-card', wl) || '', /background:transparent;/, 'the level card is flat in the menu');
-  assert.match(cssRule('.acct-menu > .wl-card', wl) || '', /border:0;/);
-  assert.match(cssRule('.acct-menu > .wl-card', wl) || '', /padding:6px 9px;/);
-  assert.match(cssRule('.acct-menu > .wl-card:hover', wl) || '', /background:var\(--hover\);/, 'it keeps its hover fill');
 });
 
 test('the free row\'s rule is the --line divider on the flat card', () => {
@@ -574,80 +556,23 @@ test('stylesheet: a switch row paints its inner .switch from the row\'s aria-che
   assert.doesNotMatch(css, /\.sw-item\[aria-disabled="true"\]\{cursor/, 'a disabled row keeps .mi\'s default cursor (the unread away row still opens Settings)');
 });
 
-test('the corner avatar: an image in .acct-ava keeps the ring, the dot and the data attributes; the level joins the aria-label and the title goes', async () => {
-  const { paintAccountCorner, describeAccount } = await import('../ui/public/account-menu.mjs');
-  const { $ } = await boot({ width: 1000 });
-  const btn = $('side-acct');
-  const acct = describeAccount({ name: 'ada.lovelace@acme.dev', source: 'access', shared: true });
-  const avatar = { src: '/worca-levels/pod.svg', alt: 'Pod worca' };
-  const budget = BUDGET();
-  await checkRows([
-    { name: 'avatar: an <img> with src and alt fills .acct-ava; ring, dot and data attributes stay', run: () => {
-      paintAccountCorner(btn, acct, { budget, avatar });
-      const img = btn.querySelector('.acct-ava img');
-      assert.ok(img, 'the image is in the avatar circle');
-      assert.deepEqual([img.getAttribute('src'), img.getAttribute('alt')], [avatar.src, avatar.alt]);
-      assert.equal(btn.querySelector('.acct-ava').textContent, '', 'no initials beside the image');
-      assert.ok(btn.querySelector('.acct-ring-wrap .acct-ring') && btn.querySelector('.acct-ring-wrap .acct-dot'), 'ring and dot markup unchanged');
-      assert.deepEqual([btn.dataset.spend, btn.dataset.presence], [undefined, 'here'], 'no spend ring on the avatar');
-      paintAccountCorner(btn, acct, { budget, avatar, away: true });
-      assert.equal(btn.dataset.presence, 'away');
-    } },
-    { name: 'avatar: no native title without a block or a usage ring; aria-label names no spend and adds the level name', run: () => {
-      paintAccountCorner(btn, acct, { budget, avatar });
-      assert.equal(btn.hasAttribute('title'), false);
-      const label = btn.getAttribute('aria-label');
-      assert.match(label, /ada\.lovelace@acme\.dev/);
-      assert.doesNotMatch(label, /\$/);
-      assert.match(label, /Pod worca/);
-    } },
-    { name: 'repainting the same avatar keeps the same <img> node', run: () => {
-      paintAccountCorner(btn, acct, { budget, avatar });
-      const img = btn.querySelector('.acct-ava img');
-      paintAccountCorner(btn, acct, { budget, avatar: { ...avatar } });
-      assert.equal(btn.querySelector('.acct-ava img'), img);
-    } },
-    { name: 'avatar: data-worca-level carries the level key on .acct-ava; no level text or badge joins .acct', run: () => {
-      const keyed = { ...avatar, key: 'runner' };
-      paintAccountCorner(btn, acct, { budget, avatar: keyed });
-      const ava = btn.querySelector('.acct-ava');
-      assert.equal(ava.getAttribute('data-worca-level'), 'runner');
-      assert.equal(ava.querySelector('img').getAttribute('src'), avatar.src);
-      assert.equal(btn.querySelector('.acct-name').textContent, acct.short, 'the name stays the only text');
-      assert.equal(ava.children.length, 1, 'the image is the only child');
-      assert.doesNotMatch(btn.textContent, /Level|Pod worca|Runner/, 'no level text inside .acct');
-      assert.equal(btn.querySelector('.acct-ring').closest('.acct-ava'), null, 'the ring is a sibling outside the avatar');
-      assert.equal(btn.querySelector('.acct-dot').closest('.acct-ava'), null, 'the dot is outside the avatar');
-    } },
-    { name: 'avatar: without a key the level key comes from the art file name; with no avatar the attribute goes', run: () => {
-      paintAccountCorner(btn, acct, { budget, avatar: { src: '/assets/worca-levels/hooked.svg', alt: 'Hooked' } });
-      assert.equal(btn.querySelector('.acct-ava').getAttribute('data-worca-level'), 'hooked');
-      paintAccountCorner(btn, acct, { budget, avatar: null });
-      assert.equal(btn.querySelector('.acct-ava').hasAttribute('data-worca-level'), false);
-    } },
-    { name: 'avatar null: initials and the native title as before, after an image was shown', run: () => {
-      paintAccountCorner(btn, acct, { budget, avatar });
-      paintAccountCorner(btn, acct, { budget, avatar: null });
-      assert.equal(btn.querySelector('.acct-ava img'), null);
-      assert.equal(btn.querySelector('.acct-ava').textContent, acct.initials);
-      assert.ok(btn.title.startsWith('ada.lovelace@acme.dev'));
-      assert.doesNotMatch(btn.getAttribute('aria-label'), /Pod worca/);
-    } },
-  ]);
+test('the booted corner shows P, then the person\'s initials after whoami', async () => {
+  let answer;
+  const who = new Promise((r) => { answer = r; });
+  const { $ } = await boot({ whoami: who });
+  const ava = () => $('side-acct').querySelector('.acct-ava');
+  assert.equal(ava().textContent, 'P');
+  assert.equal($('side-acct').querySelector('img'), null);
+  answer({ name: 'Alexander Marinov', source: 'access', shared: true });
+  await settle(12);
+  assert.equal(ava().textContent, 'AM');
+  assert.equal($('side-acct').querySelector('img'), null);
+  assert.equal($('side-acct').querySelector('.acct-dot').hasAttribute('data-no-level'), false);
 });
 
-test('stylesheet: the avatar image fills the 30px circle and the dot stacks above it', () => {
+test('stylesheet: the dot stacks above the avatar circle', () => {
   const rule = (sel) => { const m = css.match(new RegExp(`(?:^|[\\s,}])${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`)); return m ? m[1] : null; };
-  assert.match(rule('.acct-ava img') || '', /width:100%;height:100%;/);
-  assert.match(rule('.acct-ava img') || '', /border-radius:50%;/);
-  assert.match(rule('.acct-ava img') || '', /object-fit:cover;/);
   assert.match(rule('.acct-dot') || '', /z-index:1;/);
-});
-
-test('stylesheet: the collapsed rail keeps the level image in the avatar circle', () => {
-  assert.match(css, /\.acct-ava img\{[^}]*width:100%;[^}]*height:100%;/, 'the image fills the circle');
-  assert.doesNotMatch(css, /\.sidebar\.collapsed [^{]*\.acct-ava img[^{]*\{[^}]*display:none/, 'the rail never hides it');
-  assert.doesNotMatch(css, /\.sidebar\.collapsed [^{]*\.acct-ava[^{]*\{[^}]*display:none/);
 });
 
 test('usage: rings on the avatar, the Usage row directly under the spend card, its submenu beside it; Escape closes only the submenu', async () => {

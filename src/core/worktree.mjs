@@ -30,7 +30,7 @@ import {
 } from './run-manifest.mjs';
 import { removeRunScratch } from './run-manifest.mjs';
 import { gitAvailable, gitMissingResult } from './git-available.mjs';
-import { testCopyKeyOf } from './store.mjs';
+import { canonicalProjectRoot, testCopyKeyOf } from './store.mjs';
 import { tryGitEnv } from './workflow-tests/try-guard-env.mjs';
 import { guardedGitEnv, guardedWorktreeAdd } from './git-guard.mjs';
 import { stripHostCredentials } from './host-credentials.mjs';
@@ -321,6 +321,22 @@ export function boundCheckoutName(name, gitCommonDir, platform = process.platfor
   return slug ? `${slug}-${m[2]}` : m[2];
 }
 
+/**
+ * The checkout dir name createWorktree gives `name` in `projectDir`'s repo, worked out without starting git:
+ * boundCheckoutName with the repo's common dir taken as `<canonicalProjectRoot>/.git` (store.mjs, memoized). For a
+ * path derived after the fact, such as a detached run's `repos/<projectKey>` whose checkout was never recorded or is
+ * gone. No `projectDir`: `name` unchanged.
+ */
+export function checkoutNameIn(name, projectDir) {
+  return projectDir ? boundCheckoutName(name, join(canonicalProjectRoot(projectDir), '.git')) : name;
+}
+
+/** A run's checkout of `key` under `reposDir`: the member's recorded worktreeDir, else the name createWorktree gave it. */
+export function memberCheckoutDir(members, key, reposDir) {
+  const m = (members || []).find((x) => x?.projectKey === key);
+  return m?.worktreeDir || join(reposDir, checkoutNameIn(key, m?.projectDir));
+}
+
 /** The realpath'd git common dir of `projectDir` (what git builds the fsmonitor socket path from), or null. */
 async function gitCommonDir(projectDir) {
   const r = await git(projectDir, ['rev-parse', '--git-common-dir']);
@@ -359,7 +375,7 @@ export async function createWorktree({
   if (!branch) throw new Error('featureBranch resolves to empty after sanitize');
   // Compare sanitized forms so case/format variants of the same name don't slip past.
   if (branch === sanitizeBranchName(sourceBranch)) {
-    throw new Error(`featureBranch and sourceBranch both resolve to "${branch}" — they must differ`);
+    throw new Error(`featureBranch and sourceBranch both resolve to "${branch}"; they must differ`);
   }
 
   const base = baseDir
@@ -954,7 +970,7 @@ export async function sweepRunRoots({
       if (typeof statusOf !== 'function') throw new Error('statusOf callback is required');
       status = statusOf(id);
     } catch (err) {
-      const reason = `skip ${dir}: pipelines-row lookup FAILED (${err?.message || err}) — leaving it untouched`;
+      const reason = `skip ${dir}: pipelines-row lookup FAILED (${err?.message || err}); leaving it untouched`;
       out.failed.push(dir);
       out.warnings.push(reason);
       say('warn', reason);
@@ -984,7 +1000,7 @@ export async function sweepRunRoots({
       try {
         retained = await retainOf(id);
       } catch (err) {
-        const reason = `skip ${dir}: retention lookup FAILED (${err?.message || err}) — leaving it untouched`;
+        const reason = `skip ${dir}: retention lookup FAILED (${err?.message || err}); leaving it untouched`;
         out.failed.push(dir);
         out.warnings.push(reason);
         say('warn', reason);
@@ -1014,7 +1030,7 @@ export async function sweepRunRoots({
         if (!st.ok || String(st.stdout || '').trim()) dirty.push(m.worktreeDir);
       }
       if (dirty.length) {
-        const reason = `keep ${dir} (${status}): uncommitted work in ${dirty.join(', ')} — the run ended before its work was committed`;
+        const reason = `keep ${dir} (${status}): uncommitted work in ${dirty.join(', ')}; the run ended before its work was committed`;
         out.keep.push(dir);
         out.warnings.push(reason);
         say('warn', reason);
@@ -1038,7 +1054,7 @@ export async function sweepRunRoots({
         const baseDir = scope === 'runRoot'
           ? dir
           : manifest?.workMode === 'none' ? join(dir, 'work')       // P3 (S71): a no-project run's mounts live in work/
-          : (manifest?.members || []).find((m) => m?.projectKey === scope)?.worktreeDir || join(dir, 'repos', scope);
+          : memberCheckoutDir(manifest?.members, scope, join(dir, 'repos'));
         const w = await rescueModifiedMounts({
           baseDir, entries: list, pipelineDir, scope, pipelineId: id, strict: manifest?.workMode === 'none',
         });
@@ -1055,7 +1071,7 @@ export async function sweepRunRoots({
         try {
           h = await harvestWorkOf(id, dir, pipelineDir);
         } catch (err) {
-          const reason = `skip ${dir}: work/ harvest FAILED (${err?.message || err}) — leaving it untouched`;
+          const reason = `skip ${dir}: work/ harvest FAILED (${err?.message || err}); leaving it untouched`;
           out.failed.push(dir);
           out.warnings.push(reason);
           say('warn', reason);
@@ -1094,7 +1110,7 @@ export async function sweepRunRoots({
       try {
         members = await membersOf(id);
       } catch (err) {
-        const reason = `skip ${dir}: member lookup FAILED (${err?.message || err}) — leaving it untouched`;
+        const reason = `skip ${dir}: member lookup FAILED (${err?.message || err}); leaving it untouched`;
         out.failed.push(dir);
         out.warnings.push(reason);
         say('warn', reason);
@@ -1192,7 +1208,7 @@ export async function sweepLegacyWorktrees(projectDir, {
       if (typeof statusOf !== 'function') throw new Error('statusOf callback is required');
       status = statusOf(id);
     } catch (err) {
-      const reason = `skip ${dir}: pipelines-row lookup FAILED (${err?.message || err}) — leaving it untouched`;
+      const reason = `skip ${dir}: pipelines-row lookup FAILED (${err?.message || err}); leaving it untouched`;
       out.failed.push(dir);
       out.warnings.push(reason);
       say('warn', reason);

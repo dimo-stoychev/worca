@@ -8,8 +8,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { addGlobalModel } from '../src/core/settings.mjs';
 import { startBridge, stopBridge, bridgeBaseUrl } from '../src/core/bridge/server.mjs';
@@ -22,6 +21,7 @@ import { resetBrokerClient, brokerInfo, mintSpawnToken } from '../src/core/broke
 import { modelSlot, routeUpstream, slotForBaseUrl } from '../src/core/broker-routing.mjs';
 import { withBillTo } from '../src/core/billing.mjs';
 import { findLocalCredentials } from '../src/core/broker-guard.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const OPENAI_KEY = 'sk-openai-real-key-0000000001';
 const GH_TOKEN = 'gho_realgithubsignin00000000000000000001';
@@ -33,8 +33,8 @@ for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FAL
 const readBody = (req) => new Promise((r) => { let s = ''; req.on('data', (c) => { s += c; }); req.on('end', () => r(s)); });
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-bb-home-'));
-  worcaHome = await mkdtemp(join(tmpdir(), 'worca-bb-whome-'));
+  home = tmpDir('worca-bb-home-');
+  worcaHome = tmpDir('worca-bb-whome-');
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = worcaHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   _resetForTests();

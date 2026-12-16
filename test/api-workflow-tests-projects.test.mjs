@@ -6,13 +6,13 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, renameSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { repoSnapshot } from './helpers/repo-snapshot.mjs';
 import { runSettled } from './helpers/run-settled.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, prevHome, prevEnv, srv, base, real, key, folderKey, runs, settled;
@@ -33,7 +33,7 @@ const GRAPH = {
 };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftpapi-'));
+  homeDir = tmpDir('worca-cc-wftpapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
@@ -47,7 +47,7 @@ before(async () => {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;
   real = templateRepo('wftpapi', { branch: 'main', user: true, files: { 'README.md': '# t\n', 'CHANGELOG.md': '# Changelog\n' } });
-  const folder = await mkdtemp(join(tmpdir(), 'worca-cc-wftpfolder-'));
+  const folder = tmpDir('worca-cc-wftpfolder-');
   extra.push(real, folder);
   const { insertProject } = await import('../src/core/projects.mjs');
   const { projectKey } = await import('../src/core/store.mjs');

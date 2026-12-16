@@ -4,21 +4,20 @@
 // and names one on every stage; the fallback recipe runs on the classifier's own model.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { normalizeShape } from '../src/shared/graph/assemble.mjs';
 import { ClassifierError } from '../src/core/auto/classify.mjs';
 import { addGlobalModel } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-auto-signed-out-home-'));
+  sandboxHome = tmpDir('worca-auto-signed-out-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   // The one model this "install" can run without a Claude sign-in: routed to an endpoint.
@@ -52,7 +51,7 @@ test('signed out: Auto offers only routed models and requires one per stage; the
     assert.deepEqual(inputs[0].models.map((m) => m.id), ['gw-model'], 'first-party models are not offered while signed out');
     assert.equal(inputs[0].requireModel, true);
     assert.equal(inputs[0].model, 'gw-model', 'the classifier itself runs on a routed model');
-    assert.ok(logs.some((l) => /auto: Claude Code isn't signed in — Auto designs with the 1 model/.test(l.text || '')), 'the run log says why');
+    assert.ok(logs.some((l) => /auto: Claude Code isn't signed in; Auto designs with the 1 model/.test(l.text || '')), 'the run log says why');
     const st = orch.getState();
     assert.equal(st.stepper.auto.via, 'fallback');
     const agentNodes = st.stepper.graph.nodes.filter((n) => n.kind === 'agent');

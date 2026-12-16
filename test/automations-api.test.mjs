@@ -5,12 +5,11 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { stopAndSettle } from './helpers/stop-and-settle.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'automations-api-');
 process.env.WORCA_MOCK = '1';
@@ -19,7 +18,6 @@ process.env.WORCA_AUTOMATIONS_POLL = '0';
 const SECRET = 'hook-secret-1';
 const JSONH = { 'Content-Type': 'application/json' };
 let srv, base, repo, adoRepo, server, gitInfo, db, addProject;
-const prevFlags = process.env.WORCA_FLAGS;
 
 const call = (method, p, body) => fetch(`${base}${p}`, { method, headers: JSONH, ...(body ? { body: JSON.stringify(body) } : {}) });
 const sign = (raw, secret = SECRET) => `sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`;
@@ -30,14 +28,14 @@ const hook = (event, payload, { delivery = `d-${Math.random()}`, sig } = {}) => 
 };
 
 before(async () => {
-  repo = await mkdtemp(join(tmpdir(), 'worca-cc-aut-repo-'));
+  repo = tmpDir('worca-cc-aut-repo-');
   const git = (...a) => execFileSync('git', a, { cwd: repo, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init');
   git('remote', 'add', 'origin', 'https://github.com/o/r.git');
   ({ addProject } = await import('../src/core/projects.mjs'));
   await addProject({ name: 'aut-repo', path: repo });
-  adoRepo = await mkdtemp(join(tmpdir(), 'worca-cc-aut-ado-'));
+  adoRepo = tmpDir('worca-cc-aut-ado-');
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: adoRepo, stdio: 'ignore' });
   execFileSync('git', ['remote', 'add', 'origin', 'https://acme@dev.azure.com/acme/Shop/_git/web'], { cwd: adoRepo, stdio: 'ignore' });
   await addProject({ name: 'aut-ado', path: adoRepo });
@@ -57,7 +55,6 @@ after(async () => {
   await stopAndSettle(server.runs, () => true).catch(() => {});
   if (srv) await new Promise((r) => srv.close(r));
   gitInfo.reset();
-  if (prevFlags === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = prevFlags;
   delete process.env.WORCA_GH_WEBHOOK_SECRET;
   delete process.env.WORCA_ADO_WEBHOOK_SECRET;
   await rm(repo, { recursive: true, force: true });
@@ -65,7 +62,6 @@ after(async () => {
 });
 
 beforeEach(() => {
-  process.env.WORCA_FLAGS = 'gitAutomations';
   process.env.WORCA_GH_WEBHOOK_SECRET = SECRET;
   process.env.WORCA_ADO_WEBHOOK_SECRET = 'ado-secret';
   db.getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM automation_cursors; DELETE FROM automation_deliveries');
@@ -73,11 +69,12 @@ beforeEach(() => {
   gitInfo.setRunner((cmd, args, o) => (cmd === 'gh' ? Promise.resolve({ ok: false, stdout: '', stderr: 'offline', code: 1 }) : gitInfo.defaultRun(cmd, args, o)));
 });
 
-test('with the flag off every route and the webhook answer 404', async () => {
-  delete process.env.WORCA_FLAGS;
-  assert.equal((await call('GET', '/api/automations')).status, 404);
-  assert.equal((await call('POST', '/api/automations/rules', {})).status, 404);
-  assert.equal((await hook('issues', { action: 'opened' })).status, 404);
+test('with no WORCA_FLAGS every route answers and a signed webhook is accepted', async () => {
+  assert.equal(process.env.WORCA_FLAGS, undefined);
+  assert.equal((await call('GET', '/api/automations')).status, 200);
+  assert.equal((await call('POST', '/api/automations/rules', {})).status, 400);
+  assert.equal((await hook('issues', { action: 'opened' }, { sig: null })).status, 404, 'unsigned: still 404');
+  assert.equal((await hook('ping', { zen: 'x' })).status, 200);
 });
 
 test('rules: create needs a registered project with a GitHub remote; list, patch, delete', async () => {
@@ -179,4 +176,20 @@ test('Azure DevOps: a rule on an Azure remote keys on dev.azure.com/org/project/
   assert.equal((await again.json()).duplicate, true);
   delete process.env.WORCA_ADO_WEBHOOK_SECRET;
   assert.equal((await ado({ id: 'n-2' }, 'ado-secret')).status, 404);
+});
+
+test('rule options: comment rounds and a debounce on a run rule; refused elsewhere; a patch merges', async () => {
+  const bad = await call('POST', '/api/automations/rules', { projectDir: repo, event: 'issue.opened', action: 'fix', options: { comments: true } });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /run a workflow/);
+  const c = await call('POST', '/api/automations/rules', { projectDir: repo, event: 'issue.opened', action: 'run', workflowId: 'wf_default',
+    options: { comments: true } });
+  assert.equal(c.status, 201);
+  const { rule } = await c.json();
+  assert.deepEqual(rule.options, { comments: true, debounceMinutes: null, labelMap: {}, labelGroups: [], createLabels: true });
+  const p = await call('PATCH', `/api/automations/rules/${rule.id}`, { options: { debounceMinutes: 10 } });
+  assert.equal(p.status, 200);
+  assert.deepEqual((await p.json()).rule.options, { comments: true, debounceMinutes: 10, labelMap: {}, labelGroups: [], createLabels: true });
+  assert.equal((await call('PATCH', `/api/automations/rules/${rule.id}`, { options: { debounceMinutes: 600 } })).status, 400);
+  assert.equal((await call('PATCH', `/api/automations/rules/${rule.id}`, { options: 'x' })).status, 400);
 });

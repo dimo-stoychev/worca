@@ -8,7 +8,6 @@
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { framesOf, newBuild, newDesign, useDesignEnv, waitUntil } from './helpers/design-fixture.mjs';
 import { encodePNG } from '../assets/promo-kit/tools/analyze.mjs';
@@ -17,6 +16,7 @@ import { picturesDir } from '../src/core/design/paths.mjs';
 import { listPictures } from '../src/core/design/store.mjs';
 import { imagesReady } from '../src/core/images.mjs';
 import { updateImages } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 
 useDesignEnv(after);
@@ -33,7 +33,7 @@ const sleep = (ms, signal) => new Promise((r) => {
 });
 
 const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const sandbox = mkdtempSync(join(tmpdir(), 'worca-mock-pictures-'));
+const sandbox = tmpDir('worca-mock-pictures-');
 before(() => { process.env.HOME = sandbox; process.env.USERPROFILE = sandbox; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1'; });
 after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; rmSync(sandbox, { recursive: true, force: true }); });
 const seenRun = (texts) => async (o) => { const r = await runClaude({ ...o, mock: true }); texts.push(r?.text ?? ''); return r; };

@@ -6,6 +6,7 @@
 import { azureAuthHeader, azureWorkItemsAuthHeader, readAzureCredentials } from '../azure-credentials.mjs';
 import { azurePrUrl, parseAzurePrUrl } from '../../shared/azure-remote.mjs';
 import { sameRepo } from '../forge.mjs';
+import { limitBlocked, noteLimited, RateLimitedError, _testing as limitsTesting } from '../host-rate-limit.mjs';
 
 export const API_VERSION = '7.1';
 export const DESCRIPTION_MAX = 4000;
@@ -16,8 +17,12 @@ const enc = encodeURIComponent;
 
 let _fetch = (...a) => globalThis.fetch(...a);
 export const _testing = {
-  setFetch(fn) { _fetch = typeof fn === 'function' ? fn : (...a) => globalThis.fetch(...a); },
-  reset() { _fetch = (...a) => globalThis.fetch(...a); },
+  // A scripted fetch sees today's calls: no limit window, unless a test names a dir (host-rate-limit useDir).
+  setFetch(fn) {
+    _fetch = typeof fn === 'function' ? fn : (...a) => globalThis.fetch(...a);
+    if (typeof fn === 'function') limitsTesting.suspendUnlessDir();
+  },
+  reset() { _fetch = (...a) => globalThis.fetch(...a); limitsTesting.resume(); },
 };
 
 const repoApi = (r) => `https://dev.azure.com/${enc(r.org)}/${enc(r.project)}/_apis/git/repositories/${enc(r.repo)}`;
@@ -25,13 +30,20 @@ const withVersion = (url, version = API_VERSION) => `${url}${url.includes('?') ?
 const fail = (kind, message, extra = {}) => Object.assign(new Error(message), { kind, ...extra });
 
 /**
- * One REST call. Throws Error{kind:'auth'|'network'|'timeout'|'failed', status?, body?}. `version` overrides the
+ * One REST call. Throws Error{kind:'auth'|'network'|'timeout'|'failed'|'rate-limited', status?, body?}. A GET makes no
+ * request while the host's limit window is open (`gate: false` for a read inside a write); a 429 records the window
+ * (Retry-After honoured) and throws RateLimitedError. `version` overrides the
  * api-version (preview APIs); `text: true` reads a plain-text body (build logs) into `text` instead of `json`.
  * `auth` replaces the role's Code PAT header (work item chips: azureWorkItemsAuthHeader); `timeoutMs` bounds the call.
  */
 export async function adoFetch(role, url, { method = 'GET', body, env = process.env, version = API_VERSION, text = false,
-  auth = azureAuthHeader(role, env), timeoutMs = AZURE_TIMEOUT_MS } = {}) {
+  auth = azureAuthHeader(role, env), timeoutMs = AZURE_TIMEOUT_MS, gate = true } = {}) {
   if (!auth) throw fail('auth', 'no Azure DevOps credential: set WORCA_ADO_TOKEN (Code: Read & Write) where worca runs');
+  const limitKey = { host: new URL(url).host, resource: 'api' };
+  if (gate && method === 'GET') {
+    const blocked = limitBlocked(limitKey);
+    if (blocked) throw new RateLimitedError({ ...limitKey, retryAt: blocked.until });
+  }
   let res;
   try {
     res = await _fetch(withVersion(url, version), {
@@ -51,7 +63,13 @@ export async function adoFetch(role, url, { method = 'GET', body, env = process.
   let json = null;
   try { json = await res.json(); } catch { json = null; }
   if (!res.ok) {
-    throw fail(res.status === 403 ? 'auth' : 'failed', `Azure DevOps ${res.status}${json?.message ? `: ${json.message}` : ''}`, { status: res.status, body: json });
+    const message = `Azure DevOps ${res.status}${json?.message ? `: ${json.message}` : ''}`;
+    if (res.status === 429) {
+      const reset = Number(res.headers?.get?.('x-ratelimit-reset') || NaN);
+      const { until } = noteLimited(limitKey, { retryAfter: res.headers?.get?.('retry-after'), resetAt: reset * 1000 });
+      throw new RateLimitedError({ ...limitKey, retryAt: until, message });
+    }
+    throw fail(res.status === 403 ? 'auth' : 'failed', message, { status: res.status, body: json });
   }
   return { status: res.status, json };
 }
@@ -77,7 +95,7 @@ export function fitDescription(body, max = DESCRIPTION_MAX) {
 }
 
 export function forkRefusal(baseRepo) {
-  return `Azure DevOps pull requests between repositories (forks) are not supported yet — push to ${baseRepo?.name || 'the base remote'}.`;
+  return `Azure DevOps pull requests between repositories (forks) are not supported yet; push to ${baseRepo?.name || 'the base remote'}.`;
 }
 
 /** { ok } | { ok:false, reason } — no network. */
@@ -89,7 +107,7 @@ export async function available({ env = process.env } = {}) {
 
 async function activePr(baseRepo, head, base, env) {
   const q = `searchCriteria.sourceRefName=${enc(`refs/heads/${head}`)}&searchCriteria.targetRefName=${enc(`refs/heads/${base}`)}&searchCriteria.status=active`;
-  const { json } = await adoFetch('read', `${repoApi(baseRepo)}/pullrequests?${q}`, { env });
+  const { json } = await adoFetch('read', `${repoApi(baseRepo)}/pullrequests?${q}`, { env, gate: false });   // part of a create
   const pr = Array.isArray(json?.value) ? json.value.find((x) => !x.forkSource) : null;
   return pr ? toPr(baseRepo, pr) : null;
 }
@@ -117,14 +135,23 @@ export async function createPr({ base, head, title, body = '', baseRepo, pushRep
   }
 }
 
-/** { state: OPEN|MERGED|CLOSED|null, url, number, isDraft, mergeable } | null — never throws. */
-export async function viewPr({ prUrl, env = process.env }) {
+/** A failed lookup: null (a failure reads as "no PR"), or with `strict` the classified error. A 404 is always null. */
+function lookupFailure(e, strict) {
+  if (!strict || e?.status === 404) return null;
+  throw e?.kind ? e : fail('failed', e?.message || String(e));
+}
+
+/** { state: OPEN|MERGED|CLOSED|null, url, number, isDraft, mergeable } | null — never throws, unless `strict` (then
+ *  only a 404 is null and every other failure, an unreadable answer too, throws its adoFetch error). */
+export async function viewPr({ prUrl, env = process.env, strict = false }) {
   const p = parseAzurePrUrl(prUrl);
   if (!p) return null;
   try {
     const { json } = await adoFetch('read', `https://dev.azure.com/${enc(p.org)}/${enc(p.project)}/_apis/git/pullrequests/${p.number}`, { env });
-    return toPr(p, json);
-  } catch { return null; }
+    const pr = toPr(p, json);
+    if (strict && (!pr.state || pr.number == null)) throw fail('failed', 'malformed Azure DevOps pull request');
+    return pr;
+  } catch (e) { return lookupFailure(e, strict); }
 }
 
 // ── Chat answer chips (src/core/ask/refs.mjs): a title and a lifecycle, bounded by CHIP_TIMEOUT_MS ─────────────
@@ -163,18 +190,19 @@ export async function workItemSummaries({ org, ids, env = process.env, timeoutMs
 
 /**
  * { state: OPEN|MERGED, url, number, isDraft, mergeable } | null — OPEN first, then MERGED, like the GitHub lookup;
- * `includeClosed` adds the newest abandoned PR (CLOSED) as the last resort. Never throws.
+ * `includeClosed` adds the newest abandoned PR (CLOSED) as the last resort. Never throws, unless `strict` (see viewPr).
  */
-export async function findPrForBranch({ head, baseRepo, includeClosed = false, env = process.env }) {
+export async function findPrForBranch({ head, baseRepo, includeClosed = false, env = process.env, strict = false }) {
   if (!head || !baseRepo?.org) return null;
   try {
     const q = `searchCriteria.sourceRefName=${enc(`refs/heads/${head}`)}&searchCriteria.status=all&$top=30`;
     const { json } = await adoFetch('read', `${repoApi(baseRepo)}/pullrequests?${q}`, { env });
-    const prs = (Array.isArray(json?.value) ? json.value : []).filter((x) => !x?.forkSource)   // a fork's same-named branch is not ours
+    if (!Array.isArray(json?.value)) throw fail('failed', 'malformed Azure DevOps listing');
+    const prs = json.value.filter((x) => !x?.forkSource)   // a fork's same-named branch is not ours
       .map((x) => toPr(baseRepo, x));
     const pick = (state) => prs.find((x) => x.state === state);
     return pick('OPEN') || pick('MERGED') || (includeClosed && pick('CLOSED')) || null;
-  } catch { return null; }
+  } catch (e) { return lookupFailure(e, strict); }
 }
 
 /**
@@ -224,7 +252,7 @@ const POLICY = Object.freeze({
   minReviewers: 'fa4e907d-c16b-4a4c-9dfa-4906e5d171dd',   // Minimum number of reviewers
   requiredReviewers: 'fd2167ab-b0be-447a-8ec8-39368250530e',
 });
-const PREVIEW = '7.1-preview.1';                            // policy evaluations: list and requeue
+const PREVIEW = '7.1-preview.1';                            // policy evaluations: list
 const UNRESOLVED = new Set(['active', 'pending']);
 const STATUS_STATE = { succeeded: 'SUCCESS', failed: 'FAILURE', error: 'ERROR', pending: 'PENDING', notSet: 'EXPECTED', notApplicable: 'NEUTRAL' };
 const EVALUATION_STATE = { approved: 'SUCCESS', rejected: 'FAILURE', broken: 'ERROR', queued: 'PENDING', running: 'PENDING' };
@@ -261,8 +289,7 @@ const buildName = (ev) => ev.configuration.settings?.displayName || ev.context?.
 /**
  * The checks of a PR. Azure Repos runs PR builds only through a build validation policy, so its evaluations are
  * the checks (blocking = required); a status check policy makes an external service's status required. Statuses no
- * policy covers are listed as optional. An evaluation with a build is a `check` (its log is readable, and its
- * evaluation re-queues it: `runId`); one without (not queued yet, broken) is a `status` keyed by name and head.
+ * policy covers are listed as optional. An evaluation with a build is a `check` (its log is readable); one without (not queued yet, broken) is a `status` keyed by name and head.
  */
 function checksOf(p, evaluations, statuses, headSha) {
   const contexts = []; const covered = new Set();
@@ -272,7 +299,7 @@ function checksOf(p, evaluations, statuses, headSha) {
     if (cfg.type?.id === POLICY.build) {
       const name = buildName(ev); const buildId = ev.context?.buildId;
       if (Number.isSafeInteger(buildId) && buildId > 0) {
-        contexts.push({ type: 'check', databaseId: buildId, name, isRequired, runId: ev.evaluationId || null,
+        contexts.push({ type: 'check', databaseId: buildId, name, isRequired,
           status: state === 'PENDING' ? 'IN_PROGRESS' : 'COMPLETED', conclusion: state === 'PENDING' ? null : state === 'SUCCESS' ? 'SUCCESS' : 'FAILURE',
           detailsUrl: `https://dev.azure.com/${enc(p.org)}/${enc(p.project)}/_build/results?buildId=${buildId}` });
       } else {
@@ -449,16 +476,6 @@ export async function failedBuildLog({ prUrl, databaseId, env = process.env } = 
       parts.push([`## ${r.name || 'Task'}`, ...issues, log].filter(Boolean).join('\n'));
     }
     return { ok: true, text: parts.join('\n\n') };
-  } catch (e) { return watchFailure(e); }
-}
-
-/** Re-queue a build validation policy (`runId` is its evaluation id): one more build before a fix, like a re-run. */
-export async function requeueEvaluation({ prUrl, runId, env = process.env } = {}) {
-  const p = parseAzurePrUrl(prUrl);
-  if (!p || typeof runId !== 'string' || !/^[0-9a-f-]{36}$/i.test(runId)) return { ok: false, class: 'failed', error: 'invalid re-queue request' };
-  try {
-    await adoFetch('write', `${projectApi(p)}/policy/evaluations/${runId}`, { method: 'PATCH', env, version: PREVIEW });
-    return { ok: true };
   } catch (e) { return watchFailure(e); }
 }
 

@@ -5,20 +5,18 @@
 // carry mock session ids end-to-end.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { BOOKEND_EXECUTION_IDS } from '../src/shared/graph/constants.mjs';
 import { readPipelineForResume } from '../src/core/artifacts.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 test('mock pipeline pauses at a boundary and resumes to done', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-e2e-'));
+  const dir = tmpDir('worca-cc-e2e-');
   execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: dir });
 
   const orch1 = createOrchestrator({ projectDir: dir, prompt: 'demo task', auto: true, claude: { mock: true } });

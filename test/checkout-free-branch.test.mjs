@@ -2,9 +2,8 @@
 // releases a branch checkout only when it provably owns the one holder and nothing uses it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile, rm, mkdtemp } from 'node:fs/promises';
+import { writeFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +16,7 @@ import { worcaHome } from '../src/core/projects.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { checkoutRecordsFor, lookupPipelineRow } from '../src/core/artifacts.mjs';
 import { checkoutRun, freeBranchCheckout } from '../src/core/checkout.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-cc-free-branch-');
 
@@ -94,7 +94,7 @@ test('a busy (live or finishing) holder is refused', async () => {
 test('main, a foreign worktree, and an external (linked) holder are refused', async () => {
   const repo = freshRepo(); git(repo, ['branch', 'worca-cc/foreign']);
   await assert.rejects(freeBranchCheckout({ projectDir: repo, branch: 'main' }), { code: 'MAIN_BRANCH' });
-  const wt = await mkdtemp(join(tmpdir(), 'worca-cc-fb-foreign-')); created.push(wt);
+  const wt = tmpDir('worca-cc-fb-foreign-'); created.push(wt);
   await rm(wt, { recursive: true, force: true });
   assert.equal(git(repo, ['worktree', 'add', wt, 'worca-cc/foreign']).status, 0);
   await assert.rejects(freeBranchCheckout({ projectDir: repo, branch: 'worca-cc/foreign' }), { code: 'FOREIGN_HOLDER' });
@@ -103,7 +103,7 @@ test('main, a foreign worktree, and an external (linked) holder are refused', as
   // useExisting links the person's own folder: external, never released.
   const repo2 = freshRepo(); git(repo2, ['branch', 'worca-cc/ext']);
   const { id } = await seedDoneRun(repo2, 'worca-cc/ext');
-  const wt2 = await mkdtemp(join(tmpdir(), 'worca-cc-fb-ext-')); created.push(wt2);
+  const wt2 = tmpDir('worca-cc-fb-ext-'); created.push(wt2);
   await rm(wt2, { recursive: true, force: true });
   assert.equal(git(repo2, ['worktree', 'add', wt2, 'worca-cc/ext']).status, 0);
   await checkoutRun({ id, useExisting: true });

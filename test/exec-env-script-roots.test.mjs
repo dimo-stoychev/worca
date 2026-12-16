@@ -3,15 +3,15 @@
 // layout, every scripts/*.mjs still resolves all its imports — what an E2B sandbox gets in e2b mode.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { scriptUploadRoots, BUILTIN_SCRIPT_PACKAGES } from '../src/core/graph/script-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
-const scratch = mkdtempSync(join(tmpdir(), 'worca-script-roots-'));
+const scratch = tmpDir('worca-script-roots-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 test('user and plugin scripts get their own tree', () => {

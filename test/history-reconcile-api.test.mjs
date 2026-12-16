@@ -2,21 +2,20 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { app, runs } from '../ui/server.mjs';
 import { writeStoreMeta } from '../src/core/artifacts.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipelineRow } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, home, prevHome;
 const KEY = 'beta-00000002';
 const OLD = new Date(Date.now() - 60 * 60 * 1000).toISOString(); // 1h ago -> stale (> 30 min)
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-hist-recon-'));
+  home = tmpDir('worca-cc-hist-recon-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
   writeStoreMeta(KEY, 'project', { key: KEY, name: 'Beta', path: '/repo/beta' });

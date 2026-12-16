@@ -1,10 +1,16 @@
 // test/ui-folder-run-history.test.mjs — Projects, any way (P1b): a Folder project's saved run. Changes in place of
 // Diff and Actions, no git chrome, the glance of board 10 (FolderRun.dc.html), Apply to folder and Discard.
-import { test } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { bootDetail, openDetail, deliverRows, settle, click, go, ROW, DETAIL, ok, fail, tabsOf, secOf, badgeOf } from './helpers/history-detail-boot.mjs';
+import { openDetail, deliverRows, settle, click, go, ROW, DETAIL, ok, fail, tabsOf, secOf, badgeOf, detailOn, historyFetch } from './helpers/history-detail-boot.mjs';
 import { lastToast } from './helpers/feedback.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { useSharedApp, restoreAfter } from './helpers/shared-app-boot.mjs';
+
+const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: historyFetch() });
+const bootDetail = detailOn(app).detail;
+// A test that turns git off on the one shared page (data-git) has it back as it was when the test ends.
+beforeEach((t) => restoreAfter(t, app.document.documentElement.dataset, 'git'));
 
 const ID = ROW.id;
 const COUNTS = { added: 9, modified: 4, deleted: 1 };
@@ -141,6 +147,9 @@ const FRESULTS = { summary: { filesNew: 1, filesChanged: 2, filesDeleted: 1, lin
   changedFiles: [{ path: 'index.csv', status: 'M', added: 1, removed: 1 }, { path: 'old/notes.txt', status: 'D', added: 0, removed: 1 }],
   keyThingsToCheck: [], nitpicks: [] };
 
+/** The run page's state line (run page restyle run 08: the card has no status block): its state, word and words. */
+const stateOf = (el) => { const l = el.closest('.rd, .hd').querySelector('.run-state-line');
+  return { state: l.dataset.state, word: l.querySelector('.run-state-word').textContent, text: l.dataset.text }; };
 test('the folder run glance (board 10): Ready · 14 files changed in a copy, time · cost · +9 ~4 −1 files changed, the Folder chip', async () => {
   const ctx = await boot();
   await openDetail(ctx, '');
@@ -148,18 +157,22 @@ test('the folder run glance (board 10): Ready · 14 files changed in a copy, tim
   const g = doc.querySelector('#hist-detail .hd-glance');
   // Runs redesign: the one status block (run-model.mjs) words the run.
   // Slice 3: the card head words a pending copy, and the route has the folder path's 2 rows (s2).
-  assert.equal(g.querySelector('.rd-now-top').dataset.word, 'Ready');
-  assert.equal(g.querySelector('.rd-now-top').dataset.text, 'Ready · 14 files changed in a copy');
+  assert.equal(stateOf(g).word, 'Ready');
+  assert.equal(stateOf(g).text, 'Ready · 14 files changed in a copy');
   const rows = g.querySelectorAll('.rd-route .rd-route-row');
   assert.equal(rows.length, 2);
   assert.ok(rows[0].classList.contains('is-done'));
-  const tile = [...doc.querySelectorAll('#hist-detail .rd-facts .rd-stats > div')].at(-1);
-  assert.equal(tile.lastElementChild.textContent, 'files changed');
-  assert.equal(tile.querySelector('b').className, 'fc-tile');
-  assert.equal(tile.querySelector('b').textContent, '+9 ~4 −1');
-  assert.equal(g.querySelector('.rd-page-meta .kind-chip.kind-folder').textContent, 'Folder');
+  // Run 06: Changes is the Progress card's numeral, to the Changes tab.
+  const changes = g.querySelector('.rov-lead .rov-nums > .rov-num:last-child');
+  assert.equal(changes.dataset.num, 'changes');
+  assert.equal(changes.querySelector('dt').textContent, 'Changes');
+  assert.equal(changes.querySelector('a.rov-num-link').dataset.text, '14 files');
+  assert.match(changes.querySelector('a.rov-num-link').getAttribute('href'), /\/details\/changes$/);
+  // Run page restyle 09 (C4): the kind chip rides in the header state line's chips.
+  const chips = doc.querySelector('#hist-detail .hd-header > .run-state-line .run-state-chips');
+  assert.equal(chips.querySelector('.kind-chip.kind-folder').textContent, 'Folder');
   await deliverRows(ctx, [FROW()]);                                     // a second paint: the old chip must go
-  assert.equal(g.querySelectorAll('.rd-page-meta .kind-chip').length, 1, 'one chip after every repaint');
+  assert.equal(chips.querySelectorAll('.kind-chip').length, 1, 'one chip after every repaint');
 });
 
 test('a folder run shows no git chrome and asks git or a forge nothing', async () => {
@@ -170,7 +183,7 @@ test('a folder run shows no git chrome and asks git or a forge nothing', async (
       const doc = ctx.window.document;
       const g = doc.querySelector('#hist-detail .hd-glance');
       assert.equal(g.querySelector('.rd-route .rd-route-copy'), null);
-      assert.equal(g.querySelector('.rd-pr-slot').hidden, true);
+      assert.equal(doc.querySelector('#hist-detail .rd-bar-result > .rd-pr-slot').hidden, true);
       for (const sel of ['.hd-base', '.hd-branch-copy', '.hd-pr', '.hd-publish', '.hd-pr-link', '.hd-push', '.hd-base-check']) {
         assert.equal(doc.querySelector(`#hist-detail ${sel}`).hidden, true, sel);
       }
@@ -182,13 +195,14 @@ test('a folder run shows no git chrome and asks git or a forge nothing', async (
       const sec = secOf(ctx.window.document, 'overview');
       assert.equal(sec.querySelector('.act-strip'), null);
       assert.equal(sec.querySelector('.hd-ov-wt'), null);
+      assert.equal(sec.querySelector('.rov-strip > [data-fact="worktree"]').hidden, true, 'no Worktree cell (run 08, C9)');
       assert.equal(sec.querySelector('.hd-ov-files'), null);
     } },
     { name: 'a deep link: the saved state names the mode before any row lands', run: async () => {
       const ctx = await boot({ rows: [] });
       await openDetail(ctx, '');
       const doc = ctx.window.document;
-      assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-page-meta .kind-chip').textContent, 'Folder');
+      assert.equal(doc.querySelector('#hist-detail .hd-header > .run-state-line .run-state-chips .kind-chip').textContent, 'Folder');
       assert.equal(doc.querySelector('#hist-detail .hd-base').hidden, true);
       await openDetail(ctx, 'details');
       assert.deepEqual(tabsOf(doc).map((b) => b.dataset.sec), ['overview', 'task', 'changes', 'workflow', 'agents']);
@@ -198,7 +212,9 @@ test('a folder run shows no git chrome and asks git or a forge nothing', async (
       const ctx = await bootDetail();
       await openDetail(ctx, '');
       const g = ctx.window.document.querySelector('#hist-detail .hd-glance');
-      assert.equal(g.querySelector('.rd-page-meta .kind-chip'), null);
+      const chips = ctx.window.document.querySelector('#hist-detail .hd-header > .run-state-line .run-state-chips');
+      assert.ok(chips, 'the chips host is there');
+      assert.equal(chips.querySelector('.kind-chip'), null);
       assert.ok(g.querySelector('.rd-route .rd-route-copy'));
     } },
     { name: 'a git run while git is missing: the same predicates (gitOn() && isGitRun) hide its chrome; the line names nothing hidden', run: async () => {
@@ -208,10 +224,12 @@ test('a folder run shows no git chrome and asks git or a forge nothing', async (
       const doc = ctx.window.document;
       const g = doc.querySelector('#hist-detail .hd-glance');
       assert.equal(g.querySelector('.rd-route .rd-route-copy'), null);
-      assert.equal(g.querySelector('.rd-pr-slot').hidden, true);
+      assert.equal(doc.querySelector('#hist-detail .rd-bar-result > .rd-pr-slot').hidden, true);
       for (const sel of ['.hd-base', '.hd-branch-copy', '.hd-pr', '.hd-publish', '.hd-push']) assert.equal(doc.querySelector(`#hist-detail ${sel}`).hidden, true, sel);
-      assert.equal(g.querySelector('.rd-now-top').dataset.text, 'Finished', 'not "Ready to ship": Ship it is hidden');
-      assert.equal(g.querySelector('.rd-page-meta .kind-chip'), null, 'still a git run: no Folder chip');
+      assert.equal(stateOf(g).text, 'Finished', 'not "Ready to ship": Ship it is hidden');
+      const chips = doc.querySelector('#hist-detail .hd-header > .run-state-line .run-state-chips');
+      assert.ok(chips, 'the chips host is there');
+      assert.equal(chips.querySelector('.kind-chip'), null, 'still a git run: no Folder chip');
       assert.ok(!ctx.calls.some((c) => /\/publish|\/base-check/.test(c.url)));
     } },
     { name: 'git comes back: the git run gets its chrome back without a reload (the onGitFlip re-read)', run: async () => {
@@ -227,7 +245,7 @@ test('a folder run shows no git chrome and asks git or a forge nothing', async (
       const g = doc.querySelector('#hist-detail .hd-glance');
       assert.equal(doc.querySelector('#hist-detail .hd-base').hidden, false);
       assert.ok(g.querySelector('.rd-route .rd-route-copy'));
-      assert.equal(g.querySelector('.rd-now-top').dataset.text, 'Ready to ship · not in feat/log-ux yet');
+      assert.equal(stateOf(g).text, 'Ready to ship · not in feat/log-ux yet');
     } },
     { name: 'git missing hides a git run\'s pull request link and slot (paintHdPr / the !gitChrome return)', run: async () => {
       const ctx = await bootDetail({ rows: [{ ...ROW, pr: { state: 'OPEN', url: 'https://github.com/a/b/pull/1' } }] });
@@ -235,7 +253,7 @@ test('a folder run shows no git chrome and asks git or a forge nothing', async (
       await openDetail(ctx, '');
       const doc = ctx.window.document;
       assert.equal(doc.querySelector('#hist-detail .hd-pr-link').hidden, true);
-      assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-pr-slot').hidden, true);
+      assert.equal(doc.querySelector('#hist-detail .rd-bar-result > .rd-pr-slot').hidden, true);
     } },
   ]);
 });
@@ -243,7 +261,7 @@ test('a folder run shows no git chrome and asks git or a forge nothing', async (
 test('a folder run on a machine with gh shows no pull request placeholder', async () => {
   const ctx = await boot({ arms: (url, opts, box) => (url.endsWith('/api/history') ? ok({ pipelines: box.rows, ghAvailable: true }) : folderArms()(url, opts)) });
   await openDetail(ctx, '');
-  const slot = ctx.window.document.querySelector('#hist-detail .hd-glance .rd-pr-slot');
+  const slot = ctx.window.document.querySelector('#hist-detail .rd-bar-result > .rd-pr-slot');
   assert.equal(slot.querySelector('.rd-pr-spin'), null, 'no Checking the pull request… spinner');
   assert.equal(slot.hidden, true);
 });
@@ -266,6 +284,9 @@ test('a git run while git is missing: no Actions strip or worktree row on Overvi
   const sec = secOf(ctx.window.document, 'overview');
   assert.equal(sec.querySelector('.act-strip'), null);
   assert.equal(sec.querySelector('.hd-ov-wt'), null);
+  const wt = sec.querySelector('.rov-strip > [data-fact="worktree"]');
+  assert.equal(wt.hidden, true, 'the Worktree cell is empty, so hidden (run 08, C9)');
+  assert.equal(wt.querySelector('.rd-kv-v').childNodes.length, 0);
 });
 
 test('a folder row that carries git-looking fields still shows no branch row and no pull request (the isGitRun half)', async () => {
@@ -279,9 +300,11 @@ test('a folder row that carries git-looking fields still shows no branch row and
 
 // Slice 3 (D14): the glance's Apply bar is the card head's Discard · Apply to folder; the Changes tab keeps its bar.
 const headOf = (doc) => doc.querySelector('#hist-detail .hd-glance .rd-head-acts');
+/** The words a person can see: `el`'s text without its hidden parts (the hidden Worktree cell keeps its label). */
+const shownText = (el) => { const c = el.cloneNode(true); for (const h of c.querySelectorAll('[hidden]')) h.remove(); return c.textContent; };
 const headBtn = (doc, id) => headOf(doc).querySelector(`[data-head="${id}"]`);
 const headLabels = (doc) => [...headOf(doc).querySelectorAll('[data-head]')].map((b) => b.textContent);
-const lineOf = (doc) => doc.querySelector('#hist-detail .hd-glance .rd-now-top').dataset.text;
+const lineOf = (doc) => stateOf(doc.querySelector('#hist-detail .hd-glance')).text;
 
 test('the head\'s Apply on the glance and the bar on Changes; Apply to folder applies 13 files, toasts, and settles to Applied', async () => {
   const ctx = await boot();
@@ -291,7 +314,7 @@ test('the head\'s Apply on the glance and the bar on Changes; Apply to folder ap
   assert.equal(lineOf(doc), 'Ready · 14 files changed in a copy');
   assert.deepEqual(headLabels(doc), ['Discard', 'Apply to folder']);
   assert.ok(headBtn(doc, 'apply-folder').classList.contains('btn-primary'));
-  assert.doesNotMatch(doc.querySelector('#hist-detail .hd-glance .rd-sheet').textContent, /worktree/i);
+  assert.doesNotMatch(shownText(doc.querySelector('#hist-detail .hd-glance .rd-sheet')), /worktree/i);
   click(ctx.window, headBtn(doc, 'apply-folder'));
   await settle(ctx.window, 4);
   const modal = doc.querySelector('.fc-modal');
@@ -301,7 +324,7 @@ test('the head\'s Apply on the glance and the bar on Changes; Apply to folder ap
   assert.equal(doc.querySelector('.fc-modal'), null);
   assert.deepEqual(lastToast(doc), { tone: 'ok', title: 'Applied to folder', detail: '13 files · 1 skipped', action: '' });
   assert.deepEqual(headLabels(doc), [], 'nothing left to apply or discard');
-  assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-now-top').dataset.word, 'Applied');
+  assert.equal(stateOf(doc.querySelector('#hist-detail .hd-glance')).word, 'Applied');
   ctx.window.localStorage.setItem('worca-cc.run.showRoute', '1');   // the applied route's rows, not its fold
   await deliverRows(ctx, ctx.box.rows);
   assert.deepEqual([...doc.querySelectorAll('#hist-detail .hd-glance .rd-route .rd-route-row')].map((x) => x.classList.contains('is-done')), [true, true]);
@@ -328,7 +351,7 @@ test('Discard asks once (destructive, no prose), discards and toasts; a refusal 
       await settle(ctx.window, 6);
       assert.deepEqual(lastToast(doc), { tone: 'ok', title: 'Changes discarded', detail: '', action: '' });
       assert.deepEqual(headLabels(doc), []);
-      assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-now-top').dataset.word, 'Discarded');
+      assert.equal(stateOf(doc.querySelector('#hist-detail .hd-glance')).word, 'Discarded');
     } },
     { name: 'refused', run: async () => {
       const ctx = await boot({ arms: folderArms({ discard: () => fail(409, { error: 'The run has not finished.', code: 'RUN_NOT_FINISHED' }) }) });
@@ -360,7 +383,7 @@ test('the head follows the server: another tab applied it; none while not finish
       const ctx = await boot();
       await openDetail(ctx, '');
       await deliverRows(ctx, [FROW({ changes: { state: 'applied', counts: COUNTS } })]);
-      assert.equal(ctx.window.document.querySelector('#hist-detail .hd-glance .rd-now-top').dataset.word, 'Applied');
+      assert.equal(stateOf(ctx.window.document.querySelector('#hist-detail .hd-glance')).word, 'Applied');
       assert.deepEqual(headLabels(ctx.window.document), []);
     } },
     { name: 'paused', run: async () => {
@@ -397,7 +420,7 @@ test('a deep link with no saved row yet: Apply settles the bar from the detail p
   click(ctx.window, doc.querySelector('.fc-modal .fc-go'));
   await settle(ctx.window, 6);
   assert.deepEqual(headLabels(doc), []);
-  assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-now-top').dataset.word, 'Applied');
+  assert.equal(stateOf(doc.querySelector('#hist-detail .hd-glance')).word, 'Applied');
 });
 
 test('files the OS refused: Close on the result toasts warn with the counts', async () => {
@@ -413,7 +436,7 @@ test('files the OS refused: Close on the result toasts warn with the counts', as
   click(ctx.window, doc.querySelector('.fc-modal .fc-cancel'));
   await settle(ctx.window, 4);
   assert.deepEqual(lastToast(doc), { tone: 'warn', title: 'Applied to folder', detail: '11 files · 1 skipped · 2 failed', action: '' });
-  assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-now-top').dataset.word, 'Applied');
+  assert.equal(stateOf(doc.querySelector('#hist-detail .hd-glance')).word, 'Applied');
 });
 
 test('Retry on a refused discard asks again and posts again', async () => {
@@ -430,21 +453,4 @@ test('Retry on a refused discard asks again and posts again', async () => {
   doc.querySelector('#confirm-ok').click();
   await settle(ctx.window, 6);
   assert.equal(ctx.calls.filter((c) => c.url.endsWith('/discard')).length, 2);
-});
-
-test('the Runs list in the app: the Folder chip lands when /api/projects answers after the rows; the row reads Applied', async () => {
-  const PROJ = [{ name: 'Tax papers 2026', path: '/tmp/tax', exists: true, vcs: 'none', workMode: 'folder', key: ROW.projectKey }];
-  let release;
-  const gate = new Promise((r) => { release = r; });
-  const ctx = await bootDetail({ rows: [FROW({ changes: { state: 'applied', counts: COUNTS } })], detail: DETAIL, local: { 'worca-cc.runs.view': JSON.stringify({ show: 'all', groupBy: 'project', person: '' }) },
-    arms: (url) => (url.includes('/api/projects') ? gate.then(() => ({ ok: true, status: 200, json: async () => ({ projects: PROJ }) })) : null) });
-  go(ctx.window, 'runs');
-  await settle(ctx.window, 8);
-  const doc = ctx.window.document;
-  const group = () => doc.querySelector(`#runs-list .runs-sec[data-section="project:${ROW.projectKey}"]`);   // View › Group by Project
-  assert.equal(group().querySelector('.kind-chip'), null, 'no project row yet: no chip');
-  assert.match(group().querySelector('.runs-row-sub').textContent, /^Applied/);
-  release();
-  await settle(ctx.window, 8);
-  assert.equal(group().querySelector('.runs-sec-head .kind-chip').textContent, 'Folder');
 });

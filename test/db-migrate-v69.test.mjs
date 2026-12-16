@@ -2,17 +2,17 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { migrate, SCHEMA_VERSION, getDb, _resetForTests } from '../src/core/db.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), `worca-v69-${p}-`)); dirs.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(`worca-v69-${p}-`); dirs.push(d); return d; };
 const kinds = (db) => Object.fromEntries(db.prepare('SELECT key, vcs FROM projects ORDER BY key').all().map((r) => [r.key, r.vcs]));
 
 test('a fresh DB has projects.vcs', () => {

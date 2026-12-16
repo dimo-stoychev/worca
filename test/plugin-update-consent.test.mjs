@@ -3,16 +3,16 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { readPluginsLock, pluginDir } from '../src/core/plugins-lock.mjs';
 import { installPlugin, updatePlugin } from '../src/core/plugin-store.mjs';
 import { fetchCandidate } from '../src/core/plugin-repo.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-consent-'));
+const scratch = tmpDir('worca-cc-consent-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const git = async (cwd, ...args) => (await promisify(execFile)('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com',
   '-c', 'commit.gpgsign=false', ...args], { cwd })).stdout.trim();
@@ -34,7 +34,7 @@ test('updatePlugin with expectSha: a moved tip is STALE_PREVIEW and changes noth
   const v3 = await commit('0.3.0');
   await assert.rejects(updatePlugin('consent-plugin', { expectSha: v2 }), {
     code: 'STALE_PREVIEW', candidateSha: v3,
-    message: `plugin "consent-plugin" moved on since the preview (${v2.slice(0, 7)} → ${v3.slice(0, 7)}) — review the update again`,
+    message: `plugin "consent-plugin" moved on since the preview (${v2.slice(0, 7)} → ${v3.slice(0, 7)}); review the update again`,
   });
   assert.equal(readPluginsLock()['consent-plugin'].pinnedSha, v1, 'nothing applied');
   assert.equal(existsSync(join(pluginDir('consent-plugin'), 'versions', v3.slice(0, 7))), false, 'nothing exported');

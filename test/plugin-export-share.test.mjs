@@ -5,17 +5,17 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { JIRA, writeMcpPlugin } from './helpers/mcp-plugin-fixture.mjs';
 import { installPlugin, uninstallPlugin, updatePlugin } from '../src/core/plugin-store.mjs';
 import { pluginCurrentDir, pluginDir } from '../src/core/plugins-lock.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const execFileP = promisify(execFile);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-share-'));
+const scratch = tmpDir('worca-cc-share-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const NAME = 'share-tools';

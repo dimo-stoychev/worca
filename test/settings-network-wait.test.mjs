@@ -1,15 +1,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import {
   DEFAULT_NETWORK_WAIT, networkWaitSettings, setNetworkWait, assertNetworkWaitInput, effectiveNetworkWait,
 } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-netwait-'));
+  home = tmpDir('worca-netwait-');
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = home; }
 });
 after(async () => {

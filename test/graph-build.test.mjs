@@ -4,7 +4,7 @@
 // _buildWorktreeGraph guards, and the end-to-end leak-safety guarantees.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, chmod, readFile } from 'node:fs/promises';
+import { rm, writeFile, chmod, readFile } from 'node:fs/promises';
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -14,12 +14,13 @@ import { worktreeGraphInstruction, runGraphifyUpdate } from '../src/core/preflig
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 
 const tmpDirs = [];
 async function makeTmpDir(prefix = 'worca-cc-graph-') {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const dir = tmpDir(prefix);
   tmpDirs.push(dir);
   return dir;
 }

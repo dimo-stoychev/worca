@@ -41,7 +41,7 @@ button.hint.artifact-truncated:disabled{cursor:default;text-decoration:none;opac
 .input,.select,.textarea,.ta-hl-back,
 input[type="text"],input[type="number"],textarea,select{
   width:100%;font-family:inherit;font-size:var(--fs-body);color:var(--ink);
-  background:var(--field);border:1px solid transparent;border-radius:var(--r-sm);
+  background:var(--field);border:1px solid var(--field-line);border-radius:var(--r-sm);
   padding:0 10px;transition:border-color .15s,background .15s;
 }
 .input,.select,input[type="text"],input[type="number"],select{height:32px;}

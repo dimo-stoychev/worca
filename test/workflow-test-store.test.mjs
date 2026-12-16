@@ -1,15 +1,15 @@
 // test/workflow-test-store.test.mjs — examples, files, runs and tries (plans/workflow-tests-part2-plan.md Task 2, D26, D31).
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wftstore-'));
+  const dir = tmpDir('worca-cc-wftstore-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
 });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });

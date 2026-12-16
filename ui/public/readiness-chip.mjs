@@ -1,6 +1,7 @@
 // Agent readiness in the UI: the project-row chip (words plus an open-problem count), the level labels of the
 // popover and the settings card, and readinessMenuModel, the pure view model the popover paints. Every string
 // from a report is set with textContent.
+import { projectSubject } from './feedback.mjs';
 
 /** Chip words per project level. 'unknown' has no chip. */
 export const CHIP_WORDS = Object.freeze({ ready: 'Agent-ready', partial: 'Partly ready', 'not-ready': 'Not agent-ready' });
@@ -85,5 +86,6 @@ export function readinessAddedToast(msg, { storage = globalThis.localStorage, ru
     title: `${msg.name || key} is missing agent instructions for ${msg.engine}`,
     action: { label: 'See what to add', run },
     key: `readiness-${key}`,
+    subject: projectSubject(key),
   };
 }

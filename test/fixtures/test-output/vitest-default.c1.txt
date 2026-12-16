@@ -1,5 +1,5 @@
 
-[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/tomica/tool-formats/vt[39m
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/me/tool-formats/vt[39m
 
  [32m✓[39m b.test.js [2m([22m[2m5 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 6[2mms[22m[39m
  [31m❯[39m a.test.js [2m([22m[2m6 tests[22m[2m | [22m[31m1 failed[39m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 13[2mms[22m[39m

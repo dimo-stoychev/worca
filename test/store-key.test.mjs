@@ -2,16 +2,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { projectKey, canonicalProjectRoot, storeRoot, projectStorePath, workspacesStoreRoot, workspaceStorePath } from '../src/core/store.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 function git(cwd, args) { execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] }); }
 
 test('main repo and its worktree resolve to the same key', async () => {
-  const repo = await mkdtemp(join(tmpdir(), 'worca-cc-key-'));
+  const repo = tmpDir('worca-cc-key-');
   git(repo, ['init', '-q']);
   git(repo, ['config', 'user.email', 't@t']);
   git(repo, ['config', 'user.name', 't']);
@@ -29,7 +29,7 @@ test('main repo and its worktree resolve to the same key', async () => {
 });
 
 test('non-git dir falls back to a realpath-based key (no throw)', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-nogit-'));
+  const dir = tmpDir('worca-cc-nogit-');
   const k = projectKey(dir);
   assert.match(k, /-[0-9a-f]{8}$/);
 });
@@ -37,7 +37,7 @@ test('non-git dir falls back to a realpath-based key (no throw)', async () => {
 test('store paths: project under WORCA_HOME/.worca-cc/store, workspaces under store/workspaces/<key>', async () => {
   await checkRows([
     { name: 'store paths are rooted under WORCA_HOME/.worca-cc/store', run: async () => {
-      const home = await mkdtemp(join(tmpdir(), 'worca-cc-home-'));
+      const home = tmpDir('worca-cc-home-');
       const prev = process.env.WORCA_HOME;
       process.env.WORCA_HOME = home;
       try {
@@ -49,7 +49,7 @@ test('store paths: project under WORCA_HOME/.worca-cc/store, workspaces under st
       }
     } },
     { name: 'workspace store paths nest under store/workspaces/<workspaceKey>', run: async () => {
-      const home = await mkdtemp(join(tmpdir(), 'worca-cc-home-'));
+      const home = tmpDir('worca-cc-home-');
       const prev = process.env.WORCA_HOME;
       process.env.WORCA_HOME = home;
       try {

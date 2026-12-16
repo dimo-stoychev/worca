@@ -7,12 +7,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { app, runs } from '../ui/server.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, home, prevHome, seededProjectDir;
 
@@ -23,10 +22,10 @@ const restore = (id) => fetch(
 const history = async (q = '') => (await (await fetch(`${base}/api/history${q}`)).json());
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-restore-api-'));
+  home = tmpDir('worca-cc-restore-api-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home; // store.mjs appends '.worca-cc'
   _resetForTests();                                                 // DB singleton opens under this home
-  seededProjectDir = await mkdtemp(join(tmpdir(), 'worca-cc-restore-proj-'));
+  seededProjectDir = tmpDir('worca-cc-restore-proj-');
   srv = appServer(app);
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;

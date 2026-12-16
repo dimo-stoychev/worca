@@ -7,7 +7,7 @@ import { actorOf } from '../../../src/core/identity.mjs';
 import { suggestGroupName } from '../../../src/core/naming.mjs';
 import { rememberUndo, takeUndo } from '../../../src/core/undo-tokens.mjs';
 import { chatGroupBusyText } from '../../../src/shared/chat-busy.mjs';
-import { askBusyReason, askGroupFor, askGroupThreads, askIdParam, askThreadVisible, askViewer, badRequest, chatGroupError, closeChatTerminals, deleteAskThreadFully, emitChanged, namingBucket, namingOn, namingPick, toolTabs } from '../../server.mjs';
+import { askBusyReason, askGroupFor, askGroupThreads, askIdParam, askThreadVisible, askViewer, badRequest, broadcast, chatGroupError, closeChatTerminals, deleteAskThreadFully, emitChanged, namingBucket, namingOn, namingPick, toolTabs } from '../../server.mjs';
 import { tabScope } from '../../../src/core/tool-tabs-mirror.mjs';
 
 export function register(app) {
@@ -96,12 +96,13 @@ app.delete('/api/ask/groups/:id', async (req, res) => {
     if (!g) return;
     const deleteChats = req.query.deleteChats === 'true';
     const ids = askChatGroupThreadIds(g.id);
-    let deleted = 0;
+    const gone = [];
     // One at a time, as the bulk thread DELETE: each worktree removal spawns git.
-    if (deleteChats) for (const id of ids) { const r = await deleteAskThreadFully(id); if (r.deleted) deleted += 1; }
+    if (deleteChats) for (const id of ids) { const r = await deleteAskThreadFully(id); if (r.deleted) gone.push(id); }
     askDeleteChatGroup(g.id);                 // a no-op once the last chat's delete dropped the group
+    if (gone.length) broadcast({ type: 'ask-thread-deleted', threadIds: gone });
     emitChanged('ask-groups-changed', deleteChats ? 'deleted' : 'ungrouped');
-    res.json({ ok: true, threadIds: ids, deleted });
+    res.json({ ok: true, threadIds: ids, deleted: gone.length });
   } catch (err) { if (!res.headersSent) chatGroupError(res, err); }
 });
 

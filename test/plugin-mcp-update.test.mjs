@@ -5,8 +5,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, readlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, readFileSync, writeFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
@@ -20,10 +19,11 @@ import { readMcpStore } from '../src/core/mcp/store.mjs';
 import { mcpServerDelta } from '../src/core/mcp/plugin-lifecycle.mjs';
 import { validateMcpDefinition } from '../src/core/mcp/definitions.mjs';
 import { renderUpdatePreview } from '../ui/public/plugins-view.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const run = promisify(execFile);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-mcp-upd-'));
+const scratch = tmpDir('worca-cc-mcp-upd-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const repo = join(scratch, 'repo');
 const git = (...a) => run('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a]);
@@ -56,7 +56,7 @@ test('update preview: honoured delta, red lines naming sets, and applying it', a
   await run('git', ['init', '-q', '-b', 'main', repo]);
   await commit({ mcpServers: { jira: JIRA1, sentry: SENTRY, legacy: LEGACY } });
   const [consent, receipt] = (await cli('install', 'acme-tools', '--repo', repo, '--yes')).split('\ninstalled:\n');
-  const jiraLine = /^ {2}MCP server: jira \(stdio\) — node <plugin-dir>\/mcp\/jira\.mjs$/m;
+  const jiraLine = /^ {2}MCP server: jira \(stdio\): node <plugin-dir>\/mcp\/jira\.mjs$/m;
   assert.match(consent, jiraLine, 'the CLI install consent lists MCP servers before it asks');
   assert.match(receipt, jiraLine, 'the CLI receipt lists them too');
   put('sets', {
@@ -76,9 +76,9 @@ test('update preview: honoured delta, red lines naming sets, and applying it', a
     'a description change is not a red line');
   assert.deepEqual(d.mcpLines, [
     { red: false, text: 'new MCP server: linear' },
-    { red: true, text: 'MCP SERVER REMOVED: legacy — leaves General with its values, secrets and test results' },
-    { red: true, text: 'MCP SERVER CHANGED: jira — secrets held in Billing, Team · acme/platform — follows the new default in General, Team · acme/platform' },
-    { red: true, text: 'jira: new required field Project — skipped in General, Shop, Team · acme/platform until filled' },
+    { red: true, text: 'MCP SERVER REMOVED: legacy; leaves General with its values, secrets and test results' },
+    { red: true, text: 'MCP SERVER CHANGED: jira; secrets held in Billing, Team · acme/platform; follows the new default in General, Team · acme/platform' },
+    { red: true, text: 'jira: new required field Project; skipped in General, Shop, Team · acme/platform until filled' },
   ]);
 
   const doc = new JSDOM('<!doctype html><body></body>').window.document;

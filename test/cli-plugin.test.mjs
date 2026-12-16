@@ -6,16 +6,16 @@
 // can never create worktrees/branches inside THIS repo).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { mkdtempSync, existsSync } from 'node:fs';
+import { rm, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { checkRows } from './helpers/rows.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { validatePluginDir } from '../src/core/plugin-manifest.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
@@ -23,10 +23,10 @@ const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
 useTempHome(after);
 
 const created = [];
-const scratchCwd = mkdtempSync(join(tmpdir(), 'worca-cc-cli-plugin-cwd-'));
+const scratchCwd = tmpDir('worca-cc-cli-plugin-cwd-');
 created.push(scratchCwd);
 async function freshDir(prefix) {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const dir = tmpDir(prefix);
   created.push(dir);
   return dir;
 }
@@ -232,7 +232,7 @@ test('plugin list prints the API-3 data-contract line for an outdated plugin', a
   const list = await run(['plugin', 'list'], { home });
   assert.equal(list.code, 0, list.stderr);
   assert.match(list.stdout,
-    /built for plugin API 1; this version of worca requires plugin API 3 for agents and pipeline templates \u2014 update or reinstall the plugin \(1 agent\(s\), 0 template\(s\) ignored\)/);
+    /built for plugin API 1; this version of worca requires plugin API 3 for agents and pipeline templates; update or reinstall the plugin \(1 agent\(s\), 0 template\(s\) ignored\)/);
 
   const clean = join(await freshDir('worca-cc-plugin-init-'), 'fresh-plugin');
   await run(['plugin', 'init', 'fresh-plugin', '--dir', clean, '--with', 'task-source,agents'], { home });
@@ -283,9 +283,9 @@ function workflowRows(home) {
   const mod = pathToFileURL(resolve(__dirname, '..', 'src', 'core', 'workflows.mjs')).href;
   const src = `const m = await import(${JSON.stringify(mod)});`
     + 'const ws = await m.listWorkflows();'
-    // wf_presentation (schema V30), wf_architecture_c4 (V55) and wf_promo_video (V57) are shipped seeds on
+    // wf_presentation (schema V30), wf_architecture_c4 (V55), wf_promo_video (V57), wf_build_plan (V113) and wf_plans (V115) are shipped seeds on
     // every store; this helper is about plugin-authored rows, so drop them.
-    + 'const seeds = ["wf_presentation", "wf_architecture_c4", "wf_promo_video"];'
+    + 'const seeds = ["wf_presentation", "wf_architecture_c4", "wf_promo_video", "wf_build_plan", "wf_plans"];'
     + 'process.stdout.write(JSON.stringify(ws.filter((w) => !seeds.includes(w.id)).map((w) => ({ id: w.id, name: w.name }))));';
   const r = spawnSync(process.execPath,
     ['--input-type=module', '--disable-warning=ExperimentalWarning', '-e', src],
@@ -609,7 +609,7 @@ test('plugin update applies only the commit it showed: a tip that moves while th
   const code = await new Promise((res) => child.on('close', (c) => res(c ?? 0)));
   assert.match(stdout, new RegExp(`^upd-plugin: ${v1.slice(0, 7)} -> ${v2.slice(0, 7)}$`, 'm'), 'the prompt showed v2');
   assert.equal(code, 1, stdout + stderr);
-  assert.equal(stderr, `worca plugin update: plugin "upd-plugin" moved on since the preview (${v2.slice(0, 7)} → ${v3.slice(0, 7)}) — review the update again\n`);
+  assert.equal(stderr, `worca plugin update: plugin "upd-plugin" moved on since the preview (${v2.slice(0, 7)} → ${v3.slice(0, 7)}); review the update again\n`);
   const lock = JSON.parse(await readFile(join(home, '.worca-cc', 'plugins', 'plugins.lock.json'), 'utf8'));
   assert.equal(lock['upd-plugin'].pinnedSha, v1, 'nothing applied');
 });
@@ -623,7 +623,7 @@ test('plugin purge deletes a removed plugin\'s leftover data/ — the command th
   await mkdir(join(pdir, 'data'), { recursive: true });
   await writeFile(join(pdir, 'data', 'secrets.json'), '{"token":"x"}');
   const removed = await run(['plugin', 'remove', 'purge-plugin'], { home });
-  assert.match(removed.stdout, /^data\/ kept — remove it with: worca plugin purge purge-plugin$/m);
+  assert.match(removed.stdout, /^data\/ kept; remove it with: worca plugin purge purge-plugin$/m);
   assert.equal((await run(['plugin', 'remove', 'purge-plugin'], { home })).code, 1, 'remove of a removed plugin is refused');
   assert.equal(existsSync(join(pdir, 'data', 'secrets.json')), true, 'remove never deletes leftover data/');
   const purged = await run(['plugin', 'purge', 'purge-plugin'], { home });

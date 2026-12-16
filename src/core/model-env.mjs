@@ -18,7 +18,10 @@ import { ENGINES, ENGINE_NAMES, MODEL_ENGINE_NAMES, SIGN_IN_ENGINE_NAMES, CHAT_E
  *  re-exports it) so settings.mjs can validate a catalog entry's `efforts`
  *  without importing the core graph. */
 export const EFFORTS = ['medium', 'high', 'xhigh', 'max'];
-export const CODEX_EFFORTS = ['minimal', 'low', 'medium', 'high'];
+export const CODEX_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+/** The efforts a Codex model takes when nothing says which: a stored custom, plugin or team-policy entry without
+ *  `efforts` (saved when these four were all of Codex's) and a built-in no models_cache.json lists. */
+export const CODEX_DEFAULT_EFFORTS = ['minimal', 'low', 'medium', 'high'];
 /** Cursor has no effort flag (engines/cursor.mjs capability `effort: false`). */
 export const CURSOR_EFFORTS = [];
 /** Goose's GOOSE_THINKING_EFFORT values (engines/goose.mjs); the provider decides what each one does. */
@@ -27,9 +30,8 @@ export const GOOSE_EFFORTS = ['low', 'medium', 'high', 'max'];
 export const OPENCODE_EFFORTS = ['minimal', 'low', 'medium', 'high', 'max'];
 /** Qwen Code's `model.reasoningEffort` tiers (engines/qwen.mjs), set in worca's system settings per spawn. */
 export const QWEN_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-/** Gemini CLI's thinking, set per spawn in its settings' model config overrides (engines/gemini.mjs GEMINI_THINKING): a
- *  thinking level on Gemini 3, a thinking budget on Gemini 2.5. */
-export const GEMINI_EFFORTS = ['low', 'medium', 'high'];
+/** Antigravity CLI's `--effort` values (engines/gemini.mjs): none through max. */
+export const GEMINI_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 /** Copilot's `--reasoning-effort` values (engines/copilot.mjs COPILOT_EFFORTS; kept equal by a test). */
 export const COPILOT_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 /** A Copilot built-in's catalog id is `copilot/<the id copilot --model takes>`: the bare ids clash with Codex's built-ins
@@ -55,13 +57,17 @@ export function helperEngineFor(engine) { return RUN_ENGINES.includes(engine) &&
  *  sign-in; Goose's providers, `goose configure`; OpenCode's providers, `opencode auth login`). Cursor, Gemini CLI and
  *  Qwen Code have no effort flag either (effortsForEngine). */
 export const OWN_SIGNIN_ENGINES = [...SIGN_IN_ENGINE_NAMES];
-const OWN_SIGNIN_NOTE = Object.freeze({ cursor: 'cursor-agent connects with its own sign-in', gemini: 'gemini connects with its own sign-in',
+const OWN_SIGNIN_NOTE = Object.freeze({ cursor: 'cursor-agent connects with its own sign-in', gemini: 'Antigravity (agy) connects with its own Google sign-in',
   goose: 'Goose connects through its own providers', opencode: 'OpenCode connects through its own providers', qwen: 'qwen connects with its own sign-in' });
 /** OpenCode Zen's provider: its free models (`opencode/…`, served by opencode.ai) accept no reasoning
  *  variant at all — OpenCode 2.3.1+ refuses a `#variant` outright (`Variant unavailable for opencode/<id>: …`),
  *  where 1.x ignored it. Shared by engines/opencode.mjs (spawn argv), run-harness.mjs (never the run's default model) and settings.mjs (a Zen catalog entry
  *  advertises no efforts, so pickers and the spawn never attach a variant). */
 export const OPENCODE_ZEN_RE = /^opencode\//i;
+/** Antigravity (AGY) model slugs whose reasoning effort is baked into the model id (`*-high`, `*-xhigh`, …)
+ *  or fixed (`gemini-pro-orchestrator*`). Passing `--effort` with them is rejected by `agy` (`conflicts with --effort`
+ *  or `--effort is not supported for model`), so settings.mjs advertises empty efforts and engines/gemini.mjs omits `--effort`. */
+export const AGY_FIXED_EFFORT_RE = /(?:-(?:none|low|medium|high|xhigh|max)$|^gemini-pro-orchestrator(?:$|-))/i;
 /** 'a cursor model' / 'an opencode model', for the messages that name an engine's catalog entry. */
 export function aModelOf(engine) { return `${/^[aeiou]/i.test(String(engine)) ? 'an' : 'a'} ${engine} model`; }
 /** How an OWN_SIGNIN_ENGINES model connects, for the messages that refuse its env or upstream. */
@@ -89,6 +95,10 @@ export const lockedChatEngine = (engine) => engine !== 'claude' && ASK_ENGINES.i
 export function effortsForEngine(engine) {
   return engine === 'codex' ? CODEX_EFFORTS : engine === 'copilot' ? COPILOT_EFFORTS : engine === 'goose' ? GOOSE_EFFORTS : engine === 'opencode' ? OPENCODE_EFFORTS
     : engine === 'qwen' ? QWEN_EFFORTS : engine === 'gemini' ? GEMINI_EFFORTS : OWN_SIGNIN_ENGINES.includes(engine) ? CURSOR_EFFORTS : EFFORTS;
+}
+/** The efforts an entry of `engine` with no `efforts` of its own takes: Codex's four defaults, else the whole vocabulary. */
+export function defaultEffortsFor(engine) {
+  return engine === 'codex' ? CODEX_DEFAULT_EFFORTS : effortsForEngine(engine);
 }
 export const ALL_EFFORTS = [...new Set([...EFFORTS, ...CODEX_EFFORTS, ...COPILOT_EFFORTS])];
 
@@ -393,7 +403,7 @@ export function assertModelCost(cost) {
     const rates = {};
     for (const [k, v] of Object.entries(p)) {
       if (!COST_RATE_KEYS.includes(k)) {
-        throw new Error(`unknown cost.perMtok rate ${JSON.stringify(k)} — allowed: ${COST_RATE_KEYS.join(', ')}`);
+        throw new Error(`unknown cost.perMtok rate ${JSON.stringify(k)}; allowed: ${COST_RATE_KEYS.join(', ')}`);
       }
       const n = Number(v);
       if (!Number.isFinite(n) || n < 0) throw new Error(`cost.perMtok.${k} must be a finite number >= 0`);
@@ -489,7 +499,7 @@ export const CAPABILITY_FLAGS = Object.freeze(['toolCalls', 'vision', 'reasoning
 /** Numeric capability limits an entry may pin. */
 export const CAPABILITY_LIMITS = Object.freeze(['maxPromptTokens', 'maxOutputTokens']);
 /** Reasoning-effort levels an upstream may list, lowest first (capabilities.reasoningEfforts). */
-export const REASONING_EFFORT_LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+export const REASONING_EFFORT_LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 /** List-valued capabilities an entry may pin. */
 export const CAPABILITY_LISTS = Object.freeze(['reasoningEfforts']);
 const FORBIDDEN_UPSTREAM_HEADERS = new Set(['authorization', 'host', 'content-length', 'content-type', 'transfer-encoding']);
@@ -514,12 +524,12 @@ export function assertModelCapabilities(caps) {
       if (v === null || v === undefined) continue;
       if (!Array.isArray(v)) throw new Error(`upstream.capabilities.${k} must be an array of effort levels`);
       for (const e of v) {
-        if (!REASONING_EFFORT_LEVELS.includes(e)) throw new Error(`upstream.capabilities.${k}: unknown level ${JSON.stringify(e)} — allowed: ${REASONING_EFFORT_LEVELS.join(', ')}`);
+        if (!REASONING_EFFORT_LEVELS.includes(e)) throw new Error(`upstream.capabilities.${k}: unknown level ${JSON.stringify(e)}; allowed: ${REASONING_EFFORT_LEVELS.join(', ')}`);
       }
       const levels = REASONING_EFFORT_LEVELS.filter((e) => v.includes(e));
       if (levels.length) out[k] = levels;
     } else {
-      throw new Error(`unknown upstream.capabilities key ${JSON.stringify(k)} — allowed: ${[...CAPABILITY_FLAGS, ...CAPABILITY_LIMITS, ...CAPABILITY_LISTS].join(', ')}`);
+      throw new Error(`unknown upstream.capabilities key ${JSON.stringify(k)}; allowed: ${[...CAPABILITY_FLAGS, ...CAPABILITY_LIMITS, ...CAPABILITY_LISTS].join(', ')}`);
     }
   }
   return Object.keys(out).length ? out : undefined;
@@ -603,7 +613,7 @@ export function assertOpenRouterOptions(o) {
   if (typeof o !== 'object' || Array.isArray(o)) throw new Error('upstream.openrouter must be an object');
   const out = {};
   for (const k of Object.keys(o)) {
-    if (k !== 'models' && k !== 'provider') throw new Error(`unknown upstream.openrouter key ${JSON.stringify(k)} — allowed: models, provider`);
+    if (k !== 'models' && k !== 'provider') throw new Error(`unknown upstream.openrouter key ${JSON.stringify(k)}; allowed: models, provider`);
   }
   if (o.models !== undefined && o.models !== null) {
     const models = stringList(o.models, 'upstream.openrouter.models');
@@ -614,7 +624,7 @@ export function assertOpenRouterOptions(o) {
     if (typeof p !== 'object' || Array.isArray(p)) throw new Error('upstream.openrouter.provider must be an object');
     const provider = {};
     for (const k of Object.keys(p)) {
-      if (!['order', 'allow_fallbacks', 'sort'].includes(k)) throw new Error(`unknown upstream.openrouter.provider key ${JSON.stringify(k)} — allowed: order, allow_fallbacks, sort`);
+      if (!['order', 'allow_fallbacks', 'sort'].includes(k)) throw new Error(`unknown upstream.openrouter.provider key ${JSON.stringify(k)}; allowed: order, allow_fallbacks, sort`);
     }
     if (p.order !== undefined && p.order !== null) {
       const order = stringList(p.order, 'upstream.openrouter.provider.order');
@@ -651,7 +661,7 @@ export function assertModelUpstream(upstream) {
   const api = typeof upstream.api === 'string' ? upstream.api.trim() : '';
   if (!UPSTREAM_APIS.includes(api)) throw new Error(`upstream.api must be one of ${UPSTREAM_APIS.join(' | ')}`);
   if (!PROVIDER_APIS[provider].includes(api)) {
-    throw new Error(`provider ${provider} cannot be driven through api ${api} — allowed: ${PROVIDER_APIS[provider].join(' | ')}`);
+    throw new Error(`provider ${provider} cannot be driven through api ${api}; allowed: ${PROVIDER_APIS[provider].join(' | ')}`);
   }
   const model = typeof upstream.model === 'string' ? upstream.model.trim() : '';
   if (!model) throw new Error('upstream.model must be a non-empty string (the id the endpoint expects)');
@@ -700,7 +710,7 @@ export const CODEX_UPSTREAM_APIS = Object.freeze(['openai-responses']);
 export function codexUpstreamProblem(upstream) {
   if (!upstream) return null;
   if (upstream.provider !== 'openai') return 'a codex model connects to an OpenAI-compatible endpoint only (upstream.provider openai)';
-  if (!CODEX_UPSTREAM_APIS.includes(upstream.api)) return 'a codex model speaks the Responses API only (upstream.api openai-responses) — codex no longer supports chat completions';
+  if (!CODEX_UPSTREAM_APIS.includes(upstream.api)) return 'a codex model speaks the Responses API only (upstream.api openai-responses); codex no longer supports chat completions';
   if (upstream.openrouter) return 'upstream.openrouter is not available on a codex model';
   return null;
 }

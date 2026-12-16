@@ -1,9 +1,6 @@
 // test/auto-recipes-offline.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { RECIPE_GUIDE, RECIPE_SHAPES, WORKSPACE_GUIDE, mockShapeFor } from '../src/core/auto/recipes.mjs';
 import { assembleShape, normalizeShape } from '../src/shared/graph/assemble.mjs';
@@ -11,12 +8,13 @@ import { runGraphOffline } from './helpers/graph-run.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { registryPortsFn } from '../src/core/graph/registry-ports.mjs';
 import { QUIESCENCE_WARNING } from '../src/core/graph/scheduler.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 const REG = loadAgentRegistry(undefined, { userAgentsDir: null, includePlugins: false });
 const PORTS = registryPortsFn(REG);
-const tmp = (p) => mkdtempSync(join(tmpdir(), p));
+const tmp = (p) => tmpDir(p);
 const S2 = (agent, extra = {}) => ({ agent, ...extra });
 
 test('mockShapeFor is deterministic and picks by cheap heuristics', () => {

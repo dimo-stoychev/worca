@@ -92,11 +92,11 @@ test('name, params and timeoutMs', () => {
   assert.deepEqual(errsOf(one({ name: 'x'.repeat(81) })), ['case "c1": name must be 80 characters or fewer']);
   assert.deepEqual(errsOf(one({ params: 'x' })), ['case "c1": params must be an object']);
   assert.deepEqual(errsOf(one({ params: { nope: 1 } })),
-    ['case "c1": unknown param "nope" — script "runTests" declares command, passAt']);
+    ['case "c1": unknown param "nope"; script "runTests" declares command, passAt']);
   assert.deepEqual(errsOf(one({ params: { passAt: 'two' } })),
     ['case "c1": param "passAt" must be a finite number (got "two")']);
   assert.deepEqual(errsOf(one({ params: { command: 'x' } }), { ...META, params: [] }),
-    ['case "c1": unknown param "command" — script "runTests" declares no params']);
+    ['case "c1": unknown param "command"; script "runTests" declares no params']);
   assert.equal(normalizeCases(one({ timeoutMs: 5000 }), META).cases[0].timeoutMs, 5000);
   assert.deepEqual(errsOf(one({ timeoutMs: 1.5 })), ['case "c1": timeoutMs must be an integer >= 1000']);
 });
@@ -106,7 +106,7 @@ test('inputs: declared ports only, void is fired, md/json text, the 256 KiB cap,
   assert.deepEqual(errsOf(one({ inputs: { nope: { text: 'x' } } })),
     ['case "c1": "nope" is not an input port of script "runTests"']);
   assert.deepEqual(errsOf(one({ inputs: { plan: 'x' } })), ['case "c1": input "plan" must be { text } or { fired: true }']);
-  assert.deepEqual(errsOf(one({ inputs: { done: { text: 'x' } } })), ['case "c1": input "done" is a void port — use { fired: true }']);
+  assert.deepEqual(errsOf(one({ inputs: { done: { text: 'x' } } })), ['case "c1": input "done" is a void port; use { fired: true }']);
   assert.deepEqual(errsOf(one({ inputs: { plan: { fired: true } } })), ['case "c1": input "plan" must be { text }']);
   assert.deepEqual(errsOf(one({ inputs: { plan: { text: 'x'.repeat(MAX_CASE_INPUT_BYTES + 1) } } })),
     ['case "c1": input "plan" is over 262144 bytes']);
@@ -150,7 +150,7 @@ test('casePortSet: sidecar ports, or the case`s own set for a ports:"config" scr
   assert.deepEqual(own.inputs, [{ id: 'plan', type: 'md', required: true }]);
   assert.deepEqual(own.outputs.map((p) => p.id), ['out']);
   assert.deepEqual(casePortSet(CONFIG_META, { ports: { inputs: [{ id: 'in', type: 'md', as: 'file' }], outputs: [] } }).errors,
-    ['inputs.in: as is a prompt-side field — a script input does not take it']);
+    ['inputs.in: as is a prompt-side field; a script input does not take it']);
 });
 
 test('a ports:"config" case carries its own normalized port set; a sidecar-ported one refuses ports', () => {

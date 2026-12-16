@@ -5,22 +5,22 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { listArtifacts } from '../src/core/artifacts.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, srv, base, prevHome, proj, id, dir;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-dirapi-'));
+  homeDir = tmpDir('worca-dirapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-dirapi-proj-'));
+  proj = tmpDir('worca-dirapi-proj-');
   // `paused`, not `done`: a direction is read by the NEXT step, and a terminal
   // run has none — the route now refuses those with a 409. Paused is the real
   // case for the non-live path (resume replays directions.ndjson).

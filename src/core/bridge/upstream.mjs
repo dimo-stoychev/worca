@@ -144,7 +144,7 @@ export async function handleMessages({ entry, body, requestHeaders = {}, tag = '
   const upstream = entry.upstream;
   const ready = providerReadiness(upstream);
   if (!ready.ok) {
-    const e = bridgeErrors.notSignedIn(upstream.provider, ready.message.split('— ')[1] || ready.message);
+    const e = bridgeErrors.notSignedIn(upstream.provider, ready.message.split('; ')[1] || ready.message);
     recordBridgeError({ tag, catalogId: entry.id, provider: upstream.provider, status: e.status, message: e.body.error.message });
     return reply.json(e.status, e.body);
   }
@@ -194,7 +194,7 @@ export async function handleMessages({ entry, body, requestHeaders = {}, tag = '
     for (const w of t.warnings) {
       const line = w === 'max_tokens clamped'
         ? 'max_tokens clamped to the model\'s output limit'
-        : `${w} has no ${responses ? 'Responses API' : 'chat/completions'} equivalent — dropped`;
+        : `${w} has no ${responses ? 'Responses API' : 'chat/completions'} equivalent; dropped`;
       warnOnce(`${entry.id}:${w}`, `[worca] bridge: model ${JSON.stringify(entry.id)}: ${line}`, log);
     }
     outBody = responses ? t.body : isOpenRouter(us.baseUrl) ? adaptOpenRouterChatBody(t.body, us) : isGemini(us.baseUrl) ? adaptGeminiChatBody(t.body) : t.body;
@@ -210,8 +210,8 @@ export async function handleMessages({ entry, body, requestHeaders = {}, tag = '
   // Concurrency cap (§7.4), per queue: OpenRouter's entries wait apart from other OpenAI-compatible calls.
   if (semaphore.active(us.queue) >= us.maxConcurrent) {
     const line = us.queue === 'openrouter'
-      ? `[worca] bridge: requests queued for OpenRouter (cap ${us.maxConcurrent}) — raise it on the OpenRouter row under Models › Providers if this is slow`
-      : `[worca] bridge: requests queued for ${us.provider} (cap ${us.maxConcurrent}) — raise it under Models › Providers if this is slow`;
+      ? `[worca] bridge: requests queued for OpenRouter (cap ${us.maxConcurrent}); raise it on the OpenRouter row under Models › Providers if this is slow`
+      : `[worca] bridge: requests queued for ${us.provider} (cap ${us.maxConcurrent}); raise it under Models › Providers if this is slow`;
     warnOnce(`queue:${us.queue}:${tag}`, line, log);
   }
   let release;
@@ -255,10 +255,10 @@ export async function handleMessages({ entry, body, requestHeaders = {}, tag = '
         const d = schemaDrops.get(dropKey) || { keywords: new Set(), tools: new Set() };
         if (kw && !d.keywords.has(kw)) {
           d.keywords.add(kw);
-          warnOnce(`schema-kw:${dropKey}:${kw}`, `[worca] bridge: ${us.provider} model ${JSON.stringify(us.model)} refuses the tool-schema keyword "${kw}" — dropping it from tool schemas`, log);
+          warnOnce(`schema-kw:${dropKey}:${kw}`, `[worca] bridge: ${us.provider} model ${JSON.stringify(us.model)} refuses the tool-schema keyword "${kw}"; dropping it from tool schemas`, log);
         } else if (tool && !d.tools.has(tool)) {
           d.tools.add(tool);
-          warnOnce(`schema-tool:${dropKey}:${tool}`, `[worca] bridge: ${us.provider} model ${JSON.stringify(us.model)} cannot take the schema of tool "${tool}" — leaving it out of this model's requests`, log);
+          warnOnce(`schema-tool:${dropKey}:${tool}`, `[worca] bridge: ${us.provider} model ${JSON.stringify(us.model)} cannot take the schema of tool "${tool}"; leaving it out of this model's requests`, log);
         } else break;
         schemaDrops.set(dropKey, d);
         outBody = applySchemaDrops(outBody, d);
@@ -270,7 +270,7 @@ export async function handleMessages({ entry, body, requestHeaders = {}, tag = '
         const text = await res.clone().text().catch(() => '');
         if (EFFORT_REFUSED_RE.test(text)) {
           effortDrops.add(entry.id);
-          warnOnce(`effort:${entry.id}`, `[worca] bridge: model ${JSON.stringify(entry.id)} takes no reasoning effort — leaving it out of its requests`, log);
+          warnOnce(`effort:${entry.id}`, `[worca] bridge: model ${JSON.stringify(entry.id)} takes no reasoning effort; leaving it out of its requests`, log);
           outBody = withoutEffort(outBody);
           payload = JSON.stringify(outBody);
           res = await doFetch(prep);
@@ -308,7 +308,7 @@ export async function handleMessages({ entry, body, requestHeaders = {}, tag = '
         const fe = j.error && typeof j.error === 'object' ? j.error : {};
         const e = isFailedResponseOverflow(fe.code, fe.message)
           ? bridgeErrors.tooLarge()
-          : anthropicError(502, 'api_error', `${us.provider}: upstream error — ${fe.message || fe.code || 'the response failed'}`);
+          : anthropicError(502, 'api_error', `${us.provider}: upstream error; ${fe.message || fe.code || 'the response failed'}`);
         recordBridgeError({ tag, catalogId: entry.id, provider: us.provider, status: 200, message: e.body.error.message });
         return reply.json(e.status, e.body);
       }

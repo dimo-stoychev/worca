@@ -91,7 +91,7 @@ test('T-S3 the banner says LITE_NOTE and its Download probes the download URL; d
     assert.deepEqual(h.calls, [`HEAD ${DL(rel)}`]);
     assert.deepEqual(clicks, [[DL(rel), 'memo.docx']]);
   }
-  assert.equal(LITE_NOTE, 'Simplified preview — install LibreOffice for full fidelity');
+  assert.equal(LITE_NOTE, 'Simplified preview: install LibreOffice for full fidelity');
   const fail = harness({ heads: { [PDF('x.odt')]: 501, [DL('x.odt')]: 404 }, bodies: { [DL('x.odt')]: fixture('notes.odt') } });
   await fail.load('x.odt');
   fail.stage.querySelector('.olp-dl').click();
@@ -150,7 +150,7 @@ test('T-S5 a docx and a pptx render fetch only the probe and the download; vendo
     for (const img of h.stage.querySelectorAll('img')) assert.ok(h.vendor.created.includes(img.getAttribute('src')), img.getAttribute('src'));
     if (rel.endsWith('.pptx')) {
       assert.equal(h.stage.querySelector('figure.olp-thumb img').getAttribute('alt'), 'Embedded thumbnail');
-      assert.deepEqual([...h.stage.querySelectorAll('.olp-slide-title')].map((t) => t.textContent), ['Slide 1 — Intro', 'Slide 2 — Data', 'Slide 3 — Backup (hidden)']);
+      assert.deepEqual([...h.stage.querySelectorAll('.olp-slide-title')].map((t) => t.textContent), ['Slide 1: Intro', 'Slide 2: Data', 'Slide 3: Backup (hidden)']);
     }
   }
 });

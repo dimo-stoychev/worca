@@ -109,18 +109,3 @@ export function paintChainBar(host, chain) {
   host.querySelector('.run-chain-label').textContent = chain.text;
   host.querySelector('.run-chain-track > .run-prog-fill').style.width = progressWidth(chain.fraction);
 }
-
-/**
- * P7: the Runs list's 3px line (the row builder calls it; paintRunsProgress patches it in place).
- * `from` is the width the row's previous line had before a rebuild ("37.50%"). The new line starts there,
- * and paintRunsProgress then moves it to the target, so a rebuilt row still glides (P2).
- */
-export function renderRowLine(doc, p, from = '') {
-  const line = el(doc, 'span', 'runs-row-prog');
-  line.setAttribute('aria-hidden', 'true');
-  line.dataset.tone = (p && p.tone) || 'blue';
-  const fill = doc.createElement('i');
-  fill.style.width = from || progressWidth(p ? p.fraction : 0);
-  line.appendChild(fill);
-  return line;
-}

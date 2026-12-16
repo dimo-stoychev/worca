@@ -101,7 +101,7 @@ test('REVIEW FOCUS 2 / C30 — degrade after repeated watchdog failures: the nex
   }
   const deg = port.records.find((r) => r.kind === 'degrade');
   assert.deepEqual([deg.from, deg.to, deg.reason], ['subagents', 'separate', 'the main agent did not dispatch']);
-  assert.ok(port.audits.some((l) => /runs as separate sessions — the main agent did not dispatch/.test(l)));
+  assert.ok(port.audits.some((l) => /runs as separate sessions: the main agent did not dispatch/.test(l)));
   const out = await host.run({ ...mockMember('x:n_a:1'), resumeSessionId: 'mock-host-1' }, member('n_a'));
   assert.equal(out.text, 'PLAIN');
   assert.equal(plain[0].resumeSessionId, undefined, 'never --resume the host transcript as a plain spawn');
@@ -198,7 +198,7 @@ test('v2 — the cap: a warn on the refused child, an error when the retry is re
   assert.deepEqual(w.map((x) => [x.code, x.level]), [['SESSION_HOST_CAP', 'warn'], ['SESSION_HOST_CAP', 'error']]);
   assert.deepEqual(hosts.snapshot()[SID].attempts, { 'x:n_a:1': 2 });
   assert.equal(hosts.snapshot()[SID].mode, 'subagents');
-  assert.equal(port.audits.filter((l) => /dispatch d:x:n_a:1:a2 failed — SESSION_HOST_CAP/.test(l)).length, 1);
+  assert.equal(port.audits.filter((l) => /dispatch d:x:n_a:1:a2 failed: SESSION_HOST_CAP/.test(l)).length, 1);
 });
 
 test('v2 — the restart record: reason, old id, engine, transport, epoch check; a retry that fails again is the adapter\'s error', async () => {

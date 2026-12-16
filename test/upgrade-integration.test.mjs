@@ -23,9 +23,8 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, readFile, readdir } from 'node:fs/promises';
+import { mkdir, writeFile, rm, readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { getDb, _resetForTests, prepare, SCHEMA_VERSION } from '../src/core/db.mjs';
@@ -37,6 +36,7 @@ import { listWorkflows } from '../src/core/workflows.mjs';
 import { projectKey, projectStorePath } from '../src/core/store.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, repoA, repoB;
 const RUN_ID = 'abcd1234';
@@ -50,7 +50,7 @@ async function freshRepo(prefix) {
 before(async () => {
   // Own throwaway home; flip WORCA_HOME and drop any singleton from another file
   // BEFORE we seed, so the very first getDb() in this file opens against THIS home.
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-upgrade-'));
+  home = tmpDir('worca-cc-upgrade-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();
@@ -155,7 +155,7 @@ test('first getDb() auto-runs the fs->db migration (DB is empty + legacy JSON pr
   assert.equal(count('projects'), 2, 'projects.json -> projects');
   assert.equal(count('workspaces'), 1, 'workspaces.json -> workspaces');
   assert.equal(count('workspace_projects'), 2, 'ordered members imported');
-  assert.equal(count('workflows'), 4, 'workflows/<id>.json -> workflows, plus the wf_presentation V30, wf_architecture_c4 V54 and wf_promo_video V57 seeds');
+  assert.equal(count('workflows'), 6, 'workflows/<id>.json -> workflows, plus the wf_presentation V30, wf_architecture_c4 V54, wf_promo_video V57, wf_build_plan V113 and wf_plans V115 seeds');
   assert.equal(count('project_config'), 1, 'per-project config.json -> project_config');
   assert.ok(count('config_workflow_nodes') >= 1, 'normalized node overrides imported');
   assert.ok(count('config_workflow_feedbacks') >= 1, 'normalized feedback cycles imported');

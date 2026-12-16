@@ -16,7 +16,7 @@ const findings = (raw) => validateMcpDefinition(raw, { name: 'srv', source: 'man
 
 test('literal screen hits: token shapes, JWT, secret query values, URL passwords, opaque tokens — each names its place', () => {
   const cases = [
-    [http({ headers: { 'X-Auth': `Bearer ${GHP}` } }), /header X-Auth: looks like a secret — make it a secret field/],
+    [http({ headers: { 'X-Auth': `Bearer ${GHP}` } }), /header X-Auth: looks like a secret; make it a secret field/],
     [stdio({ env: { SESSION_ID: 'abc' } }), /env SESSION_ID: looks like a secret/],
     [stdio({ args: ['--token', JWT] }), /args\[1\]: looks like a secret/],
     [http({ url: 'https://x.dev/mcp?api_key=abc123' }), /url: looks like a secret/],
@@ -53,7 +53,7 @@ test('no hit on absolute and relative paths, usernames without a password, an em
   for (const raw of clean) assert.equal(findings(raw), '', JSON.stringify(raw));
   // env and headers: mcpSecretFindings' own places, reported once
   assert.deepEqual(mcpLiteralFindings({ type: 'stdio', command: 'node', env: { GH: `x ${GHP}` }, fields: [], description: '' }),
-    ['env GH: looks like a secret — make it a secret field']);
+    ['env GH: looks like a secret; make it a secret field']);
 });
 
 test('looksLikeSecret: a string starting with /, ./, ~/ or a drive letter is not an opaque token', () => {
@@ -119,6 +119,6 @@ test('a single token near the 8 MB body limit never makes a check throw (no quan
   assert.equal(looksLikeSecret(`eyJ${long}.x`), true);
   assert.deepEqual([39, 40].map((n) => looksLikeSecret('a'.repeat(n))), [false, true]); // a long opaque token: 40 or more
   for (const [t, want] of [['eyJabcdefghij.x', true], ['eyJabcdefghi.x', false], ['eyJabcdefghij', false], ['eyJabc/efghijk.x', false]]) assert.equal(looksLikeSecret(t), want, t);
-  assert.equal(screenNonSecretValue(`sk-${long}`), 'looks like a secret — make this field secret');
+  assert.equal(screenNonSecretValue(`sk-${long}`), 'looks like a secret; make this field secret');
   for (const p of ['sk-', 'ghp_', 'github_pat_', 'xoxb-']) assert.equal(hasTokenShape(p + long), true, p);
 });

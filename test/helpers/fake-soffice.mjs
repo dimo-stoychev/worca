@@ -3,9 +3,9 @@
 // when those files exist beside it. A hang waits on a child `sleep` (pid in `<dir>/hang.pid`), as soffice waits on
 // soffice.bin: only a process-GROUP kill stops that child. Marker files, not env: the converter passes a scrubbed env,
 // which each call records in `<dir>/env` (one NAME=value per line) so a test can see what reached soffice.
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpDir } from './tmp.mjs';
 
 const SCRIPT = `#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +26,7 @@ printf '%%PDF-1.4\\n%% fake from %s\\n' "$(basename "$src")" > "$out/$b.pdf"
 
 /** → { dir, bin, calls(), mode(name|null), hangPid(), envNames(), cleanup() }. `dir` holds `soffice` (put it first on PATH for the server). */
 export function makeFakeSoffice() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-fake-soffice-'));
+  const dir = tmpDir('worca-fake-soffice-');
   const bin = join(dir, 'soffice');
   writeFileSync(bin, SCRIPT, 'utf8');
   chmodSync(bin, 0o755);

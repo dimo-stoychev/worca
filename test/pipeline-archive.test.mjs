@@ -1,6 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -10,6 +10,7 @@ import { archivePipeline } from '../src/core/pipeline-delete.mjs';
 import { countPipelines, listAllPipelines } from '../src/core/artifacts.mjs';
 import { writeRunManifest, updateRunManifest } from '../src/core/run-manifest.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -53,7 +54,7 @@ test('active statuses refuse archive (RUNNING error code preserved)', async () =
 });
 
 test('archive refuses a live worktree retained after a commit failure', async () => {
-  const retainedDir = await mkdtemp(join(tmpdir(), 'worca-retained-archive-'));
+  const retainedDir = tmpDir('worca-retained-archive-');
   try {
     const { id } = await seedPipeline('/tmp/proj-a', {
       status: 'done',
@@ -96,7 +97,7 @@ test('unknown id returns null (404 mapping preserved)', async () => {
 });
 
 test('archive refuses manifest-only retention (DB stamp lost)', async () => {
-  const retainedDir = await mkdtemp(join(tmpdir(), 'worca-retained-manifest-'));
+  const retainedDir = tmpDir('worca-retained-manifest-');
   try {
     const { id } = await seedPipeline('/tmp/proj-a', { status: 'done' }); // NO commitFailed in DB
     const runRoot = join(worcaHome(), 'runs', id);

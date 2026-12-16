@@ -84,8 +84,8 @@ function tmHandler(routes, tmCalls = []) {
 const nowIso = new Date().toISOString();
 const SCOPES_ON = {
   projects: [{ key: 'billing-api-0123abcd', name: 'billing-api', slug: 'acme/billing-api', enabled: true, recordsLocally: true, hasOrigin: true, runs: 2, pending: 0, record: true }],
-  workspaces: [{ id: 'wks-iot-sp-platform-0123abcd', name: 'IoT SP Platform', projectPaths: ['/a', '/b'], home: { state: 'ok', slug: 'acme/gateway', runs: 1 }, members: [], counts: { recordsHere: 1, routed: 0, notRecording: 1 } }],
-  scopes: { projects: [{ id: 'project:billing-api-0123abcd', label: 'acme/billing-api', name: 'billing-api' }], workspaces: [{ id: 'workspace:wks-iot-sp-platform-0123abcd', label: 'IoT SP Platform', home: 'acme/gateway' }] },
+  workspaces: [{ id: 'wks-iot-platform-0123abcd', name: 'IoT Platform', projectPaths: ['/a', '/b'], home: { state: 'ok', slug: 'acme/gateway', runs: 1 }, members: [], counts: { recordsHere: 1, routed: 0, notRecording: 1 } }],
+  scopes: { projects: [{ id: 'project:billing-api-0123abcd', label: 'acme/billing-api', name: 'billing-api' }], workspaces: [{ id: 'workspace:wks-iot-platform-0123abcd', label: 'IoT Platform', home: 'acme/gateway' }] },
   anyEnabled: true,
 };
 const TM_DATA = {
@@ -168,8 +168,8 @@ test('sync chip states: a flush-failed WS frame does not reload the page', async
 });
 
 const WS_DATA = {
-  scope: { kind: 'workspace', id: 'wks-iot-sp-platform-0123abcd', name: 'IoT SP Platform', home: 'acme/gateway', sources: ['acme/gateway'] },
-  records: [makeRecord({ id: 'w1', kind: 'workspace', workspace: 'IoT SP Platform', touched: ['acme/gateway'], startedAt: nowIso, usd: 7 })],
+  scope: { kind: 'workspace', id: 'wks-iot-platform-0123abcd', name: 'IoT Platform', home: 'acme/gateway', sources: ['acme/gateway'] },
+  records: [makeRecord({ id: 'w1', kind: 'workspace', workspace: 'IoT Platform', touched: ['acme/gateway'], startedAt: nowIso, usd: 7 })],
   aggregate: null, stats: { files: 1, malformed: 0, unknownV: 0 },
   sync: [{ slug: 'acme/gateway', pending: 0, lastSyncAt: nowIso, fetchedAt: nowIso }],
   refresh: { requested: false, fetched: true, limited: false, retryInMs: 0 }, fetchError: null,
@@ -193,7 +193,7 @@ test('a slow scope response never repaints under a newer scope (decision 36)', a
   await tick(); await tick(); await tick();
   const sel = doc.getElementById('tm-scope');
   const pick = (v) => { sel.value = v; sel.dispatchEvent(new window.Event('change', { bubbles: true })); };
-  pick('workspace:wks-iot-sp-platform-0123abcd');
+  pick('workspace:wks-iot-platform-0123abcd');
   await tick();
   pick('project:billing-api-0123abcd');
   await new Promise((r) => setTimeout(r, 250)); await tick(); await tick();
@@ -261,7 +261,7 @@ test('switching back to a scope paints its cached payload at once, dimmed, while
   await until(() => body.querySelectorAll('.stat-tile').length === 6 && !body.hasAttribute('aria-busy'), 'the project payload');
   const sel = doc.getElementById('tm-scope');
   const pick = (v) => { sel.value = v; sel.dispatchEvent(new window.Event('change', { bubbles: true })); };
-  pick('workspace:wks-iot-sp-platform-0123abcd');
+  pick('workspace:wks-iot-platform-0123abcd');
   await until(() => held.length, 'the workspace payload read');
   assert.ok(body.querySelector('.tm-skeleton'), 'never seen: the skeleton, not the project scope\'s numbers');
   release();
@@ -380,4 +380,31 @@ test('Team metrics › Cost: Download CSV names the scope, range and key; chip c
   doc.querySelector('#tm-body .cr-metric [data-metric="hours"]').click();
   assert.ok(window.localStorage.getItem('worca-cc.teamMetrics.cost.v1'));
   assert.equal(window.localStorage.getItem('worca-cc.stats.cost.v1'), null);
+});
+
+test('By person is the By actor table alone: no leaderboard, no period buttons, no Level, no PR lookup', async () => {
+  const calls = [];
+  const named = { ...TM_DATA, records: [{ ...makeRecord({ id: 'p1', actor: 'Ana', startedAt: nowIso }) }] };
+  const handler = (data) => { const tm = tmHandler({ scopes: SCOPES_ON, data }); return (u, o) => { calls.push(u); return tm(u, o); }; };
+  const ctx = await openTm({ fetchHandler: handler(named) });
+  const doc = ctx.window.document;
+  doc.querySelector('#tm-view [data-tm-view="person"]').click();
+  for (let i = 0; i < 6; i++) await ctx.tick();
+  assert.equal(doc.querySelector('#tm-body .tm-lb'), null);
+  assert.equal(doc.querySelector('#tm-body [data-lb-range]'), null);
+  assert.equal(doc.querySelector('#tm-body .tm-level'), null);
+  assert.ok(![...doc.querySelectorAll('#tm-body th')].some((th) => th.textContent === 'Level'));
+  assert.deepEqual([...doc.querySelectorAll('#tm-body .tm-tbl')].map((t) => t.dataset.dim), ['actor']);
+  assert.equal(calls.filter((u) => u.includes('/api/team-metrics/prs')).length, 0, 'opening By person asks for no pull requests');
+});
+
+test('By person with no named person shows the empty By actor card', async () => {
+  const anon = { ...TM_DATA, records: [{ ...makeRecord({ id: 'p2', actor: null, startedAt: nowIso }) }] };
+  const ctx = await openTm({ fetchHandler: tmHandler({ scopes: SCOPES_ON, data: anon }) });
+  const doc = ctx.window.document;
+  doc.querySelector('#tm-view [data-tm-view="person"]').click();
+  for (let i = 0; i < 6; i++) await ctx.tick();
+  const card = doc.querySelector('#tm-body .people-grid .tm-breakdown');
+  assert.equal(card.querySelector('h2').textContent, 'By actor');
+  assert.match(card.textContent, /No runs with a named person in this range\./);
 });

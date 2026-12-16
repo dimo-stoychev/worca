@@ -3,11 +3,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { gitDir } from './helpers/git-dir.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, prevHome, prevEnv, srv, base, repo, getDb, runs, schedulerTick, readRunTags, readRunLabels;
 const JSONH = { 'Content-Type': 'application/json' };
@@ -37,7 +36,7 @@ async function untilSettled(runId, ms = 90000) {
 const startRun = async (body) => untilSettled((await (await post('/api/run', { projectDir: repo, prompt: 'x', mock: true, ...body })).json()).runId);
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-run-labels-'));
+  homeDir = tmpDir('worca-cc-run-labels-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   // Settings (the flag) live under HOME, not WORCA_HOME: sandbox it so no POST reaches the real ~/.worca-cc.

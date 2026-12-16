@@ -96,7 +96,7 @@ export const MOCK_DEFAULTS = {
   listStatuses: (args = {}) => mockStatuses(args.project),
   legacyMove: () => ({ field: 'transitionOnComplete', target: null }),
   exportOptions: (args = {}) => ({
-    projects: [{ value: 'SHOP', label: 'SHOP — Shop web' }, { value: 'OPS', label: 'OPS — Operations' }],
+    projects: [{ value: 'SHOP', label: 'SHOP: Shop web' }, { value: 'OPS', label: 'OPS: Operations' }],
     ...(args.project ? { issueTypes: [{ value: '10001', label: 'Story' }, { value: '10002', label: 'Task' }, { value: '10003', label: 'Bug' }] } : {}),
     ...(args.project && args.issueType ? {
       priorities: [{ value: '1', label: 'Highest' }, { value: '2', label: 'High' }, { value: '3', label: 'Medium' }, { value: '4', label: 'Low' }],
@@ -117,7 +117,7 @@ export const MOCK_DEFAULTS = {
   commentTicket: () => ({ ok: true }),
   ticketState: (args = {}) => ({ exists: true, url: mockUrl(args.key), fingerprint: mockFingerprints.get(args.key) ?? null }),
   findTicket: () => null,
-  importOptions: () => ({ projects: [{ value: 'SHOP', label: 'SHOP — Shop web' }, { value: 'OPS', label: 'OPS — Operations' }] }),
+  importOptions: () => ({ projects: [{ value: 'SHOP', label: 'SHOP: Shop web' }, { value: 'OPS', label: 'OPS: Operations' }] }),
   searchTickets: (args = {}) => {
     const pasted = mockPasted(args.search);
     const words = pasted ? [] : String(args.search || '').toLowerCase().split(/\s+/).filter(Boolean);

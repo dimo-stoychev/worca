@@ -3,8 +3,7 @@
 // gets, and runClaude's dispatch by engine name.
 import { test, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync, rmSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, readFileSync, rmSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { execSync, execFileSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -25,11 +24,12 @@ import { fakeCursor } from './helpers/fake-cursor.mjs';
 import { removeInjectedPaths, writeRunManifest, readRunManifest } from '../src/core/run-manifest.mjs';
 import { readGuardrailSet } from '../src/core/guardrail-store.mjs';
 import { guardrailsToPermissionRules, gateRules, DEFAULT_GUARDRAILS, GUARDRAIL_PRESETS } from '../src/core/guardrails.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-gate-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-gate-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 let prevMock;
@@ -56,9 +56,9 @@ test('claude (the default) passes the gate with nothing to say', () => {
 
 test('codex: every missing capability is one audit line with its fallback', () => {
   const lines = withNodes(orch({ engine: 'codex' }), {})._engineGate();
-  const caps = lines.filter((l) => /^engine codex: no \w+ — /.test(l));
+  const caps = lines.filter((l) => /^engine codex: no \w+: /.test(l));
   assert.deepEqual(caps.map((l) => l.split(':')[1].trim().split(' ')[1]).sort(), ['allowedTools', 'hookTelemetry', 'turnBudget']);
-  assert.ok(caps.every((l) => /^engine codex: no \w+ — .{10,}$/.test(l)), caps.join('\n'));
+  assert.ok(caps.every((l) => /^engine codex: no \w+: .{10,}$/.test(l)), caps.join('\n'));
 });
 
 test('codex refuses a run whose guardrail set has permission rules it cannot enforce', () => {
@@ -74,13 +74,13 @@ test('codex holds command rules only in part: a set of them needs --allow-unguar
   const o = withNodes(orch({ engine: 'codex' }), {});
   o.guardrailPermissionRules = CMD_RULES;
   o.guardrailsId = 'cmds';
-  assert.throws(() => o._engineGate(), new RegExp(`guardrail set "cmds" has command rules this engine holds only in part \\(Bash\\(curl:\\*\\), Bash\\(git push\\)\\): ${REACH.replace(/&/g, '&')} — run it with --guardrails permissive, or pass --allow-unguarded-engine to run it with them as a partial guard`));
+  assert.throws(() => o._engineGate(), new RegExp(`guardrail set "cmds" has command rules this engine holds only in part \\(Bash\\(curl:\\*\\), Bash\\(git push\\)\\): ${REACH.replace(/&/g, '&')}; run it with --guardrails permissive, or pass --allow-unguarded-engine to run it with them as a partial guard`));
   const allowed = withNodes(orch({ engine: 'codex', allowUnguardedEngine: true }), {});
   allowed.guardrailPermissionRules = CMD_RULES;
   allowed.guardrailsId = 'cmds';
   const lines = allowed._engineGate();
   assert.ok(lines.includes('engine codex: deny rules enforced on codex: WebSearch'), lines.join('\n'));
-  assert.ok(lines.includes(`engine codex: deny rules held on codex only in part, as command rules — ${REACH} (--allow-unguarded-engine): Bash(curl:*), Bash(git push)`), lines.join('\n'));
+  assert.ok(lines.includes(`engine codex: deny rules held on codex only in part, as command rules: ${REACH} (--allow-unguarded-engine): Bash(curl:*), Bash(git push)`), lines.join('\n'));
   assert.equal(lines.some((l) => /NOT enforced/.test(l)), false);
   // A set that only turns the shell or web search off is fully held: no consent needed.
   const off = withNodes(orch({ engine: 'codex' }), {});
@@ -131,7 +131,7 @@ test('--allow-unguarded-engine runs it anyway and says so in the audit', () => {
   o.guardrailsId = 'strict';
   const lines = o._engineGate();
   assert.ok(lines.includes('engine codex: guardrail set "strict": rules NOT enforced on codex (--allow-unguarded-engine): Read(.env*)'), lines.join('\n'));
-  assert.ok(lines.includes(`engine codex: deny rules held on codex only in part, as command rules — ${REACH} (--allow-unguarded-engine): Bash(curl:*)`));
+  assert.ok(lines.includes(`engine codex: deny rules held on codex only in part, as command rules: ${REACH} (--allow-unguarded-engine): Bash(curl:*)`));
 });
 
 test('codex runs a node that needs MCP tools: it attaches the run\'s servers', () => {
@@ -157,17 +157,17 @@ test('codex names each server it cannot attach with its reason: remote, a name i
   const STDIO = { command: 'node' };
   const refuse = (servers) => o._engineMcpRefusal({ copies: Object.keys(servers).map((name) => ({ name })), servers });
   assert.equal(refuse({ web: HTTP, sse: { type: 'sse', url: 'https://mcp.example/sse' } }),
-    'this run attaches MCP servers codex cannot attach — remote, and codex attaches stdio servers only: web, sse');
+    'this run attaches MCP servers codex cannot attach: remote, and codex attaches stdio servers only: web, sse');
   assert.equal(refuse({ 'bad.name': STDIO }),
-    'this run attaches MCP servers codex cannot attach — a name codex cannot use (only letters, digits, _ and -, at most 64 characters): bad.name');
+    'this run attaches MCP servers codex cannot attach: a name codex cannot use (only letters, digits, _ and -, at most 64 characters): bad.name');
   assert.equal(refuse({ 'my server': STDIO, web: HTTP, 'x.y': HTTP }),
-    'this run attaches MCP servers codex cannot attach — remote, and codex attaches stdio servers only: web, x.y; a name codex cannot use (only letters, digits, _ and -, at most 64 characters): my server',
+    'this run attaches MCP servers codex cannot attach: remote, and codex attaches stdio servers only: web, x.y; a name codex cannot use (only letters, digits, _ and -, at most 64 characters): my server',
     'grouped by reason, remote first; a remote server with a bad name is named as remote');
   const dir = tmp();
   const path = join(dir, 'mcp.json');
   writeFileSync(path, JSON.stringify({ mcpServers: { ok: STDIO, 'bad.name': STDIO, web: HTTP, empty: {} } }));
   assert.deepEqual(o._engineMcpWarnings({ mcpConfigPath: path, mcpServerNames: ['ok', 'bad.name', 'web', 'empty'] }), [
-    'engine codex: MCP servers not attached on codex — remote, and codex attaches stdio servers only: web; a name codex cannot use (only letters, digits, _ and -, at most 64 characters): bad.name; no command and no url: empty',
+    'engine codex: MCP servers not attached on codex: remote, and codex attaches stdio servers only: web; a name codex cannot use (only letters, digits, _ and -, at most 64 characters): bad.name; no command and no url: empty',
   ]);
 });
 
@@ -177,9 +177,9 @@ test('codex attaches a registry layer\'s stdio copies and refuses its remote one
   const layer = (copies, servers = {}) => async () => ({ result: { copies, servers }, catalog: {} });
   const o = orch({ engine: 'codex' });
   o._resolveMcp = layer([{ name: 'sentry_billing', setName: 'Billing' }, { name: 'jira', setName: 'General' }], { sentry_billing: HTTP, jira: STDIO });
-  await assert.rejects(() => o._engineMcpGate(), /engine codex: this run attaches MCP servers codex cannot attach — remote, and codex attaches stdio servers only: sentry_billing$/);
+  await assert.rejects(() => o._engineMcpGate(), /engine codex: this run attaches MCP servers codex cannot attach: remote, and codex attaches stdio servers only: sentry_billing$/);
   // The run's own resolution refuses too (a resume's early look runs before its team policy).
-  assert.match(o._engineMcpRefusal({ copies: [{ name: 'pg' }], servers: { pg: HTTP } }), /codex cannot attach — remote, and codex attaches stdio servers only: pg$/);
+  assert.match(o._engineMcpRefusal({ copies: [{ name: 'pg' }], servers: { pg: HTTP } }), /codex cannot attach: remote, and codex attaches stdio servers only: pg$/);
   assert.equal(o._engineMcpRefusal({ copies: [{ name: 'pg' }], servers: { pg: STDIO } }), null, 'a stdio copy is attached');
   const stdio = orch({ engine: 'codex' });
   stdio._resolveMcp = layer([{ name: 'jira' }], { jira: STDIO });
@@ -201,7 +201,7 @@ test('a Claude model routed to a custom endpoint is dropped on codex like any Cl
     await addGlobalModel({ id: 'gate-onprem', env: { ANTHROPIC_BASE_URL: 'https://p' } });
     const o = withNodes(orch({ engine: 'codex' }), { n1: { key: 'planner', tools: [], model: 'gate-onprem' } });
     const lines = o._engineGate();
-    assert.ok(lines.some((l) => /model "gate-onprem" runs on Claude Code — the nodes that name it run on codex's default model/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l) => /model "gate-onprem" runs on Claude Code; the nodes that name it run on codex's default model/.test(l)), lines.join('\n'));
     assert.equal(o._engineModel('gate-onprem'), undefined);
   } finally {
     process.env.HOME = prev.HOME;
@@ -256,6 +256,17 @@ test('a codex run skips the sign-in only when every Codex model it can name is o
   });
 });
 
+test('a codex run\'s title runs the run\'s model below an empty Quick role: with the other helpers on endpoint slots, no sign-in', async () => {
+  await withCatalogHome(async () => {
+    await addGlobalModel({ id: 'gate-cx-t', engine: 'codex', upstream: ENDPOINT });
+    // Every helper but the title has its own endpoint slot; the title has none and no role.
+    await setUtilityModels({ codex: Object.fromEntries(['overview', 'prDescription', 'memoryDefrag'].map((j) => [j, { model: 'gate-cx-t' }])) });
+    const run = (claude = {}) => createOrchestrator({ projectDir: tmp(), claude: { mock: true, engine: 'codex', ...claude } });
+    assert.equal(await run({ model: 'gate-cx-t' })._codexNeedsSignIn(), false, 'the title takes the endpoint run model, not codex\'s default');
+    assert.equal(await run()._codexNeedsSignIn(), true, 'no run model: the title runs Worca\'s Codex default, which needs the sign-in');
+  });
+});
+
 test('a real codex run on endpoint models only checks the binary, not the sign-in', POSIX, async () => {
   await withCatalogHome(async () => {
     await addGlobalModel({ id: 'gate-cx-only', engine: 'codex', upstream: ENDPOINT });
@@ -277,7 +288,7 @@ test('a Claude model runs on codex\'s default model: dropped from the spawn, nam
     n2: { key: 'implementer', tools: [], model: 'gpt-5.6-sol' },
     n3: { key: 'reviewer', tools: [], model: 'sonnet' },
   });
-  const dropped = o._engineGate().filter((l) => / runs on Claude Code /.test(l));
+  const dropped = o._engineGate().filter((l) => / runs on Claude Code; /.test(l));
   assert.deepEqual(dropped.map((l) => l.match(/model "([^"]+)"/)[1]), ['claude-opus-5-5', 'claude-sonnet-5', 'sonnet']);
   assert.equal(o._engineModel('claude-sonnet-5'), undefined);
   assert.equal(o._engineModel('sonnet'), undefined);
@@ -305,14 +316,14 @@ test('the night decider runs on the run\'s engine: that engine\'s model kept, an
   assert.deepEqual(seen, [['codex', 'gpt-5.5'], ['codex', 'gpt-5.6-sol'], ['claude', 'claude-opus-5-5'], ['claude', 'claude-opus-5-5'], ['codex', 'gpt-5.6-sol']]);
 });
 
-test('the run title runs on the run\'s engine: codex gets no model, Claude keeps the run model', () => {
+test('the run title runs on the run\'s engine, with the run\'s model below an empty role on either engine', async () => {
   const t = (claude) => orch(claude)._titleGenOpts();
-  assert.equal(t({ engine: 'codex', model: 'gpt-5.6-sol' }).engine, 'codex');
-  assert.equal(t({ engine: 'codex', model: 'gpt-5.6-sol' }).runModel, null);
-  assert.equal(t({ engine: 'codex', model: 'claude-sonnet-5' }).runModel, null);
-  assert.equal(t({ engine: 'claude', model: 'claude-opus-5-5' }).engine, 'claude');
-  assert.equal(t({ engine: 'claude', model: 'claude-opus-5-5' }).runModel, 'claude-opus-5-5');
-  assert.equal(t({}).runModel, null);
+  assert.equal((await t({ engine: 'codex', model: 'gpt-5.6-sol' })).engine, 'codex');
+  assert.deepEqual([(await t({ engine: 'codex', model: 'gpt-5.6-sol' })).pick.model, (await t({ engine: 'codex', model: 'gpt-5.6-sol' })).pick.source], ['gpt-5.6-sol', 'run-model']);
+  assert.equal((await t({ engine: 'codex', model: 'claude-sonnet-5' })).pick.source, 'worca-default', 'a Claude id is not the codex run model');
+  assert.equal((await t({ engine: 'claude', model: 'claude-opus-5-5' })).engine, 'claude');
+  assert.deepEqual([(await t({ engine: 'claude', model: 'claude-opus-5-5' })).pick.model, (await t({ engine: 'claude', model: 'claude-opus-5-5' })).pick.source], ['claude-opus-5-5', 'run-model']);
+  assert.equal((await t({})).pick.source, 'worca-default');
 });
 
 test('the node ctx on codex: engine named, fan-out on (codex\'s own spawn_agent, worca\'s investigator role)', () => {
@@ -487,7 +498,7 @@ test('the MCP layer refusal runs at run start and before a resume touches the pa
   const ok = () => ({ status: 'ok', summary: 'ok' });
   const refused = await withCopies(engine.create({ projectDir: dir, prompt: 'demo', auto: true, guardrailsId: 'permissive', claude, runners: runners(ok) })).run();
   assert.equal(refused.status, 'error');
-  assert.match(refused.error, /engine codex: this run attaches MCP servers codex cannot attach — remote, and codex attaches stdio servers only: sentry_billing/);
+  assert.match(refused.error, /engine codex: this run attaches MCP servers codex cannot attach: remote, and codex attaches stdio servers only: sentry_billing/);
   // A paused codex run whose layer gained a copy since: the resume is refused and the row stays paused.
   let ref = null;
   ref = engine.create({ projectDir: dir, prompt: 'demo', auto: true, guardrailsId: 'permissive', claude, runners: runners((ctx) => {
@@ -500,7 +511,7 @@ test('the MCP layer refusal runs at run start and before a resume touches the pa
   assert.equal((await ref.run()).status, 'paused');
   const saved = readPipelineForResume(ref.state.id);
   await assert.rejects(() => withCopies(engine.create({ projectDir: dir, auto: true, claude, runners: runners(ok), resume: saved })).resume(),
-    /engine codex: this run attaches MCP servers codex cannot attach — remote, and codex attaches stdio servers only: sentry_billing/);
+    /engine codex: this run attaches MCP servers codex cannot attach: remote, and codex attaches stdio servers only: sentry_billing/);
   assert.equal(readPipelineForResume(ref.state.id).row.status, 'paused');
 });
 
@@ -518,7 +529,7 @@ test("the project's own .claude/settings.json deny rules refuse a codex run too,
   allowed._engineProjectRules = await allowed._engineChecks(() => true);
   const lines = allowed._engineGate();
   assert.ok(lines.includes("engine codex: the project's .claude/settings.json deny rules NOT enforced on codex (--allow-unguarded-engine): Read(.env)"), lines.join('\n'));
-  assert.ok(lines.includes(`engine codex: deny rules held on codex only in part, as command rules — ${REACH} (--allow-unguarded-engine): Bash(rm:*)`));
+  assert.ok(lines.includes(`engine codex: deny rules held on codex only in part, as command rules: ${REACH} (--allow-unguarded-engine): Bash(rm:*)`));
 });
 
 test("a single-project codex run's project deny rules reach every codex spawn and its rules file; Claude's spawns stay as they were", POSIX, async () => {
@@ -530,8 +541,8 @@ test("a single-project codex run's project deny rules reach every codex spawn an
   const make = (claude) => engine.create({ projectDir: dir, prompt: 'x', auto: true, branch: { source: 'main' }, guardrailsId: 'permissive', claude: { mock: true, ...claude } });
   // Without the consent the Permissive set's run is refused: the command rule holds only in part.
   assert.deepEqual(await make({ engine: 'codex' }).engineStartRefusal(), {
-    error: `engine codex: the project's .claude/settings.json denies Bash(git push:*), which this engine holds only in part: ${REACH} — pass --allow-unguarded-engine to run it with them as a partial guard`,
-    overridable: true,
+    error: `engine codex: the project's .claude/settings.json denies Bash(git push:*), which this engine holds only in part: ${REACH}; pass --allow-unguarded-engine to run it with them as a partial guard`,
+    overridable: true, engines: ['codex'],
   });
   const o = make({ engine: 'codex', allowUnguardedEngine: true });
   const seen = [];
@@ -557,7 +568,7 @@ test("a real (non-mock) codex run checks the engine's binary and sign-in before 
   writeFileSync(out, '#!/bin/sh\necho "Not logged in"\nexit 1\n');
   chmodSync(out, 0o755);
   const real = (bin) => createOrchestrator({ projectDir: dir, claude: { engine: 'codex', bin } });
-  await assert.rejects(() => real(out)._engineChecks(() => true), /engine codex: .*codex-out is not signed in — run `codex login`/);
+  await assert.rejects(() => real(out)._engineChecks(() => true), /engine codex: .*codex-out is not signed in; run `codex login`/);
   await assert.rejects(() => real(join(dir, 'missing'))._engineChecks(() => true), /engine codex: cannot run .*missing \(ENOENT\)/);
   // A mock run spawns nothing, so it checks nothing.
   assert.equal(await createOrchestrator({ projectDir: dir, claude: { mock: true, engine: 'codex', bin: out } })._engineChecks(() => true), null);
@@ -571,8 +582,8 @@ test('engineStartRefusal answers before a run exists, and says when the consent 
 
   const strict = make({ engine: 'codex' }, { guardrailsId: 'normal' });
   assert.deepEqual(await strict.engineStartRefusal(), {
-    error: 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce (Read(.env*), Edit(.env*), Read(*.pem) (+32 more)) — run it with --guardrails permissive, or pass --allow-unguarded-engine to run it without them',
-    overridable: true,
+    error: 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce (Read(.env*), Edit(.env*), Read(*.pem) (+32 more)): run it with --guardrails permissive, or pass --allow-unguarded-engine to run it without them',
+    overridable: true, engines: ['codex'],
   });
   assert.equal(await make({ engine: 'codex', allowUnguardedEngine: true }, { guardrailsId: 'normal' }).engineStartRefusal(), null);
   // Secure was already refused for its path rules; WebFetch now joins the rules it lists, and the consent still lifts it.
@@ -599,15 +610,15 @@ test('engineStartRefusal reports an MCP registry layer as not liftable', async (
   const o = createOrchestrator({ projectDir: tmp(), claude: { mock: true, engine: 'codex', allowUnguardedEngine: true } });
   o._resolveMcp = layer([{ name: 'sentry_billing', setName: 'Billing' }]);
   assert.deepEqual(await o.engineStartRefusal(), {
-    error: 'engine codex: this run attaches MCP servers codex cannot attach — remote, and codex attaches stdio servers only: sentry_billing',
-    overridable: false,
+    error: 'engine codex: this run attaches MCP servers codex cannot attach: remote, and codex attaches stdio servers only: sentry_billing',
+    overridable: false, engines: ['codex'],
   });
   // Rules AND copies: the consent would lift only the rules, so the answer is the copies, not liftable.
   const both = createOrchestrator({ projectDir: tmp(), guardrailsId: 'normal', claude: { mock: true, engine: 'codex' } });
   both._resolveMcp = layer([{ name: 'pg' }]);
   const r = await both.engineStartRefusal();
   assert.equal(r.overridable, false);
-  assert.match(r.error, /codex cannot attach — remote, and codex attaches stdio servers only: pg$/);
+  assert.match(r.error, /codex cannot attach: remote, and codex attaches stdio servers only: pg$/);
 });
 
 test('engineStartRefusal sees the Team set\'s copies before the run resolves its policy (from the policy cache)', async () => {
@@ -621,8 +632,8 @@ test('engineStartRefusal sees the Team set\'s copies before the run resolves its
     return opts?.team ? { result: { copies: [{ name: 'github', setName: 'Team' }], servers: { github: HTTP } }, catalog: {} } : { result: { copies: [], servers: {} }, catalog: {} };
   };
   assert.deepEqual(await o.engineStartRefusal(), {
-    error: 'engine codex: this run attaches MCP servers codex cannot attach — remote, and codex attaches stdio servers only: github',
-    overridable: false,
+    error: 'engine codex: this run attaches MCP servers codex cannot attach: remote, and codex attaches stdio servers only: github',
+    overridable: false, engines: ['codex'],
   });
   assert.deepEqual(asked, { team }, 'the cached Team set reaches the early look');
   o.policyRun = { home: 'acme/platform', fields: {}, deviations: [] };
@@ -707,14 +718,14 @@ test('a codex catalog id is not a Claude model: kept on codex, dropped on Claude
   assert.equal(orch()._engineModel('gpt-5.6-sol'), undefined, 'Claude never gets a codex id');
   assert.equal(orch({ model: 'gpt-5.6-sol' })._claudeCallModel(), null);
   const lines = withNodes(orch({ engine: 'codex', model: 'gpt-5.6-sol' }), { n1: { key: 'planner', tools: [], model: 'gpt-5.5' } })._engineGate();
-  assert.equal(lines.filter((l) => / runs on Claude Code /.test(l)).length, 0, 'codex ids are not named as Claude models');
+  assert.equal(lines.filter((l) => / runs on Claude Code; /.test(l)).length, 0, 'codex ids are not named as Claude models');
 });
 
 test('a node keeps its model only on the engine that owns it; a dropped model takes its effort along', () => {
   const codexRun = orch({ engine: 'codex', model: 'gpt-5.6-sol' });
   assert.deepEqual(codexRun._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-5.6-sol', effort: undefined });
   assert.deepEqual(codexRun._nodeModelPair({ model: 'gpt-5.5', effort: 'low' }), { model: 'gpt-5.5', effort: 'low' });
-  assert.deepEqual(orch({ engine: 'codex' })._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-6.1-sol', effort: undefined, source: 'worca-default' },
+  assert.deepEqual(orch({ engine: 'codex' })._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-6.2-sol', effort: undefined, source: 'worca-default' },
     'a dropped node model falls to Worca\'s default for the role (#1450 D-i), never to the CLI default');
   const claudeRun = orch({ model: 'claude-opus-5-5' });
   assert.deepEqual(claudeRun._nodeModelPair({ model: 'gpt-5.5', effort: 'low' }), { model: 'claude-opus-5-5', effort: undefined });
@@ -746,10 +757,10 @@ const NORMAL_RULES = async () => guardrailsToPermissionRules((await readGuardrai
 
 test('cursor: Permissive passes, one audit line per missing capability', () => {
   const lines = withNodes(orch({ engine: 'cursor' }), {})._engineGate();
-  const caps = lines.filter((l) => /^engine cursor: no \w+ — /.test(l));
+  const caps = lines.filter((l) => /^engine cursor: no \w+: /.test(l));
   assert.deepEqual(caps.map((l) => l.split(':')[1].trim().split(' ')[1]).sort(),
     ['allowedTools', 'cost', 'effort', 'hookTelemetry', 'skills', 'subagentSystemPrompt', 'subagents', 'systemPromptFlag', 'turnBudget']);
-  assert.ok(lines.includes('engine cursor: no cost — cost cells stay blank and totals stay 0 (cost unknown, not free)'), lines.join('\n'));
+  assert.ok(lines.includes('engine cursor: no cost: cost cells stay blank and totals stay 0 (cost unknown, not free)'), lines.join('\n'));
 });
 
 test('cursor holds every rule only in part: the Normal set needs --allow-unguarded-engine, then says what it holds', async () => {
@@ -762,7 +773,7 @@ test('cursor holds every rule only in part: the Normal set needs --allow-unguard
   allowed.guardrailPermissionRules = rules;
   allowed.guardrailsId = 'normal';
   const lines = allowed._engineGate();
-  assert.ok(lines.some((l) => l.startsWith('engine cursor: deny rules held on cursor only in part, as permission-file rules — worca writes them to .cursor/cli.json')), lines.join('\n'));
+  assert.ok(lines.some((l) => l.startsWith('engine cursor: deny rules held on cursor only in part, as permission-file rules: worca writes them to .cursor/cli.json')), lines.join('\n'));
   assert.ok(lines.some((l) => /^engine cursor: guardrail set "normal": rules NOT enforced on cursor .*Bash\(git push\)/.test(l)), lines.join('\n'));
 });
 
@@ -807,7 +818,7 @@ test('engineStartRefusal: a signed-out cursor-agent is not liftable', POSIX, asy
 
 test('goose: Permissive passes, one audit line per missing capability; cost is reported', () => {
   const lines = withNodes(orch({ engine: 'goose' }), {})._engineGate();
-  const caps = lines.filter((l) => /^engine goose: no \w+ — /.test(l));
+  const caps = lines.filter((l) => /^engine goose: no \w+: /.test(l));
   assert.deepEqual(caps.map((l) => l.split(':')[1].trim().split(' ')[1]).sort(),
     ['allowedTools', 'hookTelemetry', 'permissionRules', 'skills', 'subagentSystemPrompt', 'subagents', 'turnBudget']);
 });
@@ -850,7 +861,7 @@ test('a result with no cost warns on a reporting engine, not on cursor; a per-Mt
 
 test('opencode: Permissive passes, one audit line per missing capability; cost is reported', () => {
   const lines = withNodes(orch({ engine: 'opencode' }), {})._engineGate();
-  const caps = lines.filter((l) => /^engine opencode: no \w+ — /.test(l));
+  const caps = lines.filter((l) => /^engine opencode: no \w+: /.test(l));
   assert.deepEqual(caps.map((l) => l.split(':')[1].trim().split(' ')[1]).sort(), ['allowedTools', 'hookTelemetry']);
 });
 
@@ -864,7 +875,7 @@ test('opencode: the Normal set holds in part — it needs --allow-unguarded-engi
   allowed.guardrailPermissionRules = rules;
   allowed.guardrailsId = 'normal';
   const lines = allowed._engineGate();
-  assert.ok(lines.some((l) => l.startsWith('engine opencode: deny rules held on opencode only in part, as permission rules — command rules match each command')), lines.join('\n'));
+  assert.ok(lines.some((l) => l.startsWith('engine opencode: deny rules held on opencode only in part, as permission rules: command rules match each command')), lines.join('\n'));
   assert.equal(lines.some((l) => /NOT enforced on opencode/.test(l)), false, 'every Normal rule reaches OpenCode');
 });
 
@@ -1229,32 +1240,32 @@ test('legacy teardown on a cursor run: the kept branch carries the agent\'s .cur
   }
 });
 
-// Gemini CLI reads its MCP servers from the checkout's .gemini/settings.json (engines/project-files.mjs): the same
+// Antigravity (gemini slot) reads its MCP servers from the checkout's .agents/mcp_config.json (engines/project-files.mjs): the same
 // §8.8 handling as Cursor's files, from the engine-neutral list.
 const GEMINI_SETTINGS = '{"mcpServers":{"gh":{"command":"gh-mcp"}}}\n';
-test('a Gemini CLI run registers .gemini/settings.json; teardown commits the agent\'s work and removes worca\'s file', async () => {
+test('an Antigravity run registers .agents/mcp_config.json; teardown commits the agent\'s work and removes worca\'s file', async () => {
   const { wt } = linkedWorktree();
   const o = harnessOn(wt, { engine: 'gemini' });
   await o._registerEngineConfig();
-  assert.deepEqual(o.injectedPaths.pk, [{ path: '.gemini/settings.json', kind: 'engineConfig', source: null }]);
-  writeProjectFiles('gemini', wt, { '.gemini/settings.json': GEMINI_SETTINGS });
+  assert.deepEqual(o.injectedPaths.pk, [{ path: '.agents/mcp_config.json', kind: 'engineConfig', source: null }]);
+  writeProjectFiles('gemini', wt, { '.agents/mcp_config.json': GEMINI_SETTINGS });
   writeFileSync(join(wt, 'a.txt'), 'agent work\n');
-  assert.deepEqual(await o._engineConfigState(wt), { owned: ['.gemini/settings.json'], forced: [] });
+  assert.deepEqual(await o._engineConfigState(wt), { owned: ['.agents/mcp_config.json'], forced: [] });
   const commit = await teardownCommit(o, wt);
   assert.equal(commit.committed, true, JSON.stringify(commit));
-  assert.ok(!tree(wt, 'HEAD').includes('.gemini/settings.json'), 'worca\'s file stays out');
-  assert.ok(!existsSync(join(wt, '.gemini', 'settings.json')), 'and is removed');
+  assert.ok(!tree(wt, 'HEAD').includes('.agents/mcp_config.json'), 'worca\'s file stays out');
+  assert.ok(!existsSync(join(wt, '.agents', 'mcp_config.json')), 'and is removed');
 });
 
-test('a resume that switched a Gemini CLI run to Claude still registers the earlier segment\'s file; an agent\'s own one is never worca\'s', async () => {
+test('a resume that switched an Antigravity run to Claude still registers the earlier segment\'s file; an agent\'s own one is never worca\'s', async () => {
   const { wt } = linkedWorktree();
-  writeProjectFiles('gemini', wt, { '.gemini/settings.json': GEMINI_SETTINGS });
+  writeProjectFiles('gemini', wt, { '.agents/mcp_config.json': GEMINI_SETTINGS });
   const switched = harnessOn(wt, { engine: 'claude' });
   await switched._registerEngineConfig();
-  assert.deepEqual(switched.injectedPaths.pk, [{ path: '.gemini/settings.json', kind: 'engineConfig', source: null }]);
-  writeFileSync(join(wt, '.gemini', 'settings.json'), '{"agent":true}\n');
+  assert.deepEqual(switched.injectedPaths.pk, [{ path: '.agents/mcp_config.json', kind: 'engineConfig', source: null }]);
+  writeFileSync(join(wt, '.agents', 'mcp_config.json'), '{"agent":true}\n');
   assert.deepEqual(switched._injectedFor('pk', wt), [], 'the agent\'s file survives teardown');
-  assert.deepEqual(await switched._engineConfigState(wt), { owned: [], forced: ['.gemini/settings.json'] });
+  assert.deepEqual(await switched._engineConfigState(wt), { owned: [], forced: ['.agents/mcp_config.json'] });
 });
 
 test('a project that ignores .claude/ still commits and stages: the memory exclude under it is dropped, not refused by git add', async () => {
@@ -1273,4 +1284,13 @@ test('a project that ignores .claude/ still commits and stages: the memory exclu
   assert.equal(commit.ok, true, JSON.stringify(commit));
   assert.equal(commit.committed, true);
   assert.deepEqual(tree(wt, 'HEAD'), ['.gitignore', 'a.txt', 'seed.txt']);
+});
+
+test('the engine gate refuses a Claude step with no model (roleUnset) in the job refusal\'s words; none listed: no refusal', () => {
+  const o = orch();
+  o.resolved = { nodeCtx: { n_impl: { kind: 'agent', key: 'implementer', nodeId: 'n_impl', engine: 'claude', meta: { displayName: 'Implementation' } } } };
+  o._roleUnset = [{ nodeId: 'n_impl', node: 'Implementation', role: 'everyday' }];
+  assert.throws(() => o._engineGate(), { message: /^engine claude[^:]*: Set the Everyday tasks role in Models › Jobs: Implementation has no model, because Claude Code isn't signed in.*Let Claude Code decide/ });
+  o._roleUnset = null;
+  assert.doesNotThrow(() => o._engineGate());
 });

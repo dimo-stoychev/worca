@@ -4,9 +4,7 @@
 // AbortError), the deadline, the stored key's origin rule, the Test picture, and mock mode.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm, writeFile } from 'node:fs/promises';
 import { crc32, inflateSync } from 'node:zlib';
 import { updateImages, settingsFile } from '../src/core/settings.mjs';
 import {
@@ -14,11 +12,12 @@ import {
   IMAGES_TIMEOUT_MS, IMAGES_MAX_BYTES,
 } from '../src/core/images.mjs';
 import { mockEnabled } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 delete process.env.WORCA_MOCK; delete process.env.ORCH_MOCK;
 
 async function withSandbox(fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-imagescore-'));
+  const home = tmpDir('worca-cc-imagescore-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try { return await fn(home); } finally {

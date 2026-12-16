@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { effortOn } from '../shared/connections.mjs';
 
 import { getDb, prepare, tx } from './db.mjs';
-import { runnableOf, readRunnableWorkflow, rowChanges, snapshotBeforeWrite } from './workflow-tests/runnable.mjs';
+import { runnableOf, readRunnableWorkflow, readRunTemplate, rowChanges, snapshotBeforeWrite } from './workflow-tests/runnable.mjs';
 import { worcaHome } from './projects.mjs';
 import { resolveRunConfig, readConfig, EFFORTS, stepSlotDefaults, modelForEngine, projectRolesFor, modelConnection, modelHasBaseUrlRouting, resolveModelEnv, listModels } from './config.mjs';
 import { claudeAuthFromEnv } from './preflight.mjs';
@@ -32,9 +32,9 @@ import { readPluginsLock } from './plugins-lock.mjs';                 // a DISAB
 import { validateGraph, formatIssue, AGENT_TUNABLES } from '../shared/graph/validate.mjs';
 import { classifyLoops } from '../shared/graph/loops.mjs';
 import { KEYED_KINDS } from '../shared/graph/constants.mjs';
-import { pickOrDrop, cleanPick, resolveRolePicks } from '../shared/graph/role-slots.mjs';
+import { pickOrDrop, cleanPick, resolveRolePicks, overPick, pickEngine } from '../shared/graph/role-slots.mjs';
+import { MODEL_ENGINE_NAMES } from '../shared/engine-switch.mjs';
 import { roleReviewOf } from '../shared/graph/role-review-step.mjs';
-import { selfReviewViolations } from '../shared/graph/self-review.mjs';
 import { pickTemplateExtras } from '../shared/graph/template.mjs';
 import { scriptNodeCtx } from '../shared/graph/script-meta.mjs';
 import {
@@ -42,15 +42,11 @@ import {
   GRAPH_LEAN_WORKFLOW, LEAN_WORKFLOW_ID,
   GRAPH_MEMORY_DEFRAG_WORKFLOW, MEMORY_DEFRAG_WORKFLOW_ID, MEMORY_DEFRAG_WORKFLOW_NAME, isReservedWorkflowId,
   GRAPH_WORKSPACE_SCAN_WORKFLOW, WORKSPACE_SCAN_WORKFLOW_ID, GRAPH_PR_FIX_WORKFLOW, PR_FIX_WORKFLOW_ID,
-  SHAPE_WORKFLOW_ID, SHAPE_UX_WORKFLOW_ID, SHAPE_WORKFLOW_NAME, GRAPH_SHAPE_WORKFLOW, GRAPH_SHAPE_UX_WORKFLOW,
-  SHAPE_REQ_WORKFLOW_ID, SHAPE_UX_REQ_WORKFLOW_ID, GRAPH_SHAPE_REQ_WORKFLOW, GRAPH_SHAPE_UX_REQ_WORKFLOW, SHAPE_REQ_WORKFLOW_IDS,
-  SHAPE_SLICE_REQ_WORKFLOW_ID, SHAPE_UX_SLICE_REQ_WORKFLOW_ID, GRAPH_SHAPE_SLICE_REQ_WORKFLOW, GRAPH_SHAPE_UX_SLICE_REQ_WORKFLOW, SHAPE_SLICE_REQ_WORKFLOW_IDS,
-  SHAPE_VERIFY_WORKFLOW_ID, GRAPH_SHAPE_VERIFY_WORKFLOW, SHAPE_VERIFY_WORKFLOW_IDS,
   GRAPH_WORKSPACE_RESYNTH_WORKFLOW, WORKSPACE_RESYNTH_WORKFLOW_ID,
 } from './graph/builtin-workflows.mjs';
-export { GRAPH_DEFAULT_WORKFLOW, GRAPH_LEAN_WORKFLOW, LEAN_WORKFLOW_ID, AUTO_WORKFLOW_ID, GRAPH_MEMORY_DEFRAG_WORKFLOW, GRAPH_SHAPE_WORKFLOW, MEMORY_DEFRAG_WORKFLOW_ID, WORKSPACE_SCAN_WORKFLOW_ID, GRAPH_WORKSPACE_RESYNTH_WORKFLOW, WORKSPACE_RESYNTH_WORKFLOW_ID, isReservedWorkflowId, runnableOf, readRunnableWorkflow };
+export { GRAPH_DEFAULT_WORKFLOW, GRAPH_LEAN_WORKFLOW, LEAN_WORKFLOW_ID, AUTO_WORKFLOW_ID, GRAPH_MEMORY_DEFRAG_WORKFLOW, MEMORY_DEFRAG_WORKFLOW_ID, WORKSPACE_SCAN_WORKFLOW_ID, GRAPH_WORKSPACE_RESYNTH_WORKFLOW, WORKSPACE_RESYNTH_WORKFLOW_ID, isReservedWorkflowId, runnableOf, readRunnableWorkflow, readRunTemplate };
 import { registryPortsFn } from './graph/registry-ports.mjs';
-import { resolveRolePick, resolveRoleModel, roleOf, MODEL_ROLES } from './model-roles.mjs';
+import { roleOf, stepRolePick } from './model-roles.mjs';
 import { roleDefaultFor } from './role-defaults.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 
@@ -131,6 +127,12 @@ export function sanitizeNodeDefaults(raw, nodeId = '?') {
   if (out.effort && !out.model) {
     warn('effort', 'no model to interpret it');
     delete out.effort;
+  }
+  // A pinned harness lives only beside a kept model (it travels with it).
+  if (raw.engine !== undefined && raw.engine !== null && raw.engine !== '') {
+    if (!MODEL_ENGINE_NAMES.includes(raw.engine)) warn('engine', 'not a harness name');
+    else if (!out.model) warn('engine', 'no model to run on it');
+    else out.engine = raw.engine;
   }
   for (const field of ['fanOut', 'askQuestions']) {
     if (raw[field] === undefined) continue;
@@ -334,10 +336,9 @@ export async function writeGraphWorkflow(tpl, opts = {}) {
   if (reserved(id)) {
     const which = id === AUTO_WORKFLOW_ID ? AUTO_WORKFLOW_NAME
       : id === MEMORY_DEFRAG_WORKFLOW_ID ? MEMORY_DEFRAG_WORKFLOW_NAME
-      : id === SHAPE_WORKFLOW_ID || SHAPE_REQ_WORKFLOW_IDS.includes(id) || SHAPE_SLICE_REQ_WORKFLOW_IDS.includes(id) || SHAPE_VERIFY_WORKFLOW_IDS.includes(id) ? SHAPE_WORKFLOW_NAME
       : GRAPH_DEFAULT_WORKFLOW.name;
     throw Object.assign(
-      new Error(`the name "${which}" is reserved — choose another name`),
+      new Error(`the name "${which}" is reserved; choose another name`),
       { code: 'RESERVED_NAME' });
   }
   const domain = normDomain(tpl && tpl.domain);
@@ -354,7 +355,7 @@ export async function writeGraphWorkflow(tpl, opts = {}) {
   // and re-saving an archived name is the documented way to rebuild it.
   if (opts?.rejectCollision && minted && existing && !existing.archived_at) {
     throw Object.assign(
-      new Error(`a pipeline with the id "${id}" already exists — choose another name`),
+      new Error(`a pipeline with the id "${id}" already exists; choose another name`),
       { code: 'ID_TAKEN', id });
   }
   const createdAt = (typeof tpl?.createdAt === 'string' && tpl.createdAt) || existing?.created_at || now;
@@ -395,15 +396,6 @@ export async function readWorkflow(id, opts = {}) {
   if (id === WORKSPACE_SCAN_WORKFLOW_ID) return GRAPH_WORKSPACE_SCAN_WORKFLOW;
   if (id === WORKSPACE_RESYNTH_WORKFLOW_ID) return GRAPH_WORKSPACE_RESYNTH_WORKFLOW;
   if (id === PR_FIX_WORKFLOW_ID) return GRAPH_PR_FIX_WORKFLOW;
-  // No gate check: resuming a held shaped run must never be stranded.
-  if (id === SHAPE_WORKFLOW_ID) return GRAPH_SHAPE_WORKFLOW;
-  if (id === SHAPE_UX_WORKFLOW_ID) return GRAPH_SHAPE_UX_WORKFLOW;
-  // No flag check either: a run frozen on a requirements id resumes after the flag is turned off.
-  if (id === SHAPE_REQ_WORKFLOW_ID) return GRAPH_SHAPE_REQ_WORKFLOW;
-  if (id === SHAPE_UX_REQ_WORKFLOW_ID) return GRAPH_SHAPE_UX_REQ_WORKFLOW;
-  if (id === SHAPE_SLICE_REQ_WORKFLOW_ID) return GRAPH_SHAPE_SLICE_REQ_WORKFLOW;
-  if (id === SHAPE_UX_SLICE_REQ_WORKFLOW_ID) return GRAPH_SHAPE_UX_SLICE_REQ_WORKFLOW;
-  if (id === SHAPE_VERIFY_WORKFLOW_ID) return GRAPH_SHAPE_VERIFY_WORKFLOW;   // small runs C5: the Verifier's run
   return readRaw(id, opts);
 }
 
@@ -460,7 +452,7 @@ function assertValidGraph(tpl, registry, scripts) {
   if (ok) return;
   throw Object.assign(
     new Error(`workflow "${tpl.id}" no longer matches the agents it uses: `
-      + `${errors.map(formatIssue).join('; ')} — open it in the Workflows view and re-wire it`),
+      + `${errors.map(formatIssue).join('; ')}; open it in the Workflows view and re-wire it`),
     { code: 'INVALID_GRAPH', issues: errors },
   );
 }
@@ -484,7 +476,7 @@ export async function assertRunnableWorkflow(id, { registry, scripts, checkGraph
     // the callers map, with the fix in the message.
     if (pluginDisabled(live.origin, readPluginsLock())) {
       const plugin = live.origin.slice('plugin:'.length);
-      throw Object.assign(new Error(`workflow "${wanted}" belongs to plugin "${plugin}", which is disabled — `
+      throw Object.assign(new Error(`workflow "${wanted}" belongs to plugin "${plugin}", which is disabled; `
         + `enable the plugin (the Marketplace page, or: worca plugin enable ${plugin}) to use it`), { code: 'PLUGIN_DISABLED' });
     }
     // A v1 row is not a graph: engine-select owns its refusal (V1_RUN_RETIRED).
@@ -494,9 +486,14 @@ export async function assertRunnableWorkflow(id, { registry, scripts, checkGraph
   const archived = await readWorkflow(wanted, { includeArchived: true });
   if (archived) {
     throw Object.assign(new Error(`workflow "${wanted}" was archived by the v2 upgrade `
-      + '(v1 template, not runnable) — pick a v2 pipeline or rebuild it in the Workflows view'), { code: 'ARCHIVED' });
+      + '(v1 template, not runnable); pick a v2 pipeline or rebuild it in the Workflows view'), { code: 'ARCHIVED' });
   }
-  throw Object.assign(new Error(`unknown workflowId "${wanted}"`), { code: 'NOT_FOUND' });
+  throw workflowGone(wanted);
+}
+
+/** S28: the one answer for a workflow that is not there, from any door. */
+function workflowGone(id) {
+  return Object.assign(new Error(`The workflow "${id}" no longer exists. Pick another one.`), { code: 'NOT_FOUND' });
 }
 
 /**
@@ -517,13 +514,13 @@ export async function assertRunnableWorkflow(id, { registry, scripts, checkGraph
  */
 export async function setWorkflowNodeDefaults(id, map) {
   if (id === GRAPH_DEFAULT_WORKFLOW.id) {
-    throw new Error('the built-in Default workflow cannot store defaults — save a copy in the Workflows view first');
+    throw new Error('the built-in Default workflow cannot store defaults; save a copy in the Workflows view first');
   }
   if (id === LEAN_WORKFLOW_ID) {
-    throw new Error('the built-in Lean workflow cannot store defaults — save a copy in the Workflows view first');
+    throw new Error('the built-in Lean workflow cannot store defaults; save a copy in the Workflows view first');
   }
   if (id === MEMORY_DEFRAG_WORKFLOW_ID) {
-    throw new Error('the built-in Memory defragment workflow cannot store defaults — save a copy in the Workflows view first');
+    throw new Error('the built-in Memory defragment workflow cannot store defaults; save a copy in the Workflows view first');
   }
   const tpl = readRaw(id);
   if (!tpl) throw new Error(`workflow not found: ${id}`);
@@ -532,10 +529,15 @@ export async function setWorkflowNodeDefaults(id, map) {
   if (tpl.version === 2) {
     const nodes = tpl.nodes.map((node) => {
       if (!Object.prototype.hasOwnProperty.call(patch, node.id)) return node;
-      const clean = sanitizeNodeDefaults(patch[node.id], node.id) || {};
+      const stored = node.config || {};
+      const raw = patch[node.id];
+      const clean = sanitizeNodeDefaults(raw, node.id) || {};
+      // The absent rule: a patch naming the stored model and no engine of its own keeps the stored engine.
+      if (raw && typeof raw === 'object' && !Object.hasOwn(raw, 'engine') && clean.model && clean.model === stored.model
+        && MODEL_ENGINE_NAMES.includes(stored.engine)) clean.engine = stored.engine;
       // Only the AGENT_TUNABLES are defaults; awaitAll/arity/planStoreSeed are
       // TOPOLOGY and must survive a defaults patch untouched.
-      const kept = Object.fromEntries(Object.entries(node.config || {}).filter(([k]) => !AGENT_TUNABLES.includes(k)));
+      const kept = Object.fromEntries(Object.entries(stored).filter(([k]) => !AGENT_TUNABLES.includes(k)));
       return { ...node, config: { ...kept, ...clean } };
     });
     const now = new Date().toISOString();
@@ -574,7 +576,6 @@ export async function deleteWorkflow(id) {
   if (id === LEAN_WORKFLOW_ID) return false;    // a constant, never a row
   if (id === MEMORY_DEFRAG_WORKFLOW_ID) return false; // a constant, never a row
   if (id === PR_FIX_WORKFLOW_ID) return false;  // a constant, never a row
-  if (id === SHAPE_WORKFLOW_ID || id === SHAPE_UX_WORKFLOW_ID || SHAPE_REQ_WORKFLOW_IDS.includes(id) || SHAPE_SLICE_REQ_WORKFLOW_IDS.includes(id) || SHAPE_VERIFY_WORKFLOW_IDS.includes(id)) return false; // constants, never rows
   if (!isSafeWorkflowId(id)) return false;      // SECURITY: reject unsafe ids
   getDb();
   let changed = 0;
@@ -643,12 +644,16 @@ export function workspaceVariants(registry) {
  * `nodes`/`wires` to buildGraphManifest as `overlays`.
  * @throws {Error} unknown workflow, a v1 row, an unknown/un-ported/unplaceable agent
  */
-function ownedPair(sel, engine, projectDir) {
-  return pickOrDrop(sel, engine, { runs: engineRuns(engine, projectDir), efforts: effortsForEngine(engine), effortOn });
+function ownedPair(sel, engine, projectDir, pins = true) {
+  return pickOrDrop(sel, engine, { ...harnessEnv(engine, projectDir), ...(pins ? { envOf: (h) => harnessEnv(h, projectDir) } : { dropPins: true }) });
+}
+
+/** What judges a pick on one harness: the catalog's membership, that harness's efforts and the effort mapping. */
+function harnessEnv(engine, projectDir) {
+  return { runs: engineRuns(engine, projectDir), efforts: effortsForEngine(engine), effortOn };
 }
 
 const NO_PICK = Object.freeze({ pick: Object.freeze({}), dropped: null });
-const CLI_DECIDES = Object.freeze({ ...NO_PICK, kind: 'cli-decides' });
 
 /** The request the engine dropped, when it came from the WINNING raw layer (the first naming a model, else the first
  *  naming an effort): `{ model?, effort?, source }`, else null. A dropped layer some higher layer overrode never ran.
@@ -679,37 +684,18 @@ export async function workflowNeedsRepo(workflowId, { registry = loadAgentRegist
   return graphNeedsRepo(await readWorkflow(workflowId), registry);
 }
 
-/** Small runs C2 (D5): a per-run topology change, `transform(template) => template`, run on the private copy before
- *  any layer resolves. The result keeps the workflow's id and version (per-workflow picks and wire budgets keyed by it
- *  still apply), validates, and has no node reviewing its own output; anything else refuses the run with
- *  `code: 'GRAPH_TRANSFORM_INVALID'`. */
-function transformedTemplate(copy, transform, reg, scripts) {
-  const refuse = (why, extra = {}) => Object.assign(new Error(`the run's graph change is refused: ${why}`), { code: 'GRAPH_TRANSFORM_INVALID', ...extra });
-  let out;
-  try { out = transform(copy); } catch (err) { throw refuse(err?.message || String(err)); }
-  if (!out || typeof out !== 'object' || !Array.isArray(out.nodes) || !Array.isArray(out.wires)) throw refuse('it returned no graph');
-  if (out.id !== copy.id || out.version !== copy.version) throw refuse('it changed the workflow id or version');
-  const { ok, errors } = validateGraph(out, registryPortsFn(reg, scripts), { allowUnplaceable: isReservedWorkflowId(out.id) });
-  if (!ok) throw refuse(errors.map(formatIssue).join('; '), { issues: errors });
-  const self = selfReviewViolations(out, (n) => reg[n.key]);
-  if (self.length) throw refuse(self.map((v) => `${v.reviewer} reviews its own output (${v.output})`).join('; '), { violations: self });
-  return out;
-}
-
 export async function resolveGraph(projectDir, workflowId, registry, agentsDir = DEFAULT_AGENTS_DIR, opts = {}) {
   if (workflowId === AUTO_WORKFLOW_ID) {
-    throw new Error('the Auto workflow is decided per run — resolveGraph needs the adopted workflow id');
+    throw new Error('the Auto workflow is decided per run; resolveGraph needs the adopted workflow id');
   }
   const stored = await readRunnableWorkflow(workflowId, { use: opts.use ?? 'live' });
-  if (!stored) throw new Error(`unknown workflowId "${workflowId}"`);
-  if (stored.version !== 2) throw new Error('template is not a graph — runs on the v1 engine');
+  if (!stored) throw new Error(`The workflow "${workflowId}" no longer exists. Pick another one.`);
+  if (stored.version !== 2) throw new Error('template is not a graph; runs on the v1 engine');
   // The RESOLVED template: a private deep copy (the alias row spreads a deep-frozen
   // constant) whose agent nodes carry the RESOLVED key after workspace substitution.
   const reg = registry && typeof registry === 'object' ? registry : {};
   const scripts = opts.scripts && typeof opts.scripts === 'object' ? opts.scripts : loadScriptRegistry({ agentKeys: Object.keys(reg) });
-  const tpl = typeof opts.transform === 'function'
-    ? transformedTemplate(structuredClone(stored), opts.transform, reg, scripts)
-    : structuredClone(stored);
+  const tpl = structuredClone(stored);
   const isWorkspace = !!opts.isWorkspace;
   const variants = isWorkspace ? workspaceVariants(reg) : {};
   // Per-project overlays. An Auto run owns its tuning (spec D7/D9): with
@@ -722,7 +708,8 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
   const mergeMaps = (base, extra) => {
     const out = { ...base };
     for (const [id, sel] of Object.entries(extra && typeof extra === 'object' ? extra : {})) {
-      if (sel && typeof sel === 'object') out[id] = { ...(out[id] || {}), ...sel };
+      // overPick: per key, except that an engine travels with its model (a layer naming another model leaves none).
+      if (sel && typeof sel === 'object') out[id] = overPick(out[id], sel);
     }
     return out;
   };
@@ -736,7 +723,9 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
   const firstDefined = (...vals) => vals.find((v) => v !== undefined);
   const engine = MODEL_ENGINES.includes(opts.engine) ? opts.engine : 'claude';
   const slotDefaults = ignore ? {} : stepSlotDefaults(engine, { projectDir: projectDir || null, workspace: isWorkspace });
-  const owned = (selection) => ownedPair(selection, engine, projectDir);
+  // A pick that names a harness (`engine`) is judged on that harness; an Auto run (`ignore`) uses one harness and
+  // drops a pin to another one (its record keeps the pin as `wanted`).
+  const owned = (selection) => ownedPair(selection, engine, projectDir, !ignore);
   // Model roles (D3, D4): the last layer, for a node no other layer names. A run started with its own model keeps it
   // for every unset step (D3's per-run pick); an Auto run owns its tuning and skips it, like the user step slots.
   const runModel = typeof opts.runModel === 'string' && opts.runModel.trim() ? opts.runModel.trim() : null;
@@ -749,12 +738,13 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     if (runModel) return NO_PICK;
     const role = roleOf(`steps.${authored}`, { name: meta?.displayName || '' });
     const floorAuth = async () => (engine === 'claude' ? authState() : 'unknown');
-    let hit = ignore ? null : resolveRolePick(engine, role, { ...(projectRoleSet ? { roles: projectRoleSet } : {}), floor: false });
+    const step = { key: authored, name: meta?.displayName || '' };
+    let hit = ignore ? null : stepRolePick(engine, step, { ...(projectRoleSet ? { roles: projectRoleSet } : {}), floor: false });
     if (hit?.kind === 'cli-decides') return { ...NO_PICK, kind: 'cli-decides' };
     if (hit) return { ...owned(hit), raw: hit, kind: 'role' };
     if (!floor) return NO_PICK;
     hit = ignore ? roleDefaultFor(engine, role, { claudeAuth: await floorAuth() })
-      : resolveRolePick(engine, role, { ...(projectRoleSet ? { roles: projectRoleSet } : {}), claudeAuth: await floorAuth() });
+      : stepRolePick(engine, step, { ...(projectRoleSet ? { roles: projectRoleSet } : {}), claudeAuth: await floorAuth() });
     if (!hit) return NO_PICK;
     const o = owned(hit);
     return o.pick.model ? { ...o, kind: 'worca-default' } : NO_PICK;
@@ -788,8 +778,8 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
   // resolve, so an unresolvable env key warns once.
   const signInNeeds = new Map();
   const ownAuth = (m) => { try { return !!claudeAuthFromEnv(resolveModelEnv(m) || {}); } catch { return false; } };
-  const needsSignIn = (id) => {
-    if (engine !== 'claude') return false;
+  const needsSignIn = (id, harness = engine) => {
+    if (harness !== 'claude') return false;
     if (!signInNeeds.has(id)) {
       signInNeeds.set(id, needsClaudeSignIn(id, {
         connection: (m) => modelConnection(m, { projectDir: projectDir || null }), routed: (m) => modelHasBaseUrlRouting(m) || ownAuth(m),
@@ -797,7 +787,7 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     }
     return signInNeeds.get(id);
   };
-  const signedOutFor = async (id) => needsSignIn(id) && (await authState()) === 'signed-out';
+  const signedOutFor = async (id, harness = engine) => needsSignIn(id, harness) && (await authState()) === 'signed-out';
   // A factory default on a reserved workflow rides exactly where its template pin did (source `template`); on a saved
   // workflow it is nobody's pick (source `default`, never warned).
   const factorySource = isReservedWorkflowId(stored.id) ? 'template' : 'default';
@@ -810,12 +800,6 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
   };
   const named = (v) => typeof v === 'string' && v.trim() !== '';
   const factoryNotes = [];
-  // A role fill (opts.roleFill = { source, roles }): a node no set layer names a model for takes the install model of the
-  // role `roles` maps its own role to. It ranks below run, project, legacy and slot and above template and factory; it is
-  // nobody's pick, so it never enters signInBlocked, and it never fills under a pinned pair, a run model or Auto.
-  const roleFill = validRoleFill(opts.roleFill);
-  const fillOn = !!roleFill && !ignore && !runModel && !pair;
-  const fillNotes = roleFill ? { source: roleFill.source, filled: [], kept: { run: [], project: [], slot: [] } } : null;
   const sourceOf = {};   // nodeId → { model, modelRole?, factoryRole }; `model` is emitted as the node's modelSource (#1450)
 
   const nodes = {};
@@ -826,7 +810,7 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
   for (const node of Array.isArray(tpl.nodes) ? tpl.nodes : []) {
     if (node.kind === 'script') {
       const meta = scripts[node.key];
-      if (!meta) throw new Error(`unknown script "${node.key}" — no such key in the registry`);
+      if (!meta) throw new Error(`unknown script "${node.key}"; no such key in the registry`);
       // Like an agent: a placeable:false card rides only a RESERVED built-in (wf_workspace_scan's map
       // stages); a saved row carrying one is refused — here and by the run gate's V4.
       if (meta.placeable === false && !isReservedWorkflowId(stored.id)) throw new Error(`script "${node.key}" declares placeable: false and cannot be a graph node`);
@@ -845,9 +829,9 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     const key = variants[authored]?.key || authored;
     if (key !== authored) node.key = key;          // the resolved template carries the resolved key
     const meta = reg[key];
-    if (!meta) throw new Error(`unknown agent "${key}" — no such key in the registry`);
+    if (!meta) throw new Error(`unknown agent "${key}"; no such key in the registry`);
     if (!Array.isArray(meta.inputs) || !Array.isArray(meta.outputs)) {
-      throw new Error(`agent "${key}" has no v2 ports — port its sidecar to metaVersion 2`);
+      throw new Error(`agent "${key}" has no v2 ports; port its sidecar to metaVersion 2`);
     }
     if (meta.placeable === false && !isReservedWorkflowId(stored.id)) throw new Error(`agent "${key}" declares placeable: false and cannot be a graph node`);
     if (key !== authored && portSignature(meta) !== portSignature(reg[authored] || {})) {
@@ -867,37 +851,18 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     const legacyO = owned(legacy);
     const selP = selO.pick;
     const legacyP = legacyO.pick;
-    const teamSkipped = !!(selP.model || selP.effort || legacyP.model || legacyP.effort);
+    // A workflow pick that pins a harness counts as set (spec rule 6): a Settings step slot skips it.
+    const cfgPinned = !ignore && !!pickEngine(cfg);
+    const teamSkipped = !!(selP.model || selP.effort || legacyP.model || legacyP.effort) || cfgPinned;
     const teamO = teamSkipped ? NO_PICK : owned(slotDefaults[authored]);
     const team = teamO.pick;
     // The factory default at the template's position, when the authored config names neither model nor effort.
     const rr = roleReviewOf(cfg);
     const fac = factoryNodePick(authored, rr);
-    const setModel = !!(selP.model || legacyP.model || team.model) || named(sel.model) || (engine === 'claude' && named(legacy.model))
-      || (!teamSkipped && named(slotDefaults[authored]?.model));
-    let fillP = null;
-    let fillDropped = null;
-    const fillRole = fillOn && !setModel ? roleFill.roles[roleOf(`steps.${authored}`, { name: meta?.displayName || '' })] : undefined;
-    // A mapped role stored as "Let <tool> decide": the node runs with no model, never Worca's default (#1450).
-    const fillCli = !!fillRole && resolveRolePick(engine, fillRole, { ...(projectRoleSet ? { roles: projectRoleSet } : {}), floor: false })?.kind === 'cli-decides';
-    if (fillOn && !setModel && !fillCli) {
-      const nodeRole = roleOf(`steps.${authored}`, { name: meta?.displayName || '' });
-      const hit = Object.hasOwn(roleFill.roles, nodeRole)
-        ? resolveRoleModel(engine, roleFill.roles[nodeRole], projectRoleSet ? { roles: projectRoleSet } : {}) : null;
-      const fillO = hit ? owned(hit) : NO_PICK;
-      // What the node resolves to without the fill: its own role, else the authored or factory model.
-      const without = (await roleFor(authored, meta, { floor: false })).pick.model || (named(cfg.model) ? cfg.model : fac?.pick?.model);
-      if (fillO.pick.model && fillO.pick.model !== without) {
-        if (await signedOutFor(fillO.pick.model)) {
-          fillDropped = { setting: roleFill.source, nodeId: node.id, wanted: cleanPick(hit) };
-          factoryNotes.push(fillDropped);
-        } else fillP = fillO.pick;
-      }
-    }
     let cfgEff = cfg;
     let factoryApplied = false;
     let nodeDefaultWanted = null;
-    if (fac && !fillP && !fillCli && !named(cfg.model) && !named(cfg.effort)) {
+    if (fac && !named(cfg.model) && !named(cfg.effort)) {
       const higher = !!(selP.model || selP.effort || legacyP.model || legacyP.effort || team.model || team.effort);
       // Your role beats Worca's factory default: the default only fills a slot no role covers (the role layer below
       // then applies, as it does on any node no other layer names). A Worca role default is nobody's role: the factory
@@ -915,16 +880,15 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     }
     const cfgO = owned(cfgEff);
     const cfgP = cfgO.pick;
-    // Under fillCli no set layer names a model (!setModel), and the fill outranks the template's: no model at all.
-    const baseModel = fillCli ? undefined : firstDefined(selP.model, legacyP.model, team.model, fillP?.model, cfgP.model);
+    const baseModel = firstDefined(selP.model, legacyP.model, team.model, cfgP.model);
     // An effort only travels with the model that advertises it: an override naming its own model must not
     // inherit a lower layer's effort — the legacy per-role effort included (a per-run overlay or a node pick
     // naming a model on wf_default).
-    const baseEffort = selP.model ? selP.effort : fillP ? firstDefined(selP.effort, legacyP.effort, team.effort, fillP.effort)
+    const baseEffort = selP.model ? selP.effort
       : firstDefined(selP.effort, legacyP.effort, team.effort, (legacyP.model || team.model) ? undefined : cfgP.effort);
     // #1450: a layer that names only an effort still takes its model from the role (or Worca's default), at that
     // layer's effort: a node with no model would run on the tool's own default.
-    const roleO = fillCli ? CLI_DECIDES : baseModel === undefined ? await roleFor(authored, meta) : NO_PICK;
+    const roleO = baseModel === undefined ? await roleFor(authored, meta) : NO_PICK;
     const roleP = roleO.pick;
     // No silent fallbacks: the winning layer's request, when the engine dropped it (only layers that were consulted;
     // the merged `sel` is the run overlay where it names the field itself, else the project). A pinned pair bypasses.
@@ -941,9 +905,15 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     const nodeModel = pair ? pair.model : (roleP.model ?? baseModel);
     // An effort-only layer's effort rides the role's model when that model offers it, else the role's own effort.
     const layerEffortOnRole = roleP.model && baseEffort !== undefined ? owned({ model: roleP.model, effort: baseEffort }).pick.effort : undefined;
-    const nodeEffort = pair ? pair.effort : (roleP.model ? (layerEffortOnRole ?? roleP.effort) : baseEffort);
+    let nodeEffort = pair ? pair.effort : (roleP.model ? (layerEffortOnRole ?? roleP.effort) : baseEffort);
+    // The node's harness: the winning layer's (baseModel's order) when it pinned one, else the run's. A pinned pair and a
+    // role's model run on the run's harness.
+    const won = [selP, legacyP, team, cfgP].find((p) => p && p.model !== undefined) || null;
+    const nodeEngine = pair || roleP.model ? engine : (won?.engine || engine);
+    const pinned = !pair && !roleP.model && !!won?.engine;
+    // An effort-only layer in the default harness's vocabulary riding a pinned model: that harness's nearest one.
+    if (nodeEngine !== engine) nodeEffort = effortOn(nodeEffort, nodeEngine) || undefined;
     if (nodeDefaultWanted) factoryNotes.at(-1).used = { model: nodeModel ?? runModel, effort: nodeEffort ?? null };
-    if (fillDropped) fillDropped.used = { model: nodeModel ?? runModel, effort: nodeEffort ?? null };
     // A role-review node's per-role picks (run overlay > project > helper job > template); a pinned agentPair runs every
     // role on it. The second-opinion role takes its factory default as its template layer.
     const spec = pair ? null : rr;
@@ -958,7 +928,7 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
       if (!named(authoredRole.model) && !named(authoredRole.effort)) {
         const byKey = (map) => (map && typeof map === 'object' && Object.hasOwn(map, fr.roleKey) ? cleanPick(map[fr.roleKey]) : null);
         const higher = !!(byKey(overRoles) || byKey(projectRoles) || secondOpinionSlot);
-        if (!higher && await signedOutFor(fr.pick.model)) roleDropped = true;
+        if (!higher && await signedOutFor(fr.pick.model, nodeEngine)) roleDropped = true;
         else {
           specRoles = spec.roles.map((r) => (r.key === fr.roleKey ? { ...r, ...fr.pick } : r));
           factoryRole = fr.roleKey;
@@ -968,7 +938,8 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     const rolePicks = spec ? resolveRolePicks({
       roles: specRoles, overlay: overRoles, project: projectRoles,
       slot: fr && secondOpinionSlot ? { [fr.roleKey]: secondOpinionSlot } : undefined,
-      engine, runs: engineRuns(engine, projectDir), efforts: effortsForEngine(engine), effortOn,
+      engine: nodeEngine, ...harnessEnv(nodeEngine, projectDir),
+      ...(ignore ? { dropPins: true } : { envOf: (h) => harnessEnv(h, projectDir) }),
     }) : null;
     // On a saved workflow the second opinion's factory default is nobody's pick: never warned when an engine drops it.
     if (factoryRole && factorySource === 'default' && rolePicks[factoryRole]?.source === 'template') rolePicks[factoryRole].source = 'default';
@@ -981,19 +952,11 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     sourceOf[node.id] = {
       model: pair ? 'pair' : roleP.model ? (roleO.kind === 'worca-default' ? 'worca-default' : 'role')
         : selP.model ? (ownSel?.model ? (ignore ? 'auto' : 'run') : 'project') : legacyP.model ? 'legacy'
-          : team.model ? 'slot' : fillP ? roleFill.source : fillCli ? 'cli-decides' : cfgP.model ? (factoryApplied ? 'factory' : 'template')
+          : team.model ? 'slot' : cfgP.model ? (factoryApplied ? 'factory' : 'template')
             : roleO.kind === 'cli-decides' ? 'cli-decides' : runModel ? 'run-model' : null,
       ...(roleP.model && roleO.kind === 'role' ? { modelRole: roleOf(`steps.${authored}`, { name: meta?.displayName || '' }) } : {}),
-      ...(fillP ? { fill: true } : {}),
       factoryRole,
     };
-    if (fillNotes) {
-      const src = sourceOf[node.id].model;
-      if (fillP) fillNotes.filled.push(node.id);
-      else if (runModel || src === 'run') fillNotes.kept.run.push(node.id);
-      else if (src === 'project' || src === 'legacy') fillNotes.kept.project.push(node.id);
-      else if (src === 'slot') fillNotes.kept.slot.push(node.id);
-    }
     nodes[node.id] = {
       nodeId: node.id,
       kind: 'agent',
@@ -1008,6 +971,9 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
       config: { ...cfg },
       model: nodeModel,
       effort: nodeEffort,
+      // The harness the step runs on; `pinned` when the winning pick named it (the run setup snapshot keeps it).
+      engine: nodeEngine,
+      ...(pinned ? { pinned: true } : {}),
       // #1450: who chose the model — the premium guard's "nobody chose" (model-guard.mjs) and the UI's captions.
       modelSource: sourceOf[node.id].model,
       // workspaceFanOut forces fan-out on a workspace run (the generic
@@ -1060,19 +1026,20 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
   }
   // The models a person (or team, project, run) set that need the Claude Code sign-in, while it is signed out: the engine
   // gate refuses the start naming each. A factory default that survived is never listed (its drop rule ran above).
+  // Each candidate is judged on its own harness: a node's on its `engine`, a role's on its own or its node's.
   const signInBlocked = [];
-  if (engine === 'claude') {
+  {
     const candidates = [];
     for (const nc of Object.values(nodes)) {
       if (nc.kind !== 'agent') continue;
       const src = sourceOf[nc.nodeId] || {};
       const node = nc.meta?.displayName || nc.key;
-      if (nc.model && src.model !== 'factory' && !src.fill && needsSignIn(nc.model)) {
+      if (nc.model && src.model !== 'factory' && needsSignIn(nc.model, nc.engine)) {
         candidates.push({ nodeId: nc.nodeId, node, model: nc.model, source: src.model, ...(src.modelRole ? { modelRole: src.modelRole } : {}) });
       }
       const spec = nc.roles ? roleReviewOf(nc.config) : null;
       for (const [key, rec] of Object.entries(nc.roles || {})) {
-        if (!rec.model || (key === src.factoryRole && (rec.source === 'template' || rec.source === 'default')) || !needsSignIn(rec.model)) continue;
+        if (!rec.model || (key === src.factoryRole && (rec.source === 'template' || rec.source === 'default')) || !needsSignIn(rec.model, rec.engine || nc.engine)) continue;
         const label = spec?.roles.find((r) => r.key === key)?.label || key;
         candidates.push({ nodeId: nc.nodeId, node, role: label, model: rec.model, source: rec.source });
       }
@@ -1080,24 +1047,25 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
     if (runModel && needsSignIn(runModel)) candidates.push({ model: runModel, source: 'runModel' });
     if (candidates.length && (await authState()) === 'signed-out') signInBlocked.push(...candidates);
   }
+  // The step refusal (one rule with every job's, model-roles.mjs resolveJobModel): a Claude agent node no layer gave a
+  // model (its role empty, Worca's default dropped: Claude Code is definitely signed out). An Auto run skips the
+  // person's roles, so it keeps the sign-in wording; "Let Claude Code decide" and run-model nodes are never listed.
+  const roleUnset = [];
+  if (!ignore) {
+    const empty = Object.values(nodes).filter((nc) => nc.kind === 'agent' && (nc.engine || engine) === 'claude' && !nc.model && nc.modelSource === null);
+    if (empty.length && (await authState()) === 'signed-out') {
+      for (const nc of empty) {
+        roleUnset.push({ nodeId: nc.nodeId, node: nc.meta?.displayName || nc.key, role: roleOf(`steps.${nc.authoredKey || nc.key}`, { name: nc.meta?.displayName || '' }) });
+      }
+    }
+  }
   // #1450: Claude Code's sign-in when this resolve read a definite one ('signed-in' | 'signed-out'); absent otherwise.
   const authSeen = authP ? await authP : 'unknown';
   return {
     template: tpl, ports: portsFn, loops, nodes, wires, agentsByKey, agentKeys, scriptsByKey, scriptKeys,
-    ...(factoryNotes.length ? { factoryNotes } : {}), ...(signInBlocked.length ? { signInBlocked } : {}),
+    ...(factoryNotes.length ? { factoryNotes } : {}), ...(signInBlocked.length ? { signInBlocked } : {}), ...(roleUnset.length ? { roleUnset } : {}),
     ...(authSeen === 'unknown' ? {} : { claudeAuth: authSeen }),
-    ...(fillNotes ? { fillNotes } : {}),
     ...(Number.isInteger(stored.versionNo) ? { versionNo: stored.versionNo } : {}), // the named version that runs, only when one does
   };
 }
 
-/** A valid `opts.roleFill` (`{ source, roles }`, each `roles` key and value a model role), else null. */
-function validRoleFill(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const source = typeof raw.source === 'string' ? raw.source.trim() : '';
-  const roles = raw.roles && typeof raw.roles === 'object' && !Array.isArray(raw.roles) ? raw.roles : null;
-  if (!source || !roles) return null;
-  const entries = Object.entries(roles);
-  if (!entries.every(([k, v]) => MODEL_ROLES.includes(k) && MODEL_ROLES.includes(v))) return null;
-  return { source, roles: Object.fromEntries(entries) };
-}

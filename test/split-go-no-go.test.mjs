@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gates, renderGoNoGo, parseVerifyMd, parseWaivers, applyWaivers, FROZEN_DEV, T3_COVERS } from '../tools/split-go-no-go.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const rowsAtoL = 'abcdefghijkl'.split('').map((id) => ({ id, check: id, ok: true, number: id === 'b' ? '100% moved, 10119 lines' : 'n', evidence: `evidence/${id}.log` }));
 const crawl = { pass: true, externalApps: { stubbed: 9, canary: [] }, masks: [{ id: 'x', field: 'png', why: 'raster noise, DOM identical' }],
@@ -195,7 +196,7 @@ test('main: a bad --waive, --row or unknown waived gate is exit 2; --row and --m
   const { join } = await import('node:path'); const { tmpdir } = await import('node:os');
   const { main } = await import('../tools/split-go-no-go.mjs');
   const { EXPECTED_SHOTS, FLOW_NAMES } = await import('../tools/parity/compare.mjs');
-  const P = mkdtempSync(join(tmpdir(), 'gng-')); const put = (f, s) => { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, typeof s === 'string' ? s : JSON.stringify(s)); };
+  const P = tmpDir('gng-'); const put = (f, s) => { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, typeof s === 'string' ? s : JSON.stringify(s)); };
   put(join(P, 'verify/split-verify.json'), { ...fresh(), crawl: 'waived' }); put(join(P, 'verify/crawl/report.json'), inputs().crawl);   // a stale crawl: never read
   put(join(P, 'verify/readiness/report.json'), inputs().readiness); put(join(P, 't2/report.json'), inputs().t2);
   put(join(P, 'smoke.json'), inputs().stubSmoke); put(join(P, 'chat/report.json'), inputs().crawl); put(join(P, 'chat/report.md'), '# chat\n');

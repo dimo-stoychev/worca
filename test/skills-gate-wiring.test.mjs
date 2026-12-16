@@ -11,9 +11,8 @@
 // test that fails when that happens.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { collectRequiredSkills, validateSkills } from '../src/core/skills.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
@@ -26,6 +25,7 @@ import { BOOKEND_EXECUTION_IDS } from '../src/shared/graph/constants.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { fileURLToPath } from 'node:url';
+import { tmpDir } from './helpers/tmp.mjs';
 
 /** appendAudit writes pipeline_events rows, not a file (artifacts.mjs:920). */
 function auditText(pipelineId) {
@@ -36,10 +36,10 @@ function auditText(pipelineId) {
 useTempHome(after);
 
 const dirs = [];
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-gate-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-gate-'); dirs.push(d); return d; };
 after(async () => { await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });
 
-const HERMETIC_PROJECTS_ROOT = mkdtempSync(join(tmpdir(), 'worca-cc-gate-proot-'));
+const HERMETIC_PROJECTS_ROOT = tmpDir('worca-cc-gate-proot-');
 after(() => rmSync(HERMETIC_PROJECTS_ROOT, { recursive: true, force: true }));
 
 /** MODE PINNING (§6 intro): the default is `legacy` through Phase 4. */

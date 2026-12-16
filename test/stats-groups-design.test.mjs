@@ -3,9 +3,7 @@
 // so the rows still reconcile with Spent, a filter (tags, person) drops it, and the `design` flag off hides only figures.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { getDb } from '../src/core/db.mjs';
@@ -15,11 +13,12 @@ import {
 } from '../src/core/cost-budget.mjs';
 import { insertRunTags } from '../src/core/run-tags-store.mjs';
 import { flagByKey } from '../src/shared/flags/registry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome; const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-statsgd-'));
+  sandboxHome = tmpDir('worca-statsgd-');
   for (const k of ['HOME', 'USERPROFILE']) { prevEnv[k] = process.env[k]; process.env[k] = sandboxHome; }
 });
 after(async () => {

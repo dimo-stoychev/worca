@@ -5,14 +5,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
-import { readFileSync, writeFileSync, existsSync, mkdtempSync, chmodSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, existsSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { autoAnswer } from '../src/shared/forms/answer.mjs';
 import { PROMO_VIDEO_WORKFLOW_ID } from '../src/core/graph/promo-video-workflow.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -36,7 +36,7 @@ const NO_LOOKUPS = {
 /** The run must stay FULLY mock: no Chrome and no ffmpeg is ever spawned (a headless Chrome under a
  *  temp HOME also pops a macOS keychain dialog). WORCA_CHROME / WORCA_FFMPEG win every kit lookup, so
  *  pointing both at a trap that only records it was executed catches any spawn the run would make. */
-const trapDir = mkdtempSync(join(tmpdir(), 'promo-golden-trap-'));
+const trapDir = tmpDir('promo-golden-trap-');
 const trapHit = join(trapDir, 'spawned');
 const trap = join(trapDir, 'trap.sh');
 writeFileSync(trap, `#!/bin/sh\necho "$0 $*" >> '${trapHit}'\nexit 1\n`);

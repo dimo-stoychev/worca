@@ -1,7 +1,6 @@
 // test/graph-session-orchestrator.test.mjs — the orchestrator never hides a host failure, and never resumes a host transcript as a plain spawn.
 import { test, after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -14,6 +13,7 @@ import { tracePath, readTrace } from '../src/core/session-trace.mjs';
 import { _testing as mockT } from '../src/core/engines/mock-session.mjs';
 import { createSessionHosts } from '../src/core/session-host.mjs';
 import { fakePort, spec, decisions, gatedTransport, memberOpts, member } from './helpers/session-host-fakes.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const SID = 's_aaaaaaaa';
@@ -21,7 +21,7 @@ const NODE = { id: 'n_impl', kind: 'agent', key: 'implementer' };
 function unit() {
   const o = createOrchestrator({ projectDir: join(tmpdir(), 'worca-sess-orch'), claude: { mock: true } });
   o._persist = async () => {};
-  o.pipeline = { id: 'p_sess_orch', dir: mkdtempSync(join(tmpdir(), 'worca-sess-orch-p-')) };
+  o.pipeline = { id: 'p_sess_orch', dir: tmpDir('worca-sess-orch-p-') };
   const logs = []; o.on('log', (l) => logs.push(l));
   return Object.assign(o, { logs });
 }

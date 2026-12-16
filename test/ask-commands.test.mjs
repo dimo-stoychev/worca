@@ -2,10 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAskCommands, terminalEventPrompt, plainOutput } from '../src/core/ask/commands.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 function fakeTerminals() {
   const t = new EventEmitter();
@@ -44,7 +43,7 @@ function fakeTerminals() {
 }
 const fakeStore = (t) => ({ getBlock: (sid, seq) => t.blocks.get(`${sid}:${seq}`) || null, listRecentBlocks: () => [...t.blocks.values()] });
 const TARGET = { cwd: '/w/p', scope: 'project', label: 'p · main', projectKey: 'p', branch: 'main', runId: null, warning: null };
-const tmp = mkdtempSync(join(tmpdir(), 'worca-ask-cmd-out-'));
+const tmp = tmpDir('worca-ask-cmd-out-');
 
 function make(over = {}) {
   const terminals = fakeTerminals();

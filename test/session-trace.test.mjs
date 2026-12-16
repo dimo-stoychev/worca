@@ -1,13 +1,12 @@
 // test/session-trace.test.mjs — the session trace: append-only, ordered, prompt-free, resumable, tamper-evident.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, appendFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createSessionTrace, readTrace, readTraceSync, tracePath, traceRecordProblems, TRACE_KINDS, TRACE_FIELDS } from '../src/core/session-trace.mjs';
 
 const SID = 's_k3f9a2b1';
-const dir = () => mkdtempSync(join(tmpdir(), 'worca-trace-'));
+const dir = () => tmpDir('worca-trace-');
 
 test('append: v1 records, monotonic seq, the common ids, file under sessions/<sid>/', async () => {
   const d = dir();
@@ -285,6 +284,7 @@ test('v5 — seqGaps: the first record follows seq 0; a forged line never become
 
 // ── impl review, cycle 1: hostile shapes in the agent-writable pipeline dir ──
 import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('review 1 — a deeply nested line is invalid, not a crash: both readers skip it, and the cap sits at 32 levels for arrays and objects', async () => {
   const line = (seq, usage) => `{"v":1,"ts":"2026-10-28T10:00:00.000Z","seq":${seq},"kind":"turn_end","runId":"p1","sid":"${SID}","hostEpoch":1,"hostSessionId":"H","hostUsage":${usage}}`;

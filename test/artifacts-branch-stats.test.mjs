@@ -6,23 +6,23 @@
 // up by the RETURNED id (A15(3)).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, repo;
 let pp1Id; // minted id of the surviving-branch pipeline (test 1), reused by test 3
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-bs-'));
+  home = tmpDir('worca-cc-bs-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests(); // open the DB under this temp home
   // A real repo whose feature branch adds one line over main.
-  repo = await mkdtemp(join(tmpdir(), 'worca-cc-repo-'));
+  repo = tmpDir('worca-cc-repo-');
   const g = (a) => spawnSync('git', a, { cwd: repo });
   g(['init', '-q', '-b', 'main']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
   await writeFile(join(repo, 'f.txt'), 'a\n'); g(['add', '-A']); g(['commit', '-qm', 'init']);
@@ -66,6 +66,21 @@ test('rowToHistoryEntry: a live branch reports survived/sourceBranch/added/remov
       assert.equal(row.added, 0);
       assert.equal(row.removed, 0);
     } },
+    // 07-3 C14: a single run that changed nothing keeps its feature NAME in the record, but the branch was dropped at
+    // teardown. The entry names no branch (Try it, the run head and Create PR read it), even when a branch of the same
+    // name exists again later.
+    { name: 'rowToHistoryEntry names no branch for a single run whose branch was dropped as unchanged', run: async () => {
+      const { listPipelines } = await import('../src/core/artifacts.mjs');
+      const { id } = await seedPipeline(repo, {
+        title: 'Unchanged', status: 'done', startedAt: '2026-06-01T00:00:00Z',
+        branch: { source: 'main', feature: 'worca-cc/feat-1', branchKept: false, branchDeleted: { reason: 'unchanged', at: '2026-06-01T01:00:00Z' } },
+      });
+      const row = (await listPipelines(repo)).find((r) => r.id === id);
+      assert.equal(row.branch, null);
+      assert.equal(row.sourceBranch, 'main');
+      assert.equal(row.survived, false);
+      assert.equal(row.added, 0);
+    } },
   ]);
 });
 
@@ -108,7 +123,7 @@ test('a run dir with results.json reports its frozen summary counts after the br
   const { listPipelines, listAllPipelines, writeStoreMeta } = await import('../src/core/artifacts.mjs');
   const { diffShortstat } = await import('../src/core/git-info.mjs');
   const { projectKey } = await import('../src/core/store.mjs');
-  const merged = await mkdtemp(join(tmpdir(), 'worca-cc-merged-'));
+  const merged = tmpDir('worca-cc-merged-');
   try {
     const g = (a) => spawnSync('git', a, { cwd: merged });
     g(['init', '-q', '-b', 'main']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
@@ -229,7 +244,7 @@ test('history rows carry the review count and the files changed from results.jso
 // the recorded start (baseSha) is the real merge base. Without startRef: today's count.
 test('a remote-started run diffs from its recorded baseSha; without startRef it keeps source...feature', async () => {
   const { listPipelines } = await import('../src/core/artifacts.mjs');
-  const r2 = await mkdtemp(join(tmpdir(), 'worca-cc-rs-'));
+  const r2 = tmpDir('worca-cc-rs-');
   try {
     const g = (a) => spawnSync('git', a, { cwd: r2, encoding: 'utf8' });
     g(['init', '-q', '-b', 'dev']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);

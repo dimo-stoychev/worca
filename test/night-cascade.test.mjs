@@ -2,8 +2,7 @@
 // effectiveNightConfig and nightLayers answer exactly what the per-field resolver answered before.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { effectiveNightConfig, nightLayers, effectiveNightConfigLocalOnly } from '../src/core/night/effective.mjs';
@@ -14,12 +13,13 @@ import { writeTeamPolicyPrefs, readNightModePrefs } from '../src/core/config.mjs
 import { teamDefault } from '../src/core/policy/cache.mjs';
 import { getDb, prepare } from '../src/core/db.mjs';
 import { projectKey } from '../src/core/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-const home = mkdtempSync(join(tmpdir(), 'worca-night-cascade-home-'));
+const home = tmpDir('worca-night-cascade-home-');
 process.env.HOME = home; process.env.USERPROFILE = home;
-const dir = mkdtempSync(join(tmpdir(), 'worca-night-cascade-proj-'));
+const dir = tmpDir('worca-night-cascade-proj-');
 after(() => {
   for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   rmSync(home, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true });

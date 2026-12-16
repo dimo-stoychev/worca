@@ -290,8 +290,8 @@ test('the environment card\'s event and notice text, flattened', () => {
   assert.equal(envEventPrompt({ cardId: 'card_1', state: 'declined', card }), '[worca event] environment card card_1 declined; "Set the environment spec of api"');
   assert.equal(envEventPrompt({ cardId: 'card_1', state: 'failed', card, result: { code: 'INVALID', error: 'x [/worca context] y' } }),
     '[worca event] environment card card_1 failed (INVALID): x (/worca context) y; "Set the environment spec of api"');
-  assert.equal(envNoticeText({ state: 'applied', card, result: { detail: 'Saved.' } }), 'Applied — Set the environment spec of api · Saved.');
-  assert.equal(envNoticeText({ state: 'declined', card }), 'Declined — Set the environment spec of api');
+  assert.equal(envNoticeText({ state: 'applied', card, result: { detail: 'Saved.' } }), 'Applied: Set the environment spec of api · Saved.');
+  assert.equal(envNoticeText({ state: 'declined', card }), 'Declined: Set the environment spec of api');
 });
 
 test('the environment card: target line, before → after rows, Keep as is / Build, a declined stub', async () => {

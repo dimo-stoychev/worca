@@ -208,7 +208,7 @@ the count in the sync chip (§4.10) instead of failing the page.
 **Workspace target.**
 
 ```json
-"target": { "kind": "workspace", "workspace": "IoT SP Platform",
+"target": { "kind": "workspace", "workspace": "IoT Platform",
             "projects": ["acme/gateway", "acme/device-registry"],
             "touched":  ["acme/gateway"] }
 ```

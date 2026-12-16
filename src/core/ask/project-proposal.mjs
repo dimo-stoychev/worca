@@ -85,7 +85,7 @@ export function projectEventPrompt({ cardId, state, card = {}, result = null }) 
 export function projectNoticeText({ state, card = {}, result = null }) {
   const s = clip(card.summary, 160);
   const add = card.kind === 'add';
-  if (state === 'declined') return `Declined — ${s}`;
-  if (state === 'failed') return `Could not ${add ? 'add' : 'create'} — ${s}: ${clip(result?.error || 'unknown error', 200)}`;
-  return `${add ? 'Added' : 'Created'} — ${s}${result?.project?.path ? ` · ${clip(result.project.path, 200)}` : ''}`;
+  if (state === 'declined') return `Declined: ${s}`;
+  if (state === 'failed') return `Could not ${add ? 'add' : 'create'} (${s}): ${clip(result?.error || 'unknown error', 200)}`;
+  return `${add ? 'Added' : 'Created'}: ${s}${result?.project?.path ? ` · ${clip(result.project.path, 200)}` : ''}`;
 }

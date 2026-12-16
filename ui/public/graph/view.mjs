@@ -26,8 +26,10 @@ import { routeGraph } from '../../../src/shared/graph/lanes.mjs';
 import { portsOf, resolveOrOutType, findPort } from '../../../src/shared/graph/ports.mjs';
 import { CANVAS_WARNING_CODES } from '../../../src/shared/graph/validate.mjs';
 import { classifyLoops } from '../../../src/shared/graph/loops.mjs';
+import { autoLayout } from '../../../src/shared/graph/layout.mjs';
 import { thumbnailSvg } from '../../../src/shared/graph/thumbnail.mjs';
 import { sanitizeIcon } from '../../../src/shared/graph/manifest.mjs';
+import { isIconImageUrl } from '../../../src/shared/graph/agent-icon.mjs';
 import { KEYED_KINDS, DEFAULT_MAX_CYCLES } from '../../../src/shared/graph/constants.mjs';
 import { sessionsOf, sessionHeads, sessionRects, sessionRowSegments } from '../../../src/shared/graph/sessions.mjs';
 import { engineLabel, sessionSupport, SESSION_SUBAGENTS_VERIFIED } from '../../../src/shared/engine-switch.mjs';
@@ -85,6 +87,13 @@ export function safeAgentIcon(meta) {
   const raw = String((meta && meta.icon) || '');
   if (!raw || (meta && meta.origin === 'builtin')) return raw;
   return sanitizeIcon(raw) || USER_AGENT_ICON;
+}
+/** What an agent's tile draws: an uploaded image (only an exact PNG/SVG data URL — the caller sets it as an <img>
+ *  `src`, never into markup), else its glyph, else the neutral placeholder (D10: applied here, the stored icon stays ''). */
+export function agentIconOf(meta) {
+  const src = meta && meta.iconImage;
+  if (isIconImageUrl(src)) return { kind: 'image', src };
+  return { kind: 'glyph', svg: safeAgentIcon(meta) || USER_AGENT_ICON };
 }
 
 // The ƒ glyph lives with the icon set (one source for the page's tile and this canvas).
@@ -292,10 +301,12 @@ export function createGraphView(host, {
       const script = node.kind === 'script';
       const id = script || hasBand ? '' : (modelOf ? modelOf(node) : node.config && node.config.model) || '';
       const model = id ? String((modelLabel && modelLabel(id)) || id) : '';
+      const pic = script ? null : agentIconOf(meta);
       return {
         fam: (meta && meta.color) || (script ? 'amber' : 'blue'),
         title: (meta && meta.displayName) || node.key || node.id,
-        icon: safeAgentIcon(meta) || (script ? SCRIPT_GLYPH : ''),
+        icon: script ? safeAgentIcon(meta) || SCRIPT_GLYPH : pic.kind === 'glyph' ? pic.svg : '',
+        iconImage: pic && pic.kind === 'image' ? pic.src : '',
         viewBox: AGENT_VIEWBOX,
         meta: script ? ((meta && meta.runtime) || 'script') : model,
         mono: script,
@@ -304,7 +315,7 @@ export function createGraphView(host, {
       };
     }
     const flow = FLOW_META[node.kind] || { title: node.kind, icon: '' };
-    return { fam: 'flow', title: flow.title, icon: flow.icon, viewBox: FLOW_VIEWBOX, meta: '', mono: false, desc: '', descMono: false };
+    return { fam: 'flow', title: flow.title, icon: flow.icon, iconImage: '', viewBox: FLOW_VIEWBOX, meta: '', mono: false, desc: '', descMono: false };
   }
 
   function portRow(port, dir, resolvedType) {
@@ -541,16 +552,23 @@ export function createGraphView(host, {
   function paintLabel(el, node) {
     const lab = el.querySelector(':scope > .nlabel');
     const l = labelOf(node);
-    const sig = `${l.fam}|${l.title}|${l.icon}|${l.meta}`;
+    const sig = `${l.fam}|${l.title}|${l.icon}|${l.iconImage}|${l.meta}`;
     if (lab.dataset.sig === sig) return;
     lab.dataset.sig = sig;
-    const tile = h('span', `ltile h-${l.fam}`);
-    const icon = svgEl('svg');
-    icon.setAttribute('viewBox', l.viewBox);
-    icon.setAttribute('fill', 'none');
-    icon.setAttribute('stroke', 'currentColor');
-    icon.innerHTML = l.icon;
-    tile.appendChild(icon);
+    const tile = h('span', `ltile h-${l.fam}${l.iconImage ? ' is-img' : ''}`);
+    if (l.iconImage) {
+      const img = doc.createElement('img');             // never markup: the URL passed isIconImageUrl and goes in as a property
+      img.src = l.iconImage;
+      img.alt = '';
+      tile.appendChild(img);
+    } else {
+      const icon = svgEl('svg');
+      icon.setAttribute('viewBox', l.viewBox);
+      icon.setAttribute('fill', 'none');
+      icon.setAttribute('stroke', 'currentColor');
+      icon.innerHTML = l.icon;
+      tile.appendChild(icon);
+    }
     const tt = h('span', 'tt', l.title);
     tt.title = l.title;                                   // an ellipsised name keeps its tooltip
     const kids = [tile, tt];
@@ -740,17 +758,42 @@ export function createGraphView(host, {
     if (sessLayer) sessLayer.setIssues(sessErr, sessWarn);
   }
 
-  /** flow: lay the caller's template out in rows and return a POSITIONED COPY (never mutate the caller's). */
+  /** A POSITIONED COPY of the caller's template (never mutate the caller's). */
+  const positioned = (template, positions) => (
+    { ...template, nodes: template.nodes.map((n) => (isNodeObj(n) && positions[n.id] ? { ...n, ...positions[n.id] } : n)) });
+
+  /** flow: lay the caller's template out in rows. */
   function layoutFlow(template) {
     flowLay = flowLayout(template, portsFn, { width: flowWidth || FLOW_DEFAULT_WIDTH, scale: S, band: hasBand, agentOrder: order });
     stage.style.height = `${flowLay.height}px`;
-    return { ...template, nodes: template.nodes.map((n) => (isNodeObj(n) && flowLay.positions[n.id] ? { ...n, ...flowLay.positions[n.id] } : n)) };
+    return positioned(template, flowLay.positions);
+  }
+
+  /** Does any card (label row and box) cover another? Run footers are left out: they arrive after the render, and a
+   *  repaint must answer as the first paint did. */
+  function cardsOverlap(nodes) {
+    const rects = nodes.filter(isNodeObj).map((n) => {
+      const x = Number(n.x) || 0;
+      const y = Number(n.y) || 0;
+      const { w, h: height } = nodeSize(n, portsAt(n), geo);
+      return { left: x, right: x + w, top: y - LABEL_H * S, bottom: y + height };
+    });
+    return rects.some((a, i) => rects.slice(i + 1).some((b) => (
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)));
+  }
+
+  /** A run view draws the template its run stored, which an older built-in may have stacked card on card: such a one is
+   *  auto-laid for this drawing. The composer never moves a user's cards on its own, and a proposal well (`describe`)
+   *  lays its template out before it renders. */
+  function untangled(template) {
+    if (mode === 'edit' || describe || !cardsOverlap(template.nodes)) return template;
+    return positioned(template, autoLayout(template, portsAt, { band: hasBand }));
   }
 
   function render(template, state = {}) {
     source = template;
-    current = isFlow ? layoutFlow(template) : template;
-    // ALL FOUR ctx fields read `current`: in flow mode `template` still carries the caller's x/y.
+    current = isFlow ? layoutFlow(template) : untangled(template);
+    // ALL FOUR ctx fields read `current`: when the view laid it out, `template` still carries the caller's x/y.
     const loops = classifyLoops(current, portsFn);
     ctx = {
       byId: new Map(current.nodes.map((n) => [n.id, n])),

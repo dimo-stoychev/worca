@@ -339,3 +339,11 @@ test('Team metrics › Cost CSS: tokens only (light and dark); hidden parts hide
   // style.css:4 is written with spaces: `[hidden]:not([hidden="until-found"]) { display: none !important; }`
   assert.match(css, /\[hidden\]:not\(\[hidden="until-found"\]\)\s*\{\s*display:\s*none\s*!important;?\s*\}/);
 });
+
+test('Statistics tag filter: placeholder and accessible name say tags', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(appPath, 'utf8');
+  const line = src.split('\n').find((l) => l.includes('const statsTagInput'));
+  assert.match(line, /placeholder: 'Filter by tags: client:acme…'/);
+  assert.match(line, /label: 'Filter by tags \(key:value\)'/);
+});

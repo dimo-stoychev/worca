@@ -1,16 +1,16 @@
 // test/requirements-markdown-save.test.mjs — the rendered spec and Save to specs/ (design D11).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync, symlinkSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { emptySpec } from '../src/core/requirements/spec.mjs';
 import { renderSpecMarkdown, renderTaskMarkdown } from '../src/core/requirements/markdown.mjs';
 import { saveSpecToCheckout, specFileName } from '../src/core/requirements/save.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 const feature = {
   seq: 12, id: 'FEAT-12', title: 'Cancel an order!', description: 'Before it ships', status: 'done',
   spec: { ...emptySpec(), goal: { text: 'Customers cancel', measure: 'fewer calls' }, actors: ['Customer'], flow: ['Open order', 'Cancel'],

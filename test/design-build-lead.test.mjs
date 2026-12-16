@@ -1,13 +1,12 @@
 // test/design-build-lead.test.mjs — Design P2 Task 10: the DesignBuild lead pass and the slot semaphore.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { framesOf, newBuild, newDesign, useDesignEnv, waitForFrame } from './helpers/design-fixture.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { CAPTURE_KIT, crewFile, designDir, designWorkDir, kitDir } from '../src/core/design/paths.mjs';
-import { DESIGN_TOOLS } from '../src/core/design/spawn-options.mjs';
+import { DESIGN_MAX_TURNS, DESIGN_TOOLS } from '../src/core/design/spawn-options.mjs';
 import { getBuild, getDesign, listAgents } from '../src/core/design/store.mjs';
 import { addProject, listProjects } from '../src/core/projects.mjs';
 import { createSemaphore } from '../src/core/design/semaphore.mjs';
@@ -15,6 +14,7 @@ import { designCaps } from '../src/core/design/limits.mjs';
 import { ASK_DENY_RULES } from '../src/core/ask/deny-rules.mjs';
 import { defaultGuardrailSetId, readGuardrailSet } from '../src/core/guardrail-store.mjs';
 import { guardrailsToPermissionRules } from '../src/core/guardrails.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useDesignEnv(after);
 
@@ -75,7 +75,7 @@ test('a bad plan gets one resume with the errors, then passes', async () => {
   const { build, calls } = newBuild(newDesign(), { brief: 'MOCK_BAD_PLAN' });
   assert.equal((await build.run()).status, 'done');
   assert.equal(calls.length, 6, 'the lead, its one resume, the three default sections, the integrate pass');
-  assert.equal(calls.filter((c) => c.cwd === calls[0].cwd && c.maxTurns === 80).length, 2, 'one plan resume only');
+  assert.equal(calls.filter((c) => c.cwd === calls[0].cwd && c.maxTurns === 150).length, 2, 'one plan resume only');
   assert.ok(calls[1].resumeSessionId);
   assert.match(calls[1].prompt, /plan\.json/);
 });
@@ -145,7 +145,7 @@ test('each spawn takes the global slot, then waits out the stagger; every exit r
 });
 
 test("a registered project is named to the lead and added to its dirs", async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-design-proj-'));
+  const dir = tmpDir('worca-design-proj-');
   after(() => rmSync(dir, { recursive: true, force: true }));
   await addProject({ name: 'brandsite', path: dir });
   const p = (await listProjects()).find((x) => x.name === 'brandsite');
@@ -156,7 +156,7 @@ test("a registered project is named to the lead and added to its dirs", async ()
 });
 
 test('a picked project: every agent may read it, the lead is told how to shoot its screens, and no MCP server is staged', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-design-pics-'));
+  const dir = tmpDir('worca-design-pics-');
   after(() => rmSync(dir, { recursive: true, force: true }));
   await addProject({ name: 'picsite', path: dir });
   const p = (await listProjects()).find((x) => x.name === 'picsite');
@@ -182,7 +182,7 @@ test('a picked project: every agent may read it, the lead is told how to shoot i
 });
 
 test('M8: every process of a real build carries the read denies, and the guardrail set once a project is attached', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-design-deny-'));
+  const dir = tmpDir('worca-design-deny-');
   after(() => rmSync(dir, { recursive: true, force: true }));
   await addProject({ name: 'denysite', path: dir });
   const p = (await listProjects()).find((x) => x.name === 'denysite');
@@ -254,6 +254,21 @@ test('a usage limit pauses the build; a budget-stopped result pauses it at total
     return { text: '', exitCode: 0 };
   } } });
   assert.deepEqual(await budget.build.run(), { status: 'paused', reason: 'total-limit' });
+});
+
+/** A process the CLI stops at its turn limit: probed exits 1 with empty stderr, after an `error_max_turns` result. */
+async function atTurnLimit(o) {
+  o.onEvent({ type: 'result', subtype: 'error_max_turns', isError: true, costUsd: 0, cumulativeCost: true });
+  throw new Error('claude exited with code 1: no stderr');
+}
+
+test('a lead stopped at its turn limit ends the round turn-limit, says so, and is not resumed', async () => {
+  const { build, calls } = newBuild(newDesign(), { deps: { runClaude: atTurnLimit } });
+  assert.deepEqual(await build.run(), { status: 'error', reason: 'turn-limit' });
+  assert.equal(calls.length, 1, 'no second process on its own');
+  const lead = listAgents(build.id).find((a) => a.role === 'lead');
+  assert.equal(lead.status, 'error');
+  assert.equal(lead.error, `Stopped at its ${DESIGN_MAX_TURNS['lead:plan']}-turn limit`);
 });
 
 test('a lost session starts the lead fresh once, from its first prompt', async () => {

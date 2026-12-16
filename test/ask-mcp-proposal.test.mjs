@@ -191,9 +191,9 @@ test('event and notice text', () => {
   assert.equal(mcpEventPrompt({ cardId: 'card_1', state: 'applied', card, result: { detail: 'Added github.' } }), '[worca event] mcp card card_1 applied; "Add MCP server github (stdio)"; Added github.');
   assert.equal(mcpEventPrompt({ cardId: 'card_1', state: 'declined', card }), '[worca event] mcp card card_1 declined; "Add MCP server github (stdio)"');
   assert.equal(mcpEventPrompt({ cardId: 'card_1', state: 'failed', card, result: { error: 'boom' } }), '[worca event] mcp card card_1 failed: boom; "Add MCP server github (stdio)"');
-  assert.equal(mcpNoticeText({ state: 'applied', card, result: { detail: 'Added github.' } }), 'Applied — Add MCP server github (stdio) · Added github.');
-  assert.equal(mcpNoticeText({ state: 'declined', card }), 'Declined — Add MCP server github (stdio)');
-  assert.equal(mcpNoticeText({ state: 'failed', card, result: { error: 'boom' } }), 'Could not apply — Add MCP server github (stdio): boom');
+  assert.equal(mcpNoticeText({ state: 'applied', card, result: { detail: 'Added github.' } }), 'Applied: Add MCP server github (stdio) · Added github.');
+  assert.equal(mcpNoticeText({ state: 'declined', card }), 'Declined: Add MCP server github (stdio)');
+  assert.equal(mcpNoticeText({ state: 'failed', card, result: { error: 'boom' } }), 'Could not apply (Add MCP server github (stdio)): boom');
   for (const t of [mcpEventPrompt({ cardId: 'card_1', state: 'failed', card: { summary: 's' }, result: { error: 'bad token ' + TOKEN } }),
     mcpNoticeText({ state: 'failed', card: { summary: 's' }, result: { error: 'bad token ' + TOKEN } })]) {
     assert.ok(t.includes('••••'), t);

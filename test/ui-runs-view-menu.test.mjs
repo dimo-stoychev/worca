@@ -11,10 +11,10 @@ const mem = (seed = {}) => {
 
 test('the view is remembered per browser; old keys migrate once; junk falls back to the default', () => {
   const s = mem({ 'worca-cc.runs.filter': 'live', 'worca-cc.runs.groupBy': 'project' });
-  assert.deepEqual(loadRunsView(s), { show: 'running', groupBy: 'project', person: '', labels: [] });
+  assert.deepEqual(loadRunsView(s), { show: 'running', groupBy: 'project', person: '', labels: [], tags: [] });
   assert.equal(s.m.has('worca-cc.runs.filter'), false);
   saveRunsView(s, { show: 'needs', groupBy: 'none', person: '' });
-  assert.deepEqual(loadRunsView(s), { show: 'needs', groupBy: 'none', person: '', labels: [] });
+  assert.deepEqual(loadRunsView(s), { show: 'needs', groupBy: 'none', person: '', labels: [], tags: [] });
   assert.deepEqual(loadRunsView(mem({ [VIEW_KEY]: '{bad' })), DEFAULT_VIEW);
   assert.deepEqual(loadRunsView({ getItem() { throw new Error('denied'); } }), DEFAULT_VIEW);
 });
@@ -29,7 +29,7 @@ test('chip: none for the default; "Running · 2 of 41 runs"; group by alone', ()
 test('labels: the record round-trips them and drops non-strings; a labels-only filter shows "N of M runs"', () => {
   const s = mem();
   saveRunsView(s, { show: 'all', groupBy: 'none', person: '', labels: ['Hotfix', 3, null] });
-  assert.deepEqual(loadRunsView(s), { show: 'all', groupBy: 'none', person: '', labels: ['hotfix'] });
+  assert.deepEqual(loadRunsView(s), { show: 'all', groupBy: 'none', person: '', labels: ['hotfix'], tags: [] });
   assert.equal(viewChip({ show: 'all', groupBy: 'none', person: '', labels: ['hotfix'] }, { shown: 1, total: 3 }), '1 of 3 runs');
 });
 
@@ -80,4 +80,32 @@ test('#948 s2 + compact menu: Group by and Sort by are segmented items; titles c
   const runs = viewMenuItems(DEFAULT_VIEW, {}, { onPick() {} });
   assert.deepEqual(runs.find((i) => i.segmented).options.map((o) => [o.id, o.title || '']),
     [['date', group.options[0].title], ['project', ''], ['none', '']], 'Runs: the Chats order and Date title, less Topic');
+});
+
+test('the Chats View menu shows Designs in Show only while the design flag is on', () => {
+  const v = { show: 'all', sort: 'activity', groupBy: 'date' };
+  const show = (designOn) => chatsViewMenuItems(v, { all: 3, designs: 1 }, { onPick() {}, designOn }).filter((i) => i.checked !== undefined).map((i) => i.label);
+  assert.deepEqual(show(true), ['All', 'Needs you', 'Archived', 'Designs']);
+  assert.deepEqual(show(false), ['All', 'Needs you', 'Archived']);
+  let picked = null;
+  chatsViewMenuItems(v, {}, { onPick: (p) => { picked = p; } }).find((i) => i.label === 'Designs').onSelect();
+  assert.deepEqual(picked, { show: 'designs' });
+});
+
+test('Tags item: only when onTags is passed, after Group by and before the separator; tags round-trip, clean caps and normalises; an old view has none', () => {
+  const v = { show: 'all', groupBy: 'none', person: '' };
+  let hit = 0;
+  const labels = viewMenuItems(v, {}, { onPick: () => {}, onTags: () => { hit++; } }).map((i) => i.label || i.header || 'sep');
+  assert.deepEqual(labels.slice(8, 11), ['Group by', 'Tags', 'sep']);
+  viewMenuItems(v, {}, { onPick: () => {}, onTags: () => { hit++; } }).find((i) => i.label === 'Tags').onSelect();
+  assert.equal(hit, 1);
+  const s = new Map();
+  const storage = { getItem: (k) => (s.has(k) ? s.get(k) : null), setItem: (k, x) => s.set(k, x), removeItem: (k) => s.delete(k) };
+  saveRunsView(storage, { ...v, tags: ['Client', 'client:Acme', 'client:Acme', 'bad key:', 5, ...Array.from({ length: 30 }, (_, i) => `k${i}:v`)] });
+  const got = loadRunsView(storage).tags;
+  assert.deepEqual(got.slice(0, 2), ['client', 'client:acme']);
+  assert.equal(got.length, 20);
+  s.set('worca-cc.runs.view', JSON.stringify({ show: 'all', groupBy: 'none', person: '', labels: [] }));
+  assert.deepEqual(loadRunsView(storage).tags, []);
+  assert.equal(viewChip({ ...v, tags: ['client'] }, { shown: 1, total: 3 }), '1 of 3 runs');
 });

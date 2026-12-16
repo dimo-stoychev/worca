@@ -1,14 +1,13 @@
 // test/clarify-recommendation.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { normalizeClarify, scaleConfidence } from '../src/core/protocol.mjs';
 import { writeStepQuestions, readStepQuestions } from '../src/core/artifacts.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -58,7 +57,7 @@ test('the 4-option cap keeps confidence aligned and rescales', () => {
 });
 
 test('step questions round-trip confidence and recommended', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-rec-'));
+  const dir = tmpDir('worca-cc-rec-');
   after(() => rm(dir, { recursive: true, force: true }));
   const { id } = await seedPipeline(dir);
   const q = one({ options: ['A', 'B'], confidence: [30, 70], recommended: 'B' });

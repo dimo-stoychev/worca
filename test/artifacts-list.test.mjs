@@ -2,13 +2,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { recordArtifact, listRunArtifacts, resolveIndexedArtifactForRow, findPipelineRowById, forgetMissingArtifacts } from '../src/core/artifacts.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -52,7 +52,7 @@ test('listRunArtifacts returns attributed, byte-sized, ordered rows; [] for an u
 // store holds `plans/plan.md` fixes the base to the run dir and the read then
 // fails with EISDIR, returning 500 instead of the store-root copy.
 test('base selection skips a path that exists but is not a readable file', async () => {
-  const { id, dir, key } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-basesel-')), { title: 'B', status: 'done' });
+  const { id, dir, key } = await seedPipeline(tmpDir('worca-basesel-'), { title: 'B', status: 'done' });
   const storeRoot = dirname(dirname(dir));                 // <store>/<key>/
   // The store-root copy: the real artifact, recorded store-root-relative.
   await mkdir(join(storeRoot, 'plans'), { recursive: true });
@@ -73,7 +73,7 @@ test('base selection skips a path that exists but is not a readable file', async
 // size while the viewer read the store-root file. The row and the viewer have to
 // mean the same copy.
 test('the byte size skips a directory shadowing the rel path', async () => {
-  const { id, dir } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-sizeof-')), { title: 'S', status: 'done' });
+  const { id, dir } = await seedPipeline(tmpDir('worca-sizeof-'), { title: 'S', status: 'done' });
   const storeRoot = dirname(dirname(dir));
   await mkdir(join(storeRoot, 'plans'), { recursive: true });
   await writeFile(join(storeRoot, 'plans', 'plan.md'), 'exactly ten', 'utf8');   // 11 bytes
@@ -89,7 +89,7 @@ test('the byte size skips a directory shadowing the rel path', async () => {
 // screenshot indexed — a row that renders 0 B, 404s when clicked, and that
 // list_run_artifacts hands the model for read_run_artifact to fail on.
 test('forgetMissingArtifacts drops rows for files the directory no longer holds', async () => {
-  const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-forget-')), { title: 'F', status: 'done' });
+  const { id } = await seedPipeline(tmpDir('worca-forget-'), { title: 'F', status: 'done' });
   for (const n of ['s01.png', 's02.png', 's03.png']) recordArtifact(id, 'deck-shot', `shots/${n}`);
   recordArtifact(id, 'deck', 'deck/deck.html');
   recordArtifact(id, 'prompt', 'prompt.md');
@@ -106,7 +106,7 @@ test('forgetMissingArtifacts drops rows for files the directory no longer holds'
 });
 
 test('forgetMissingArtifacts is one level deep and refuses nonsense', async () => {
-  const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-forget2-')), { title: 'F2', status: 'done' });
+  const { id } = await seedPipeline(tmpDir('worca-forget2-'), { title: 'F2', status: 'done' });
   recordArtifact(id, 'deck-asset', 'deck/fonts/inter.woff2');   // nested: owned by nobody here
   recordArtifact(id, 'deck', 'deck/deck.html');
 
@@ -126,7 +126,7 @@ test('forgetMissingArtifacts escapes LIKE wildcards (_ and %) in a directory nam
     // An index row for a file still on disk, which then 404s from the raw route and
     // from read_run_artifact.
     { name: 'forgetMissingArtifacts does not treat _ in a directory name as a wildcard', run: async () => {
-      const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-like-')), { title: 'L', status: 'done' });
+      const { id } = await seedPipeline(tmpDir('worca-like-'), { title: 'L', status: 'done' });
       recordArtifact(id, 'shot', 'my_dir/a.png');
       recordArtifact(id, 'shot', 'myXdir/b.png');          // a DIFFERENT directory
       recordArtifact(id, 'shot', 'my_dir/gone.png');
@@ -140,7 +140,7 @@ test('forgetMissingArtifacts escapes LIKE wildcards (_ and %) in a directory nam
       assert.ok(!rels.includes('my_dir/gone.png'), rels.join(','));
     } },
     { name: 'forgetMissingArtifacts does not treat % in a directory name as a wildcard', run: async () => {
-      const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-like2-')), { title: 'L2', status: 'done' });
+      const { id } = await seedPipeline(tmpDir('worca-like2-'), { title: 'L2', status: 'done' });
       recordArtifact(id, 'shot', 'a%b/one.png');
       recordArtifact(id, 'shot', 'axxb/two.png');
       assert.deepEqual(forgetMissingArtifacts(id, 'a%b', new Set()), ['a%b/one.png']);
@@ -159,7 +159,7 @@ test('forgetMissingArtifacts escapes LIKE wildcards (_ and %) in a directory nam
 // gone from History. The prune must agree with the readers about where a row can
 // live.
 test('forgetMissingArtifacts keeps a row whose file lives at the store root', async () => {
-  const projDir = await mkdtemp(join(tmpdir(), 'worca-forget-store-'));
+  const projDir = tmpDir('worca-forget-store-');
   const { id } = await seedPipeline(projDir, { title: 'F3', status: 'done' });
   const row = findPipelineRowById(id);
   const { projectStorePath } = await import('../src/core/store.mjs');
@@ -184,7 +184,7 @@ test('listRunArtifacts paging: offset without limit, and an unsafe limit is no l
     // shape a future caller reaches for after reading `nextOffset` in a response.
     // `LIMIT -1` is SQLite's "no limit", which lets the offset stand on its own.
     { name: 'listRunArtifacts honours an offset given without a limit', run: async () => {
-      const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-offset-')), { title: 'O', status: 'done' });
+      const { id } = await seedPipeline(tmpDir('worca-offset-'), { title: 'O', status: 'done' });
       for (const n of ['a.md', 'b.md', 'c.md']) recordArtifact(id, 'plan', `plans/${n}`);
       const all = (await listRunArtifacts(id, {})).map((a) => a.relPath);
       const skipped = (await listRunArtifacts(id, { offset: 2 })).map((a) => a.relPath);
@@ -198,7 +198,7 @@ test('listRunArtifacts paging: offset without limit, and an unsafe limit is no l
     // and was left on Number.isInteger. Both current callers happen to clamp; the
     // next one to forward a query param would not.
     { name: 'listRunArtifacts survives an unsafe limit the way it survives an unsafe offset', run: async () => {
-      const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-biglimit-')), { title: 'B', status: 'done' });
+      const { id } = await seedPipeline(tmpDir('worca-biglimit-'), { title: 'B', status: 'done' });
       recordArtifact(id, 'plan', 'plans/a.md');
       const rows = await listRunArtifacts(id, { limit: 1e20 });
       assert.ok(Array.isArray(rows) && rows.length >= 1, 'an absurd limit is simply no limit, not a throw');
@@ -216,7 +216,7 @@ test('re-kinding a file: indexedNamesUnder exposes the kind and forgetOtherKinds
     // V32 deck/deck-asset split, and for any sidecar edit that re-kinds a glob. A file
     // has one kind at a time — that is exactly why the ports are first-match-wins.
     { name: 're-kinding a file replaces its row instead of leaving two', run: async () => {
-      const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-rekind-')), { title: 'K', status: 'done' });
+      const { id } = await seedPipeline(tmpDir('worca-rekind-'), { title: 'K', status: 'done' });
       recordArtifact(id, 'deck', 'deck/deck-stage.js', { stepKey: 'x:n_build:1', nodeId: 'n_build', cycle: 1 });
       const { indexedNamesUnder } = await import('../src/core/artifacts.mjs');
 
@@ -226,7 +226,7 @@ test('re-kinding a file: indexedNamesUnder exposes the kind and forgetOtherKinds
         'and the KIND it is known under is available, so a sweep can tell A from B');
     } },
     { name: 'forgetOtherKinds retires the superseded row so the file is listed once', run: async () => {
-      const { id } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-rekind2-')), { title: 'K2', status: 'done' });
+      const { id } = await seedPipeline(tmpDir('worca-rekind2-'), { title: 'K2', status: 'done' });
       const { forgetOtherKinds } = await import('../src/core/artifacts.mjs');
       recordArtifact(id, 'deck', 'deck/deck-stage.js', { stepKey: 'x:n_build:1', nodeId: 'n_build', cycle: 1 });
       recordArtifact(id, 'deck-asset', 'deck/deck-stage.js', { stepKey: 'x:n_build:2', nodeId: 'n_build', cycle: 2 });
@@ -252,7 +252,7 @@ test('re-kinding a file: indexedNamesUnder exposes the kind and forgetOtherKinds
 // 404s for the life of the run, since the raw route resolves `rel` only among
 // indexed rows. The FILE is the truth, not a snapshot of it.
 test('the prune keeps a row whose file exists, even if the listing missed it', async () => {
-  const projDir = await mkdtemp(join(tmpdir(), 'worca-prune-race-'));
+  const projDir = tmpDir('worca-prune-race-');
   const { id, dir } = await seedPipeline(projDir, { title: 'R', status: 'running' });
   const { mkdir, writeFile } = await import('node:fs/promises');
   await mkdir(join(dir, 'shots'), { recursive: true });
@@ -274,9 +274,9 @@ test('the prune keeps a row whose file exists, even if the listing missed it', a
 // a real file with no link anywhere between its base and itself, and the listing sizes nothing behind a link.
 test('no artifact kind is served or sized through a link planted in the run dir or the store', async () => {
   const { symlink, rm } = await import('node:fs/promises');
-  const { id, dir } = await seedPipeline(await mkdtemp(join(tmpdir(), 'worca-g11-')), { title: 'G11', status: 'done' });
+  const { id, dir } = await seedPipeline(tmpDir('worca-g11-'), { title: 'G11', status: 'done' });
   const storeRoot = dirname(dirname(dir));
-  const secretDir = await mkdtemp(join(tmpdir(), 'worca-g11-secret-'));
+  const secretDir = tmpDir('worca-g11-secret-');
   await writeFile(join(secretDir, 'settings.json'), '{"secret":"s3cr3t!"}', 'utf8');
   await mkdir(join(storeRoot, 'plans'), { recursive: true });
   await writeFile(join(storeRoot, 'plans', 'plan.md'), '# plan\n', 'utf8');

@@ -1,15 +1,16 @@
 // test/terminal-pty.test.mjs — one handle over node-pty or plain pipes (#573).
 import { test, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPty, _resetPtyForTests, spawnTerminal, descendantPids, killDescendants, pidAlive, ensureSpawnHelper, spawnHelperStatus, spawnHelperDoctorLine,
   parseWinRows, parseWmicRows, shellPidFrom, winShellPidSync, winShellPid, parseMsysPs, msysPsFor, msysCommandPids, killTree, killWinPids,
   killWinCommands, endWinTerminal, winReapable, signalDescendants, isSafeWinBashPath, terminalReapOptions } from '../src/core/terminal/pty.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 afterEach(() => _resetPtyForTests());
-const scratch = mkdtempSync(join(tmpdir(), 'term-pty-'));
+const scratch = tmpDir('term-pty-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const collect = (h) => new Promise((resolve) => { let out = ''; h.onData((d) => { out += d; }); h.onExit((e) => resolve({ out, ...e })); });
@@ -41,7 +42,7 @@ test('spawnHelperStatus finds the platform helper and reports its exec bit; doct
   assert.deepEqual(bad, [{ path: helper, executable: false }]);
   assert.equal(
     spawnHelperDoctorLine(bad),
-    `node-pty spawn-helper: NOT executable — fix with: chmod +x '${helper}'`,
+    `node-pty spawn-helper: NOT executable; fix with: chmod +x '${helper}'`,
   );
 
   chmodSync(helper, 0o755);
@@ -57,7 +58,7 @@ test('spawnHelperStatus finds the platform helper and reports its exec bit; doct
 test('spawnHelperDoctorLine single-quotes a path with a quote in it', () => {
   assert.equal(
     spawnHelperDoctorLine([{ path: "/opt/it's/spawn-helper", executable: false }]),
-    `node-pty spawn-helper: NOT executable — fix with: chmod +x '/opt/it'\\''s/spawn-helper'`,
+    `node-pty spawn-helper: NOT executable; fix with: chmod +x '/opt/it'\\''s/spawn-helper'`,
   );
 });
 

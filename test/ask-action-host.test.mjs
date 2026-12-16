@@ -81,7 +81,7 @@ test('apply: pause / resume call the run functions as the chat actor and post re
     { name: 'a resume that needs the user names the run card (R8)', run: async () => {
       const { h, row } = setup({ resumeRun: async () => { throw Object.assign(new Error('pipeline cost limit reached'), { body: { error: 'pipeline cost limit reached', needsOverride: true } }); } });
       row('aaaa0002', 'paused');
-      assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: pipeline cost limit reached — press Resume on the run card to confirm.' });
+      assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: pipeline cost limit reached; press Resume on the run\'s card beside the chat to confirm.' });
     } },
     { name: 'an unknown run', run: async () => {
       const { h } = setup();
@@ -108,7 +108,7 @@ test('apply: stop and pull request only PROPOSE a card; a direction is sent and 
     { name: 'stop: an archived paused run gets a notice, never a Stop card (impl review m3)', run: async () => {
       const { h, calls, row } = setup();
       row('aaaa0009', 'paused', { archived_at: '2026-10-01T00:00:00Z' });
-      assert.deepEqual(await h.apply({ kind: 'stop', runId: 'aaaa0009' }, A), { ok: false, notice: 'Fix login is archived — restore it from History first' });
+      assert.deepEqual(await h.apply({ kind: 'stop', runId: 'aaaa0009' }, A), { ok: false, notice: 'Fix login is archived; restore it from History first' });
       assert.deepEqual(calls, []);
     } },
     { name: 'direction to a saved run (paused, not in this server\'s runs): its inbox', run: async () => {
@@ -132,7 +132,7 @@ test('apply: stop and pull request only PROPOSE a card; a direction is sent and 
       row('aaaa0005', 'done');
       assert.deepEqual(await h.apply({ kind: 'direction', runId: 'aaaa0005', text: 'x' }, A), { ok: false, notice: 'Fix login is already done: a direction would never be read' });
       row('aaaa0002', 'paused');
-      assert.deepEqual(await h.apply({ kind: 'direction', runId: 'aaaa0002', text: 'x' }, A), { ok: false, notice: 'Could not send the direction to Fix login: it has no saved record yet — try again in a moment' });
+      assert.deepEqual(await h.apply({ kind: 'direction', runId: 'aaaa0002', text: 'x' }, A), { ok: false, notice: 'Could not send the direction to Fix login: it has no saved record yet; try again in a moment' });
     } },
     { name: 'pull request: a proposed card from the run\'s facts; an existing PR is a notice', run: async () => {
       const { h, row } = setup();
@@ -179,7 +179,7 @@ test('revert: each kind re-reads first; CHANGED_SINCE writes nothing; a directio
       const card = receiptCard({ kind: 'pause', label: 'Run', target: { pipelineId: 'aaaa0001', title: 'Fix login' }, before: 'Running', after: 'Paused', raw: { before: 'running', after: 'paused' } });
       assert.equal((await h.revert(card, { actor: 'ada' })).code, 'REVERT_FAILED');
       e.status = 'running';
-      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
       assert.deepEqual(calls, []);
     } },
     { name: 'resume → pause', run: async () => {
@@ -209,7 +209,7 @@ test('revert: each kind re-reads first; CHANGED_SINCE writes nothing; a directio
       live('uuid-1', 'aaaa0001', 'done', { orch: { state: { status: 'done', night: { override: 'off' } } } });
       const card = receiptCard({ kind: 'run-away', label: 'Away mode on this run', target: { runId: 'uuid-1', pipelineId: 'aaaa0001', title: 'Fix login' },
         before: 'As set up', after: 'Never on this run', raw: { before: 'auto', after: 'off' } });
-      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
       assert.deepEqual(calls, []);
     } },
     { name: 'settings delegate to the registry; a direction is NOT_REVERTIBLE', run: async () => {
@@ -240,7 +240,7 @@ test('stop: live → stopRun, paused row → stopPausedPipeline, interrupted ref
     { name: 'interrupted', run: async () => {
       const { h, calls, row } = setup();
       row('aaaa0003', 'interrupted');
-      assert.deepEqual(await h.stop({ type: 'run-stop', pipelineId: 'aaaa0003' }, { actor: 'ada' }), { ok: false, code: 'INTERRUPTED', error: "An interrupted run can't be stopped — it stays resumable" });
+      assert.deepEqual(await h.stop({ type: 'run-stop', pipelineId: 'aaaa0003' }, { actor: 'ada' }), { ok: false, code: 'INTERRUPTED', error: "An interrupted run can't be stopped; it stays resumable" });
       assert.deepEqual(calls, []);
     } },
   ]);
@@ -277,7 +277,7 @@ test('mutation killers (refine audit): resume re-checks the run; every revert re
       live('uuid-1', 'aaaa0001', 'running', { orch: { state: { status: 'running', night: { override: 'on' } } } });
       const card = receiptCard({ kind: 'run-away', label: 'Away mode on this run', target: { runId: 'uuid-1', pipelineId: 'aaaa0001', title: 'Fix login' },
         before: 'As set up', after: 'Never on this run', raw: { before: 'auto', after: 'off' } });
-      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
       assert.deepEqual(calls, []);
     } },
     { name: 'resume revert while still starting is a retry; paused again since is CHANGED_SINCE', run: async () => {
@@ -286,7 +286,7 @@ test('mutation killers (refine audit): resume re-checks the run; every revert re
       const card = receiptCard({ kind: 'resume', label: 'Run', target: { runId: 'uuid-new', pipelineId: 'aaaa0002', title: 'Fix login' }, before: 'Paused', after: 'Running', raw: { before: 'paused', after: 'running' } });
       assert.equal((await h.revert(card, { actor: 'ada' })).code, 'REVERT_FAILED');
       e.status = 'paused';
-      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
       assert.deepEqual(calls, []);
     } },
     { name: 'schedule resumed on the Schedules page since → CHANGED_SINCE, scheduleVerb not called', run: async () => {
@@ -331,8 +331,8 @@ test('base check, chat source, and runs the server cannot act on (refine cycle 1
       const moved = () => Object.assign(new Error('base moved'), { body: { error: 'main moved since this run started', code: 'base-moved' } });
       const { h, row } = setup({ resumeRun: async () => { throw moved(); } });
       row('aaaa0002', 'paused');
-      assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: main moved since this run started — press Resume on the run card to confirm.' });
-      assert.deepEqual(await h.revert(PAUSED_RECEIPT, { actor: 'ada' }), { ok: false, code: 'REVERT_FAILED', error: 'main moved since this run started — press Resume on the run card to confirm' });
+      assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: main moved since this run started; press Resume on the run\'s card beside the chat to confirm.' });
+      assert.deepEqual(await h.revert(PAUSED_RECEIPT, { actor: 'ada' }), { ok: false, code: 'REVERT_FAILED', error: 'main moved since this run started; press Resume on the run\'s card beside the chat to confirm' });
     } },
     { name: 'reverting the resume of an interrupted run says Paused (it is paused now)', run: async () => {
       const { h, live } = setup();
@@ -360,12 +360,12 @@ test('base check, chat source, and runs the server cannot act on (refine cycle 1
     { name: 'direction to a run whose orchestrator has no pipeline yet: try again, not an internal error', run: async () => {
       const { h, live } = setup();
       live('uuid-8', null, 'starting', { orch: { state: { status: 'starting', night: { override: 'auto' } }, direct: async () => { throw new Error('direct(): the run has no pipeline dir yet'); } } });
-      assert.deepEqual(await h.apply({ kind: 'direction', runId: 'uuid-8', text: 'x' }, A), { ok: false, notice: 'Could not send the direction to Fix login: it has no saved record yet — try again in a moment' });
+      assert.deepEqual(await h.apply({ kind: 'direction', runId: 'uuid-8', text: 'x' }, A), { ok: false, notice: 'Could not send the direction to Fix login: it has no saved record yet; try again in a moment' });
     } },
     { name: 'pull request: an archived run', run: async () => {
       const { h, row } = setup();
       row('cccc0005', 'done', { archived_at: '2026-10-01T00:00:00Z' });
-      assert.deepEqual(await h.apply({ kind: 'pull-request', runId: 'cccc0005' }, A), { ok: false, notice: 'Fix login is archived — restore it from History first' });
+      assert.deepEqual(await h.apply({ kind: 'pull-request', runId: 'cccc0005' }, A), { ok: false, notice: 'Fix login is archived; restore it from History first' });
     } },
   ]);
 });
@@ -384,7 +384,7 @@ test('refine cycle 2 mutation killers: each Revert writes raw.before through its
       const { h, calls } = setup();
       const card = receiptCard({ kind: 'run-away', label: 'Away mode on this run', target: { runId: 'uuid-gone', pipelineId: 'aaaa0009', title: 'Fix login' },
         before: 'As set up', after: 'Never on this run', raw: { before: 'auto', after: 'off' } });
-      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
       assert.deepEqual(calls, []);
     } },
     { name: 'Away now Revert: writes raw.before whatever it was, not the default', run: async () => {
@@ -409,7 +409,7 @@ test('refine cycle 2 mutation killers: each Revert writes raw.before through its
       for (const extra of [{ code: 'base-missing' }, { code: 'engine-refused' }, { needsPolicyAck: true }, { needsPolicyOverride: true }]) {
         const { h, row } = setup({ resumeRun: async () => { throw Object.assign(new Error('x'), { body: { error: 'needs you', ...extra } }); } });
         row('aaaa0002', 'paused');
-        assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: needs you — press Resume on the run card to confirm.' }, JSON.stringify(extra));
+        assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: needs you; press Resume on the run\'s card beside the chat to confirm.' }, JSON.stringify(extra));
       }
     } },
     { name: 'pause: a live run still starting is refused by the host, pauseRun never called', run: async () => {
@@ -428,14 +428,14 @@ test('refine cycle 2 mutation killers: each Revert writes raw.before through its
       const { h, calls, row } = setup();
       row('aaaa0002', 'interrupted');
       const card = receiptCard({ kind: 'pause', label: 'Run', target: { pipelineId: 'aaaa0002', title: 'Fix login' }, before: 'Running', after: 'Paused', raw: { before: 'running', after: 'paused' } });
-      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
       assert.deepEqual(calls, []);
     } },
     { name: 'resume Revert: a run that is running but not in this server\'s runs is CHANGED_SINCE', run: async () => {
       const { h, calls, row } = setup();
       row('aaaa0002', 'running');
       const card = receiptCard({ kind: 'resume', label: 'Run', target: { runId: 'uuid-new', pipelineId: 'aaaa0002', title: 'Fix login' }, before: 'Paused', after: 'Running', raw: { before: 'paused', after: 'running' } });
-      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+      assert.deepEqual(await h.revert(card, { actor: 'ada' }), { ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
       assert.deepEqual(calls, []);
     } },
     { name: 'stop: a run gone from both the rows and the runs Map is NOT_FOUND, nothing called', run: async () => {

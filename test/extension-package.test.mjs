@@ -2,13 +2,13 @@
 // version, install steps and the GET /api/extension/install body.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extensionBuilds, extensionInstallInfo, installSteps, releaseZipUrl, PACKAGE_ROOT, EXTENSION_BROWSERS } from '../src/core/extension-package.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const root = mkdtempSync(join(tmpdir(), 'worca-extpkg-'));
+const root = tmpDir('worca-extpkg-');
 after(() => rmSync(root, { recursive: true, force: true }));
 writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '1.12.0-rc.1' }));
 const build = (b, manifest) => { mkdirSync(join(root, 'extension/dist', b), { recursive: true }); writeFileSync(join(root, 'extension/dist', b, 'manifest.json'), JSON.stringify(manifest)); };

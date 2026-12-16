@@ -7,12 +7,14 @@ import { groupKindWord, pageModel, runCrumbs, paintCrumbs, buildFacts, syncFacts
   from '../ui/public/run-page-head.mjs';
 
 const doc = () => new JSDOM('<!doctype html><body></body>').window.document;
-const home = (over = {}) => ({ row: { groupKind: 'feature', groupId: 'feat_1', title: 'Run tags' }, planning: false, position: 2, total: 3, ...over });
+const home = (over = {}) => ({ row: { groupKind: 'user', groupId: 'g_1', title: 'Run tags' }, planning: false, position: 2, total: 3, ...over });
 
 test('group chip: the kind word', () => {
-  assert.equal(groupKindWord({ groupKind: 'feature' }), 'Feature');
+  // M5: the old Shaper's feature group is gone, so its kind reads as any other group of runs.
+  assert.equal(groupKindWord({ groupKind: 'feature' }), 'Chain');
   assert.equal(groupKindWord({ groupKind: 'chain' }), 'Chain');
   assert.equal(groupKindWord({ groupKind: 'user' }), 'Group');
+  assert.equal(groupKindWord({ groupKind: 'sequence' }), 'Run sequence');
 });
 
 test('pageModel strips the one PR reference from the line, and only that', () => {
@@ -24,7 +26,7 @@ test('pageModel strips the one PR reference from the line, and only that', () =>
 });
 
 test('crumbs: Runs › group › Run 2 for a member, Runs › group for a group page, none alone', () => {
-  assert.deepEqual(runCrumbs(home()), [{ label: 'Runs', href: '#runs' }, { label: 'Run tags', href: '#feature/feat_1' }, { label: 'Run 2' }]);
+  assert.deepEqual(runCrumbs(home()), [{ label: 'Runs', href: '#runs' }, { label: 'Run tags', href: '#group/g_1' }, { label: 'Run 2' }]);
   assert.deepEqual(runCrumbs(home({ row: { groupKind: 'chain', groupId: 'p:p0', title: 'Docs chain' } })).at(1), { label: 'Docs chain', href: '#group/p%3Ap0' });
   assert.deepEqual(runCrumbs(null), []);
   const d = doc();
@@ -38,17 +40,24 @@ test('crumbs: Runs › group › Run 2 for a member, Runs › group for a group 
   assert.equal(nav.hidden, true);
 });
 
+test('runCrumbs for a sequence member: Runs › Team accounts › Run 2 of 4', () => {
+  const seq = home({ row: { groupKind: 'sequence', groupId: 'seq_0123456789ab', title: 'Team accounts' }, position: 2, total: 4 });
+  assert.deepEqual(runCrumbs(seq), [{ label: 'Runs', href: '#runs' }, { label: 'Team accounts', href: '#group/seq_0123456789ab' }, { label: 'Run 2 of 4' }]);
+  assert.equal(runCrumbs(home({ position: 2, total: 4 })).at(-1).label, 'Run 2', 'every other group reads Run {k}');
+  assert.equal(runCrumbs({ ...seq, position: null }).at(-1).label, 'Run');
+});
+
 test('facts block: one row per fact, hidden while empty', () => {
   const d = doc();
   const kv = buildFacts(d, GROUP_FACTS);
-  assert.deepEqual([...kv.querySelectorAll('.rd-kv-k')].map((k) => k.textContent), ['Project', 'Runs', 'Total cost', 'Labels']);
+  assert.deepEqual([...kv.querySelectorAll('.rd-kv-k')].map((k) => k.textContent), ['Project', 'Runs', 'Total cost', 'Tags']);
   setFactText(kv, 'project', 'Acme web');
   setFactText(kv, 'cost', '');
   syncFacts(kv);
   assert.equal(kv.querySelector('[data-fact="project"]').hidden, false);
   assert.equal(kv.querySelector('[data-fact="cost"]').hidden, true);
   assert.equal(kv.querySelector('[data-fact="labels"]').hidden, true);
-  assert.deepEqual(RUN_FACTS.map(([k]) => k), ['project', 'branch', 'labels', 'tags', 'group']);
+  assert.deepEqual(RUN_FACTS.map(([k]) => k), ['project', 'branch', 'group']);
 });
 
 const INDEX = readIndexHtml();
@@ -71,11 +80,21 @@ test('run head: no kind chip in either template; the h1 stays the focus target',
   }
 });
 
-test('facts block: Group is the last row in both templates', () => {
+test('facts block: the Details strip\'s cells in their order in both templates (C9)', () => {
   for (const id of ['run-detail-tpl', 'hist-detail-tpl']) {
-    const kv = tpl(id).querySelector('dl.rd-kv[aria-label="Run facts"]');
-    assert.deepEqual([...kv.children].map((r) => r.dataset.fact), ['project', 'labels', 'tags', 'pr-auto', 'rerun', 'group'], id);
-    assert.ok(kv.lastElementChild.querySelector('.rd-group-line'), `${id}: the group line is in the last row`);
+    const kv = tpl(id).querySelector('.rd-sheet.rov > dl.rd-kv.rov-strip[aria-label="Details"]');
+    // No Pull request row: the route's PR stop says the policy (C8). The saved page adds its Worktree cell (Expert, git).
+    const saved = id === 'hist-detail-tpl';
+    // Run page restyle 09 (S17): no Project cell: the header's state line names the project and the start time.
+    assert.deepEqual([...kv.children].map((r) => r.dataset.fact), ['group', 'sandbox', 'rerun', ...(saved ? ['worktree'] : [])], id);
+    assert.ok(kv.querySelector('[data-fact="group"] > .rd-group-line'), `${id}: the group line is the Group cell's value`);
+    assert.deepEqual([...kv.children].map((r) => r.querySelector('.rd-kv-k').textContent),
+      ['Group', 'Sandbox', 'Rerun', ...(saved ? ['Worktree'] : [])], `${id}: the labels`);
+    if (saved) {
+      const wt = kv.querySelector('[data-fact="worktree"]');
+      assert.equal(wt.dataset.minLevel, 'expert');
+      assert.ok(wt.hasAttribute('data-needs-git'));
+    }
   }
 });
 
@@ -96,6 +115,6 @@ test('the run title is one line cut with "…": no clamp, same type', () => {
     assert.ok(b.includes(d), `.rd-page-title has ${d}`);
   }
   assert.doesNotMatch(b, /line-clamp|-webkit-box|overflow-wrap/);
-  // The group page's title shares the class; its flex base keeps its kind chip beside it.
-  assert.equal(ruleBody('.gpage .gpage-title'), 'flex:1 1 160px;min-width:min(100%,160px);');
+  // The group page's title shares the class: it sits in its own head block, so it keeps the one-line cut as it is.
+  assert.equal(ruleBody('.gpage .gpage-title'), null, 'the group title adds no rule of its own');
 });

@@ -191,7 +191,7 @@ each run. This is attribution, not permissions: everyone keeps the same rights.
   run", "who paused it" and "who scheduled this" from the recorded names (`list_runs` with a
   `startedBy` filter, `list_people`, and the actions `get_run` lists). "My runs" works only with a
   per-person sign-in.
-- Who paused, stopped or resumed a run shows in its banner ("Paused by …"), and diff comments name
+- Who paused, stopped or resumed a run shows on its page ("Paused by …" in the row that needs you), and diff comments name
   their author.
 - *Run now* on a schedule credits whoever clicked it. Team metrics, team policy edits and cap
   overrides record the person instead of the server's git user (`attribution: none` still records
@@ -346,7 +346,9 @@ process at boot, before anything else, and sets `HTTPS_PROXY`, `HTTP_PROXY` and 
 forms to it for every process it starts: agents, tools, the terminal, actions, MCP servers, plugin
 task sources and chat channels, and a `worca` CLI started under it. `NO_PROXY` is replaced with
 loopback only, so no other host goes around the proxy. worca's own outbound calls (`fetch`) go
-through it too. The overlay's default allowlist never applies under a mode. If the proxy can't
+through it too. The proxy itself connects to an allowed host directly, never through that
+process-wide proxy setting, so a plain `http://` host on the list (the credential broker's private
+URL, which agents get as `ANTHROPIC_BASE_URL`) is reached the same way as an `https://` one. The overlay's default allowlist never applies under a mode. If the proxy can't
 start, worca does not start (exit 78). `open` or no mode: no proxy, nothing changes.
 
 In `allow` mode worca also adds the GitHub Copilot **GHE.com tenant** configured on its Providers
@@ -401,11 +403,14 @@ container shell to check that `github.com` and `api.anthropic.com` get through. 
   its key page, agents never hold a key, and costs are charged to whoever caused them.
 - An outbound network policy set by a hosting platform (`WORCA_EGRESS_MODE`) holds only programs
   that honour `HTTPS_PROXY`; see [Outbound network policy](#outbound-network-policy-hosting-platform).
+- A request through Cloudflare ends after 100 s with `HTTP 524`, and worca still finishes the work behind it. A task
+  source allowed more than 100 s (`timeoutMs`, see [Plugins](plugins.md#tasks-from-your-tracker)) can therefore show
+  `HTTP 524` in the New run source panel, Requirements import/export or Ticket updates; try again.
 - Desktop features act on the server: the folder picker becomes a text field
   (`WORCA_NO_NATIVE_DIALOG=1`).
 - The in-app folder browser, adding a project by path and installing agents into a folder stay inside
   Worca's own folders (the Worca home and the projects root, hidden folders below them excluded; while no
-  projects root is set, your home folder too — the Worca home inside it then stays hidden, except worca's projects
+  projects root is set, your home folder too; the Worca home inside it then stays hidden, except worca's projects
   folder `~/.worca-cc/projects`); any
   other path is refused with `403 FS_OUTSIDE_ALLOWED`, symlinks and `..` included. A projects root of `/`
   or a one-segment folder such as `/home` is ignored (logged), so point `WORCA_PROJECTS_ROOT` at a deeper

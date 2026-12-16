@@ -6,15 +6,15 @@
 // that declares forms without negotiating API 4 is warned about by name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { validatePluginDir, ASK_NEEDS_API_4 } from '../src/core/plugin-manifest.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
 function mkPluginDir(files) {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-askval-'));
+  const dir = tmpDir('worca-cc-askval-');
   scratch.push(dir);
   for (const [rel, text] of Object.entries(files)) {
     const abs = join(dir, ...rel.split('/'));

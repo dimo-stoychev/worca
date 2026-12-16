@@ -345,8 +345,8 @@ test('7: flags repaint rows: Requirements re-reads the settings; Run naming and 
   await settle();
   assert.ok(count(calls, 'GET /api/settings') > reads, 'the flag re-reads the settings (its default comes only while on)');
   assert.equal(jobRow(doc, interview).querySelector('.mdl-job-name').textContent, 'Requirements interview');
-  assert.equal(rowText(doc, interview), 'Opus 5.5 (default)');
-  assert.equal(rowEffort(doc, interview), ' · medium (default)');
+  assert.equal(rowText(doc, interview), 'The default model');
+  assert.equal(rowEffort(doc, interview), '', 'it follows Everyday tasks: no per-job default effort shown');
   const before = count(calls, 'GET /api/settings');
   applyFlags({ smartRunNaming: true }, doc);
   await settle(2);
@@ -445,15 +445,20 @@ test('11: Project settings and the setup assistant still draw their own rows', a
   const sa = (sel) => doc.querySelector(`#setup-modal ${sel}`);
   press(window, doc.getElementById('setupRunAgain'));
   await settle();
-  for (const title of ['How does this machine reach the internet?', 'Where should Worca get its models?', 'Which models should do the work?']) {
-    assert.equal(sa('.sa-next').disabled, false);
-    press(window, sa('.sa-next'));
-    await settle();
-    assert.equal(sa('#setup-title').textContent, title);
-  }
-  assert.deepEqual([...doc.querySelectorAll('#setup-modal .sa-roles .inherit-field .drow-label > label')].map((l) => l.textContent),
-    ['Deep thinking', 'Everyday tasks', 'Quick jobs']);
-  assert.equal(sa('.sa-roles .inherit-field[data-setting="models.claude.roles.everyday"] .drow-label > label').textContent, ROLE_LABELS.everyday);
+  // A re-run: Welcome's Start goes to Network (never skipped on a re-run); the nav then opens Roles, the step after
+  // Models (whose gate depends on what this fixture's machine check found).
+  assert.equal(sa('.sg-primary').disabled, false);
+  press(window, sa('.sg-primary'));
+  await settle();
+  assert.equal(sa('#setup-title').textContent, 'Connect this machine to the internet');
+  press(window, sa('.sg-nav-step[data-step="roles"]'));
+  await settle();
+  assert.equal(sa('#setup-title').textContent, 'Choose preferred models for each job');
+  const each = sa('.sg-opt-radio[value="each"]');
+  each.checked = true; each.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await settle();
+  assert.deepEqual([...doc.querySelectorAll('#setup-modal .sg-job-name')].map((l) => l.textContent), ['Deep thinking', 'Everyday tasks', 'Quick jobs']);
+  assert.equal(sa('.sg-job[data-job="everyday"] .sg-job-name').textContent, ROLE_LABELS.everyday);
 });
 
 test('12: bare stub bodies paint; a failed read draws nothing and throws nothing', async () => {
@@ -514,7 +519,7 @@ test('14: Command summaries sits under Helper jobs while its flag is on, with it
   applyFlags({ commandSummaries: true }, doc);
   await settle();
   assert.equal(jobRow(doc, id).querySelector('.mdl-job-name').textContent, 'Command summaries');
-  assert.equal(rowText(doc, id), 'Opus 5.5 (default)', 'the cheapest ready Claude model');
+  assert.equal(rowText(doc, id), 'The default model', 'it follows Quick jobs: no per-job built-in');
   assert.equal(rowEffort(doc, id), '', 'it inherits the model only');
 });
 

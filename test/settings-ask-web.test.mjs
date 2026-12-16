@@ -3,17 +3,17 @@
 // endpoint whose key is only ever a ${VAR} reference, and an explicit off that survives a save.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { askWeb, setAskWeb, addAskWebHost, assertAskWebInput, readSettings } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome; let settingsPath; const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-settings-ask-web-'));
+  sandboxHome = tmpDir('worca-settings-ask-web-');
   settingsPath = join(sandboxHome, '.worca-cc', 'settings.json');
   for (const k of ['HOME', 'USERPROFILE']) { prevEnv[k] = process.env[k]; process.env[k] = sandboxHome; }
 });

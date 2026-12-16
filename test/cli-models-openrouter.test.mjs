@@ -8,14 +8,14 @@
 // HOME (settings.json) + WORCA_HOME (DB).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { cmdModels } from '../src/cli/models.mjs';
 import { addGlobalModel, listGlobalModels, readSettings, updateProvider } from '../src/core/settings.mjs';
 import { testProviderConnection } from '../src/core/bridge/provider-ops.mjs';
 import { readFileSync } from 'node:fs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const OR_MODELS = JSON.parse(readFileSync(new URL('./fixtures/bridge/openrouter-models.json', import.meta.url), 'utf8'));
 
@@ -28,8 +28,8 @@ const calls = [];
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-orcli-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-cc-orcli-whome-'));
+  homeDir = tmpDir('worca-cc-orcli-home-');
+  worcaHomeDir = tmpDir('worca-cc-orcli-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = worcaHomeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   process.env.OPENROUTER_KEY = SECRET;
@@ -96,7 +96,7 @@ test('set openrouter: a field the block does not have and a non-boolean allowFal
 test('test openrouter: reachable, the key\'s limits on one line, the key never printed', async () => {
   const { code, text } = await run(['test', 'openrouter']);
   assert.equal(code, 0);
-  assert.match(text, /✓ openrouter reachable — 5 models listed/);
+  assert.match(text, /✓ openrouter reachable: 5 models listed/);
   assert.match(text, /credit \$10\.00 of \$10\.00 left · free-model requests today 1000 \/ 1000/);
   assert.ok(!text.includes(SECRET) && !text.includes('sk-or'), 'neither the key nor its label');
   // A key OpenRouter rejects fails the test even though the model list (keyless) answered.

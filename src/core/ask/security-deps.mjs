@@ -22,7 +22,6 @@ import { mockEnabled } from '../claude-runner.mjs';
 import { execEnvOfRow } from '../artifacts.mjs';
 import { REMOTE_ENGINES } from '../../shared/exec-env.mjs';
 import { validateEnvSpecChange, validateEnvBuild, validateSandboxConfig } from './env-proposal.mjs';
-import { flagEnabled } from '../flags.mjs';
 import { securityToolFamily } from './security-tools.mjs';
 
 /** The docs the chat cites for these questions (by path, as it cites every doc). */
@@ -89,23 +88,29 @@ export function securityLineFacts(posture) {
   };
 }
 
-// ── the secret vault (the secretVault flag; docs/secrets.md) ──
-// Read with no OS key store call: where Worca runs, the flag, the counts by kind from the config files and the server's
-// last status (last-status.mjs). Its modules load only with the flag on.
+// ── the secret vault (docs/secrets.md) ──
+// Read with no OS key store call: where Worca runs, the setting, the counts by kind from the config files and the
+// server's last status (last-status.mjs).
 const VAULT_STATE_WORD = Object.freeze({ on: 'on', off: 'off', interrupted: 'migration-pending', locked: 'locked',
   unavailable: 'key-store-unavailable', unreadable: 'unreadable', container: 'not-available-in-container' });
 
-/** The security: line's vault item: on | off | pending | container, or null with the flag off. Never throws. */
+/** The security: line's vault item: on | off | pending | container, or null when it cannot be read. Never throws. */
 export async function vaultLineFact({ env = process.env } = {}) {
   try {
-    if (!flagEnabled('secretVault')) return null;
     const { vaultUnavailableHere } = await import('../secrets/place.mjs');
     if (vaultUnavailableHere(env)) return 'container';
+    const { secretVaultEnabled } = await import('../secrets/flag.mjs');
+    if (!secretVaultEnabled()) return 'off';
     const { secretCounts } = await import('../secrets/summary.mjs');
     const { totalOf } = await import('../../shared/secret-vault-view.mjs');
+    const { lastStatus } = await import('../secrets/last-status.mjs');
     const c = secretCounts();
     const inFiles = totalOf(c.files);
-    return inFiles === 0 ? 'on' : totalOf(c.vault) > 0 ? 'pending' : 'off';
+    if (totalOf(c.vault) === 0 && lastStatus()?.state === 'unavailable') return 'off';
+    if (inFiles === 0) return 'on';
+    const { movesSavedKeys } = await import('../secrets/moves.mjs');
+    if (!movesSavedKeys(env)) return 'on';   // nothing is pending: those keys stay in their files
+    return totalOf(c.vault) > 0 ? 'pending' : 'off';
   } catch { return null; }
 }
 
@@ -114,7 +119,6 @@ export async function vaultLineFact({ env = process.env } = {}) {
  * the vault and still in files, and the last check. Never a value, a secret's name, a key or a path into the key store.
  */
 export async function secretsForChat({ env = process.env } = {}) {
-  if (!flagEnabled('secretVault')) return { state: 'flag-off', docs: ['docs/secrets.md'] };
   const { vaultUnavailableHere } = await import('../secrets/place.mjs');
   const { vaultModel } = await import('../../shared/secret-vault-view.mjs');
   const changeFromChat = 'Turning the vault on, Check now, Reset and Export are the user\'s own steps: Settings › General › Secret vault, or worca secrets in a terminal. The chat changes nothing here.';
@@ -122,11 +126,20 @@ export async function secretsForChat({ env = process.env } = {}) {
     const m = vaultModel({ state: 'container' });
     return { state: VAULT_STATE_WORD.container, summary: m.value, detail: m.detail, changeFromChat, docs: ['docs/secrets.md', 'docs/credential-broker.md'] };
   }
-  const { secretCounts } = await import('../secrets/summary.mjs');
+  const { secretCounts, settingsKeysHere } = await import('../secrets/summary.mjs');
   const { lastStatus } = await import('../secrets/last-status.mjs');
+  const { secretVaultEnabled, vaultInUse } = await import('../secrets/flag.mjs');
+  const { movesSavedKeys } = await import('../secrets/moves.mjs');
+  const moves = movesSavedKeys(env);
   const counts = secretCounts();
-  const last = lastStatus();
-  const m = vaultModel(last ? { state: last.state, vault: last.vault, label: last.label } : { state: 'ready', vault: 'unknown' }, counts);
+  const inUse = vaultInUse();
+  const noted = lastStatus();
+  // An `off` noted before a Turn on says nothing about the vault now.
+  const last = noted && !(inUse && noted.state === 'off') ? noted : null;
+  const settingsKeys = settingsKeysHere();
+  const status = !inUse ? { state: 'off', moves, settingsKeys }
+    : { ...(last ? { state: last.state, vault: last.vault, label: last.label } : { state: 'ready', vault: 'unknown' }), enabled: secretVaultEnabled(), moves, settingsKeys };
+  const m = vaultModel(status, counts);
   return { state: VAULT_STATE_WORD[m.state] || m.state, summary: m.value, detail: m.detail,
     ...(last && last.label ? { keyStore: last.label } : {}), inVault: counts.vault, inFiles: counts.files,
     lastCheck: last && last.checkedAt ? last.checkedAt : 'not checked yet (Settings › General › Secret vault checks it)',
@@ -266,8 +279,7 @@ export function defaultSecurityDeps({ env = process.env, fetchImpl = globalThis.
       posture: ({ proxyStatus = null } = {}) => (bridge ? bridge('security-posture') : postureForChat({ env, proxyStatus })),
       execEnvs: () => (bridge ? bridge('exec-envs') : execEnvsForChat({ env })),
       projectEnv: (projectKey) => (bridge ? bridge('project-env', { projectKey }) : projectEnvForChat(projectKey, { env })),
-      // The secret vault (the secretVault flag): the tool is listed only while it is on; the server answers it.
-      secretsEnabled: () => { try { return flagEnabled('secretVault'); } catch { return false; } },
+      // The secret vault: the server answers it.
       secrets: () => (bridge ? bridge('secrets-status') : secretsForChat({ env })),
     },
     // get_run's sandbox fields (tools.mjs): where a run executed (its row) and, while it is live, its state.

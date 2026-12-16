@@ -191,9 +191,9 @@ test('projectForm text projection: display widgets, files, reply line, caps, rev
     { name: 'projectForm: display widgets as text, files with type and size, numbered prompts', run: () => {
       const files = [{ index: 0, rel: 'mockups/a.png', name: 'a.png', mime: 'image/png', bytes: 184320, sha256: 'x' }];
       const text = projectForm(askOf(reviewForm(), files));
-      assert.match(text, /^Pick an onboarding direction — designer\n\nTwo directions\./);
-      assert.match(text, /\[image\] a: mockups\/a\.png \(image\/png, 180 KB\) — Option A/);
-      assert.match(text, /\[image\] b: mockups\/b\.png — Option B/, 'a file with no manifest entry prints bare');
+      assert.match(text, /^Pick an onboarding direction \(designer\)\n\nTwo directions\./);
+      assert.match(text, /\[image\] a: mockups\/a\.png \(image\/png, 180 KB\): Option A/);
+      assert.match(text, /\[image\] b: mockups\/b\.png: Option B/, 'a file with no manifest entry prints bare');
       assert.match(text, /1\. Which direction\? \{picked\}\n {3}one of: 1\) Option A {2}2\) Option B/);
       assert.match(text, /3\. What should change\? \{notes\}\n {3}string · only when verdict=Another pass$/, 'the condition names the option by its label');
       assert.doesNotMatch(text, /Reply:|undefined/, 'no ref → no reply line');
@@ -249,7 +249,7 @@ test('projectForm text projection: display widgets, files, reply line, caps, rev
       form.example.steps[1].body = `Gate 2:\n  ${'check '.repeat(40)}`;
       const text = projectForm(askOf(form));
       assert.match(text, /^- s1: Core$/m);
-      assert.match(text, /^- s2: Engine — Gate 2: check check .{120,140}…$/m);
+      assert.match(text, /^- s2: Engine: Gate 2: check check .{120,140}…$/m);
     } },
   ]);
 });

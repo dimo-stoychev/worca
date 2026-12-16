@@ -26,6 +26,19 @@ test('the set has the run-state symbols and the PR state icons (runs redesign §
   }
 });
 
+test('the set has a pencil (a part\'s Change button), drawn with paths only and unlike the other glyphs', () => {
+  assert.ok(Object.hasOwn(ICONS, 'pencil'), 'pencil');
+  assert.match(ICONS.pencil, /^(?:<path d="[^"]+"(?:><\/path>|\s*\/>))+$/);
+  assert.deepEqual(Object.keys(ICONS).filter((n) => n !== 'pencil' && ICONS[n] === ICONS.pencil), []);
+});
+
+test('warning is the canvas\'s triangle (run page restyle C14): three paths, unlike every other glyph, not the last key', () => {
+  assert.equal(ICONS.warning, '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path>'
+    + '<path d="M12 17h.01"></path>');
+  assert.deepEqual(Object.keys(ICONS).filter((n) => n !== 'warning' && ICONS[n] === ICONS.warning), []);
+  assert.notEqual(Object.keys(ICONS).at(-1), 'warning');
+});
+
 test('stepped-out is the walking person (the away badge, the away row); away stays the moon', () => {
   assert.match(ICONS['stepped-out'], /^<path d="M14 2\.2a1\.8 1\.8 0 1 1 0 3\.6/);
   assert.equal((ICONS['stepped-out'].match(/<path /g) || []).length, 5);
@@ -57,10 +70,50 @@ test('the set has the Marketplace glyphs (marketplace CONTRACT §3.2); cube is t
   assert.equal(ICONS.bag, '<path d="M5 8h14l-1.2 12H6.2L5 8z"></path><path d="M9 10V6.5a3 3 0 0 1 6 0V10"></path>');
 });
 
+test('R-arch-6: scale (Compliance) and person (no role) are in the set, as the mock draws them, 24x24 strokes', () => {
+  assert.equal(ICONS.scale, '<path d="M12 4v16M8 20h8M5 7h14"></path><path d="M5 7l-2.5 6a2.6 2.6 0 0 0 5 0zM19 7l-2.5 6a2.6 2.6 0 0 0 5 0z"></path>');
+  assert.equal(ICONS.person, '<circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"></path>');
+  const doc = new JSDOM('<body></body>').window.document;
+  for (const name of ['scale', 'person']) {
+    const svg = icon(doc, name, 14).querySelector('svg');
+    assert.equal(svg.getAttribute('viewBox'), '0 0 24 24', name);
+    assert.equal(svg.getAttribute('stroke-width'), '2', name);
+    assert.equal(svg.getAttribute('stroke-linecap'), 'round', name);
+    assert.ok(svg.childElementCount > 0, name);
+  }
+});
+
 test('no icon key is written twice (a later one would silently replace the earlier glyph)', () => {
   const src = readFileSync(new URL('../ui/public/icons.mjs', import.meta.url), 'utf8');
   const body = src.slice(src.indexOf('export const ICONS = Object.freeze({'), src.indexOf('});', src.indexOf('export const ICONS')));
   const keys = [...body.matchAll(/^ {2}(?:'([\w-]+)'|(\w+)):/gm)].map((m) => m[1] || m[2]);
   assert.ok(keys.length > 20);
   assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), []);
+});
+
+test('target, book-open and file-check exist, are unique, and briefcase/cloud stay last', () => {
+  const keys = Object.keys(ICONS);
+  assert.deepEqual(keys.slice(-2), ['briefcase', 'cloud']);
+  for (const name of ['target', 'book-open', 'file-check']) assert.ok(Object.hasOwn(ICONS, name), name);
+  const others = Object.entries(ICONS).filter(([k]) => !['target', 'book-open', 'file-check'].includes(k)).map(([, v]) => v);
+  for (const name of ['target', 'book-open', 'file-check']) assert.ok(!others.includes(ICONS[name]), `${name} draws no other icon`);
+  assert.equal(new Set(['target', 'book-open', 'file-check'].map((n) => ICONS[n])).size, 3);
+});
+
+test('rotate-ccw is the canvas\'s round glyph (the run status line\'s round chip), unlike refresh', () => {
+  assert.equal(ICONS['rotate-ccw'], '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path>');
+  assert.notEqual(ICONS['rotate-ccw'], ICONS.refresh);
+});
+
+test('brain is the run page\'s Memory tab glyph (its More row): the canvas\'s nine paths, unlike every other glyph', () => {
+  assert.ok(Object.hasOwn(ICONS, 'brain'), 'brain');
+  assert.equal((ICONS.brain.match(/<path d="[^"]+"><\/path>/g) || []).length, 9);
+  assert.match(ICONS.brain, /^(?:<path d="[^"]+"><\/path>)+$/);
+  assert.deepEqual(Object.keys(ICONS).filter((n) => n !== 'brain' && ICONS[n] === ICONS.brain), []);
+});
+
+test('one tag glyph: Settings › Tags uses the same shapes as the tag icon', () => {
+  const html = readFileSync(new URL('../ui/public/settings/settings.html', import.meta.url), 'utf8');
+  const tab = html.match(/data-tab="tags"[^>]*>(.*?)<\/button>/s)[1];
+  assert.ok(tab.includes(ICONS.tag), 'the Tags tab draws ICONS.tag');
 });

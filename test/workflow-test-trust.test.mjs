@@ -1,17 +1,16 @@
 // test/workflow-test-trust.test.mjs — D14, D95, D96, P4-Q6: trust marks from the person's answers.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests, prepare } from '../src/core/db.mjs';
 import { trustOf, agreementOf, TRUST } from '../src/shared/workflow-tests/criteria.mjs';
 import { trustLine, TRUST_BADGE } from '../src/shared/workflow-tests/criteria-text.mjs';
 import * as cs from '../src/core/workflow-tests/criteria-store.mjs';
 import { trustFor } from '../src/core/workflow-tests/criteria-read.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
-beforeEach(async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-wfttrust-')); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
+beforeEach(async () => { const d = tmpDir('worca-cc-wfttrust-'); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });
 
 const ans = (judgeMet, agree, n = 1) => Array.from({ length: n }, () => ({ judgeMet, agree }));

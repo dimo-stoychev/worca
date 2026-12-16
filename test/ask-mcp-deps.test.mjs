@@ -2,11 +2,11 @@
 // (docs/mcp-servers.md "Chat").
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, mkdirSync, writeFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { manualNameTaken, viewContext } from '../src/core/mcp/views.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-ask-mcp-deps-');
 const { listMcpServers, enginesFor, applyMcpChange, validateMcpChange, pinnedProjects, discoverMcpServers,
@@ -154,7 +154,7 @@ test('pinnedProjects: a project pin, a workspace pin (its members), no pin; disc
 const SECRET = 'sk-live-123';
 const DSN = 'postgres://app:hunter2@db.test/shop';
 const LEAKS = [SECRET, 'hunter2', '${GITHUB_TOKEN}'];
-const fixHome = realpathSync(mkdtempSync(join(tmpdir(), 'worca-mcp-settings-import-')));
+const fixHome = realpathSync(tmpDir('worca-mcp-settings-import-'));
 after(() => rmSync(fixHome, { recursive: true, force: true }));
 const cursorFile = join(fixHome, '.cursor', 'mcp.json');
 const writeFixture = (over = {}) => {
@@ -206,7 +206,7 @@ test('previewMcpImport: the review carries the warnings and a digest, writes not
   assert.equal(none.code, 'NOTHING_TO_IMPORT');
   assert.deepEqual(none.alreadyPresent.map((p) => p.name), ['dup-srv']);
   const bad = await previewMcpImport({ servers: [{ id: fixId('nope') }] }, fixIo());
-  assert.deepEqual([bad.code, bad.errors], ['IMPORT_INVALID', ["a picked server is no longer in the other tools' files (cursor:user:nope) — list them again"]]);
+  assert.deepEqual([bad.code, bad.errors], ['IMPORT_INVALID', ["a picked server is no longer in the other tools' files (cursor:user:nope); list them again"]]);
   // A container worca reads no home configs at review time either, and the registry reads honour io.viewContext.
   let reads = 0;
   const hosted = await previewMcpImport({ projects: [{ key: 'shop', path: '/nowhere/shop' }], servers: [{ id: fixId('openai') }] },
@@ -275,16 +275,18 @@ test('importMcpServers: a name taken between the review and the write refuses th
   assert.equal(stored['race-b'].command, 'other-mcp');
 });
 
-test('flag on: the chat card\'s remove leaves no vault entry for the server', async () => {
+test('vault on: the chat card\'s remove leaves no vault entry for the server', async () => {
   const { writeFakeState, fileFakeOsStore } = await import('./helpers/os-store-fake.mjs');
   const { createVault } = await import('../src/core/secrets/vault.mjs');
   const { osItemName } = await import('../src/core/secrets/os-store.mjs');
   const { isVaultRef } = await import('../src/core/secrets/refs.mjs');
   const { worcaHome } = await import('../src/core/projects.mjs');
-  const state = join(mkdtempSync(join(tmpdir(), 'worca-ask-mcp-vault-')), 'state.json');
+  const state = join(tmpDir('worca-ask-mcp-vault-'), 'state.json');
   writeFakeState(state, { state: 'available' });
   const keep = { WORCA_FLAGS: process.env.WORCA_FLAGS, WORCA_TEST_OS_STORE: process.env.WORCA_TEST_OS_STORE };
-  Object.assign(process.env, { WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: state });
+  delete process.env.WORCA_FLAGS;
+  Object.assign(process.env, { WORCA_TEST_OS_STORE: state });
+  (await import('../src/core/secrets/settings-vault.mjs'))._resetSettingsVaultForTests();
   try {
     const vault = createVault({ home: worcaHome(), store: fileFakeOsStore(state, { item: osItemName(worcaHome()) }) });
     const def = await addManualServer('vaulty', GH_RAW);

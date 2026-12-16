@@ -49,10 +49,10 @@ test('checkRunOverlay: agent node ids only; checkShapeModels on the catalog; the
   ]);
   assert.deepEqual(checkRunOverlay({ n_plan: { effort: 'high' } }, { workflow: WF, models: MODELS }).errors, ['node "n_plan": an effort needs a model']);
   assert.deepEqual(checkRunOverlay({ n_plan: { model: 'gpt-5.5' } }, { workflow: WF, models: MODELS, engine: 'claude' }).errors,
-    ['node "n_plan": gpt-5.5 runs on OpenAI Codex, not on Claude Code — pick a model this run\'s engine runs']);
+    ['node "n_plan": gpt-5.5 runs on OpenAI Codex, not on Claude Code; pick a model this run\'s engine runs']);
   assert.deepEqual(checkRunOverlay({ n_plan: { model: 'gpt-5.5', effort: 'low' } }, { workflow: WF, models: MODELS, engine: 'codex' }).errors, []);
   assert.deepEqual(checkRunOverlay({ n_plan: { model: 'claude-opus-5-5' } }, { workflow: WF, models: MODELS, requireModel: true }).errors,
-    ['node "n_impl": needs a model — this install has no default model (Claude Code is not signed in)']);
+    ['node "n_impl": needs a model; this install has no default model (Claude Code is not signed in)']);
   assert.deepEqual(checkRunOverlay({ n_plan: { model: 'claude-opus-5-5', effort: '' } }, { workflow: WF, models: MODELS }).errors, [], 'a canonical entry checks clean again');
   const proto = parseRunOverlay(JSON.parse('{"nodes":{"__proto__":{"model":"claude-opus-5-5"}}}'));
   assert.deepEqual(checkRunOverlay(proto.overlay.nodes, { workflow: WF, models: MODELS }).errors, ['node "__proto__" is not an agent node of workflow wf_review']);
@@ -70,7 +70,7 @@ test('an entry with more keys than an overlay entry can name is one short error 
   const r = parseRunOverlay({ nodes: { n_plan: sel } });
   assert.ok(r.error, 'refused');
   assert.ok(r.error.length < 300, `bounded: ${r.error.length} chars`);
-  assert.match(r.error, /^overlay\.nodes\.n_plan takes only model, effort, fanOut, askQuestions, subagentModel$/);
+  assert.match(r.error, /^overlay\.nodes\.n_plan takes only model, effort, fanOut, askQuestions, subagentModel, engine$/);
   // every legal key, once — still fine; one unknown among a few keys keeps its precise message
   assert.equal(parseRunOverlay({ nodes: { n_plan: { model: 'm', effort: 'high', fanOut: true, askQuestions: false, subagentModel: 'auto' } } }).error, undefined);
   assert.match(parseRunOverlay({ nodes: { n_plan: { model: 'm', reason: 'x' } } }).error, /^overlay\.nodes\.n_plan: unknown key "reason"$/);
@@ -161,5 +161,18 @@ test('checkRunOverlay: roles only on a role-review node, only for its declared r
     'node "n_rev.roles.correctness": unknown model "gone"',
   ]);
   assert.deepEqual(checkRunOverlay({ n_rev: { roles: { security: { model: 'gpt-5.5' } } } }, { workflow: ROLE_WF, models: MODELS, engine: 'claude' }).errors,
-    ['node "n_rev.roles.security": gpt-5.5 runs on OpenAI Codex, not on Claude Code — pick a model this run\'s engine runs']);
+    ['node "n_rev.roles.security": gpt-5.5 runs on OpenAI Codex, not on Claude Code; pick a model this run\'s engine runs']);
+});
+
+test('parseRunOverlay takes a harness beside a model; checkRunOverlay judges a pinned pick on its own harness', () => {
+  assert.deepEqual(parseRunOverlay({ nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex' } } }), { overlay: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex' } } } });
+  assert.deepEqual(parseRunOverlay({ nodes: { n_plan: { model: 'gpt-5.5', engine: '' } } }), { overlay: { nodes: { n_plan: { model: 'gpt-5.5' } } } });
+  assert.equal(parseRunOverlay({ nodes: { n_plan: { model: 'gpt-5.5', engine: 'codx' } } }).error, 'node "n_plan": unknown harness "codx"');
+  assert.equal(parseRunOverlay({ nodes: { n_plan: { model: 'gpt-5.5', engine: 7 } } }).error, 'node "n_plan": engine must be a string naming a harness');
+  assert.equal(parseRunOverlay({ nodes: { n_rev: { roles: { security: { model: 'gpt-5.5', engine: 'codx' } } } } }).error, 'overlay.nodes.n_rev.roles.security: unknown harness "codx"');
+  const at = (sel, engine = 'claude') => checkRunOverlay({ n_plan: sel }, { workflow: WF, models: MODELS, engine });
+  assert.deepEqual(at({ model: 'gpt-5.5', engine: 'codex', effort: 'high' }), { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', effort: 'high' } }, wires: {}, errors: [] });
+  assert.deepEqual(at({ model: 'claude-opus-5-5', engine: 'codex' }).errors, ['node "n_plan": claude-opus-5-5 runs on Claude Code, not on OpenAI Codex; pick a model that harness runs']);
+  assert.deepEqual(at({ engine: 'codex' }).errors, ['node "n_plan": engine needs a model beside it']);
+  assert.deepEqual(at({ model: 'gpt-5.5' }).errors, ['node "n_plan": gpt-5.5 runs on OpenAI Codex, not on Claude Code; pick a model this run\'s engine runs'], 'a soft pick: as today');
 });

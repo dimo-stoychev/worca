@@ -3,14 +3,14 @@
 // with real temp folders and symlinks.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveEditorFile } from '../src/core/actions/editor-target.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let base; let repo; let outside;
 before(() => {
-  base = realpathSync(mkdtempSync(join(tmpdir(), 'worca-editor-target-')));
+  base = realpathSync(tmpDir('worca-editor-target-'));
   repo = join(base, 'repo');
   outside = join(base, 'repo-other');
   mkdirSync(join(repo, 'src'), { recursive: true });

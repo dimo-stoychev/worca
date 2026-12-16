@@ -51,5 +51,5 @@ test('event and notice text', () => {
   assert.equal(proxyEventPrompt({ cardId: 'card_1', state: 'declined', card }), '[worca event] proxy card card_1 declined; "Proxy: proxy2.acme.test:3128"');
   assert.equal(proxyEventPrompt({ cardId: 'card_1', state: 'failed', card, result: { error: 'boom' } }), '[worca event] proxy card card_1 failed: boom; "Proxy: proxy2.acme.test:3128"');
   assert.match(proxyEventPrompt({ cardId: 'card_1', state: 'applied', card, result: { detail: 'Saved. New connections use it now.' } }), /applied; .*New connections use it now\./);
-  assert.equal(proxyNoticeText({ state: 'declined', card }), 'Declined — Proxy: proxy2.acme.test:3128');
+  assert.equal(proxyNoticeText({ state: 'declined', card }), 'Declined: Proxy: proxy2.acme.test:3128');
 });

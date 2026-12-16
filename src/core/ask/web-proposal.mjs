@@ -70,7 +70,7 @@ export function webEventPrompt({ cardId, state, card = {}, result = null }) {
 /** The user-row notice above the event turn. */
 export function webNoticeText({ state, card = {}, result = null }) {
   const host = clip(card.host, 253);
-  if (state === 'declined') return `Declined — ${clip(card.summary, 160)}`;
+  if (state === 'declined') return `Declined: ${clip(card.summary, 160)}`;
   if (state === 'failed') return `Could not allow ${host}: ${clip(result?.error || 'unknown error', 200)}`;
   return result?.scope === 'always' ? `Always allowing ${host}` : `Allowed ${host} for this chat`;
 }

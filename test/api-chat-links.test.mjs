@@ -5,12 +5,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { WebSocket } from 'ws';
 import { _resetForTests } from '../src/core/db.mjs';
 import { makeLinkRepo } from './helpers/link-repo.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ENV_KEYS = ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_TERMINAL_PTY', 'SHELL', 'WORCA_FLAGS'];
 const prev = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -59,7 +59,7 @@ const bridge = (threadId) => {
 };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apilinks-home-'));
+  homeDir = tmpDir('worca-cc-apilinks-home-');
   Object.assign(process.env, { WORCA_HOME: homeDir, HOME: homeDir, USERPROFILE: homeDir, WORCA_TERMINAL_PTY: '0', SHELL: '/bin/bash', WORCA_FLAGS: 'toolPanel' });
   _resetForTests();
   const { addProject } = await import('../src/core/projects.mjs');

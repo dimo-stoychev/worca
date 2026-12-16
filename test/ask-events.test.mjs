@@ -3,7 +3,7 @@
 // (Task 17) only asserts structure.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTurnReducer, normalizeUsage, estimateAgentCosts, matchModelKey, labelForTool, scriptResultNote, scriptToolKey } from '../src/core/ask/events.mjs';
+import { createTurnReducer, normalizeUsage, estimateAgentCosts, matchModelKey, labelForTool, scriptResultNote, scriptToolKey, sessionCostDelta, sessionCostSeen, widgetResultNote, WIDGET_WRITE_TOOLS } from '../src/core/ask/events.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 // ── frame builders (the runner envelope: {type, raw}) ───────────────────────
@@ -69,6 +69,14 @@ test('plain text turn: label, batched deltas, usage frames, the assistant block 
   assert.deepEqual(s.labels, ['Thinking']);
   assert.equal(s.reducerErrors, 0);
   assert.equal(h.r.finish(), s, 'idempotent');
+});
+
+test('a thinking event alone produces no frame and no label; the answer text excludes reasoning', () => {
+  const h = harness();
+  h.push({ type: 'thinking', text: 'secret musings', parentId: null });
+  assert.deepEqual(h.frames, []);
+  h.push(session(), init(), atext('msg_1', 'Hello!'), result());
+  assert.equal(JSON.stringify(h.frames).includes('secret musings'), false);
 });
 
 test('delta batching: 256-char flush, flush(), per-batch redaction, blank-line joins; a tool call flushes the text before its block', async () => {
@@ -365,11 +373,19 @@ test('proposal hook: full input after the propose_run result, addBlock/updateBlo
       h.push(atool('msg_1', 'toolu_p', 'mcp__worca__propose_run', input));
       assert.equal(h.frames.at(-1).block.input._truncated, true);
       h.push(uresult('toolu_p', [{ type: 'text', text: JSON.stringify({ ok: true, card: {} }) }]));
-      assert.deepEqual(seen, [{ toolUseId: 'toolu_p', input, childOk: true }]);
+      assert.deepEqual(seen, [{ toolUseId: 'toolu_p', input, childOk: true, tool: 'propose_run' }]);
       h.push(atool('msg_1', 'toolu_q', 'mcp__worca__propose_run', { brief: '' }), uresult('toolu_q', JSON.stringify({ ok: false, errors: ['brief is required'] })));
       assert.equal(seen[1].childOk, false);
       h.push(atool('msg_1', 'toolu_r', 'mcp__worca__propose_run', { brief: 'x' }), uresult('toolu_r', 'error: boom', { isError: true }));
       assert.equal(seen[2].childOk, null, 'unparseable result → null');
+      // 05-5 (C15): the sequence tool reaches the same hook, named by its short name; any other tool never does.
+      {
+        const seq = [];
+        const h2 = harness({ onProposal: (p) => seq.push(p) });
+        h2.push(atool('msg_1', 'toolu_s', 'mcp__worca__propose_run_sequence', { plans: [] }), uresult('toolu_s', JSON.stringify({ ok: true, card: {} })));
+        h2.push(atool('msg_1', 'toolu_w', 'mcp__worca__propose_workflow', { name: 'x' }), uresult('toolu_w', JSON.stringify({ ok: true })));
+        assert.deepEqual(seq, [{ toolUseId: 'toolu_s', input: { plans: [] }, childOk: true, tool: 'propose_run_sequence' }]);
+      }
       const card = { kind: 'card', id: 'card_00000001', state: 'proposed', card: { target: 'project', projectKey: 'p-00000001' } };
       assert.deepEqual(h.r.addBlock(card), card);
       assert.deepEqual(h.frames.at(-1), { type: 'ask-card', block: card });
@@ -747,7 +763,7 @@ const RESULT_HOOKS = [
   ['propose_workspace_change: labelled, and its RESULT reaches onWorkspaceProposal with the full input; a sub-agent call never does',
     'propose_workspace_change', 'onWorkspaceProposal', { kind: 'add_members', workspaceId: 'wks-demo-0000abcd', projectKeys: ['k1'] }],
   ['propose_scope_switch: labelled, and its RESULT reaches onScopeSwitch with the full input; a sub-agent call never does',
-    'propose_scope_switch', 'onScopeSwitch', { candidates: ['havn-android-0000aaaa'], reason: 'Both Havn apps have a booking screen.' }],
+    'propose_scope_switch', 'onScopeSwitch', { candidates: ['shop-android-0000aaaa'], reason: 'Both Shop apps have a booking screen.' }],
   ['ask_question: labelled, and its RESULT reaches onQuestion with the full input; a sub-agent call never does',
     'ask_question', 'onQuestion', { answer: 'choice', question: 'Which?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }],
   ['propose_project_change: labelled, and its RESULT reaches onProjectProposal with the full input; a sub-agent call never does', 'propose_project_change', 'onProjectProposal', { kind: 'create', name: 'landing-page' }],
@@ -936,6 +952,88 @@ test('agent ctxWindow: each sub-agent gets its own model\'s window at finish; an
   assert.equal('ctxWindow' in agents.toolu_s, false, 'an alias that never resolved matches nothing: no guess');
 });
 
+// #1479: Claude Code's total_cost_usd is the SESSION's running total (claude-events.mjs `cumulativeCost`) and `--resume`
+// restores it into a turn's first result, so a resumed chat turn books only the difference against the last total the
+// thread booked for that session (`costBaseline`, persisted per thread), the rule of run-harness _sessionCostDelta.
+test('cumulative session cost: a resumed turn books the difference against the thread\'s last total for that session', async () => {
+  await checkRows([
+    { name: 'a resumed session books its total minus the baseline, everywhere the turn reports it; sessionCost is the new total', run: () => {
+      const h = harness({ costBaseline: { sessionId: SID, usd: 0.05 } });
+      h.push(session(), init(), atext('msg_1', 'hi'), result({ total_cost_usd: 0.08 }));
+      assert.equal(h.frames.filter((f) => f.type === 'ask-usage').at(-1).costUsd, 0.03, 'the live frame shows the turn, not the session');
+      assert.equal(h.r.snapshot().costUsd, 0.03);
+      const s = h.r.finish();
+      assert.equal(s.costUsd, 0.03);
+      assert.deepEqual(s.sessionCost, { sessionId: SID, usd: 0.08 }, 'what the next turn subtracts');
+    } },
+    { name: 'no baseline, or one for another session (a fresh or replaced session): the whole figure is this turn\'s', run: () => {
+      for (const costBaseline of [undefined, null, { sessionId: 'sess-other', usd: 0.05 }, { sessionId: SID, usd: 'x' }]) {
+        const h = harness({ costBaseline });
+        h.push(init(), result());
+        const s = h.r.finish();
+        assert.equal(s.costUsd, 0.0234, JSON.stringify(costBaseline));
+        assert.deepEqual(s.sessionCost, { sessionId: SID, usd: 0.0234 });
+      }
+      const exact = harness();
+      exact.push(init(), result({ total_cost_usd: 0.07543725 }));
+      assert.equal(exact.r.finish().costUsd, 0.07543725, 'nothing subtracted: the CLI figure exactly, never rounded');
+    } },
+    { name: 'several results in one turn (a re-woken process): each adds only its own share, never the running total again', run: () => {
+      const h = harness({ costBaseline: { sessionId: SID, usd: 0.01 } });
+      h.push(init(), result({ total_cost_usd: 0.03 }), result({ total_cost_usd: 0.05, origin: { kind: 'task-notification' } }));
+      const s = h.r.finish();
+      assert.equal(s.costUsd, 0.04);
+      assert.deepEqual(s.sessionCost, { sessionId: SID, usd: 0.05 });
+    } },
+    { name: 'a total below the baseline (a killed process that saved less) books nothing and becomes the baseline', run: () => {
+      const h = harness({ costBaseline: { sessionId: SID, usd: 0.5 } });
+      h.push(init(), result({ total_cost_usd: 0.2 }), result({ total_cost_usd: 0.25 }));
+      const s = h.r.finish();
+      assert.equal(s.costUsd, 0.05);
+      assert.deepEqual(s.sessionCost, { sessionId: SID, usd: 0.25 });
+    } },
+    { name: 'an error result below the baseline (a resume that failed before the CLI restored the cost) leaves it', run: () => {
+      const h = harness({ costBaseline: { sessionId: SID, usd: 0.5 } });
+      h.push(init(), result({ subtype: 'error_during_execution', is_error: true, total_cost_usd: 0 }));
+      const s = h.r.finish();
+      assert.equal(s.costUsd, 0);
+      assert.deepEqual(s.sessionCost, { sessionId: SID, usd: 0.5 }, 'the next turn still subtracts 0.5, never books the session again');
+      const later = harness({ costBaseline: s.sessionCost });
+      later.push(init(), result({ total_cost_usd: 0.55 }));
+      assert.equal(later.r.finish().costUsd, 0.05);
+      const watch = sessionCostSeen({ sessionId: SID, usd: 0.5 });
+      assert.equal(sessionCostDelta(watch, { cumulativeCost: true, sessionId: SID, costUsd: 0, isError: true }), 0);
+      assert.equal(watch.get(SID), 0.5, 'the watchdog keeps it too');
+    } },
+    { name: 'several results add up to one subtraction: a fresh session\'s last total is booked exactly, never rounded', run: () => {
+      const h = harness();
+      h.push(init(), result({ total_cost_usd: 0.0123456789 }), result({ total_cost_usd: 0.08018644999999999 }));
+      assert.equal(h.r.finish().costUsd, 0.08018644999999999);
+    } },
+    { name: 'resolveCost re-prices the turn\'s share, not the session total', run: () => {
+      const seen = [];
+      const h = harness({ costBaseline: { sessionId: SID, usd: 0.05 }, resolveCost: (cli) => { seen.push(cli); return cli * 2; } });
+      h.push(init(), result({ total_cost_usd: 0.08 }));
+      assert.equal(h.r.finish().costUsd, 0.06);
+      assert.deepEqual(seen, [0.03]);
+    } },
+    { name: 'a cost that is the result\'s own (no cumulative flag, or no session id) stays last-wins; no result → sessionCost null', run: () => {
+      const own = harness({ costBaseline: { sessionId: SID, usd: 0.05 } });
+      own.push({ type: 'result', text: 'x', isError: false, costUsd: 0.75, sessionId: SID });
+      assert.equal(own.r.finish().costUsd, 0.75);
+      assert.equal(own.r.snapshot().sessionCost, null);
+      const noSid = harness({ costBaseline: { sessionId: SID, usd: 0.05 } });
+      noSid.push(init(), result({ session_id: undefined, total_cost_usd: 0.08 }));
+      assert.equal(noSid.r.finish().costUsd, 0.08);
+      const none = harness({ costBaseline: { sessionId: SID, usd: 0.05 } });
+      none.push(init());
+      const s = none.r.finish();
+      assert.equal(s.costUsd, null);
+      assert.equal(s.sessionCost, null);
+      } },
+    ]);
+});
+
 test('hands-free <spoken> block: split out of the stream into ask-spoken; deltas, textLength and finish() stay clean', async () => {
   const live = (h) => h.frames.filter((f) => f.type === 'ask-delta' || f.type === 'ask-spoken' || f.type === 'ask-block');
   const deltaText = (h) => h.frames.filter((f) => f.type === 'ask-delta').map((f) => f.text).join('');
@@ -1061,4 +1159,58 @@ test('environment cards: the propose_environment_* RESULT reaches onEnvProposal 
     h.push(uresult('toolu_3', '{"ok":true}', { ptu: 'toolu_task' }));
     assert.equal(calls.length, 1, 'a sub-agent call is never hooked');
   }
+});
+
+// Chat widgets (plan 01 C9, D13, 01-3): the note on the tool row, the poke, the labels.
+test('set_widgets notes its result on the tool row', () => {
+  const set = 'mcp__worca__set_widgets';
+  assert.deepEqual(widgetResultNote(set, JSON.stringify({ ok: true, rev: 2, changed: true, shown: ['a'], hidden: [] })), { widgets: 'changed' });
+  assert.deepEqual(widgetResultNote(set, JSON.stringify({ ok: true, rev: 2, changed: false, shown: ['a'], hidden: [] })), { widgets: 'unchanged' });
+  assert.deepEqual(widgetResultNote(set, JSON.stringify({ ok: false, errors: [{ code: 'too_many_widgets' }, { code: 'bad_title' }, { code: 'bad_title' }] })),
+    { widgets: 'refused', codes: ['too_many_widgets', 'bad_title'] });
+  const many = Array.from({ length: 10 }, (_, i) => ({ code: `c${i}` }));
+  assert.equal(widgetResultNote(set, JSON.stringify({ ok: false, errors: many })).codes.length, 8, 'at most 8 codes');
+  assert.equal(widgetResultNote(set, 'error: set_widgets: this chat is gone', true), null, 'an errored call keeps its own error');
+  assert.equal(widgetResultNote(set, 'not json'), null);
+  assert.equal(widgetResultNote('mcp__worca__get_widgets', '{"rev":1,"hidden":[],"widgets":[]}'), null, 'other tools: null');
+  assert.equal(widgetResultNote('mcp__worca__save_script', '{"ok":true,"changed":true}'), null);
+  assert.deepEqual([...WIDGET_WRITE_TOOLS], [set]);
+  const h = harness();
+  h.push(atool('msg_1', 'toolu_1', set, { widgets: [] }));
+  h.push(uresult('toolu_1', JSON.stringify({ ok: false, errors: [{ code: 'bad_call', message: 'x' }] })));
+  const block = h.frames.filter((f) => f.type === 'ask-block').at(-1).block;
+  assert.deepEqual(block.widgets, { widgets: 'refused', codes: ['bad_call'] }, 'set before the block is sent');
+  assert.equal(block.status, 'done');
+});
+
+test('set_widgets pokes onWidgetMutation with the rev of a change, main stream and sub-agent alike', () => {
+  const seen = [];
+  const h = harness({ onWidgetMutation: (e) => seen.push(e) });
+  const set = 'mcp__worca__set_widgets';
+  h.push(atool('msg_1', 'toolu_1', set, { widgets: [] }));
+  h.push(uresult('toolu_1', JSON.stringify({ ok: true, rev: 2, changed: true, shown: [], hidden: [] })));
+  h.push(atool('msg_1', 'toolu_2', set, { widgets: [] }));
+  h.push(uresult('toolu_2', JSON.stringify({ ok: true, rev: 2, changed: false, shown: [], hidden: [] })));
+  h.push(atool('msg_1', 'toolu_3', set, { widgets: [] }));
+  h.push(uresult('toolu_3', JSON.stringify({ ok: false, errors: [] })));
+  h.push(atool('msg_1', 'toolu_4', set, { widgets: [] }));
+  h.push(uresult('toolu_4', JSON.stringify({ ok: true, rev: 9, changed: true }), { isError: true }));
+  h.push(atool('msg_1', 'toolu_5', set, { widgets: [] }));
+  h.push(uresult('toolu_5', JSON.stringify({ ok: true, rev: '9', changed: true })));
+  h.push(atool('msg_1', 'toolu_6', 'mcp__worca__get_widgets', {}));
+  h.push(uresult('toolu_6', JSON.stringify({ ok: true, rev: 7, changed: true })));
+  h.push(atool('msg_1', 'toolu_agent', 'Task', { description: 'keep a list', subagent_type: 'general-purpose' }));
+  h.push(atool('msg_c1', 'toolu_c1', set, { widgets: [] }, 'toolu_agent'));
+  h.push(uresult('toolu_c1', JSON.stringify({ ok: true, rev: 3, changed: true }), { ptu: 'toolu_agent' }));
+  h.push(uresult('toolu_agent', [{ type: 'text', text: 'done' }], { tur: AGENT_TUR }));
+  assert.deepEqual(seen, [{ rev: 2 }, { rev: 3 }]);
+  const boom = harness({ onWidgetMutation: () => { throw new Error('sink'); } });
+  boom.push(atool('msg_1', 'toolu_1', set, { widgets: [] }));
+  assert.doesNotThrow(() => boom.push(uresult('toolu_1', JSON.stringify({ ok: true, rev: 1, changed: true }))));
+  assert.equal(boom.frames.filter((f) => f.type === 'ask-block').at(-1).block.status, 'done');
+});
+
+test('labels: the widget tools', () => {
+  assert.equal(labelForTool('mcp__worca__set_widgets', {}), 'Updating the widgets');
+  assert.equal(labelForTool('mcp__worca__get_widgets', {}), 'Reading the widgets');
 });

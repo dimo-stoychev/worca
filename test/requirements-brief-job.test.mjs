@@ -2,8 +2,7 @@
 // check on temp repositories; never a real model call (A7 design D3, D5, D8, D9, D13–D16, §5).
 import { test, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -18,13 +17,14 @@ import {
   makeBrief, briefSettled, isBriefBusy, recoverBriefs, briefStaleness, briefEstimate, briefTarget,
   MAX_BRIEF_JOBS, BRIEF_MAX_TURNS, BRIEF_TIMEOUT_MS, STALENESS_TIMEOUT_MS, BRIEF_PRESS_PROBE_MS,
 } from '../src/core/requirements/brief-job.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 beforeEach(() => { delete process.env.WORCA_MOCK; delete process.env.ORCH_MOCK; });
 
 const scratch = [];
 after(() => { for (const d of scratch) { try { rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ } } });
-const tmp = (prefix) => { const d = realpathSync(mkdtempSync(join(tmpdir(), prefix))); scratch.push(d); return d; };
+const tmp = (prefix) => { const d = realpathSync(tmpDir(prefix)); scratch.push(d); return d; };
 
 /** A temp repository on `branch` with one commit (README.md). */
 function repo(branch = 'main', { empty = false } = {}) {
@@ -84,7 +84,7 @@ function looks() {
   return lk;
 }
 
-const MODELS = [{ id: 'claude-sonnet-5', label: 'Sonnet 5' }, { id: 'claude-opus-5-5[1m]', label: 'Opus 5.5 (1M)' }, { id: 'claude-opus-5-5', label: 'Opus 5.5' }];
+const MODELS = [{ id: 'claude-sonnet-5', label: 'Sonnet 5' }, { id: 'claude-opus-5-5[1m]', label: 'Opus 5.5 (1M)' }, { id: 'claude-opus-5-5', label: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }];
 function deps({ runner = fakeRunner([]), lk = looks(), projects = [], ws = null, wsRow = null, ...extra } = {}) {
   return {
     runClaudeImpl: runner.runClaudeImpl, listModels: async () => MODELS,
@@ -112,7 +112,7 @@ const ledger = (id) => prepare('SELECT feature_seq, brief_id, amount_usd, model 
 
 test('briefEstimate: the median of the last 10 brief looks in cents (null without any); the model labelled from the catalog', async () => {
   const d = { listModels: async () => MODELS, interviewSlot: () => ({}) };
-  assert.deepEqual(await briefEstimate(d), { costUsd: null, model: { id: 'claude-opus-5-5', label: 'Opus 5.5' } });
+  assert.deepEqual(await briefEstimate(d), { costUsd: null, model: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' } });
   // the interview's model (A1.1 D2): a stored one the catalog lists labels the estimate
   assert.deepEqual((await briefEstimate({ listModels: async () => MODELS, interviewSlot: () => ({ model: 'claude-sonnet-5', effort: 'high' }) })).model,
     { id: 'claude-sonnet-5', label: 'Sonnet 5' });
@@ -121,8 +121,8 @@ test('briefEstimate: the median of the last 10 brief looks in cents (null withou
   assert.equal((await briefEstimate(d)).costUsd, 1);
   recordRequirementsCostDelta({ briefId: 9999, amountUsd: 3, model: 'm' });
   assert.equal((await briefEstimate(d)).costUsd, 1.5);                          // (1.004 + 2) / 2, in cents
-  assert.deepEqual((await briefEstimate({ listModels: async () => [{ id: 'claude-opus-5-5' }], interviewSlot: () => ({}) })).model, { id: 'claude-opus-5-5', label: 'claude-opus-5-5' });
-  assert.equal((await briefEstimate({ listModels: async () => [{ id: 'claude-sonnet-5' }], interviewSlot: () => ({}) })).model, null);
+  assert.deepEqual((await briefEstimate({ listModels: async () => [{ id: 'claude-opus-5-5' }], interviewSlot: () => ({}) })).model, { id: 'claude-sonnet-5-5', label: 'claude-sonnet-5-5' });
+  assert.equal((await briefEstimate({ listModels: async () => [{ id: 'claude-sonnet-5' }], interviewSlot: () => ({}) })).model.id, 'claude-sonnet-5-5', 'no Opus built-in: Worca\'s Everyday default');
 });
 
 // ---------------------------------------------------------------- refusals
@@ -226,7 +226,7 @@ test('a look reads the default branch, not the checked-out one: the call, sectio
   assert.equal(call.disableSlashCommands, true);
   assert.equal(call.strictMcpConfig, true);
   assert.equal(call.cwd, lk.lookDir);
-  assert.equal(call.model, 'claude-opus-5-5');
+  assert.equal(call.model, 'claude-sonnet-5-5');
   assert.equal(call.effort, 'medium', "the interview's default effort");
   assert.ok(call.prompt.startsWith('<scope>Shop</scope>'));
   assert.ok(call.prompt.includes('<project_notes>\n(none)\n</project_notes>'));
@@ -244,14 +244,14 @@ test('a look reads the default branch, not the checked-out one: the call, sectio
   assert.equal(b.error, null);
   assert.equal(b.madeBy, 'po');
   assert.ok(b.madeAt);
-  assert.equal(b.model, 'claude-opus-5-5');
+  assert.equal(b.model, 'claude-sonnet-5-5');
   assert.equal(b.costUsd, 0.1);
   assert.equal(b.seed, null);
   assert.deepEqual(b.sources, [{ project: k, branch: 'main', ref: 'refs/heads/main', sha: mainSha }]);
   assert.equal(b.sections.product, 'An online shop for home goods.');
   assert.deepEqual(b.sections.areas, [{ name: 'Orders', text: 'checkout; no cancel.', status: 'partly', files: ['src/orders.mjs'], added: null, belongsTo: null }]);
   assert.deepEqual(b.files, ['README.md', 'src/orders.mjs']);
-  assert.deepEqual(ledger(b.id), [{ feature_seq: 0, brief_id: b.id, amount_usd: 0.1, model: 'claude-opus-5-5' }]);
+  assert.deepEqual(ledger(b.id), [{ feature_seq: 0, brief_id: b.id, amount_usd: 0.1, model: 'claude-sonnet-5-5' }]);
   assert.deepEqual(changes, [`project:${k}`, `project:${k}`]);
 });
 
@@ -271,10 +271,10 @@ test("the interview's model and effort from Settings run the brief look; user si
   assert.deepEqual(call.tools, [...REPO_LOOK_TOOLS]);
   assert.equal(call.maxTurns, 40);
   assert.equal(getBrief('project', k).model, 'claude-sonnet-5');
-  // a model picked with no effort runs at the model's own default: no effort key
+  // a model picked with no effort runs at the interview job's medium
   await (await makeBrief('project', k, {}, { ...d, interviewSlot: () => ({ model: 'claude-sonnet-5' }), userSignIn: () => true })).job;
   const again = runner.calls[1];
-  assert.equal('effort' in again, false);
+  assert.equal(again.effort, 'medium', 'the interview job\'s own effort');
   assert.equal('settingSources' in again, false, 'sign-in in the user settings: the user layer stays (A1.1 D6)');
   assert.equal(again.systemPromptMode, 'replace');
   assert.equal(again.disableSlashCommands, true);
@@ -424,7 +424,7 @@ test('a call that throws after spending books what it spent; the checkout is clo
   const b = getBrief('project', k);
   assert.deepEqual({ code: b.error.code, message: b.error.message }, { code: 'FAILED', message: 'the model crashed' });
   assert.equal(b.costUsd, 0.07);
-  assert.deepEqual(ledger(b.id), [{ feature_seq: 0, brief_id: b.id, amount_usd: 0.07, model: 'claude-opus-5-5' }]);
+  assert.deepEqual(ledger(b.id), [{ feature_seq: 0, brief_id: b.id, amount_usd: 0.07, model: 'claude-sonnet-5-5' }]);
   assert.equal(lk.closed, 1);
 });
 

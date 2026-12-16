@@ -3,15 +3,15 @@
 // stage's work: clips made or reused, the music, every dollar booked, a stop or a refusal in the middle of it.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { SoundError, silentWav } from '../src/core/sound.mjs';
 import { estimateWords } from '../src/core/elevenlabs.mjs';
 import { musicPrompt, musicUsd, SOUND_LIMITS, voiceUsd } from '../src/shared/sound-services.mjs';
 import { designDir, designWorkDir } from '../src/core/design/paths.mjs';
 import { fitDurations, makeSound, readSoundManifest, removeSound, sentenceCues, soundTracks } from '../src/core/design/sound.mjs';
 import { newDesign, useDesignEnv } from './helpers/design-fixture.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useDesignEnv(after);
 /** Every outside folder a test makes (mkdtempSync), removed by its exact path: never a glob, never tmpdir() itself. */
@@ -203,7 +203,7 @@ test('the manifest is read as an agent wrote it', { skip: process.platform === '
   assert.equal(readSoundManifest(workDir), null);
   rmSync(file); symlinkSync('/etc/hosts', file);
   assert.equal(readSoundManifest(workDir), null);
-  const outside = mkdtempSync(join(tmpdir(), 'sound-link-')); made.push(outside);       // removed by exact path in after()
+  const outside = tmpDir('sound-link-'); made.push(outside);       // removed by exact path in after()
   rmSync(join(workDir, 'assets/sound'), { recursive: true }); symlinkSync(outside, join(workDir, 'assets/sound'));
   await run({ sound: ON_CALM });                                                        // the link is replaced, never written through
   assert.deepEqual(readdirSync(outside), []);

@@ -8,6 +8,7 @@
 import { layoutMap, pairsOf } from '../../src/shared/workspace-map/layout.mjs';
 import { KINDS, KIND_LABELS, CONFIDENCE, EDGE_STATES } from '../../src/shared/workspace-map/schema.mjs';
 import { mapSummary } from '../../src/shared/workspace-map/summary.mjs';
+import { setRunButton } from './icons.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const CONF_TONE = { exact: 'green', verified: 'blue', heuristic: 'amber', inferred: 'grey' };
@@ -90,7 +91,7 @@ export function renderMapTab(data, { doc = globalThis.document, filters = emptyM
   if (!map) {
     if (str(d.error)) return root;                     // unknown, not empty: no Re-scan offer
     const card = h(doc, 'section', 'card wm-empty');
-    card.append(h(doc, 'b', null, 'No map yet'), btn(doc, 'wm-rescan', 'Re-scan'));
+    card.append(h(doc, 'b', null, 'No map yet'), setRunButton(btn(doc, 'wm-rescan'), 'Re-scan'));
     root.appendChild(card);
     return root;
   }

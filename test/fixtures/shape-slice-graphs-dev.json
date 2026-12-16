@@ -102,7 +102,7 @@
         "kind": "agent",
         "key": "planReviewer",
         "x": 740,
-        "y": 380,
+        "y": 460,
         "config": {
           "roleReview": {
             "roles": [
@@ -472,7 +472,7 @@
         "kind": "agent",
         "key": "planReviewer",
         "x": 740,
-        "y": 380,
+        "y": 460,
         "config": {
           "roleReview": {
             "roles": [

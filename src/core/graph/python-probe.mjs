@@ -117,7 +117,7 @@ function askVersion(command, { spawn, timeoutMs }) {
 
 /** The one sentence the picker shows as its `title` and the run/bench repeat. */
 function failureReason(candidates, tried, tooOld) {
-  if (tooOld) return `python ${tooOld.version.join('.')} at "${label(tooOld.command)}" is older than 3.8 — point WORCA_PYTHON at a newer interpreter`;
+  if (tooOld) return `python ${tooOld.version.join('.')} at "${label(tooOld.command)}" is older than 3.8; point WORCA_PYTHON at a newer interpreter`;
   const first = candidates[0];
   if (first?.source === 'WORCA_PYTHON') return `WORCA_PYTHON "${label(first.command)}" is not a working python`;
   if (first?.source === 'pythonPath') return `the pythonPath setting "${label(first.command)}" is not a working python`;

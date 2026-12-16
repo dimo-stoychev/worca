@@ -3,20 +3,19 @@
 // group table so the rows still reconcile with Spent, and a filter (tags, person) drops it.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { getDb } from '../src/core/db.mjs';
 import { getStats } from '../src/core/stats.mjs';
 import { recordCostDelta, recordAskCostDelta, recordRequirementsCostDelta, roundUsd } from '../src/core/cost-budget.mjs';
 import { insertRunTags } from '../src/core/run-tags-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome; const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-statsgr-'));
+  sandboxHome = tmpDir('worca-statsgr-');
   for (const k of ['HOME', 'USERPROFILE']) { prevEnv[k] = process.env[k]; process.env[k] = sandboxHome; }
 });
 after(async () => {

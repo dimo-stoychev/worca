@@ -3,7 +3,6 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, utimes } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -15,12 +14,13 @@ import {
   effectiveSyncSettings, projectSyncBlock, chipState, worstChipState,
   startProjectSyncBackground, projectSyncEvents, noteProjectActive, QUIET_AFTER_MS, _testing,
 } from '../src/core/project-sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const home = useTempHome(after, 'worca-cc-project-sync-');
 let root; const saved = {};
 const stops = [];
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'project-sync-'));
+  root = tmpDir('project-sync-');
   for (const k of ['HOME', 'USERPROFILE', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) saved[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home;
   process.env.GIT_CONFIG_GLOBAL = join(root, 'gitconfig'); process.env.GIT_CONFIG_NOSYSTEM = '1';
@@ -313,7 +313,7 @@ test('projectSyncBlock: an unsyncable explicit base reads unknown for THAT name,
 });
 
 test('an unborn repo (git init, no commit): base is the branch HEAD names, noCommits is set', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'project-sync-unborn-'));
+  const dir = tmpDir('project-sync-unborn-');
   try {
     spawnSync('git', ['init', '-q', '-b', 'trunk'], { cwd: dir });
     const b = await projectSyncBlock({ dir });

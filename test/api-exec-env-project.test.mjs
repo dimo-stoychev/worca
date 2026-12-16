@@ -4,18 +4,18 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { createLoopbackBackend } from './helpers/loopback-backend.mjs';
 import { _registerExecBackendForTests } from '../src/core/exec-env/registry.mjs';
 import { projectKey } from '../src/core/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const lbRoot = mkdtempSync(join(tmpdir(), 'worca-api-envspec-lb-')); after(() => rmSync(lbRoot, { recursive: true, force: true }));
+const lbRoot = tmpDir('worca-api-envspec-lb-'); after(() => rmSync(lbRoot, { recursive: true, force: true }));
 const lb = createLoopbackBackend({ root: lbRoot });
 let homeDir, srv, base, port, key;
 const prevEnv = {};
@@ -48,7 +48,7 @@ async function waitFor(fn, ms = 30_000) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-envspec-home-'));
+  homeDir = tmpDir('worca-cc-envspec-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';

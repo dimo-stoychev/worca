@@ -10,21 +10,20 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, rm, realpath } from 'node:fs/promises';
+import { rm, realpath } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { getDb, _resetForTests, dbPath, SCHEMA_VERSION } from '../src/core/db.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const _require = createRequire(import.meta.url);
 const { DatabaseSync } = _require('node:sqlite');
 
 const homes = [];
 async function freshHome() {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-subagent-mig-')));
+  const dir = await realpath(tmpDir('worca-cc-subagent-mig-'));
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;

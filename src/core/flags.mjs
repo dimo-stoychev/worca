@@ -23,7 +23,7 @@ const warned = new Set();
 function warnUnknownOnce(key, where) {
   if (warned.has(key)) return;
   warned.add(key);
-  console.warn(`[worca] unknown feature flag ${JSON.stringify(key)} in ${where} — ignored (src/shared/flags/registry.mjs lists the flags)`);
+  console.warn(`[worca] unknown feature flag ${JSON.stringify(key)} in ${where}; ignored (src/shared/flags/registry.mjs lists the flags)`);
 }
 
 /**

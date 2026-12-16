@@ -32,7 +32,7 @@ app.post('/api/naming/suggest', namingOn, async (req, res) => {
     if (budgetStatus().blocked) return fallback('total cost limit reached');
     const ac = new AbortController();
     res.on('close', () => { if (!res.writableEnded) ac.abort(); });
-    const pick = mockEnabled({}) ? null : await namingPick();
+    const pick = mockEnabled({}) ? null : await namingPick(projectDir ? { projectDir } : null);   // the project's team roles too
     const r = mockEnabled({})
       ? mockSuggestion(prompt, cfg)       // deterministic, spawns nothing (tests, CDP proofs)
       : await suggestNames({ prompt, title, projectDir, signal: ac.signal },

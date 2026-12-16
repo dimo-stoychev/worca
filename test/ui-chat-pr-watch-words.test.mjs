@@ -1,7 +1,7 @@
 // test/ui-chat-pr-watch-words.test.mjs — Watch PR as chat words: the PR link's watch tooltip, a stopped watch and a fix-run card's outcome.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { prWatchTooltip, watchStoppedText, fixOutcomeText, prWatchReasonText, PR_WATCH_MAX_FIX_RUNS } from '../ui/public/chat/pr-watch-words.mjs';
+import { prWatchTooltip, watchStoppedText, watchWaitingText, fixOutcomeText, prWatchReasonText, PR_WATCH_MAX_FIX_RUNS } from '../ui/public/chat/pr-watch-words.mjs';
 import { MAX_FIX_RUNS } from '../src/core/pr-watch.mjs';
 
 const V = (over = {}) => ({ watching: true, status: 'watching', reason: null, activePipelineId: null, resolving: false, mergingBase: null, ...over });
@@ -33,4 +33,21 @@ test('fixOutcomeText: pushed, gave up after the last run, the PR ended, failed',
   assert.deepEqual(fixOutcomeText({ kind: 'failed', reason: 'no-change' }), { text: 'Not pushed: the fix run changed nothing', tone: 'bad' });
   assert.equal(fixOutcomeText(null), null);
   assert.equal(prWatchReasonText('fix-interrupted'), 'the fix run was interrupted');
+});
+
+test('a watch waiting on a busy checkout or branch says what holds it; a plain or stopped watch is not waiting', () => {
+  assert.equal(watchWaitingText(V({ reason: 'waiting-checkout' })),
+    "Watch waiting · the run's local copy is in use (an open terminal or a running action)");
+  assert.equal(watchWaitingText(V({ reason: 'waiting-run' })), 'Watch waiting · a run is using the branch');
+  assert.equal(watchWaitingText(V()), null);
+  assert.equal(watchWaitingText(V({ status: 'needs-person', reason: 'cap' })), null);
+  assert.equal(watchWaitingText(null), null);
+  assert.equal(prWatchTooltip(7, V({ reason: 'waiting-checkout' })), 'PR #7 · watch waiting');
+});
+
+test('a base that was not fetched reads as words, with the ref when the reason names one', () => {
+  assert.equal(prWatchReasonText('base-not-fetched:upstream/dev'), "the pull request's base commit is not in upstream/dev: fetch dev from its repository");
+  assert.equal(watchStoppedText({ status: 'needs-person', reason: 'base-not-fetched:upstream/release/1.x' }),
+    "Watch stopped · the pull request's base commit is not in upstream/release/1.x: fetch release/1.x from its repository");
+  assert.equal(prWatchReasonText('base-not-fetched'), "the pull request's base commit was not fetched");
 });

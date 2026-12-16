@@ -129,7 +129,7 @@ export async function teamAction(action, home, serverId, { expectHash }) {
   const st = own(own(snap.teams, home)?.members, serverId) ?? null;
   if (action === 'install' && (entry.plugin || hit)) throw new McpStoreError(409, entry.plugin ? `${entry.server} comes with plugin ${entry.plugin}` : `${entry.name} is already installed`);
   if (action !== 'install' && !hit) throw new McpStoreError(409, `${serverId} is not installed`);
-  if (action === 'turn-on' && st?.consent && st.consent !== hash) throw new McpStoreError(409, 'the team definition changed — Update it first');
+  if (action === 'turn-on' && st?.consent && st.consent !== hash) throw new McpStoreError(409, 'the team definition changed; Update it first');
   if (action === 'update' && !(st?.consent && st.consent !== hash)) throw new McpStoreError(409, 'nothing to update');
   let replaced = false;   // an older consented copy gave way to this one
   if (!entry.plugin) {
@@ -166,10 +166,10 @@ export async function teamAction(action, home, serverId, { expectHash }) {
 export async function teamForget(home) {
   const cached = cachedPolicyHomes().find((h) => h.slug === home);
   if (cached ? !mcpListComplete(cached.warnings) : unreadablePolicyHomes().has(home)) {
-    throw new McpStoreError(409, `this Worca cannot read every MCP server the policy of ${home} lists — nothing was removed`);
+    throw new McpStoreError(409, `this Worca cannot read every MCP server the policy of ${home} lists; nothing was removed`);
   }
   if (cached && !skillsListComplete(cached.warnings)) {
-    throw new McpStoreError(409, `this Worca cannot read every skill the policy of ${home} lists — nothing was removed`);
+    throw new McpStoreError(409, `this Worca cannot read every skill the policy of ${home} lists; nothing was removed`);
   }
   if (!cached || (!requiredOf(cached.doc).length && !requiredSkillsOf(cached.doc).length)) return forgetTeamState(home);
   return forgetUnlisted(home, cached, await readMcpStore());

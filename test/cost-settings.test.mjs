@@ -1,9 +1,8 @@
 // test/cost-settings.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import {
   pipelineCostLimitUsd, totalCostLimitUsd, costLimitResetPeriod,
@@ -11,6 +10,7 @@ import {
   COST_RESET_PERIODS, DEFAULT_COST_RESET_PERIOD, settingsFile,
 } from '../src/core/settings.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // settings sandbox: settingsFile() resolves under HOME, not WORCA_HOME.
 // WORCA_HOME (set by useTempHome / npm test) is deliberately left untouched
@@ -18,7 +18,7 @@ import { checkRows } from './helpers/rows.mjs';
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cost-'));
+  sandboxHome = tmpDir('worca-cost-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;

@@ -3,8 +3,7 @@
 // prompt only, write real files and stream the raw frames the normalizer turns into toolInput, tool and toolResult.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { isNormalized } from '../src/core/engines/events.mjs';
@@ -13,9 +12,10 @@ import { _testing as mockDesignTesting, mockDesignPaceMs } from '../src/core/eng
 import { validatePlan, validateRound, validateIntegration } from '../src/core/design/plan.mjs';
 import { lintDesign } from '../src/core/design/assemble.mjs';
 import { leadPlanPrompt } from '../src/core/design/prompts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
-const mkdtemp = () => { const d = mkdtempSync(join(tmpdir(), 'dmock-')); scratch.push(d); return d; };
+const mkdtemp = () => { const d = tmpDir('dmock-'); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
 beforeEach(() => mockDesignTesting.reset());
 

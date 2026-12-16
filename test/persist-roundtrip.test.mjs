@@ -20,9 +20,8 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
@@ -33,6 +32,7 @@ import { projectKey } from '../src/core/store.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { posix } from './helpers/posix-path.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PROMPT = 'add a login screen with email + password';
 
@@ -40,14 +40,14 @@ const PROMPT = 'add a login screen with email + password';
 // in a throwaway temp WORCA_HOME + temp git-less project dir (A12: never cwd).
 // Returns the live orchestrator + its terminal state for DB-roundtrip assertions.
 async function runMockToDone() {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-persist-home-'));
+  const home = tmpDir('worca-cc-persist-home-');
   const prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();                                    // fresh DB singleton at this home
   // wf_clarify-implement: clarify -> planner -> refiner -> implementer ->
   // reviewer, with the refine self-loop and the review->implement loop.
   const tpl = await writeSeedGraph('wf_clarify-implement', 'wf_roundtrip');
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-persist-proj-'));
+  const projectDir = tmpDir('worca-cc-persist-proj-');
   const orch = createOrchestrator({
     projectDir, prompt: PROMPT, auto: true, claude: { mock: true }, workflowId: tpl.id,
   });
@@ -108,13 +108,13 @@ test('A11: a completed mock run round-trips prompt/projectKey/status/cost throug
 });
 
 test('a step\'s skills round-trips through writeState -> readPipeline; absent reads back as []', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-skill-rt-home-'));
+  const home = tmpDir('worca-cc-skill-rt-home-');
   const prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();
   cleanups.push(() => restoreHome(prevHome));
 
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-skill-rt-proj-'));
+  const projectDir = tmpDir('worca-cc-skill-rt-proj-');
   const { id } = await seedPipeline(projectDir, {
     title: 'Run', status: 'done',
     steps: [

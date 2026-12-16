@@ -2,8 +2,7 @@
 // spending limit. Also the D20 seam (try-body.mjs).
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { createPipeline, writeState, isTestPipeline, listAllPipelines, countPipelines, findPipelineRowById, listNetworkWaitRuns } from '../src/core/artifacts.mjs';
@@ -15,12 +14,13 @@ import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { createVersion, versionsOverview } from '../src/core/workflow-versions.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { testTargetOf, tryRunBody, tryTitle } from '../src/core/workflow-tests/try-body.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 delete process.env.WORCA_MOCK;   // isMockRun would answer 'mock' before the test check
 const homes = [];
 let projectDir;
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wftiso-'));
+  const dir = tmpDir('worca-cc-wftiso-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
   projectDir = join(dir, 'proj');
 });

@@ -67,12 +67,12 @@ test('audit lines are pinned; a warn-level watchdog is a log line only; the even
   assert.equal(sessionAuditLine(R('open', { engine: 'claude', mode: 'subagents', members: ['n_a', 'n_b'], label: 'One session' }), summary),
     `Session ${SID} "One session" (Claude Code, sub-agents): opened for 2 steps.`);
   assert.equal(sessionAuditLine(R('degrade', { from: 'subagents', to: 'separate', reason: 'the main agent did not dispatch' }), summary),
-    `Session ${SID}: runs as separate sessions — the main agent did not dispatch.`);
+    `Session ${SID}: runs as separate sessions: the main agent did not dispatch.`);
   assert.equal(sessionAuditLine(R('watchdog', { dispatchId: 'd:x:n_a:1:a1', code: 'SESSION_HOST_NO_DISPATCH', level: 'error' }), summary),
-    `Session ${SID}: dispatch d:x:n_a:1:a1 failed — SESSION_HOST_NO_DISPATCH.`);
+    `Session ${SID}: dispatch d:x:n_a:1:a1 failed: SESSION_HOST_NO_DISPATCH.`);
   assert.equal(sessionAuditLine(R('watchdog', { code: 'model-mismatch', level: 'warn' }), summary), null);
   assert.equal(sessionAuditLine(R('reconcile', { turnId: 't:1', ok: false, checks: [{ method: 'estimate', harnessUsd: 0.5, otherUsd: 0.7, tolerance: 0.075, ok: false }] }), summary),
-    `Session ${SID}: cost reconcile mismatch on t:1 — harness $0.5000 vs estimate $0.7000 (the harness figure is booked).`);
+    `Session ${SID}: cost reconcile mismatch on t:1: harness $0.5000 vs estimate $0.7000 (the harness figure is booked).`);
   assert.equal(sessionAuditLine(R('cost', {}), summary), null);
   const ev = sessionHostEvent(R('cost', { turnId: 't:1', dispatchId: 'd', executionId: 'x:n_a:1', nodeId: 'n_a', memberUsd: 0.4, hostOverheadUsd: 0.01, costSource: 'harness' }), summary);
   assert.deepEqual([ev.transition, ev.costUsd, ev.hostOverheadUsd, ev.costSource, ev.engine], ['cost', 0.4, 0.01, 'harness', 'claude']);
@@ -169,9 +169,9 @@ test('v2 — the other pinned audit lines, and the event fields', async () => {
     { name: 'resume', run: () => assert.equal(sessionAuditLine(R('resume', { hostSessionId: 'H7', after: 'crash' }), summary), `Session ${SID}: resumed host session H7 after crash.`) },
     { name: 'close', run: () => {
       assert.equal(sessionAuditLine(R('close', { status: 'done', turns: 3, dispatches: 4, costUsd: 1.23456, rotations: 1, restarts: 0, reconciled: true }), summary),
-        `Session ${SID}: closed — 3 turns, 4 dispatches, $1.2346, 1 rotations, 0 restarts, reconciled yes.`);
+        `Session ${SID}: closed: 3 turns, 4 dispatches, $1.2346, 1 rotations, 0 restarts, reconciled yes.`);
       assert.equal(sessionAuditLine(R('close', { status: 'done', turns: 1, dispatches: 1, costUsd: null, rotations: 0, restarts: 0, reconciled: false }), summary),
-        `Session ${SID}: closed — 1 turns, 1 dispatches, cost unknown, 0 rotations, 0 restarts, reconciled no.`);
+        `Session ${SID}: closed: 1 turns, 1 dispatches, cost unknown, 0 rotations, 0 restarts, reconciled no.`);
     } },
     { name: 'a reconcile that is ok, a mode record and a dispatch add no line', run: () => {
       assert.equal(sessionAuditLine(R('reconcile', { ok: true, checks: [] }), summary), null);
@@ -209,7 +209,7 @@ test('v3 — Summary times, the watchdog order, member_bound, a cost-only row, t
   assert.equal(sessionAuditLine(R('reconcile', { turnId: 't:2', ok: false, checks: [
     { method: 'hook', harnessUsd: 0.5, otherUsd: 0.5, tolerance: 0.01, ok: true },
     { method: 'estimate', harnessUsd: 0.5, otherUsd: 0.9, tolerance: 0.075, ok: false }] }), summary),
-    `Session ${SID}: cost reconcile mismatch on t:2 — harness $0.5000 vs estimate $0.9000 (the harness figure is booked).`);
+    `Session ${SID}: cost reconcile mismatch on t:2: harness $0.5000 vs estimate $0.9000 (the harness figure is booked).`);
   const vr = turnRows([R('dispatch', { turnId: 'v1', dispatchId: 'da1', executionId: 'x:n_v:1', nodeId: 'n_v', attempt: 1 }),
     R('dispatch', { turnId: 'v2', dispatchId: 'da2', executionId: 'x:n_v:1', nodeId: 'n_v', attempt: 2 }),
     R('verdict', { executionId: 'x:n_v:1', nodeId: 'n_v', verdict: 'clean', issues: 0 }),

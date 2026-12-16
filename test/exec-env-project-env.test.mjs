@@ -2,9 +2,7 @@
 // hash, the record in worca's DB, the e2b fallback order, staleness, and builds that run only in the server process.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { normalizeEnvSpec, envSpecHash, EnvSpecError, ENV_SPEC_VERSION } from '../src/core/exec-env/env-spec.mjs';
 import { readProjectExecEnv, updateProjectExecEnv } from '../src/core/config.mjs';
@@ -14,9 +12,10 @@ import { getExecBackend } from '../src/core/exec-env/index.mjs';
 import { e2bServerIdentity } from '../src/core/exec-env/backends/e2b.mjs';
 import { _registerExecBackendForTests } from '../src/core/exec-env/registry.mjs';
 import { createLoopbackBackend } from './helpers/loopback-backend.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-envspec-home-');
-const root = mkdtempSync(join(tmpdir(), 'worca-envspec-lb-')); after(() => rmSync(root, { recursive: true, force: true }));
+const root = tmpDir('worca-envspec-lb-'); after(() => rmSync(root, { recursive: true, force: true }));
 const lb = createLoopbackBackend({ root }); after(_registerExecBackendForTests(lb.backend));
 const failing = createLoopbackBackend({ root, name: 'loopfail', failBuild: true }); after(_registerExecBackendForTests(failing.backend));
 const e2b = getExecBackend('e2b');

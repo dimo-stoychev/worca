@@ -6,12 +6,12 @@
 // security reads for this turn's token only. HOME is pinned to a temp dir.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { _resetForTests as closeDbForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -32,8 +32,8 @@ async function waitFor(pred, ms = 10000) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askenv-'));
-  osHome = await mkdtemp(join(tmpdir(), 'worca-cc-askenv-os-'));
+  homeDir = tmpDir('worca-cc-askenv-');
+  osHome = tmpDir('worca-cc-askenv-os-');
   for (const k of ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_MOCK', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME']) prevEnv[k] = process.env[k];
   delete process.env.WORCA_AGENT_USER; delete process.env.WORCA_AGENT_HOME;
   process.env.WORCA_HOME = homeDir;

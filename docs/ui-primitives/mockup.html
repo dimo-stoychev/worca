@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Worca CC — native control skins (design mockup)</title>
+<title>Worca CC: native control skins (design mockup)</title>
 
 <!-- ==========================================================================
      DESIGN MOCKUP — docs/ui-primitives/mockup.html
@@ -410,7 +410,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
   <p class="lede">An 18px rounded square, <span class="n">--radio-ring</span> hairline on
      <span class="n">--panel</span>, filling <span class="n">--green</span> with the same white tick
      <span class="n">.qopt.sel</span> uses. Styled on the real <span class="n">&lt;input&gt;</span> via
-     <span class="n">appearance:none</span> — so <em>the rule reaches all thirteen existing
+     <span class="n">appearance:none</span>, so <em>the rule reaches all thirteen existing
      sites with no markup change</em>, and for eight of them that is the whole job. With <span class="n">:checked</span>, <span class="n">:disabled</span>,
      <span class="n">:indeterminate</span>, label-clicks and keyboard all still free.</p>
 
@@ -437,8 +437,8 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
         <div class="state"><input type="checkbox" checked disabled /><span class="cap">locked&nbsp;on</span></div>
       </div>
       <span class="hint">Locked-on is <span class="n">--seq</span> grey, never red: the agent manifest
-        fixed it, nothing is wrong. Focus is the app's usual 2px <span class="n">--ink</span> ring —
-        tab into one to see it.</span>
+        fixed it, nothing is wrong. Focus is the app's usual 2px <span class="n">--ink</span> ring.
+        Tab into one to see it.</span>
     </div>
   </div>
 </section>
@@ -447,7 +447,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 <section id="s2">
   <h2><span class="num">02</span> Radio</h2>
   <p class="lede">Same hairline, circular, and the dot is a single
-     <span class="n">inset box-shadow</span> — no pseudo-element, so it works on a replaced element in
+     <span class="n">inset box-shadow</span>: no pseudo-element, so it works on a replaced element in
      every engine. One visible group uses it today: guardrails wizard step 1
      (<span class="n">guardrails-view.mjs:76</span>).</p>
 
@@ -476,7 +476,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 <!-- ============================== 3 · SWITCH ============================= -->
 <section id="s3">
   <h2><span class="num">03</span> Switch</h2>
-  <p class="lede">Worca already has a switch (<span class="n">.switch</span>, style.css:470) — but it is a
+  <p class="lede">Worca already has a switch (<span class="n">.switch</span>, style.css:470), but it is a
      <span class="n">&lt;div role="switch"&gt;</span> hand-mirrored to a hidden input in JS
      (app.js:5007). Adding one sibling selector lets the <em>same pixels</em> be driven by a real
      checkbox, so a new switch costs zero JavaScript and stays accessible for free.</p>
@@ -512,7 +512,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 <!-- ========================== 4 · ROWS AND CHIPS ========================= -->
 <section id="s4">
   <h2><span class="num">04</span> Selectable rows &amp; chips</h2>
-  <p class="lede">When a choice carries more than a word — a name plus a badge, a path, a model id — the
+  <p class="lede">When a choice carries more than a word (a name plus a badge, a path, a model id) the
      box alone cannot show selection at a glance. <span class="n">.opt-row</span> lifts
      <span class="n">.qopt</span> out of the question panel and makes the whole row the target;
      the existing <span class="n">.chip-select</span> pill finally gets a checked state.</p>
@@ -533,7 +533,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
         <label><input type="checkbox" /><span>WebFetch</span></label>
       </div>
       <span class="hint">Selection is carried by a 13px OS glyph. At a glance the two lists look
-        uniform — you have to read each box.</span>
+        uniform: you have to read each box.</span>
     </div>
     <div>
       <span class="tag new">Proposed</span>
@@ -566,7 +566,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 
     <div class="card">
       <h3>New Pipeline · Agents accordion</h3>
-      <span class="hint" style="margin-bottom:16px">app.js:3384 &amp; 3401 — the most-seen checkboxes in
+      <span class="hint" style="margin-bottom:16px">app.js:3384 &amp; 3401; the most-seen checkboxes in
         the product. "Asks questions" is locked by the agent manifest on the second row.</span>
       <div class="surface stack">
         <div class="agent-row">
@@ -586,7 +586,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 
     <div class="card">
       <h3>Plugins · enable</h3>
-      <span class="hint" style="margin-bottom:16px">plugins-view.mjs:63 — flips a live system, so it
+      <span class="hint" style="margin-bottom:16px">plugins-view.mjs:63, flips a live system, so it
         becomes a compact switch. The word beside it already changes; now the control agrees.</span>
       <div class="surface stack">
         <div class="pl-card">
@@ -609,7 +609,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 
     <div class="card">
       <h3>Chat settings</h3>
-      <span class="hint" style="margin-bottom:16px">chat-settings-view.mjs:36 &amp; 58 — both are live
+      <span class="hint" style="margin-bottom:16px">chat-settings-view.mjs:36 &amp; 58; both are live
         toggles, so both become switches.</span>
       <div class="surface">
         <div class="label" style="font-weight:600;font-size:12.5px;margin-bottom:10px">Notify on</div>
@@ -629,7 +629,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 
     <div class="card">
       <h3>Models · supported efforts &amp; export</h3>
-      <span class="hint" style="margin-bottom:16px">models-view.mjs:222 &amp; 336 — form state, so
+      <span class="hint" style="margin-bottom:16px">models-view.mjs:222 &amp; 336, form state, so
         boxes stay boxes. The export list gains <span class="n">.opt-row</span> because each option
         carries a model id.</span>
       <div class="surface">
@@ -650,7 +650,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 
     <div class="card">
       <h3>Workspace wizard · projects</h3>
-      <span class="hint" style="margin-bottom:16px">app.js:6329 — a missing project is disabled today
+      <span class="hint" style="margin-bottom:16px">app.js:6329, a missing project is disabled today
         but looks almost identical to an unchecked one. As a row, "missing" is unmistakable.</span>
       <div class="surface">
         <div class="opt-list">
@@ -663,7 +663,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 
     <div class="card">
       <h3>Ask limits · "No cap"</h3>
-      <span class="hint" style="margin-bottom:16px">index.html:1240 — <b>the only site with a live layout bug.</b>
+      <span class="hint" style="margin-bottom:16px">index.html:1240, <b>the only site with a live layout bug.</b>
         <span class="n">.check-row</span> has no rule at all, so <span class="n">.field &gt; label</span>
         makes it a bold 13px block and the label welds itself to the box. §3b adds the missing rule;
         the stepper arrows go with §8.</span>
@@ -692,7 +692,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 <section id="s6">
   <h2><span class="num">06</span> Select</h2>
   <p class="lede">The closed state is already ours (<span class="n">appearance:none</span> +
-     <span class="n">.select-wrap::after</span>). The open popup belongs to the OS and cannot be styled —
+     <span class="n">.select-wrap::after</span>). The open popup belongs to the OS and cannot be styled;
      the only fix is to stop using <span class="n">&lt;select&gt;</span>. <b>Recommendation: keep it for
      the ten plain-text lists.</b> The OS popup is faster, keyboard-complete, screen-reader-correct and
      far better on a phone; replacing it buys paint and costs behaviour. Reach for
@@ -711,13 +711,13 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
     <div>
       <span class="tag new">Promote · rich options</span>
       <span class="hint" style="margin-bottom:14px">Agent colour (needs a swatch) and the model picker
-        (needs the id under the label) — the two that today flatten real information into one line.</span>
+        (needs the id under the label); the two that today flatten real information into one line.</span>
       <div class="opt-list">
         <label class="opt-row" style="padding:9px 13px"><input type="radio" name="clr" checked /><span style="width:13px;height:13px;border-radius:4px;background:var(--violet);flex:0 0 auto"></span><span class="opt-name">violet</span></label>
         <label class="opt-row" style="padding:9px 13px"><input type="radio" name="clr" /><span style="width:13px;height:13px;border-radius:4px;background:var(--green);flex:0 0 auto"></span><span class="opt-name">green</span></label>
         <label class="opt-row" style="padding:9px 13px"><input type="radio" name="clr" /><span style="width:13px;height:13px;border-radius:4px;background:var(--peach);flex:0 0 auto"></span><span class="opt-name">peach</span></label>
       </div>
-      <span class="hint">Same <span class="n">.opt-row</span> as §4 — no new component.</span>
+      <span class="hint">Same <span class="n">.opt-row</span> as §4; no new component.</span>
     </div>
   </div>
 </section>
@@ -725,18 +725,18 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 <!-- ============================== 7 · DIALOGS ============================ -->
 <section id="s7">
   <h2><span class="num">07</span> Dialogs</h2>
-  <p class="lede"><span class="n">confirmModal()</span> already exists and eleven callers use it — but
+  <p class="lede"><span class="n">confirmModal()</span> already exists and eleven callers use it, but
      eight sites still call <span class="n">window.confirm</span> / <span class="n">window.prompt</span>,
      including all four destructive deletes. A system alert can't show the app's red, wraps a long
      warning into an OS paragraph, blocks the event loop, and on Chrome offers "prevent this page from
-     creating more dialogs" — which silently breaks the next one. Two changes finish the job:
+     creating more dialogs", which silently breaks the next one. Two changes finish the job:
      migrate the eight, and add <span class="n">promptModal()</span> so the two double-prompts become
      one dialog. <b>The buttons below are live.</b></p>
 
   <div class="grid2">
     <div class="card">
       <h3>Destructive confirm</h3>
-      <span class="hint" style="margin-bottom:16px">app.js:2604, 6245, 6663, 8020 — currently
+      <span class="hint" style="margin-bottom:16px">app.js:2604, 6245, 6663, 8020, currently
         <span class="n">window.confirm</span>. <span class="n">danger:true</span> and the red OK button
         already exist (style.css:1869); nobody is passing them.</span>
       <div class="row">
@@ -748,11 +748,11 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
         (app.js:9932) currently rendered as an OS alert.</span>
     </div>
     <div class="card">
-      <h3>promptModal() — new</h3>
+      <h3>promptModal(): new</h3>
       <span class="hint" style="margin-bottom:16px">Same <span class="n">.confirm-modal</span> shell,
         plus <span class="n">.confirm-field</span>. Takes an array of fields, so
-        <span class="n">app.js:2464+2467</span> and <span class="n">app.js:8007+8009</span> —
-        two blocking prompts back to back — collapse into one dialog with live validation.</span>
+        <span class="n">app.js:2464+2467</span> and <span class="n">app.js:8007+8009</span> (
+        two blocking prompts back to back) collapse into one dialog with live validation.</span>
       <div class="row">
         <button class="btn btn-mini" onclick="demoSavePipeline()">Save pipeline (2 prompts → 1)</button>
         <button class="btn btn-mini" onclick="demoProfile()">New plugin profile</button>
@@ -779,7 +779,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
             <div class="hint">Planner, Implementer, Reviewer</div></details></div>
         <div><span class="hint" style="margin:10px 0 6px">Tooltip · ~97 <span class="n">title=</span></span>
           <button class="btn btn-mini" title="Copy the visible log lines">copy</button>
-          <span class="hint">Hover and wait — OS bubble, ~1s delay, no styling, invisible on touch.</span></div>
+          <span class="hint">Hover and wait: OS bubble, ~1s delay, no styling, invisible on touch.</span></div>
       </div>
     </div>
     <div>
@@ -790,7 +790,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
         <div><span class="hint" style="margin:10px 0 6px"><span class="n">.field-clear</span> on the app's grid</span>
           <div style="position:relative"><input class="input" id="dsearch" type="search" value="error" style="padding-right:38px" />
             <button type="button" class="field-clear" onclick="document.getElementById('dsearch').value=''">&#10005;</button></div></div>
-        <div><span class="hint" style="margin:10px 0 6px"><span class="n">.disclosure</span> — the chevron <span class="n">.advanced</span> already uses</span>
+        <div><span class="hint" style="margin:10px 0 6px"><span class="n">.disclosure</span>: the chevron <span class="n">.advanced</span> already uses</span>
           <details class="disclosure"><summary style="font-weight:600;font-size:11px;color:var(--ink-3)">MEMBERS</summary>
             <div class="hint">Planner, Implementer, Reviewer</div></details></div>
         <div><span class="hint" style="margin:10px 0 6px"><span class="n">data-tip</span> reuses <span class="n">.info-bubble</span></span>
@@ -808,11 +808,11 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
 <!-- =========================== 9 · MIGRATION MAP ========================= -->
 <section id="s9">
   <h2><span class="num">09</span> Migration map</h2>
-  <p class="lede">What each site becomes. <b>Everything in the first group is CSS-only</b> — the global
+  <p class="lede">What each site becomes. <b>Everything in the first group is CSS-only</b>, the global
      <span class="n">input[type=checkbox]</span> rule reaches it with no code change at all.</p>
 
   <div class="card">
-    <h3 style="margin-bottom:14px">CSS only — no code touched <span class="badge green" style="margin-left:8px">8 sites</span></h3>
+    <h3 style="margin-bottom:14px">CSS only: no code touched <span class="badge green" style="margin-left:8px">8 sites</span></h3>
     <table class="tbl">
       <tr><th>Site</th><th>Control</th><th>Class</th></tr>
       <tr><td class="loc">index.html:861,867–871</td><td>Composer agent flags (6)</td><td class="to">.fanout-toggle</td></tr>
@@ -826,7 +826,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
   </div>
 
   <div class="card" style="margin-top:16px">
-    <h3 style="margin-bottom:14px">Better pattern — one-line markup change <span class="badge waiting" style="margin-left:8px">7 sites</span></h3>
+    <h3 style="margin-bottom:14px">Better pattern: one-line markup change <span class="badge waiting" style="margin-left:8px">7 sites</span></h3>
     <table class="tbl">
       <tr><th>Site</th><th>Becomes</th><th>Class</th></tr>
       <tr><td class="loc">plugins-view.mjs:63</td><td>Plugin enable → switch</td><td class="to">.sw-input + .switch-sm</td></tr>
@@ -853,7 +853,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em;}
       <tr><td class="loc">app.js:9932</td><td>window.confirm</td><td class="to">confirmModal danger</td></tr>
     </table>
     <span class="hint">After this, <span class="n">window.confirm|prompt|alert</span> has zero call
-      sites — worth a test that keeps it that way.</span>
+      sites: worth a test that keeps it that way.</span>
   </div>
 </section>
 
@@ -973,7 +973,7 @@ function demoPurge() {
   confirmModal({
     title: 'Remove project', danger: true, confirmLabel: 'Remove',
     message: 'Remove "worca-cc" from Worca?\n\nThe working tree on disk is left alone.',
-    checkbox: { label: 'Also delete config, secrets and state (purge — cannot be undone)' }
+    checkbox: { label: 'Also delete config, secrets and state (purge; cannot be undone)' }
   });
 }
 function demoWorktree() {
@@ -991,7 +991,7 @@ function demoSavePipeline() {
     message: 'Give it a name, and a domain so the picker can group it.',
     fields: [
       { id: 'name', label: 'Name', placeholder: 'e.g. nightly refactor', required: true },
-      { id: 'domain', label: 'Domain', value: 'coding', hint: 'Organizes the picker — e.g. coding, marketing.' }
+      { id: 'domain', label: 'Domain', value: 'coding', hint: 'Organizes the picker, e.g. coding, marketing.' }
     ]
   });
 }

@@ -11,8 +11,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readBrokerConfig } from '../src/broker/config.mjs';
 import { builtinSlots, mergeSlots } from '../src/broker/slots.mjs';
@@ -21,6 +20,7 @@ import { openStore } from '../src/broker/store.mjs';
 import { credentialKind, mergeBetas, OAUTH_BETA } from '../src/broker/service.mjs';
 import { parseGithubSecret, githubSecretOf, refreshGithubToken, pollDeviceFlow, startDeviceFlow } from '../src/broker/copilot.mjs';
 import { startFakeUpstream, GOOD_KEY } from './helpers/fake-model-upstream.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SECRET = 'q'.repeat(48);
 const OAT = 'sk-ant-oat01-subscriptiontoken0123456789abcdef';
@@ -233,7 +233,7 @@ test('config: a client secret needs a client id; a bad client id is refused', ()
 });
 
 test('store: an older database gains the new columns without losing rows', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-broker-mig-'));
+  const dir = tmpDir('worca-broker-mig-');
   try {
     const path = join(dir, 'b.db');
     const s1 = openStore(path);

@@ -4,9 +4,8 @@
 // during an execution), and a defragment run records nothing.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm, readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
+import { rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -23,12 +22,13 @@ import {
   memoryUsageRoot, memoryUsageHookEntry, noteOfMemoryRel, noteOfReadMemory, createUsageTally, drainMemoryLoads,
   recordMemoryUsage, memoryLoadLogPath, MEMORY_LOADS_DIR,
 } from '../src/core/memory-usage.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome; const prevEnv = {};
-const HERMETIC_ROOT = mkdtempSync(join(tmpdir(), 'worca-usage-proot-'));
+const HERMETIC_ROOT = tmpDir('worca-usage-proot-');
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-usage-home-'));
+  sandboxHome = tmpDir('worca-usage-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_PROJECTS_ROOT', 'WORCA_RUN_ROOT']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -90,7 +90,7 @@ test('settings payload: the InstructionsLoaded hook joins worca\'s ONE --setting
 });
 
 test('hook script: one address-only line per path_glob_match load; session_start and non-worca rules write nothing; a trigger outside the cwd is dropped', async () => {
-  const cwd = await mkdtemp(join(tmpdir(), 'worca-usage-cwd-'));
+  const cwd = tmpDir('worca-usage-cwd-');
   const log = join(cwd, 'pipe', MEMORY_LOADS_DIR, 'e1.jsonl');   // the dir does not exist yet
   runHook(log, load(cwd, 'project/billing.md', join(cwd, 'src', 'billing', 'a.js'), { agent_id: 'a1', agent_type: 'Explore' }));
   runHook(log, load(cwd, 'team/x.md', '/elsewhere/secret.js'));
@@ -121,7 +121,7 @@ test('note addresses: rules and writable copies map per layer; Ask read_memory r
 
 test('drain + merge: a hook file is read once and removed, repeats count once, buckets age out after 90 days, triggers keep the last 5', async () => {
   await rm(memoryUsageRoot(), { recursive: true, force: true });
-  const pipe = await mkdtemp(join(tmpdir(), 'worca-usage-pipe-'));
+  const pipe = tmpDir('worca-usage-pipe-');
   const log = memoryLoadLogPath(pipe, 'n_impl#1');
   await mkdir(join(pipe, MEMORY_LOADS_DIR), { recursive: true });
   await writeFile(log, '{"f":"project/b.md","r":"path_glob_match","t":"src/b/1.js"}\nnot json\n{"f":"project/b.md","r":"path_glob_match","t":"src/b/2.js"}\n{"f":"project/b.md","r":"session_start"}\n');
@@ -146,7 +146,7 @@ test('drain + merge: a hook file is read once and removed, repeats count once, b
   await rm(pipe, { recursive: true, force: true });
 });
 
-test('a run with a path-scoped note: hook file per execution, hits from the hook and reads from tool events counted once each, a proposed note is no edit (#943), written at sync-back only, the user\'s settings untouched', { timeout: 120000 }, async () => {
+test('a run with a path-scoped note: hook file per execution, hits from the hook and reads from tool events counted once each, a note the run wrote is an edit, written at sync-back only, the user\'s settings untouched', { timeout: 120000 }, async () => {
   await rm(memoryRoot(), { recursive: true, force: true });
   await rm(memoryUsageRoot(), { recursive: true, force: true });
   const dir = gitDir('usage');
@@ -182,7 +182,7 @@ test('a run with a path-scoped note: hook file per execution, hits from the hook
   const proj = await usageOf(pk);
   assert.deepEqual(proj.notes['project:billing'].days[day], { hit: 1, read: 1, edit: 0 }, 'two loads and two reads in one execution count once each');
   assert.deepEqual(proj.notes['project:billing'].triggers, ['src/billing/a.js']);
-  assert.equal(proj.notes['project:lesson'], undefined, 'a note the run wrote is only a proposal: no store edit to count');
+  assert.deepEqual(proj.notes['project:lesson']?.days[day], { hit: 0, read: 0, edit: 1 }, 'a local run writes the store: its note counts as an edit');
   assert.deepEqual((await usageOf('global')).notes['global:style'].days[day], { hit: 0, read: 1, edit: 0 });
   assert.deepEqual(await readdir(join(orch.getState().pipelineDir, MEMORY_LOADS_DIR)), [], 'hook files drained');
   assert.ok(!JSON.stringify(proj).includes('Round half even'), 'counts only, never note text');

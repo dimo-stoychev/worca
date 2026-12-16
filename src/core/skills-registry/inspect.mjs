@@ -428,7 +428,7 @@ function inspect(absDir, opts = {}) {
     if (hasTokenShape(r.text)) findings.push({ path: r.path, kind: 'token', text: 'text shaped like an API token' });
     if (PLUGIN_ROOT_RE.test(r.text)) {
       pluginRootRefs = true;
-      findings.push({ path: r.path, kind: 'plugin-root-ref', text: "uses ${CLAUDE_PLUGIN_ROOT} or ${CLAUDE_PLUGIN_DATA}: references its plugin's other files — may not work from a set" });
+      findings.push({ path: r.path, kind: 'plugin-root-ref', text: "uses ${CLAUDE_PLUGIN_ROOT} or ${CLAUDE_PLUGIN_DATA}: references its plugin's other files, may not work from a set" });
     }
   }
   findings.sort((a, b) => byPath(a, b) || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));

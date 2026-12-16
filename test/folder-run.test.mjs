@@ -1,8 +1,7 @@
 // test/folder-run.test.mjs — a run on a Folder project works on a copy and never runs git.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, lstatSync, renameSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, lstatSync, renameSync, symlinkSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
@@ -18,12 +17,13 @@ import { spawnSync } from 'node:child_process';                      // the CLI 
 import { fileURLToPath } from 'node:url';
 import { _testing as gitInfoT } from '../src/core/git-info.mjs';
 import { _testing as gitSyncT } from '../src/core/git-sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const plainFolder = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-folder-run-')); dirs.push(dir);
+  const dir = tmpDir('worca-folder-run-'); dirs.push(dir);
   writeFileSync(join(dir, 'notes.txt'), 'hello\n'); mkdirSync(join(dir, 'docs')); writeFileSync(join(dir, 'docs', 'a.md'), '# A\n');
   return dir;
 };
@@ -119,7 +119,7 @@ test('a run that changed nothing releases its copy at settle (discarded, counts 
 
 // Hosted isolation: the pipeline dir is agent-writable, and later agents (the reviewer) read changes.patch.
 test('a folder-manifest.json the agent forges mid-run never puts a file from outside the folder into changes.patch or changes.json', async () => {
-  const canary = mkdtempSync(join(tmpdir(), 'worca-folder-canary-')); dirs.push(canary);
+  const canary = tmpDir('worca-folder-canary-'); dirs.push(canary);
   writeFileSync(join(canary, 'canary.txt'), 'CANARY-TEXT\n');
   const forgeries = {
     root: (mf) => { mf.root = canary; mf.files['canary.txt'] = { ...mf.files['notes.txt'] }; },
@@ -155,10 +155,15 @@ test('a folder-manifest.json the agent forges mid-run never puts a file from out
 test('POSIX: an agent that swaps its copy folder (or repos/) for a link never gets the link target\'s files into changes.patch, changes.json or a later node; the target is never written or emptied', { skip: process.platform === 'win32' }, async () => {
   const snap = (d) => readdirSync(d, { recursive: true }).map(String).sort()
     .map((r) => [r, lstatSync(join(d, r)).isFile() ? readFileSync(join(d, r), 'utf8') : null]);
-  const plant = (d) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'secret.txt'), 'CANARY-SECRET\n'); writeFileSync(join(d, 'notes.txt'), 'CANARY-SECRET\n'); };
+  // The target holds a rules copy too: C9's put-back must neither unlink its note nor write the frozen set through the link.
+  const plant = (d) => {
+    mkdirSync(join(d, '.claude', 'rules', 'worca'), { recursive: true });
+    writeFileSync(join(d, 'secret.txt'), 'CANARY-SECRET\n'); writeFileSync(join(d, 'notes.txt'), 'CANARY-SECRET\n');
+    writeFileSync(join(d, '.claude', 'rules', 'worca', 'mine.md'), 'keep\n');
+  };
   for (const when of ['producer', 'verifier']) for (const shape of ['cwd', 'repos']) {
     const label = `${when}/${shape}`;
-    const canary = mkdtempSync(join(tmpdir(), 'worca-folder-canary-')); dirs.push(canary);
+    const canary = tmpDir('worca-folder-canary-'); dirs.push(canary);
     const dir = plainFolder();
     const seen = [];
     let orch; let before = null;
@@ -167,7 +172,7 @@ test('POSIX: an agent that swaps its copy folder (or repos/) for a link never ge
       plant(shape === 'cwd' ? canary : join(canary, basename(orch.runCwd)));
       before = snap(canary);
       renameSync(at, `${at}-moved`); symlinkSync(canary, at);
-      // a memory write in the same execution: its sync refreshes the rules copy, which lives in the cwd
+      // a memory write in the same execution: its sync puts the rules copy back (C9), which lives in the cwd
       mkdirSync(join(ctx.memoryMount, 'project'), { recursive: true });
       writeFileSync(join(ctx.memoryMount, 'project', `lesson-${when}-${shape}.md`), 'Run the suite first.\n');
     };
@@ -223,7 +228,7 @@ test('S52: a Folder project whose parent became a git repo after registration ke
   const { execFileSync } = await import('node:child_process');
   const { realpathSync } = await import('node:fs');
   const { readPipelineStateById } = await import('../src/core/artifacts.mjs');
-  const parent = mkdtempSync(join(tmpdir(), 'worca-folder-run-par-')); dirs.push(parent);
+  const parent = tmpDir('worca-folder-run-par-'); dirs.push(parent);
   const sub = join(parent, 'site'); mkdirSync(sub); writeFileSync(join(sub, 'notes.txt'), 'hello\n');
   await addProject({ name: `${basename(parent)}-site`, path: sub });
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: parent });
@@ -312,7 +317,7 @@ test('CLI: worca run on a registered Folder project runs on a copy (no .git, the
 });
 
 test('CLI: worca run on a registered Git project keeps projectKey(dir), never its stored key (S68)', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-folder-run-git-')); dirs.push(dir);
+  const dir = tmpDir('worca-folder-run-git-'); dirs.push(dir);
   const g = (a) => spawnSync('git', a, { cwd: dir });
   g(['init', '-q', '-b', 'main']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
   writeFileSync(join(dir, 'README.md'), '# x\n'); g(['add', '-A']); g(['commit', '-qm', 'init']);

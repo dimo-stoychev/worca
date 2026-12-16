@@ -77,10 +77,10 @@ test('keys: shape, the reserved "new", built-ins, plugin keys and the shared age
   await fails(() => createScript({ meta: { ...NODE_META, key: 'runtimes' }, source: SRC }), 'BAD_REQUEST', /reserved script key/);
   await fails(() => createScript({ meta: { ...NODE_META, key: 'bench' }, source: SRC }), 'BAD_REQUEST', /reserved script key/);
   await fails(() => createScript({ meta: { ...NODE_META, key: 'shell', runtime: 'shell', command: 'x' }, source: '' }),
-    'BUILTIN', /built-in script — duplicate it under a new name instead/);
+    'BUILTIN', /built-in script; duplicate it under a new name instead/);
   // D16: agents win the shared key namespace, so a script may never take one.
   await fails(() => createScript({ meta: { ...NODE_META, key: 'reviewer' }, source: SRC }),
-    'DUPLICATE', /is an agent key — scripts and agents share one namespace/);
+    'DUPLICATE', /is an agent key; scripts and agents share one namespace/);
   await createScript({ meta: NODE_META, source: SRC, by: 'cli' });
   await fails(() => createScript({ meta: NODE_META, source: SRC }), 'DUPLICATE', /a user script "lint" already exists/);
   await fails(() => createScript({ meta: NODE_META, source: SRC, by: 'nobody' }), 'BAD_REQUEST', /by must be "ui", "cli" or "ask:<threadId>"/);
@@ -288,7 +288,7 @@ test('a sent null REMOVES the stored key: verdict, exitCodes and command can be 
 test('a key that differs only in CASE is refused: one file holds both on macOS and Windows', async () => {
   await createScript({ meta: NODE_META, source: '// the original\n', by: 'ui' });
   await fails(() => createScript({ meta: { ...NODE_META, key: 'Lint' }, source: '// the second\n' }),
-    'DUPLICATE', /a script "lint" already exists — script keys differ only in case/);
+    'DUPLICATE', /a script "lint" already exists; script keys differ only in case/);
   await fails(() => duplicateScript('shell', 'LINT', 'ui'), 'DUPLICATE', /differ only in case/);
   assert.equal(userFiles().some((f) => f.startsWith('Lint') || f.startsWith('LINT')), false);
   assert.equal((await readScript('lint')).source, '// the original\n');

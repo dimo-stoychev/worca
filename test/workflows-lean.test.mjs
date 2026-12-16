@@ -17,7 +17,7 @@ import { loadScriptRegistry } from '../src/core/script-registry.mjs';
 import { validateGraph } from '../src/shared/graph/validate.mjs';
 import { registryPortsFn } from '../src/core/graph/registry-ports.mjs';
 import { RESERVED_WORKFLOW_IDS as COMPOSER_RESERVED } from '../ui/public/graph/composer.mjs';
-import { BUILTIN_WORKFLOW_IDS } from '../ui/public/chat/home-lists.mjs';
+import { BUILTIN_WORKFLOW_IDS } from '../ui/public/chat/home-features.mjs';
 
 useTempHome(after);
 

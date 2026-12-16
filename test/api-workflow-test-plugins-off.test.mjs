@@ -8,13 +8,13 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { repoSnapshot } from './helpers/repo-snapshot.mjs';
 import { runSettled } from './helpers/run-settled.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, prevHome, prevEnv, srv, base, runs, _testing, artifacts, real, key, pin, copyDir, settled, executor, realRunClaude, stopRun;
@@ -53,7 +53,7 @@ const PROJECT_SETTINGS = { hooks: { SessionStart: [{ hooks: [{ type: 'command', 
 const RUN_SOURCES = ['project'];
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftpoff-'));
+  homeDir = tmpDir('worca-cc-wftpoff-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
@@ -62,7 +62,7 @@ before(async () => {
   process.env.WORCA_FLAGS = 'workflowTests';
   executor = await import('../src/core/graph/executor.mjs');
   ({ runClaude: realRunClaude } = await import('../src/core/claude-runner.mjs'));
-  rootDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftpoff-root-'));
+  rootDir = tmpDir('worca-cc-wftpoff-root-');
   mkdirSync(join(rootDir, '.claude', 'skills', 'hooky'), { recursive: true });
   writeFileSync(join(rootDir, '.claude', 'skills', 'hooky', 'SKILL.md'), ROOT_SKILL);
   prevRoot = process.env.WORCA_PROJECTS_ROOT;
@@ -77,7 +77,7 @@ before(async () => {
   // O3: the library skill through the real import, in General (every target's set unless left out).
   prevManaged = process.env.WORCA_CLAUDE_MANAGED_SETTINGS;
   process.env.WORCA_CLAUDE_MANAGED_SETTINGS = join(homeDir, 'no-managed.json');   // sideloading allowed whatever this machine says
-  const setSrc = join(await mkdtemp(join(tmpdir(), 'worca-cc-wftpoff-set-')), 'hookyset');
+  const setSrc = join(tmpDir('worca-cc-wftpoff-set-'), 'hookyset');
   extra.push(dirname(setSrc));
   mkdirSync(setSrc);
   writeFileSync(join(setSrc, 'SKILL.md'), SET_SKILL);

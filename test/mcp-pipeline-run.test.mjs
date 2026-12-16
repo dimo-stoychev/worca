@@ -4,7 +4,7 @@
 // API under a temp WORCA_HOME. No claude spawn anywhere.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
@@ -23,6 +23,7 @@ import { WORKSPACE_SCAN_WORKFLOW_ID, MEMORY_DEFRAG_WORKFLOW_ID } from '../src/co
 import { _runOptsForTests as runOpts } from '../src/core/phases.mjs';
 import { keepListNames } from '../src/core/mcp/keep-list.mjs';
 import { bridgedModelInfo } from '../src/core/config.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);   // detached run roots are the default
 
@@ -128,8 +129,8 @@ test('deviations: from the run policy\'s Team set, persisted even after an earli
   const run1 = [];
   const box = {};
   const slug = set.slug;
-  const failed = `sentry_${slug}: failed to connect (token, URL or command) — run Test in Connectors › ${set.name}`;
-  const named = `an MCP tool name is too long for this model — Test the servers in ${set.name} (sentry_${slug})`;
+  const failed = `sentry_${slug}: failed to connect (token, URL or command); run Test in Connectors › ${set.name}`;
+  const named = `an MCP tool name is too long for this model; Test the servers in ${set.name} (sentry_${slug})`;
   const orch1 = createOrchestrator({ projectDir: dir, prompt: 'x', auto: true, claude: { mock: true }, mcpOptOut: [`${set.id}|manual:pg`], runners: runners(run1, {
     pauseFirst: box, init: [{ name: `sentry_${slug}`, status: 'failed' }],
     result: 'API Error: 400 {"message":"tools.3.custom.name: String should have at most 128 characters"}',
@@ -202,16 +203,35 @@ test('legacy runs never assemble: no registry layer reaches a dispatch', async (
 });
 
 test('the capability path that drops --mcp-config drops the registry layer too', { skip: process.platform === 'win32' && 'POSIX shell stub' }, async () => {
-  const bin = join(mkdtempSync(join(tmpdir(), 'worca-cc-mcp-cap-')), 'claude');
+  const bin = join(tmpDir('worca-cc-mcp-cap-'), 'claude');
   writeFileSync(bin, '#!/bin/sh\necho "2.1.100 (Claude Code)"\n', { mode: 0o755 });
   const orch = createOrchestrator({ projectDir: gitDir('mcp-cap'), claude: { bin } });
-  orch.runRoot = mkdtempSync(join(tmpdir(), 'worca-cc-mcp-cap-rr-'));
+  orch.runRoot = tmpDir('worca-cc-mcp-cap-rr-');
   orch.mcpConfigPath = join(orch.runRoot, 'mcp.json');
   orch.mcpServerGrants = ['mcp__pg_billing'];
   orch.mcpLayer = { env: { MCPSECRET_9FFCEB29: PG_SECRET }, redact: [PG_SECRET], disallowed: [], allowlist: ['PATH'], copies: [] };
   await orch._recordCapabilities();
   assert.equal(orch.mcpConfigPath, null);
   assert.equal(orch.mcpLayer, null);
+});
+
+test('the capability probe runs when any step is on Claude Code, and asks Claude Code\'s binary, never the run\'s other-harness bin', async () => {
+  const { DEFAULT_BIN } = await import('../src/core/engines/claude.mjs');
+  const probe = async (engines) => {
+    const orch = createOrchestrator({ projectDir: gitDir('mcp-cap-u'), claude: { engine: 'codex', bin: '/opt/codex' } });
+    orch.runRoot = tmpDir('worca-cc-mcp-cap-u-');
+    orch._harnessPlan = () => ({ engines, steps: new Map() });
+    let asked = 0;
+    orch._claudeCaps = async () => { asked += 1; return { version: '2.1.300', mcpConfig: true }; };
+    await orch._recordCapabilities();
+    return { asked, caps: (await readRunManifest(orch.runRoot)).capabilities };
+  };
+  const mixed = await probe(['claude', 'codex']);
+  assert.deepEqual([mixed.asked, mixed.caps.probed, mixed.caps.version], [1, true, '2.1.300'], 'a Codex run with a step on Claude Code probes claude');
+  const codexOnly = await probe(['codex']);
+  assert.deepEqual([codexOnly.asked, codexOnly.caps.probed, codexOnly.caps.engine], [0, false, 'codex']);
+  assert.equal(createOrchestrator({ projectDir: gitDir('mcp-cap-bin'), claude: { engine: 'codex', bin: '/opt/codex' } })._claudeBin(), DEFAULT_BIN, 'Codex\'s bin is never asked for claude\'s capabilities');
+  assert.equal(createOrchestrator({ projectDir: gitDir('mcp-cap-bin2'), claude: { bin: '/opt/claude' } })._claudeBin(), '/opt/claude');
 });
 
 test('_resolveMcp: a translated model anywhere in the run sets the 64 limit, so untested copies are skipped `untested`', async () => {
@@ -228,7 +248,7 @@ test('_resolveMcp: a translated model anywhere in the run sets the 64 limit, so 
 
 test('agent isolation: the agent user\'s ~/.claude.json is not worca\'s, so its names are not taken', async () => {
   const { dir, set } = await fixture();
-  const home = mkdtempSync(join(tmpdir(), 'worca-cc-mcp-iso-'));
+  const home = tmpDir('worca-cc-mcp-iso-');
   writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { [`pg_${set.slug}`]: { command: 'x' } } }));
   const firstServers = (vars) => withEnv(vars, async () => {
     const seen = [];
@@ -298,6 +318,21 @@ test('every dispatch whose mcp.json carries a ${MCPSECRET_…} ref gets its env 
   });
 });
 
+test('a pipeline step with ZERO registry servers still gets MCP_TIMEOUT 120000 (worca\'s own wins) in its spawn env', async () => {
+  const { dir, set } = await fixture();
+  const optOut = [`${set.id}|manual:pg`, `${set.id}|manual:sentry`];
+  await withEnv({ MCP_TIMEOUT: undefined }, async () => {
+    const { result } = await createOrchestrator({ projectDir: dir, claude: { mock: true }, mcpOptOut: optOut })._resolveMcp([]);
+    assert.deepEqual(result.copies, [], 'no copy started');
+    assert.equal(result.env.MCP_TIMEOUT, '120000');
+    assert.equal(runOpts({ projectDir: dir, mcpEnv: result.env }, RO).spawnEnv.MCP_TIMEOUT, '120000');
+  });
+  await withEnv({ MCP_TIMEOUT: '300000' }, async () => {
+    const { result } = await createOrchestrator({ projectDir: dir, claude: { mock: true }, mcpOptOut: optOut })._resolveMcp([]);
+    assert.equal(result.env.MCP_TIMEOUT, '300000');
+  });
+});
+
 test('runOpts: a bridged model keeps its own withheld tools beside the registry ones', () => withGw(() => {
   const excl = bridgedModelInfo('gw-gpt').excludeTools;
   assert.ok(excl?.length, 'the bridge withholds tools for this model');
@@ -311,7 +346,7 @@ const init = (servers) => ({ type: 'system', raw: { type: 'system', subtype: 'in
 
 test('§10: init statuses become one warning per copy and status, kept in run.json.mcpStatus; concurrent inits lose no key', async () => {
   const orch = createOrchestrator({ projectDir: gitDir('mcp-init'), claude: { mock: true } });
-  orch.runRoot = mkdtempSync(join(tmpdir(), 'worca-cc-mcp-init-'));
+  orch.runRoot = tmpDir('worca-cc-mcp-init-');
   orch.mcpLayer = { env: {}, redact: [], disallowed: [], allowlist: [], copies: [
     { name: 'sentry_billing', setName: 'Billing', untested: false },
     { name: 'pg_billing', setName: 'Billing', untested: true },
@@ -329,8 +364,8 @@ test('§10: init statuses become one warning per copy and status, kept in run.js
   const m = await readRunManifest(orch.runRoot);
   assert.deepEqual(m.mcpStatus, { sentry_billing: 'failed', pg_billing: 'disabled', jira: 'absent' });
   assert.deepEqual(m.warnings, [
-    'sentry_billing: failed to connect (token, URL or command) — run Test in Connectors › Billing',
-    'pg_billing: failed to connect (token, URL or command) — run Test in Connectors › Billing',
+    'sentry_billing: failed to connect (token, URL or command); run Test in Connectors › Billing',
+    'pg_billing: failed to connect (token, URL or command); run Test in Connectors › Billing',
     'pg_billing: disabled by your Claude Code settings (set Billing)',
     'jira: blocked by managed MCP policy (set General)',
   ], 'a repeated (or flapping) sentry failure is not warned twice; pending is not a warning');
@@ -346,7 +381,7 @@ test('§10: init statuses become one warning per copy and status, kept in run.js
   orch._onAgentEvent('reviewer', bad);
   await orch._mcpTail;
   assert.deepEqual((await readRunManifest(orch.runRoot)).warnings.slice(4), [
-    'an MCP tool name is too long for this model — Test the servers in Billing, General (pg_billing, jira)',
+    'an MCP tool name is too long for this model; Test the servers in Billing, General (pg_billing, jira)',
   ]);
 
   // §5.5.3: a run warning is redacted with the layer's secret values.

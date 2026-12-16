@@ -5,20 +5,20 @@
 // (the planner's `answers` input is optional).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { readClarifyRow } from '../src/core/artifacts.mjs';
 import { writeSeedGraph } from './helpers/graph-templates.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after); // store writes -> isolated temp home
 
 const tmpDirs = [];
 async function makeTmpDir() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-clarify-node-'));
+  const dir = tmpDir('worca-cc-clarify-node-');
   tmpDirs.push(dir);
   return dir;
 }

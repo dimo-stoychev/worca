@@ -36,9 +36,9 @@ test('metaVersion, key, runnerType and order', () => {
 
 test('port ids: reserved await, shape, regex, duplicates, ≤ 8 per side', () => {
   assert.ok(errs(base({ inputs: [{ id: 'await', type: 'md' }] })).includes(
-    'inputs: port id "await" is reserved — the engine synthesizes the await gate port on every agent node'));
+    'inputs: port id "await" is reserved; the engine synthesizes the await gate port on every agent node'));
   assert.ok(errs(base({ outputs: [{ id: 'await', type: 'md', filename: 'a.md' }] })).includes(
-    'outputs: port id "await" is reserved — the engine synthesizes the await gate port on every agent node'));
+    'outputs: port id "await" is reserved; the engine synthesizes the await gate port on every agent node'));
   assert.ok(errs(base({ inputs: [{ id: 'Bad', type: 'md' }] })).includes('inputs: bad port id "Bad"'));
   assert.ok(errs(base({ inputs: [{ id: 'a', type: 'md' }, { id: 'a', type: 'md' }] }))
     .includes('inputs: duplicate port id "a"'));
@@ -127,6 +127,16 @@ test('capability fields', () => {
   assert.equal(meta.placeable, false);
 });
 
+test('writesProject: false is kept, true and absent leave no key, a string is an error \'writesProject must be true or false\'', () => {
+  assert.equal(normalizeAgentMeta(base({ writesProject: false })).meta.writesProject, false);
+  assert.deepEqual(errs(base({ writesProject: false })), []);
+  assert.equal('writesProject' in normalizeAgentMeta(base({ writesProject: true })).meta, false, 'true is the default: no key');
+  assert.equal('writesProject' in normalizeAgentMeta(base()).meta, false, 'absent: no key');
+  for (const bad of ['false', 0, null, {}]) {
+    assert.ok(errs(base({ writesProject: bad })).includes('writesProject must be true or false'), JSON.stringify(bad));
+  }
+});
+
 test('mockRole is validated against the injected vocabulary — unknown warns and drops', () => {
   const warnings = [];
   const okMeta = normalizeAgentMeta(base({ mockRole: 'reviewer' }), { mockWriterRoles: ROLES, warn: (m) => warnings.push(m) });
@@ -180,7 +190,7 @@ test('the port readers are exported for script-meta; noPromptFields refuses as/d
   const err = (m) => errors.push(m);
   const ins = readInputs([{ id: 'plan', type: 'md' }, { id: 'x', type: 'md', as: 'file' }], err, () => {}, { noPromptFields: true });
   assert.deepEqual(ins[0], { id: 'plan', type: 'md', required: true });
-  assert.deepEqual(errors, ['inputs.x: as is a prompt-side field — a script input does not take it']);
+  assert.deepEqual(errors, ['inputs.x: as is a prompt-side field; a script input does not take it']);
   assert.deepEqual(readOutputs([], false, err, { allowEmptyOutputs: true }), []);
   assert.equal(errors.length, 1);
   readOutputs([], false, err, {});

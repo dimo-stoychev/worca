@@ -156,7 +156,8 @@ test('a failing PR lookup leaves a working page that says so', async () => {
   await settle(tick);
   const doc = window.document;
   assert.equal(doc.querySelectorAll('#tm-timeline .tl-item').length, 2);
-  assert.match(doc.querySelector('#tm-timeline .tl-note').textContent, /GitHub did not answer for some pull requests: boom/);
+  assert.match(doc.querySelector('#tm-timeline .tl-note').textContent, /Worca could not look up pull requests: boom/);
+  assert.doesNotMatch(doc.querySelector('#tm-timeline .tl-note').textContent, /GitHub/, 'a failed request to Worca blames no git host');
   assert.equal(doc.querySelector('#tm-timeline .tl-tile .stat-label span').textContent, 'Completed');
 });
 
@@ -174,5 +175,69 @@ test('mergePrStatus keeps an earlier batch\'s Azure notice', async () => {
   assert.equal(m({ ...base, azure: 'unauthenticated' }, { ...base }).azure, 'unauthenticated', 'an older server without the field');
   assert.deepEqual(m({ ...base, azureTruncated: ['dev.azure.com/a/p/r'] }, { ...base, azureTruncated: [] }).azureTruncated, ['dev.azure.com/a/p/r'], 'a cut-off repo stays named');
   assert.equal(m({ ...base, bitbucket: 'missing' }, { ...base, bitbucket: 'unused' }).bitbucket, 'missing', 'an earlier Bitbucket notice is kept');
+  assert.deepEqual(m({ ...base, bitbucketTruncated: ['bitbucket.org/a/b'] }, { ...base, bitbucketTruncated: [] }).bitbucketTruncated, ['bitbucket.org/a/b'], 'a cut-off Bitbucket repo stays named');
+  assert.equal(m({ ...base, worcaError: 'HTTP 502' }, { ...base }).worcaError, 'HTTP 502', 'a failed request to Worca survives the next chunk');
   assert.equal(m({ ...base, bitbucketError: 'Bitbucket 500: boom' }, { ...base }).bitbucketError, 'Bitbucket 500: boom');
+});
+
+// ── The PR lookup's guards, on the Timeline (its only surface) ─────────────────────────────────────
+const noteText = (doc) => doc.querySelector('#tm-timeline .tl-note')?.textContent ?? '';
+const tmRefresh = async ({ window, tick }) => { window.document.querySelector('#tm-sync .tm-refresh').click(); await settle(tick, 8); };
+
+test('a failing request to Worca shows no toast', async () => {
+  const { window, tick } = await boot({ url: 'http://localhost:4317/#team-metrics/timeline', fetchHandler: handler({ prs: { error: 'gh down' }, prsStatus: 502 }) });
+  await settle(tick);
+  assert.match(noteText(window.document), /Worca could not look up pull requests/);
+  assert.equal(window.document.querySelector('.toast, [data-toast]'), null);
+});
+
+test('a failed lookup\'s warning clears when Refresh succeeds', async () => {
+  const log = [];
+  let calls = 0;
+  const base = handler({ log });
+  const fetchHandler = (u, o) => {
+    if (u.includes('/api/team-metrics/prs') && ++calls === 1) { log.push({ u, body: JSON.parse(o.body) }); return respond({ error: 'down' }, 502); }
+    return base(u, o);
+  };
+  const ctx = await boot({ url: 'http://localhost:4317/#team-metrics/timeline', fetchHandler });
+  await settle(ctx.tick);
+  assert.match(noteText(ctx.window.document), /Worca could not look up pull requests/);
+  await tmRefresh(ctx);
+  assert.equal(calls >= 2, true, 'Refresh asked again');
+  assert.doesNotMatch(noteText(ctx.window.document), /Worca could not look up pull requests/, 'the old warning did not outlive the successful Refresh');
+});
+
+test('a lookup still in flight at Refresh cannot bring its error back', async () => {
+  let calls = 0;
+  let fail;
+  const gate = new Promise((r) => { fail = r; });
+  const base = handler();
+  const fetchHandler = (u, o) => {
+    if (u.includes('/api/team-metrics/prs') && ++calls === 1) return gate.then(() => respond({ error: 'down' }, 502));
+    return base(u, o);
+  };
+  const ctx = await boot({ url: 'http://localhost:4317/#team-metrics/timeline', fetchHandler });
+  await settle(ctx.tick);
+  assert.equal(calls, 1);
+  await tmRefresh(ctx);                      // the first lookup is still out
+  fail();
+  await settle(ctx.tick, 8);
+  assert.ok(calls >= 2, 'the repaint after the stale answer asked again');
+  assert.doesNotMatch(noteText(ctx.window.document), /Worca could not look up pull requests/, 'the stale 502 was dropped');
+});
+
+test('each run is asked once: the Timeline twice, one ask', async () => {
+  const log = [];
+  const { window, tick } = await boot({ url: 'http://localhost:4317/#team-metrics/timeline', fetchHandler: handler({ log }) });
+  await settle(tick);
+  const doc = window.document;
+  doc.querySelector('[data-tm-tab="overview"]').click();
+  window.dispatchEvent(new window.Event('hashchange'));
+  await settle(tick);
+  doc.querySelector('[data-tm-tab="timeline"]').click();
+  window.dispatchEvent(new window.Event('hashchange'));
+  await settle(tick);
+  const ids = log.filter((c) => c.u.includes('/api/team-metrics/prs')).flatMap((c) => c.body.runs.map((r) => r.id));
+  assert.equal(new Set(ids).size, ids.length, 'no run asked twice');
+  assert.equal(ids.length, 2);
 });

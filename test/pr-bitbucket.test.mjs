@@ -11,8 +11,8 @@ const ENV = { WORCA_BB_READ_TOKEN: 'read-tok', WORCA_BB_WRITE_TOKEN: 'write-tok'
 const REPO = { name: 'origin', host: 'bitbucket.org', owner: 'acme', repo: 'api', forge: 'bitbucket' };
 const API = 'https://api.bitbucket.org/2.0/repositories/acme/api';
 const PR = 'https://bitbucket.org/acme/api/pull-requests/12';
-const res = (status, body, { location = null, text = null } = {}) => ({ status, ok: status >= 200 && status < 300,
-  headers: { get: (k) => (k.toLowerCase() === 'location' ? location : null) },
+const res = (status, body, { location = null, text = null, retryAfter = null } = {}) => ({ status, ok: status >= 200 && status < 300,
+  headers: { get: (k) => ({ location, 'retry-after': retryAfter })[k.toLowerCase()] ?? null },
   json: async () => body, text: async () => (text ?? JSON.stringify(body)) });
 function fakeFetch(routes) {
   const calls = [];
@@ -84,7 +84,7 @@ test('Bitbucket PR provider', async () => {
       bb._testing.setFetch(f);
       const r = await bb.createPr({ base: 'm', head: 'h', title: 'T', baseRepo: REPO, pushRepo: { ...REPO, name: 'fork', owner: 'me' }, env: ENV });
       assert.equal(r.kind, 'unsupported');
-      assert.match(r.error, /forks\) are not supported yet — push to origin/);
+      assert.match(r.error, /forks\) are not supported yet; push to origin/);
       assert.equal(f.calls.length, 0);
     } },
     { name: 'view: states map; withMergeable reads the PR\'s file conflicts (any entry → CONFLICTING), once per commit pair', run: async () => {
@@ -177,4 +177,32 @@ test('the token never leaves api.bitbucket.org: no off-origin URL, no header on 
   for (const c of f.calls.filter((x) => x.url.startsWith('https://api.'))) assert.equal(c.headers.authorization, 'Bearer read-tok');
   bb._testing.setFetch(fakeFetch([{ match: /\/2\.0\/y$/, reply: res(302, null, { location: 'http://logs.example-storage.net/step.txt' }) }]));
   await assert.rejects(bb.bbFetch('read', 'https://api.bitbucket.org/2.0/y', { env: ENV, text: true, foreignRedirect: true }), /redirected off https/);
+});
+
+test('strict lookups throw classified errors; a 404 is still null; non-strict stays null', async () => {
+  const lookups = [
+    ['viewPr', (strict) => bb.viewPr({ prUrl: PR, env: ENV, strict })],
+    ['findPrForBranch', (strict) => bb.findPrForBranch({ head: 'feat/x', baseRepo: REPO, env: ENV, strict })],
+  ];
+  const answers = [
+    ['429 with Retry-After', () => res(429, {}, { retryAfter: '30' }), 'rate-limited'],
+    ['403 saying rate limit', () => res(403, { error: { message: 'Rate limit exceeded' } }), 'rate-limited'],
+    ['403', () => res(403, { error: { message: 'Forbidden' } }), 'auth'],
+    ['401', () => res(401, {}), 'auth'],
+    ['500', () => res(500, {}), 'failed'],
+    ['an unreadable answer', () => res(200, { nope: true }), 'failed'],
+    ['network', () => { throw new TypeError('fetch failed'); }, 'network'],
+    ['timeout', () => { throw Object.assign(new Error('slow'), { name: 'TimeoutError' }); }, 'timeout'],
+  ];
+  await checkRows(lookups.flatMap(([name, lookup]) => [
+    ...answers.map(([label, answer, kind]) => ({ name: `${name}: ${label}`, run: async () => {
+      bb._testing.setFetch(async () => answer());
+      await assert.rejects(lookup(true), (e) => e.kind === kind && (kind !== 'rate-limited' || Number.isFinite(e.retryAt)));
+      assert.equal(await lookup(false), null);
+    } })),
+    { name: `${name}: 404 is null`, run: async () => {
+      bb._testing.setFetch(async () => res(404, {}));
+      assert.equal(await lookup(true), null);
+    } },
+  ]));
 });

@@ -1,10 +1,10 @@
 // test/readiness-gh.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { authStatus, originMatches, postReport } from '../tools/readiness/gh.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const fakeRun = ({ auth = 0, origin = 'git@github.com:worca-org/worca.git', comments = '' } = {}) => {
   const calls = [];
@@ -18,7 +18,7 @@ const fakeRun = ({ auth = 0, origin = 'git@github.com:worca-org/worca.git', comm
   };
   return { run, calls };
 };
-const file = () => join(mkdtempSync(join(tmpdir(), 'readiness-gh-')), 'comment.md');
+const file = () => join(tmpDir('readiness-gh-'), 'comment.md');
 const marker = '**Readiness dry run** · dev 04370c0f6 · 2026-10-30T12:00:00Z';
 const token = `ghp_${'A1b2'.repeat(9)}`;
 

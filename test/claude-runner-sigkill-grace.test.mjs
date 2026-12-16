@@ -6,10 +6,10 @@
 // overridable so a wedged child can still be exercised quickly here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { runClaude, DEFAULT_SIGKILL_GRACE_MS, sigkillGraceMs } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'trap/exec shim is POSIX sh' : false };
 
@@ -33,7 +33,7 @@ test('default SIGTERM→SIGKILL grace is 5 s; WORCA_SIGKILL_GRACE_MS overrides i
 });
 
 test('a child that ignores SIGTERM is SIGKILLed after the overridden grace, not the old 1.5 s', POSIX, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-grace-'));
+  const dir = tmpDir('worca-cc-grace-');
   const bin = join(dir, 'fake-claude-wedged.sh');
   // exec keeps TERM ignored (SIG_IGN survives exec) and leaves no orphan holding the pipes.
   writeFileSync(bin, '#!/bin/sh\ntrap "" TERM\nexec sleep 30\n');

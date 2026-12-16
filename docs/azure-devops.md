@@ -28,7 +28,7 @@ at a time; agents never get it, in any guardrail set.
 ## What does not work (yet)
 
 - **Forks.** A pull request between two repositories is refused before anything is pushed:
-  *Azure DevOps pull requests between repositories (forks) are not supported yet — push to
+  *Azure DevOps pull requests between repositories (forks) are not supported yet, push to
   origin.* (the message names your base remote). Push to the base repository instead.
 - **On-premises Azure DevOps Server** (TFS). Only `dev.azure.com` and `*.visualstudio.com`.
 - **Service principals and managed identities.** PAT only.
@@ -122,7 +122,6 @@ These are the Azure DevOps sources it reads:
 | --- | --- |
 | A check run or commit status on the PR head | A **policy evaluation** of the PR. Azure Repos builds a PR only through a *build validation* policy, so each build policy is a check, named by the policy's display name. A *status check* policy makes an external service's PR status a check. Statuses no policy covers count only when nothing is required. |
 | Required (branch protection) | The policy is **Required** (blocking) |
-| Re-run the failed jobs once (`gh run rerun --failed`) | **Re-queue** the build policy once (a new build) |
 | The failed job's log | The build's failed tasks: name, error issues and the last 200 lines of each task log, then the last 12 KB |
 | The base head's checks | The newest build of the same pipeline on the base branch at its live tip, and that commit's statuses |
 | Behind the base (`compare`) | The commit diff between the base tip and the PR head (`behindCount`) |
@@ -142,7 +141,7 @@ The pull request row's verdict is GitHub's merge box in Azure terms:
 
 **Token scopes.** Reading the checks, threads and the base head needs *Code (Read)*. Reading
 build logs and the base branch's builds also needs *Build (Read)*. Replies need *Code (Read &
-Write)*, and so does re-queueing a build policy. Without *Build (Read)* the fix task names the
+Write)*. Without *Build (Read)* the fix task names the
 failed build and links to it, but has no log, and every failure counts as the PR's own.
 
 ## Azure Boards
@@ -234,7 +233,6 @@ and token shapes are matched leniently. Record each result here once it has been
 | Pull request list order | `pullRequestId` descending (newest first) | not yet checked |
 | New PAT format | 84 characters, `AZDO` marker | not yet checked |
 | Policy evaluations (`_apis/policy/evaluations`, `7.1-preview.1`) with a Code (Read) PAT | 200, `context.buildId` and `settings.buildDefinitionId` on a build policy | not yet checked |
-| Re-queue an evaluation (`PATCH _apis/policy/evaluations/{id}`) with a Code (Read & Write) PAT | a new build is queued | not yet checked |
 | Build timeline and task log (`_apis/build/builds/{id}/logs/{logId}`, `Accept: text/plain`) | plain text with a timestamp per line | not yet checked |
 | Commit diff (`diffs/commits`, base and target as commits) | `behindCount` is the base commits the PR head lacks | not yet checked |
 | Thread reply (`parentCommentId: 1`, `commentType: 1`) and a new thread with `status: 4` | 200; the new thread shows *Closed* | not yet checked |

@@ -86,8 +86,7 @@ test('script children get the parent answer as WORCA_GIT (a child never probes)'
 });
 
 // Imports here (ESM hoists them): every line above stays byte-identical for the later plans' anchors.
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
@@ -102,7 +101,7 @@ test('worktree cleanup paths while git is missing never run git', async (t) => {
       gitArrives();
       const proj = templateRepo('p0-co', { branch: 'main', user: true, files: { 'README.md': '# hi\n' } });
       execFileSync('git', ['branch', 'worca-cc/p0co'], { cwd: proj });
-      const box = mkdtempSync(join(tmpdir(), 'worca-p0-wt-')); t.after(() => rmSync(box, { recursive: true, force: true }));
+      const box = tmpDir('worca-p0-wt-'); t.after(() => rmSync(box, { recursive: true, force: true }));
       const gone = join(box, 'wt');
       execFileSync('git', ['worktree', 'add', '--detach', gone], { cwd: proj });
       rmSync(gone, { recursive: true, force: true });            // a stale registration: `git worktree prune` would drop it
@@ -152,6 +151,7 @@ test('kept checkouts are never discarded while git is missing (their edits could
 // the after-run base check must not store "no-branch" for a branch it could not look at.
 import { afterRunBaseCheck } from '../src/core/base-conflicts.mjs';
 import { findPipelineRowById } from '../src/core/artifacts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('the after-run base check stores nothing while git is missing (the branch is still there)', async (t) => {
   withNoGit(t);

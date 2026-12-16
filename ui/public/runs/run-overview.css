@@ -1,0 +1,201 @@
+/* ---------- Running detail: the run page's Overview cards (run page restyle plan 2): Progress, Now or Result, Where the work is, Details ---------- */
+/* C1: the Overview is one column of cards (.rd-sheet.rov). The old hooks (.rd-sheet, .rd-sheet-main, .rd-route, .rd-kv)
+   keep their names for code and tests and lose their look here: every rule on them is .rov-scoped, and the strip's are
+   anchored on .rov-strip (Shaper's run facts are a dl.rd-kv too), so the group and feature pages look as before. The
+   12px corner is .rov-card's and .rov-strip's alone (S13). Narrow is the rd container under 760px (S2). Tokens only. */
+.rd-sheet.rov{padding:0;background:none;border:0;border-radius:0;gap:16px;}
+
+/* The card shell: one look for every card on the page (C14). */
+.rov-card{min-width:0;padding:var(--pad-card);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);}
+.rov-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0;}
+.rov-title{margin:0;min-width:0;font-size:var(--fs-section);line-height:var(--lh-title);font-weight:600;letter-spacing:-0.01em;color:var(--ink);}
+.rov-count{flex:none;font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--ink-2);white-space:nowrap;}
+
+/* Progress (spec §2.3.1): the headline and its sub left, the numerals right, bottoms aligned; the line 18px under them;
+   28px under the card while no row needs you (§2.3.4). */
+.rov-card.rov-lead{padding:28px 32px 0;}
+.rov-lead:not(:has(> .rov-need:not([hidden]))){padding-bottom:28px;}
+.rov-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:20px 32px;min-width:0;}
+.rov-words{flex:1 1 280px;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;}
+.rov-headline{margin:0;min-width:0;font-size:var(--fs-display);line-height:var(--lh-title);font-weight:600;letter-spacing:-0.025em;color:var(--ink);overflow-wrap:anywhere;}
+.rov-sub{min-width:0;font-size:var(--fs-section);line-height:var(--lh-title);color:var(--ink-2);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+a.rov-sub{text-decoration:underline;text-underline-offset:3px;}
+a.rov-sub:hover{color:var(--ink);}
+.rov-nums{flex:none;margin:0;display:flex;min-width:0;}
+.rov-num{min-width:0;}
+.rov-num:not(:last-child){padding-right:28px;}
+.rov-num + .rov-num{padding-left:28px;border-left:1px solid var(--line);}
+.rov-num > dt{font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--ink-2);white-space:nowrap;}
+.rov-num-v{margin:4px 0 0;display:flex;align-items:baseline;font-size:var(--fs-display);line-height:var(--lh-title);font-weight:600;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap;}
+.rov-num-link{display:flex;align-items:baseline;color:inherit;text-decoration:none;border-radius:var(--r-sm);}
+.rov-num-link:hover{text-decoration:underline;text-underline-offset:4px;}
+.rov-num-link:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.rov-num-u{margin:0 7px 0 1px;font-size:var(--fs-section);font-weight:500;letter-spacing:0;color:var(--ink-2);}
+.rov-num-u:last-child{margin:0 0 0 1px;}
+.rov-num-u:first-child{margin:0 2px 0 0;}
+.rov-num[data-num="changes"] .rov-num-u{margin:0 0 0 6px;}
+/* Poppins has no tabular figures (its "1" is about half its "4"): the Time's digits sit in equal cells as wide as its
+   widest digit, so a ticking Time keeps its place and only grows with a new digit. */
+.rov-num[data-num="time"] .rov-num-d{display:inline-block;width:0.65em;text-align:center;}
+.rov-line{margin-top:18px;min-width:0;}
+/* R1 (D23): a line with no steps keeps the old stage bar, where the line would be. */
+.rov-lead > .rov-oldbar{margin-top:18px;}
+
+/* The row that needs you (C3, C4; spec §2.3.4): one sentence and its actions under a rule. The text wraps; only a quoted
+   question is one line cut with "…" (wide). Its icon is the status symbol or a 16px glyph, amber for a warning. */
+.rov-need{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:24px;padding:14px 0;border-top:1px solid var(--line);min-width:0;}
+.rov-need:has(> .rov-need-acts .btn){padding:12px 0;}
+.rov-need-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:var(--ink-2);}
+.rov-need-ic[data-icon="warn"]{color:var(--amber-ink);}
+.rov-need-tx{flex:1 1 240px;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;min-width:0;font-size:var(--fs-body);line-height:var(--lh-body);color:var(--ink);overflow-wrap:anywhere;}
+.rov-need-text{min-width:0;}
+.rov-need-more{flex:none;color:var(--ink-2);white-space:nowrap;}
+.rov-need[data-one-line] .rov-need-tx{flex-wrap:nowrap;}
+.rov-need[data-one-line] .rov-need-text{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.rov-need-acts{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0;}
+.rov-need-acts:empty{display:none;}
+.rov-need .rov-link{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;font-size:var(--fs-body);font-weight:600;color:var(--blue-ink-strong);text-decoration:underline;text-underline-offset:2px;cursor:pointer;}
+.rov-need .rov-link:hover{color:var(--ink);}
+.rov-need .rov-link:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:var(--r-sm);}
+.rov-watch{display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-body);font-weight:500;color:var(--ink);white-space:nowrap;}
+.rov-need-details{flex:1 0 100%;min-width:0;padding-left:28px;font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--ink-2);overflow-wrap:anywhere;}
+.rov-need-details > ul{margin:0;padding-left:16px;}
+
+/* Now or Result beside Where the work is: equal heights, 16px apart; one column when narrow. With Where hidden the other
+   card takes the row; an empty pair takes no gap (each clause of .rov-where's show list below, written under it: a
+   :has() cannot nest). */
+.rov-pair{display:flex;flex-wrap:wrap;align-items:stretch;gap:16px;min-width:0;}
+.rov-pair:not(:has(> .rov-now:not([hidden]), > .rov-result:not([hidden]), > .rov-where .rd-route:not([hidden]), > .rov-where .rd-head-acts:not([hidden]) .btn:not([hidden]), > .rov-where .hd-publish:not([hidden]):not([data-scope="run"]), > .rov-where .rd-result:not([hidden]) .rd-srow, > .rov-where .hd-published:not([hidden]):not(:empty), > .rov-where .hd-base-check:not([hidden]):not(:empty))){display:none;}
+.rov-pair > :is(.rov-now,.rov-result){flex:3 1 480px;}
+.rov-pair > .rov-where{flex:2 1 340px;}
+
+/* Now and Result (spec §2.5, §2.7): the step line under the head, then divided rows that pull out by their padding. */
+.rov-card:is(.rov-now,.rov-result){padding:24px 24px 10px;}
+.rov-step{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:14px;min-width:0;font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--ink-2);}
+.rov-step-name{padding:0 6px;border-radius:var(--r-xs);background:var(--field);font-size:var(--fs-caption);line-height:18px;font-weight:500;color:var(--ink);overflow-wrap:anywhere;}
+.rov-step-model{min-width:0;}
+.rov-step-time{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.rov-rows{list-style:none;margin:12px 0 0;padding:0;min-width:0;}
+.rov-rows > li{border-top:1px solid var(--line);}
+.rov-row{display:flex;align-items:center;gap:12px;width:calc(100% + 24px);margin:0 -12px;padding:14px 12px;font-size:var(--fs-body);line-height:var(--lh-body);color:var(--ink);}
+.rov-row > .status-dot,.rov-row-ic,.rov-row-chev{flex:none;}
+.rov-row-ic{display:inline-flex;color:var(--ink-2);}
+.rov-row-ic[data-tone="green"]{color:var(--green-ink);}
+.rov-row-ic[data-tone="amber"]{color:var(--amber-ink);}
+.rov-row-chev{display:inline-flex;color:var(--ink-3);}
+.rov-row-tx{flex:1;min-width:0;display:flex;flex-direction:column;}
+.rov-row-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;}
+.rov-row-sub{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--fs-meta);color:var(--ink-2);}
+.rov-row-time,.rov-row-word,.rov-row-end{flex:none;font-size:var(--fs-meta);color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.rov-row-end{display:inline-flex;align-items:center;gap:8px;}
+.rov-row-add{color:var(--green-ink);}
+.rov-row-del{color:var(--red-ink);}
+.rov-role{display:flex;align-items:center;gap:12px;padding:14px 0;min-width:0;font-size:var(--fs-body);line-height:var(--lh-body);color:var(--ink);}
+.rov-role > .status-dot{flex:none;}
+.rov-role-label{flex:1;min-width:0;overflow-wrap:anywhere;}
+.rov-role-state{flex:none;font-size:var(--fs-meta);color:var(--ink-2);white-space:nowrap;}
+.rov-empty{margin:12px 0 14px;font-size:var(--fs-body);line-height:var(--lh-body);color:var(--ink-2);}
+
+/* Where the work is (spec §2.6): its title over the route (it names the card and the route, C8); the route and the
+   head's group lose their old card rule. The stops: a 28px circle with a 2px ring and a 14px icon (renderRoute's
+   iconSize), the place on the circle's line, 16px between stops. The connector stays the row's ::before, under the
+   circle's middle: dotted --line-2, solid green between two done or merged stops (a merged PR's leg too, Q4). Every rule
+   here is .rov-where's: the feature page keeps its 20px circles and 1px connector. */
+.rov-where > .rov-title{margin:0 0 18px;}
+.rov-where .rd-route{padding-top:0;border-top:0;}
+.rov-where .rd-route-row{grid-template-columns:28px minmax(0,1fr);column-gap:14px;padding-bottom:16px;}
+.rov-where .rd-route-row:last-child{padding-bottom:0;}
+.rov-where .rd-route-row.has-acts{grid-template-columns:28px minmax(0,1fr) auto;}
+.rov-where .rd-route-dot{flex:0 0 28px;width:28px;height:28px;border-width:2px;}
+.rov-where .rd-route-dot.is-review{color:var(--green);}
+.rov-where .rd-route-dot.is-paused{color:var(--slate);}
+.rov-where .rd-route-place{min-height:28px;}
+.rov-where .rd-route-row:not(:last-child)::before{left:13px;top:32px;width:0;background:none;border-left:2px dotted var(--line-2);}
+.rov-where .rd-route-row.is-linked::before{border-left-style:solid;border-left-color:var(--green);}
+.rov-where:not(:has(.rd-route:not([hidden]),.rd-head-acts:not([hidden]) .btn:not([hidden]),.hd-publish:not([hidden]):not([data-scope="run"]),.rd-result:not([hidden]) .rd-srow,.hd-published:not([hidden]):not(:empty),.hd-base-check:not([hidden]):not(:empty))){display:none;}
+/* Its head: the branch's own buttons (and a saved run's Publish) in one end-aligned row that wraps; they sit at the end
+   of the route's current row (D13), so the head shows only with a button left in it (the finished run's buttons and the
+   pull request control are the header's, run page restyle 10). The shared head's grid, its buttons' grid
+   area and margins and the status-block rules are the group page's. :not(.is-bare) leaves an is-bare head to
+   .rd-sheet-head.is-bare{display:none}: this rule weighs more and loads later, so it must not match one. A single run's
+   Publish is hidden by [data-scope="run"]. */
+.rov-where .rd-sheet-head:not(.is-bare){display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;}
+.rov-where .rd-sheet-head > :is(.rd-head-acts,.hd-publish){grid-area:auto;margin:0;align-self:center;}
+.rov-where .rd-sheet-head:not(:has(> .rd-head-acts:not([hidden]) .btn:not([hidden]), > .hd-publish:not([hidden]):not([data-scope="run"]))){display:none;}
+
+/* The Details strip (C9, spec §2.8): the facts block as cells. The ground is --panel and each cell draws its own
+   hairlines: a 1px --line outline over the 1px gaps (two neighbours' outlines share a gap, so a line stays 1px), the
+   strip's border and clip make the outer edge, and a part-filled last row's empty tracks show the ground. The display
+   is (0,2,0): it beats .rd-kv{display:flex} and still loses to the hide of a strip with no visible cell (0,3,0). A cell
+   is the label over the value on the left and only its control at the right, centred on the cell. The label and the
+   value share the cell's one grid area: the value sits one label line (18px) down by the dd's own padding, as a value
+   can be a bare text node (Project's meta line), and its lines stay at the top of a cell its row stretches. */
+.rd-kv.rov-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:1px;margin:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;}
+.rov-strip > .rd-kv-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:0;padding:16px 24px;background:var(--panel);outline:1px solid var(--line);}
+.rov-strip > .rd-kv-row:not([hidden]) ~ .rd-kv-row{border-top:0;}
+.rov-strip > .rd-kv-row > :is(.rd-kv-k,.rd-kv-v){grid-area:1 / 1;min-width:0;}
+.rov-strip > .rd-kv-row > .rd-kv-k{align-self:start;justify-self:start;}
+.rov-strip .rd-kv-v{position:relative;align-items:center;align-content:flex-start;column-gap:8px;padding-top:18px;}
+/* Group, Sandbox, Worktree: the control is the dd's own child. The dd is one line, so the control never wraps under
+   the value: the value at the top, the control 12px after it at the right, centred on the line and pulled back up by
+   the label line, so it centres on the whole cell; a wrapped note grows the cell. Short of room: a control with fixed
+   words (the Group button, the Sandbox link, an icon copy button) holds its width on one line and the value takes the
+   squeeze, as on the canvas: it wraps at its spaces and breaks inside a word only when one word is wider than its room
+   (the dd's anywhere, which also lets a bare-text value shrink, so it never runs over the next cells). A labelled copy
+   button (its path cut with "…") and the note narrow instead, and the value beside them keeps its words (break-word:
+   a squeeze is shared by width, so under anywhere a short value lost a share and broke inside its word). Group's "Add"
+   follows its "None" (run 08). The (0,5,0) rule beats shape-it.css's lead-button pull (.rd-kv-v >
+   .btn-sm.btn-quiet:first-child, 0,4,0), which still meets the copy button after a bare-text value (:first-child skips
+   text nodes). */
+.rov-strip .rd-kv-v:has(> .rd-group-add),.rov-strip [data-fact="sandbox"] .rd-kv-v:has(> :is(a,.link-btn)),.rov-strip [data-fact="worktree"] .rd-kv-v:has(> :is(.copy-btn,.hint)){flex-wrap:nowrap;align-items:flex-start;column-gap:12px;overflow-wrap:anywhere;}
+.rov-strip [data-fact="worktree"] .rd-kv-v:has(> :is(.copy-btn:not(.btn-icon),.hint)){overflow-wrap:break-word;}
+.rov-strip .rd-kv-v > .rd-group-add,.rov-strip [data-fact="sandbox"] .rd-kv-v > :is(a,.link-btn),.rov-strip [data-fact="worktree"] .rd-kv-v > :is(.copy-btn,.hint){align-self:center;margin:-18px 0 0 auto;}
+.rov-strip .rd-kv-v > .rd-group-add,.rov-strip [data-fact="sandbox"] .rd-kv-v > :is(a,.link-btn),.rov-strip [data-fact="worktree"] .rd-kv-v > .copy-btn.btn-icon{flex-shrink:0;white-space:nowrap;}
+.rov-strip [data-fact="worktree"] .rd-kv-v > :is(.copy-btn:not(.btn-icon),.hint){min-width:0;}
+.rov-strip > .rd-kv-row > .rd-kv-v > .rd-group-add.btn-quiet,.rov-strip > [data-fact="worktree"] > .rd-kv-v > .copy-btn.btn-quiet{margin-inline-start:auto;}
+.rov-strip .rd-kv-none{color:var(--ink-2);}
+
+/* D22: the blocks the canvas does not draw wear the card shell, in the nav's .hd-ov under the Details strip, 16px
+   apart: the run's facts (with a stopped run's stop line), its agents, the findings (titled), the Perspective checklists
+   and the skills. Each keeps its inner heading and content; its own outer box is off (border:0, so the button audit
+   counts no side), keyed on .rov-extra alone. The findings become divided rows. A hidden or empty block shows no shell. */
+.rov .rd-sheet-nav > .hd-ov{gap:16px;}
+.rov-extra:not(:has(> :not([hidden]))){display:none;}
+.rov-extra :is(.hd-ov-card,.hd-cl-card,.hd-cl-form,.shape-cl-cycle,.hd-ov-skills,.hd-ag-group,.rd-ag-group){padding:0;background:none;border:0;border-radius:0;}
+.rov-extra .issues{gap:0;margin:0;}
+.rov-extra .issue{padding:12px 0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;}
+/* A level-hidden block is not [hidden]: at Simple, a nav holding only Advanced or Expert blocks (the skills) leaves no
+   gap. */
+:root[data-level="simple"] .rov > .rd-sheet-nav:not(:has(> .hd-ov > :not([hidden]):not([data-min-level]))){display:none;}
+
+/* Narrow (C11): the rd container under 760px, whatever the viewport. */
+@container rd (max-width: 759.98px){
+  .rd-sheet.rov{gap:12px;}
+  .rov-card.rov-lead{padding:20px 20px 0;}
+  .rov-head{flex-direction:column;align-items:stretch;gap:16px;}
+  .rov-words{flex:none;}   /* in a column the 280px basis would be its height */
+  .rov-num:not(:last-child){padding-right:24px;}
+  .rov-num + .rov-num{padding-left:24px;}
+  .rov-num-v{font-size:var(--fs-stat);}
+  .rov-num-u{font-size:var(--fs-body);}
+  .rov-line{margin-top:14px;}
+  .rov-lead > .rov-oldbar{margin-top:14px;}
+  .rov-need{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:start;gap:8px 12px;margin-top:20px;}
+  .rov-need > :not(.rov-need-ic){grid-column:2;}
+  .rov-need-details{padding-left:0;}
+  .rov-need-ic{margin-top:2px;}
+  .rov-need[data-one-line] .rov-need-tx{flex-wrap:wrap;}
+  .rov-need[data-one-line] .rov-need-text{white-space:normal;}
+  .rov-pair{gap:12px;}
+  .rov-pair > .rov-card{flex:1 1 100%;}
+  .rov-card:is(.rov-now,.rov-result){padding:20px 20px 6px;}
+  .rov-row{min-height:52px;}
+  .rov-card.rov-where,.rov-card.rov-extra{padding:20px;}
+  .rd-kv.rov-strip{grid-template-columns:minmax(0,1fr);}
+  .rov-strip > .rd-kv-row{min-height:60px;padding:14px 20px;}
+}
+/* Touch: the product's 40px targets (D16), not the canvas's 44px. */
+@media (pointer:coarse){
+  .rov-need .rov-link,.rov-where .rd-route-place{min-height:40px;}
+  .rov-where .rd-route-copy{min-width:40px;min-height:40px;}
+}

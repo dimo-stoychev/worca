@@ -2,11 +2,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let proj, srv, base, homeDir, prevHome;
 const q = (o) => new URLSearchParams(o).toString();
@@ -16,11 +15,11 @@ before(async () => {
   // write the DB. Isolate that DB under a throwaway WORCA_HOME and reset the
   // db.mjs singleton so its writes can't leak into / inherit from neighbours in
   // the shared single-process `node --test` run.
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-cfgapi-home-'));
+  homeDir = tmpDir('worca-cc-cfgapi-home-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-cc-cfgapi-'));
+  proj = tmpDir('worca-cc-cfgapi-');
   const { app } = await import('../ui/server.mjs'); // imported => does not bind a port
   srv = appServer(app);
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));

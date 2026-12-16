@@ -5,10 +5,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { mkdtemp, rm, writeFile, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const home = useTempHome(after, 'worca-cc-branches-fresh-');
 const saved = {};
@@ -17,7 +17,7 @@ process.env.HOME = home; process.env.USERPROFILE = home;
 
 let srv, base, root, addProject, gitSync;
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'branches-fresh-'));
+  root = tmpDir('branches-fresh-');
   process.env.GIT_CONFIG_GLOBAL = join(root, 'gitconfig'); process.env.GIT_CONFIG_NOSYSTEM = '1';
   await writeFile(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = dev\n');
   const { app } = await import('../ui/server.mjs');

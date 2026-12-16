@@ -63,7 +63,7 @@ export function makePanel(overrides = {}) {
   const fetchCalls = [];
   const wsSends = [];
   const rafQueue = [];
-  let lastRaf = null;
+  const lastRafs = new Map();   // a call site's source → its latest callback: the panel's flush, the moment track's frame
   const storage = overrides.storage || makeStorage();
   const deps = {
     doc: window.document,
@@ -81,7 +81,7 @@ export function makePanel(overrides = {}) {
     loadMarkdown: overrides.loadMarkdown || (async () => { throw new Error('markdown disabled in this suite'); }),
     hljsLoader: overrides.hljsLoader || { forLanguage: async () => null },
     storage,
-    raf: (fn) => { rafQueue.push(fn); lastRaf = fn; return rafQueue.length; },
+    raf: (fn) => { rafQueue.push(fn); lastRafs.set(String(fn), fn); return rafQueue.length; },
     now: overrides.now || (() => 1_000_000),
     // `chatDeps`: app.js's chat dependencies (the Overview's openOverview, linksInPanel); none by default.
     ...(overrides.chatDeps ? { chatDeps: overrides.chatDeps } : {}),
@@ -95,9 +95,10 @@ export function makePanel(overrides = {}) {
   // Force one flush pass, then drain whatever it re-arms. With nothing armed
   // the panel's flush must still run: in production the 1 s elapsed interval
   // keeps calling scheduleFlush(), and a test that only advances the injected
-  // `now` has no other stand-in for that tick.
+  // `now` has no other stand-in for that tick. So the latest callback of every
+  // call site runs again: a later frame of another part never takes its place.
   const flush = () => {
-    if (!rafQueue.length && lastRaf) lastRaf();
+    if (!rafQueue.length) rafQueue.push(...lastRafs.values());
     for (let i = 0; i < 5 && rafQueue.length; i++) rafQueue.splice(0).forEach((fn) => fn());
   };
   const tick = () => new Promise((r) => setTimeout(r, 0));

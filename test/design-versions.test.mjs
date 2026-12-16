@@ -5,15 +5,17 @@
 // One in-process server on the mock engine (test/helpers/design-chat-boot.mjs); its temp home serves the store rows.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { bootDesignChat } from './helpers/design-chat-boot.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const { call, openWs, waitFrame, mod } = await bootDesignChat(after);
 // After the boot, so these open the boot's WORCA_HOME.
 const { createDesign, getDesign } = await import('../src/core/design/store.mjs');
 const { designDir, designWorkDir, distDir } = await import('../src/core/design/paths.mjs');
-const { listVersions, restoreVersion, snapshotVersion } = await import('../src/core/design/versions.mjs');
+const { copyLatestVersionInto, listVersions, restoreVersion, snapshotVersion } = await import('../src/core/design/versions.mjs');
 const seed = (over) => { const d = createDesign({ kind: 'web', title: 'V' }, { by: 'local' }); const w = designWorkDir(d.id);
   mkdirSync(join(w, 'sections/hero'), { recursive: true }); mkdirSync(join(w, '.kit'), { recursive: true }); mkdirSync(join(w, '.asks'), { recursive: true });
   writeFileSync(join(w, 'plan.json'), JSON.stringify({ v: 1, kind: 'web', title: 'T', canvas: { w: 1440 }, notes: '', sections: [{ id: 'hero', job: 'Hero', brief: 'b', parts: ['html'], estHeight: 600 }] }));
@@ -158,4 +160,79 @@ test('a finished round on the real server takes a version', async () => {
   r.posted(false);
   assert.equal(getDesign(d.id).version, 1, 'the server hands snapshotVersion to the engine');
   assert.deepEqual(listVersions(d.id).map((x) => x.n), [1]);
+});
+
+// Several designs per chat: a new design made from an earlier one gets that design's newest kept version, copied
+// synchronously into its work/.from/ (copyLatestVersionInto): only plain files and folders inside the real version,
+// within a budget of files and bytes.
+const BIG = { files: 500, bytes: 64 * 1024 * 1024 };
+test('copyLatestVersionInto copies the newest kept version into another design\'s work/.from/', async () => {
+  const { d: src, w } = seed();
+  mkdirSync(join(w, 'assets/made'), { recursive: true });
+  writeFileSync(join(w, 'index.html'), '<p>old</p>');
+  await snapshotVersion({ designId: src.id });
+  writeFileSync(join(w, 'index.html'), '<p>page</p>');
+  writeFileSync(join(w, 'assets/made/hero.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 255]));
+  await snapshotVersion({ designId: src.id });
+  const dst = createDesign({ kind: 'video', title: 'Film' }, { by: 'local' });
+  const out = copyLatestVersionInto({ sourceId: src.id, targetId: dst.id, parts: ['.from'], limits: BIG });
+  assert.deepEqual(out.entries, ['assets/', 'index.html', 'plan.json', 'sections/', 'shell.html']);
+  assert.deepEqual([out.files, out.skipped], [5, 0]);
+  assert.ok(out.bytes > 0);
+  const to = join(designWorkDir(dst.id), '.from');
+  assert.equal(readFileSync(join(to, 'index.html'), 'utf8'), '<p>page</p>', 'the newest version');
+  assert.deepEqual(readFileSync(join(to, 'assets/made/hero.png')), readFileSync(join(w, 'assets/made/hero.png')), 'byte-equal');
+  assert.equal(readFileSync(join(to, 'sections/hero/index.html'), 'utf8'), '<div data-section="hero">one</div>');
+  for (const dot of ['.kit', '.asks', '.crew.json']) assert.equal(existsSync(join(to, dot)), false, dot);
+  assert.equal(readFileSync(join(w, 'index.html'), 'utf8'), '<p>page</p>', 'the source is untouched');
+});
+test('copyLatestVersionInto: null with no kept version; a link in the version is not followed', async () => {
+  const { d: src, w } = seed();
+  const dst = createDesign({ kind: 'video', title: 'Film' }, { by: 'local' });
+  assert.equal(copyLatestVersionInto({ sourceId: src.id, targetId: dst.id, parts: ['.from'], limits: BIG }), null);
+  const n = await snapshotVersion({ designId: src.id });
+  const outside = tmpDir('worca-from-outside-');
+  writeFileSync(join(outside, 'secret.txt'), 'secret');
+  try {
+    symlinkSync(outside, join(designDir(src.id), `versions/${n}/linked`));
+    symlinkSync(join(outside, 'secret.txt'), join(designDir(src.id), `versions/${n}/sections/secret.txt`));
+  } catch { return; }   // Windows without the privilege
+  const out = copyLatestVersionInto({ sourceId: src.id, targetId: dst.id, parts: ['.from'], limits: BIG });
+  assert.equal(out.entries.includes('linked/'), false);
+  assert.equal(out.entries.includes('linked'), false);
+  const to = join(designWorkDir(dst.id), '.from');
+  assert.equal(existsSync(join(to, 'linked')), false);
+  assert.equal(existsSync(join(to, 'sections/secret.txt')), false);
+  assert.equal(existsSync(join(w, 'plan.json')), true);
+});
+test('copyLatestVersionInto: the budget counts files only, and a file past either cap is skipped and counted', async () => {
+  const { d: src } = seed();
+  await snapshotVersion({ designId: src.id });   // plan.json, shell.html, sections/hero/index.html
+  const one = copyLatestVersionInto({ sourceId: src.id, targetId: createDesign({ kind: 'video', title: 'A' }, { by: 'local' }).id, parts: ['.from'], limits: { files: 1, bytes: BIG.bytes } });
+  assert.deepEqual([one.files, one.skipped], [1, 2], 'readdir order is unsorted: counts only');
+  const none = copyLatestVersionInto({ sourceId: src.id, targetId: createDesign({ kind: 'video', title: 'B' }, { by: 'local' }).id, parts: ['.from'], limits: { files: 500, bytes: 1 } });
+  assert.deepEqual([none.files, none.bytes, none.skipped], [0, 0, 3]);
+  assert.ok(none.entries.includes('sections/'), 'a folder always passes');
+  assert.deepEqual(none.entries.filter((e) => !e.endsWith('/')), [], 'the files past the cap are left out');
+});
+test('copyLatestVersionInto: a folder of the version swapped for a link while it is copied throws ELOOP', async () => {
+  const { d: src } = seed();
+  const n = await snapshotVersion({ designId: src.id });
+  const sections = join(designDir(src.id), `versions/${n}/sections`);
+  const outside = tmpDir('worca-from-swap-');
+  const fs = createRequire(import.meta.url)('node:fs');
+  const orig = fs.readdirSync;
+  fs.readdirSync = (p, ...a) => {
+    if (p === sections) {
+      fs.readdirSync = orig; syncBuiltinESMExports();
+      renameSync(sections, join(outside, 'sections'));
+      symlinkSync(join(outside, 'sections'), sections);
+    }
+    return orig(p, ...a);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => copyLatestVersionInto({ sourceId: src.id, targetId: createDesign({ kind: 'video', title: 'S' }, { by: 'local' }).id, parts: ['.from'], limits: BIG }),
+      (e) => e.code === 'ELOOP');
+  } finally { fs.readdirSync = orig; syncBuiltinESMExports(); }
 });

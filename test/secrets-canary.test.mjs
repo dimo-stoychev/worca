@@ -6,7 +6,6 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { osItemName } from '../src/core/secrets/os-store.mjs';
@@ -14,9 +13,10 @@ import { peekKey, readFakeCalls, writeFakeState } from './helpers/os-store-fake.
 import { ptyAvailable, runInTerminal } from './helpers/terminal-cli.mjs';
 import { fakeVault } from './helpers/vault-on.mjs';
 import { CANARY, secretSlots, seedLiterals } from './helpers/secret-literals.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../src/cli/worca-cc.mjs', import.meta.url));
-const ROOT = mkdtempSync(join(tmpdir(), 'worca-canary-'));
+const ROOT = tmpDir('worca-canary-');
 const KEYS = ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_FLAGS', 'WORCA_TEST_OS_STORE'];
 const prev = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -54,11 +54,6 @@ test('the spawned CLI: migrate, status, status --check, doctor, a refused export
   const state = join(dir, 'fake', 'state.json');
   writeFakeState(state, { state: 'available' });
   seedLiterals({ home: worca, worca: home, tag: TAG });
-  const settings = join(home, 'settings.json');
-  const raw = JSON.parse(readFileSync(settings, 'utf8'));
-  raw.flags = { secretVault: true };
-  const { writeFileSync } = await import('node:fs');
-  writeFileSync(settings, JSON.stringify(raw), { mode: 0o600 });
   const env = { ...process.env, HOME: worca, USERPROFILE: worca, WORCA_HOME: worca, NODE_TEST_CONTEXT: 'child-v8',
     WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_TEST_OS_STORE: state, WORCA_TEST_STORE_TIMEOUT_MS: '300' };
   delete env.WORCA_FLAGS;
@@ -94,7 +89,7 @@ test('the spawned CLI: migrate, status, status --check, doctor, a refused export
   writeFakeState(state, { state: 'available', items: { [item.account]: key } });
   await term(['secrets', 'ack']);
   const exported = await term(['secrets', 'export']);
-  assert.match(exported.output, /Turned the secretVault flag off\./);
+  assert.match(exported.output, /The secret vault is now off/);
   assert.equal(existsSync(join(home, 'worca-vault.enc')), false);
   assertClean([...outs, notice, JSON.stringify(readFakeCalls(state))], keyForms(key));
 });

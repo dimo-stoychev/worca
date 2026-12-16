@@ -77,19 +77,19 @@ export async function openWorkspaceRepoLook(members, baseDir, { signal = null, l
     mkdirSync(join(root, 'repos'), { recursive: true });
     for (const m of members.slice(0, Math.max(0, maxMembers))) {
       if (signal?.aborted) throw new Error('aborted between checkouts');
-      if (!m?.projectKey || !m.projectDir || !existsSync(join(m.projectDir, '.git'))) { log(`repo look: ${m?.projectKey || '?'} has no git repository — fingerprint only`); continue; }
+      if (!m?.projectKey || !m.projectDir || !existsSync(join(m.projectDir, '.git'))) { log(`repo look: ${m?.projectKey || '?'} has no git repository; fingerprint only`); continue; }
       const ref = refs?.[m.projectKey] || 'HEAD';
-      if (!(await isValidSourceRef(m.projectDir, ref))) { log(`repo look: ${m.projectKey} has no valid ${ref} — fingerprint only`); continue; }
+      if (!(await isValidSourceRef(m.projectDir, ref))) { log(`repo look: ${m.projectKey} has no valid ${ref}; fingerprint only`); continue; }
       const worktreeDir = join(root, 'repos', m.projectKey);
       try {
         const { commit } = await createDetachedWorktree({ projectDir: m.projectDir, worktreeDir, ref, ...(signal ? { signal } : {}) });
         made.push({ projectDir: m.projectDir, worktreeDir, projectKey: m.projectKey, commit });
       } catch (err) {
         if (signal?.aborted) throw err;
-        log(`repo look: ${m.projectKey} checkout failed (${err && err.message ? err.message : err}) — fingerprint only`);
+        log(`repo look: ${m.projectKey} checkout failed (${err && err.message ? err.message : err}); fingerprint only`);
       }
     }
-    if (members.length > maxMembers) log(`repo look: ${members.length - maxMembers} member(s) past the ${maxMembers}-checkout cap — fingerprint only`);
+    if (members.length > maxMembers) log(`repo look: ${members.length - maxMembers} member(s) past the ${maxMembers}-checkout cap; fingerprint only`);
     if (!made.length) { await close(); return null; }
     return { cwd: root, members: made.map((c) => c.projectKey), commits: Object.fromEntries(made.map((c) => [c.projectKey, c.commit])), close };
   } catch (err) {
@@ -124,7 +124,7 @@ export async function sweepRepoLooks(baseDir, { maxAgeMs = 3_600_000, now = Date
           : [];
       for (const wt of checkouts) {
         const projectDir = sourceRepoOf(wt);
-        if (!projectDir) { warn(`repo-look sweep: ${wt} has no readable .git file — deleting the dir only`); continue; }
+        if (!projectDir) { warn(`repo-look sweep: ${wt} has no readable .git file; deleting the dir only`); continue; }
         // realpath: git records the worktree by its realpath; baseDir may sit under a symlink (macOS /var → /private/var)
         const res = await removeWorktree({ projectDir, worktreeDir: realpathOr(wt), branch: null, force: true });
         for (const s of (res.steps || []).filter((x) => !x.ok)) warn(`repo-look sweep: ${s.step} failed for ${wt}: ${s.stderr || 'unknown error'}`);

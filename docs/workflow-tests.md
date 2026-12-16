@@ -176,10 +176,14 @@ stop, so do not keep forge logins there while you test. Also:
 Write the sentences a good result makes true, in your own words, for example "names a goal with a number": up to 12 per
 example, 3 to 300 characters each. On every try, Worca answers yes or no for each one, and says why.
 
-- **Checked with**: the AI model that checks them, chosen per example (Claude models; the call has no tools). Worca
-  suggests one the workflow does not use to write, so it does not mark its own work. After each model, the list says who
-  pays for its checks, as far as Worca can tell ([Costs](costs.md#hard-limits)). Changing the model starts the trust
-  tests for these criteria again.
+- **Checked with**: the AI model that checks them (Claude models; the call has no tools). The first option, **Follows
+  Deep thinking**, checks with your Deep thinking role's model (or Worca's default for it), skipping a model the
+  workflow uses to write, so it does not mark its own work, and models that are not ready (a sign-in you lack). Once
+  it has checked the example, the example keeps that model while it stays listed and ready, so a role change or a new
+  writer never re-checks what is already answered; until then the model follows the role. Or pick a model for the
+  example. After
+  each model, the list says who pays for its checks, as far as Worca can tell ([Costs](costs.md#hard-limits)).
+  Changing the model starts the trust tests for these criteria again.
 - What Worca reads is the result: what the workflow's last step hands to its end, and for an example with a project
   also the changes the try made (its diff). Write criteria about these. When a coding workflow's last step writes no
   text, its result is only the changes, so a criterion such as "the summary names the cause" cannot be met.

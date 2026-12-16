@@ -5,15 +5,15 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DPAPI_ARGS, dpapiOsStore, findPowershell, runWithInput } from '../src/core/secrets/wsl-dpapi.mjs';
 import { WSL_POWERSHELL } from '../src/core/system-proxy.mjs';
 import { WRAPPED_KEY_FILE } from '../src/core/secrets/files.mjs';
 import { secretsStatus } from '../src/core/secrets/status.mjs';
 import { callStore } from '../src/core/secrets/os-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const ROOT = mkdtempSync(join(tmpdir(), 'worca-dpapi-'));
+const ROOT = tmpDir('worca-dpapi-');
 after(() => rmSync(ROOT, { recursive: true, force: true, maxRetries: 5 }));
 let n = 0;
 const newHome = () => mkdtempSync(join(ROOT, `h${++n}-`));

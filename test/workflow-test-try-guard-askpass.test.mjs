@@ -5,15 +5,15 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile, execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { withTryGuardEnv } from '../src/core/workflow-tests/try-guard-env.mjs';
 import { isTryGuardEnvKey, strippedSettingsText } from '../src/core/workflow-tests/project-claude-settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-cc-askpass-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-cc-askpass-'); dirs.push(d); return d; };
 const home = tmp();
 const HELPER = "'credential.helper'='!f() { echo username=u; echo password=p; }; f'";
 

@@ -38,7 +38,7 @@ export const CODE_LANGUAGES = Object.freeze(['js', 'python']);
  *  It lives HERE because the validator is shared/isomorphic and cannot reach
  *  src/core, where the probe is. */
 export const pythonMissingSentence = (key) =>
-  `script "${key}" needs python 3.8 or newer — none found on this machine (set WORCA_PYTHON)`;
+  `script "${key}" needs python 3.8 or newer; none found on this machine (set WORCA_PYTHON)`;
 export const PARAM_TYPES = Object.freeze(['string', 'number', 'boolean', 'enum', 'command', 'code']);
 /** The param types an import shows the user before saving (D18). */
 export const CONFIRM_PARAM_TYPES = Object.freeze(['command', 'code']);
@@ -75,7 +75,7 @@ function readPlatformValue(raw, field, err, check, what) {
   const out = {};
   let bad = false;
   for (const [k, v] of Object.entries(raw)) {
-    if (!PLATFORM_KEYS.has(k)) { err(`${field}: unknown platform "${k}" — expected default, win32, darwin or linux`); bad = true; continue; }
+    if (!PLATFORM_KEYS.has(k)) { err(`${field}: unknown platform "${k}"; expected default, win32, darwin or linux`); bad = true; continue; }
     if (!check(v)) { err(`${field}.${k} ${what}`); bad = true; continue; }
     out[k] = v.trim();
   }
@@ -364,8 +364,8 @@ export function overlayWiredParams(meta, params, wired) {
   const errors = [];
   for (const [id, value] of Object.entries(wired)) {
     const d = byId.get(id);
-    if (!d) { errors.push(`unknown param '${id}' — a wire can set ${allowed.join(', ') || 'nothing'}`); continue; }
-    if (!WIRABLE_PARAM_TYPES.includes(d.type)) { errors.push(`param '${id}' is a ${d.type} param — only the card itself may set it`); continue; }
+    if (!d) { errors.push(`unknown param '${id}'; a wire can set ${allowed.join(', ') || 'nothing'}`); continue; }
+    if (!WIRABLE_PARAM_TYPES.includes(d.type)) { errors.push(`param '${id}' is a ${d.type} param; only the card itself may set it`); continue; }
     if (value === null) continue;
     const bad = paramValueError(d, value);
     if (bad) { errors.push(`param '${id}': ${bad}`); continue; }

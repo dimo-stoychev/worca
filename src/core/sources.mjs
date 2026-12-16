@@ -16,6 +16,7 @@ import { getDb } from './db.mjs';
 import { runDirForRow, readStoreMeta, readPromptFile, appendAuditById } from './artifacts.mjs';
 import { RESULTS_FILE } from './results.mjs';
 import { anyPrHost, findPrForBranch } from './git-info.mjs';
+import { liveFeature } from './workspace-prs.mjs';
 import { moveFor } from './ticket-updates.mjs';
 
 /** Profile roster for a plugin; never throws — the pane must render even when a
@@ -206,7 +207,7 @@ function buildResultSummary(row, bundle, event) {
     : event === 'completed' ? 'completed'
       : event === 'pr-opened' ? 'PR opened'
         : row.status;
-  const lines = [`### Worca CC run \`${row.id}\` — ${header}`];
+  const lines = [`### Worca CC run \`${row.id}\`: ${header}`];
   if (row.title) lines.push('', `**${row.title}**`);
   if (event === 'started') {
     lines.push('', 'Worca CC started working on this ticket.');
@@ -219,7 +220,7 @@ function buildResultSummary(row, bundle, event) {
     return lines.join('\n');
   }
   if (event === 'completed') {
-    lines.push('', bundle?.prUrl ? `**Completed — PR opened:** ${bundle.prUrl}` : '**Completed — no PR opened yet.**');
+    lines.push('', bundle?.prUrl ? `**Completed, PR opened:** ${bundle.prUrl}` : '**Completed, no PR opened yet.**');
   }
   const s = bundle?.results?.summary; // { filesNew, filesChanged, filesDeleted, linesAdded, linesRemoved, blockingIssues, nitpicks }
   if (s) {
@@ -396,9 +397,9 @@ function loadRunForReport(pipelineId) {
   return { row };
 }
 
-/** The row's feature branch, or null. */
+/** The row's feature branch, or null (also when it was dropped as unchanged). */
 function featureBranchOf(row) {
-  try { return row.branch ? (JSON.parse(row.branch)?.feature ?? null) : null; } catch { return null; }
+  try { return row.branch ? liveFeature(JSON.parse(row.branch)) : null; } catch { return null; }   // 07-3 C14: never a dropped name
 }
 
 /** The bundle a terminal or pause report carries: results.json, the feature branch and its PR (best-effort). */

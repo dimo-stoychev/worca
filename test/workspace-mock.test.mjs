@@ -8,9 +8,8 @@
 //    the review->implementer loop terminates; writes ONE merged review md + json.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, mkdir, writeFile } from 'node:fs/promises';
+import { rm, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runOpts, workspaceWriteTargetsFor, mockMarkers, IMPLEMENTER_TOOLS } from '../src/core/phases.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
@@ -28,10 +27,11 @@ async function mockImplementer(ctx, { planPath }) {
   }));
 }
 import { hasBlocking } from '../src/core/protocol.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const tmpDirs = [];
 async function makeTmpDir() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-ws-mock-'));
+  const dir = tmpDir('worca-cc-ws-mock-');
   tmpDirs.push(dir);
   return dir;
 }

@@ -1,15 +1,16 @@
 // test/mock-session.test.mjs — the offline host plays a real session: one Agent call per turn, members through runMock.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runMockSession, _testing } from '../src/core/engines/mock-session.mjs';
 import { BRIEF_DIVIDER, dispatchMessage } from '../src/core/engines/session-dispatch.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 after(() => _testing.resetSessions());
 function turn({ resume = null, behave = null, model = 'claude-haiku-4-5', pluginDirs } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+  const dir = tmpDir('mock-sess-');
   const out = join(dir, 'plan.md');
   const agentType = 'worca-x-n_plan-1-a1';
   const agents = { [agentType]: { description: 'Plan', prompt: `SYS\nMOCK_ROLE: generic-producer${BRIEF_DIVIDER}TASK\nMOCK_OUT: ${out}`, tools: ['Read'] } };
@@ -70,7 +71,7 @@ test('v4 — onTurn runs once per turn the CLI ran, never for a turn it refused 
 
 test('a behaviour that waits for the kill rejects as an abort when the signal fires', async () => {
   const ac = new AbortController();
-  const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+  const dir = tmpDir('mock-sess-');
   const agentType = 'worca-x-n_plan-1-a1';
   _testing.behave = () => 'two-dispatch';
   const frames = [];
@@ -90,7 +91,7 @@ import { checkRows } from './helpers/rows.mjs';
 
 const AT = 'worca-x-n_plan-1-a1';
 async function viaDemux(behave, { resume = null, pluginDirs, role = 'generic-producer', model = 'claude-haiku-4-5' } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+  const dir = tmpDir('mock-sess-');
   const ac = new AbortController();
   const member = []; const warns = []; const frames = [];
   const demux = createTurnDemux({ agentType: AT, onMember: (e) => member.push(e), onViolation: () => ac.abort(), onWarn: (w) => warns.push(w) });
@@ -179,7 +180,7 @@ test('v2 — every behaviour gives the demux the facts production would see', as
     } },
     { name: 'hang: the member starts, then the kill', run: async () => {
       const ac = new AbortController();
-      const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+      const dir = tmpDir('mock-sess-');
       const frames = [];
       _testing.behave = () => 'hang';
       const p = runMockSession({ cwd: dir, agents: { [AT]: { prompt: `SYS${BRIEF_DIVIDER}TASK` } }, prompt: dispatchMessage({ agentType: AT, label: 'Plan' }),
@@ -200,7 +201,7 @@ test('v2 — seen, the turn counter, behave\'s and costFor\'s arguments; resetSe
   _testing.resetSessions();
   const calls = [];
   _testing.costFor = (a) => { calls.push(a); return 0.1; };
-  const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+  const dir = tmpDir('mock-sess-');
   const agents = { [AT]: { prompt: `SYS\nMOCK_ROLE: generic-producer${BRIEF_DIVIDER}BRIEF\nMOCK_OUT: ${join(dir, 'o.md')}`, model: 'claude-opus-5-5' } };
   const prompt = dispatchMessage({ agentType: AT, label: 'Plan' });
   const behaves = [];
@@ -236,7 +237,7 @@ test('v2 — a cut turn reaches the next cumulative only when the CLI restores i
     _testing.restoreCutCost = restore;
     _testing.spendBeforeHang = 0.07;
     const ac = new AbortController();
-    const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+    const dir = tmpDir('mock-sess-');
     const agents = { [AT]: { prompt: `SYS\nMOCK_ROLE: generic-producer${BRIEF_DIVIDER}TASK\nMOCK_OUT: ${join(dir, 'o.md')}` } };
     const prompt = dispatchMessage({ agentType: AT, label: 'Plan' });
     _testing.behave = () => 'hang';
@@ -272,7 +273,7 @@ test('v2 — a member frame that has a parent keeps it (investigators); the rest
 
 test('v2 — nothing reaches the stream after the kill, even while runMock is still running', async () => {
   const ac = new AbortController();
-  const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+  const dir = tmpDir('mock-sess-');
   const frames = []; let n = -1;
   const p = runMockSession({ cwd: dir, agents: { [AT]: { prompt: `SYS\nMOCK_ROLE: implementer${BRIEF_DIVIDER}TASK` } }, prompt: dispatchMessage({ agentType: AT, label: 'Plan' }),
     model: 'claude-haiku-4-5', signal: ac.signal,
@@ -334,7 +335,7 @@ test('v3 — spend per behaviour, the budget cumulative, a lost host error, the 
     } },
     { name: 'a definition without the divider is all system prompt', run: async () => {
       _testing.resetSessions();
-      const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+      const dir = tmpDir('mock-sess-');
       const out = join(dir, 'p.md');
       await runMockSession({ cwd: dir, agents: { [AT]: { prompt: `SYS\nMOCK_ROLE: generic-producer\nMOCK_OUT: ${out}` } }, prompt: dispatchMessage({ agentType: AT, label: 'Plan' }),
         model: 'claude-haiku-4-5', onEvent: () => {} });
@@ -400,7 +401,7 @@ test('v4 — the clean turn field by field, refused turns mint no host id, every
     } },
     { name: 'the member is priced at its own resolved model, not the host\'s', run: async () => {
       _testing.resetSessions();
-      const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+      const dir = tmpDir('mock-sess-');
       await runMockSession({ cwd: dir, agents: { [AT]: { prompt: `SYS\nMOCK_ROLE: generic-producer${BRIEF_DIVIDER}TASK\nMOCK_OUT: ${join(dir, 'o.md')}`, model: 'claude-opus-5-5' } },
         prompt: dispatchMessage({ agentType: AT, label: 'Plan' }), model: 'claude-haiku-4-5', onEvent: () => {} });
       const opus = priceUsage('claude-opus-5-5', MOCK_MEMBER_USAGE);
@@ -409,7 +410,7 @@ test('v4 — the clean turn field by field, refused turns mint no host id, every
     } },
     { name: 'a behaviour that waits for the kill, run with no signal, rejects at once with a plain Error', run: async () => {
       _testing.behave = () => 'two-dispatch';
-      const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+      const dir = tmpDir('mock-sess-');
       const p = runMockSession({ cwd: dir, agents: { [AT]: { prompt: `SYS${BRIEF_DIVIDER}TASK` } }, prompt: dispatchMessage({ agentType: AT, label: 'Plan' }), onEvent: () => {} });
       _testing.behave = null;
       let timer;
@@ -430,7 +431,7 @@ test('v4 — nothing reaches the stream after the kill: inside runMock\'s own st
   ];
   for (const [name, role, at] of cases) {
     const ac = new AbortController();
-    const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+    const dir = tmpDir('mock-sess-');
     const frames = []; let n = -1;
     const p = runMockSession({ cwd: dir, agents: { [AT]: { prompt: `SYS\nMOCK_ROLE: ${role}${BRIEF_DIVIDER}TASK\nMOCK_OUT: ${join(dir, 'o.md')}` } },
       prompt: dispatchMessage({ agentType: AT, label: 'Plan' }), model: 'claude-haiku-4-5', signal: ac.signal,
@@ -493,7 +494,7 @@ test('v5 — a kill at the Agent call, or on runMock\'s last frame, rejects as a
     _testing.resetSessions();
     _testing.behave = () => behaviour;
     const ac = new AbortController();
-    const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+    const dir = tmpDir('mock-sess-');
     const agents = { [AT]: { prompt: `SYS\nMOCK_ROLE: generic-producer${BRIEF_DIVIDER}TASK\nMOCK_OUT: ${join(dir, 'o.md')}` } };
     const frames = [];
     const onEvent = (e) => {
@@ -511,7 +512,7 @@ test('v5 — a kill at the Agent call, or on runMock\'s last frame, rejects as a
 
 test('v5 — a turn stopped before it starts, or killed before its result, rejects as an abort; that spend is lost unless the CLI restores it', async () => {
   const near = (a, b, m) => assert.ok(Math.abs(a - b) < 1e-12, `${m} ${a} vs ${b}`);
-  const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+  const dir = tmpDir('mock-sess-');
   const agents = { [AT]: { prompt: `SYS\nMOCK_ROLE: generic-producer${BRIEF_DIVIDER}TASK\nMOCK_OUT: ${join(dir, 'o.md')}` } };
   const prompt = dispatchMessage({ agentType: AT, label: 'Plan' });
   _testing.resetSessions();
@@ -565,7 +566,7 @@ test('v5 — the frame details later runs pin: the Agent input, the texts and na
   assert.equal((await turn({ behave: () => 'sideload-refused', pluginDirs: ['/p'] })).err.message, 'claude exited with code 1');
   assert.equal((await turn({ resume: 'mock-host-gone', behave: () => 'vanished' })).err.message, 'No conversation found with session ID: mock-host-gone');
   _testing.behave = null;
-  const dir = mkdtempSync(join(tmpdir(), 'mock-sess-'));
+  const dir = tmpDir('mock-sess-');
   const out = join(dir, 'o.md');
   const plain = { [AT]: { prompt: `SYS\nMOCK_ROLE: generic-producer${BRIEF_DIVIDER}TASK\nMOCK_OUT: ${out}` } };
   const prompt = dispatchMessage({ agentType: AT, label: 'Plan' });
@@ -602,7 +603,7 @@ test('v5 — the frame details later runs pin: the Agent input, the texts and na
 import { SHARED_SESSION_PREAMBLE, SHARED_ROLE_HEADING } from '../src/core/engines/session-dispatch.mjs';
 const nearUsd = (a, b, m) => assert.ok(Math.abs(a - b) < 1e-9, `${m ?? ''} ${a} vs ${b}`);
 function sharedTurn(over = {}, behave = null) {
-  const dir = mkdtempSync(join(tmpdir(), 'mock-shared-'));
+  const dir = tmpDir('mock-shared-');
   const out = join(dir, 'out.md');
   const ev = [];
   _testing.behave = behave;
@@ -713,7 +714,7 @@ test('Task 65 v2 — shared: the abort checks, a $0 spend, a clean turn\'s spend
   assert.deepEqual(behaved, [[null, _testing.seen.length, false, true]]);
   _testing.behave = null;
   const bare = [];
-  await runMockSession({ shared: true, cwd: mkdtempSync(join(tmpdir(), 'mock-shared-')), onEvent: (e) => bare.push(e) });
+  await runMockSession({ shared: true, cwd: tmpDir('mock-shared-'), onEvent: (e) => bare.push(e) });
   assert.deepEqual(_testing.seen.at(-1), { agentType: null, resumeSessionId: null, hostSessionId: bare[0].sessionId, briefPrompt: null, prompt: null, model: null,
     effort: null, maxBudgetUsd: null, pluginDirs: null, shared: true });
 });

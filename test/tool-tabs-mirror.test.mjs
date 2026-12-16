@@ -1,13 +1,12 @@
 // test/tool-tabs-mirror.test.mjs — the server's copy of the tool panel's tabs (issue 1064 slice 3).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, mirror, _resetForTests;
 before(async () => {
-  home = mkdtempSync(join(tmpdir(), 'worca-tabmirror-'));
+  home = tmpDir('worca-tabmirror-');
   Object.assign(process.env, { WORCA_HOME: home, HOME: home, USERPROFILE: home });
   ({ _resetForTests } = await import('../src/core/db.mjs'));
   _resetForTests();

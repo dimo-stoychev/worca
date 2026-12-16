@@ -1,8 +1,7 @@
 // test/commit-message.test.mjs — the run commit message (#1143): builder, parsers, readers.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -13,6 +12,7 @@ import {
   RUN_TRAILER, wrapText, planGoal, cleanSummary, parseStagedChanges, buildRunCommitMessage,
   readStagedChanges, readCommitSummary,
 } from '../src/core/commit-message.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-cc-commitmsg-');
 const created = [];
@@ -203,7 +203,7 @@ test('readStagedChanges: the staged diff of a real repo; null when git fails', a
 });
 
 async function seededRun(title) {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-cmsg-proj-'));
+  const projectDir = tmpDir('worca-cc-cmsg-proj-');
   created.push(projectDir);
   const { id, dir } = await seedPipeline(projectDir, { title, prompt: 'PROMPT-CANARY internal notes' });
   const { root } = artifactPaths(projectDir);
@@ -227,7 +227,7 @@ test('readCommitSummary: the newest plan goal first, never the task prompt', asy
 
 test('readCommitSummary: a plan file that is a symlink is refused; the overview is used instead', async () => {
   const { id, dir, root } = await seededRun('symlinked plan');
-  const outside = await mkdtemp(join(tmpdir(), 'worca-cc-cmsg-outside-'));
+  const outside = tmpDir('worca-cc-cmsg-outside-');
   created.push(outside);
   await writeFile(join(outside, 'secret.md'), '# Host\n\n## Goal\n\nHOST-ONLY-CANARY paragraph.\n');
   await mkdir(join(root, 'plans'), { recursive: true });
@@ -241,7 +241,7 @@ test('readCommitSummary: a plan file that is a symlink is refused; the overview 
 
 test('newestPlanPath: a symlinked newest plan falls back to the older regular plan', async () => {
   const { id, dir, root } = await seededRun('symlink over plan');
-  const outside = await mkdtemp(join(tmpdir(), 'worca-cc-cmsg-outside-'));
+  const outside = tmpDir('worca-cc-cmsg-outside-');
   created.push(outside);
   await writeFile(join(outside, 'secret.md'), '# Host\n\n## Goal\n\nHOST-ONLY-CANARY paragraph.\n');
   await mkdir(join(root, 'plans'), { recursive: true });

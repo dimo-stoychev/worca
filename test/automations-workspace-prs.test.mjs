@@ -4,24 +4,23 @@
 // each, and the PRs cross-linked. Every git and gh call is answered by the stub, so nothing leaves the machine.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _testing as server } from '../ui/server.mjs';
 import { _testing as gitInfo } from '../src/core/git-info.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { readMemberPrStates } from '../src/core/artifacts.mjs';
 import { seedWorkspacePipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WK = 'wks-shop-00000001';
 let home, prevHome, runId, dirs;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-autwspr-'));
+  home = tmpDir('worca-cc-autwspr-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
   dirs = {};
-  for (const n of ['api', 'web', 'docs']) dirs[n] = await mkdtemp(join(tmpdir(), `worca-cc-autwspr-${n}-`));
+  for (const n of ['api', 'web', 'docs']) dirs[n] = tmpDir(`worca-cc-autwspr-${n}-`);
   const members = [
     { projectKey: 'api-00000001', projectDir: dirs.api, projectName: 'api' },
     { projectKey: 'docs-00000003', projectDir: dirs.docs, projectName: 'docs' },

@@ -100,7 +100,7 @@ test('a row opens the workspace page by click or Enter (hash, header, tabs, focu
       const page = doc.querySelector('#ws-detail .pd.wd');
       assert.ok(page, 'the page rides the project page\'s pd- shell');
       assert.equal(page.querySelector('.pd-title').textContent, 'Alpha WS');
-      assert.deepEqual([...page.querySelectorAll('.pd-tab')].map((b) => b.dataset.sec), ['overview', 'map', 'team', 'actions']);
+      assert.deepEqual([...page.querySelectorAll('.pd-tab')].map((b) => b.dataset.sec), ['overview', 'map', 'team', 'actions', 'automations']);
       assert.equal(page.querySelector('.pd-tab[data-sec="actions"]').dataset.minLevel, 'advanced');
       assert.equal(page.querySelector('.pd-tab[data-sec="map"]').dataset.minLevel, 'advanced');
       assert.equal(page.querySelector('.pd-tab[data-sec="team"]').dataset.minLevel, 'expert');
@@ -642,7 +642,7 @@ test('Remove shows worca\'s recommendation and three options (recommended presel
     membersBody: { workspace: { ...WS[0] }, clearedHomes: [], rescan: { mode: 'none' }, recommendation: IMPACT } });
   assert.match(dialogText(window).message, /A partial re-scan is recommended/);
   assert.deepEqual(dialogChoices(window).map((c) => [c.value, c.checked, c.disabled]), [['none', false, false], ['partial', true, false], ['full', false, false]]);
-  assert.match(dialogChoices(window)[1].title, /^Partial re-scan — recommended$/);
+  assert.match(dialogChoices(window)[1].title, /^Partial re-scan \(recommended\)$/);
   await confirmChoice(window, 'none');
   await settle(8);
   assert.deepEqual(posts, [{ remove: THIRD.path, rescan: 'none' }]);

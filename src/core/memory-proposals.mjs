@@ -1,7 +1,8 @@
-// Proposed memory notes (#943): what a pipeline agent writes into a run's writable memory copy no longer reaches the
-// store. After each execution worca collects the changes against the run's frozen set as PROPOSALS, puts the writable
-// copy back as it was, and a person approves or rejects each proposal (Settings › Memory, `worca memory proposals`).
-// A Memory defragment run is the exception: its writes are the store's new content (memory-sync.mjs syncBack).
+// Proposed memory notes (#943): what a pipeline agent of a run in a sandbox (Docker, E2B) writes into the run's
+// writable memory copy does not reach the store. After each execution worca collects the changes against the run's
+// frozen set as PROPOSALS, puts the writable copy back as it was, and a person approves or rejects each proposal
+// (Settings › Memory, `worca memory proposals`). A local run and a Memory defragment run write the store themselves
+// (memory-sync.mjs syncBack); the proposals here are a sandbox run's and the ones earlier runs left behind.
 //
 // Layout: `<store>/.proposals/<runId>.json` = { runId, items: [Proposal] }. One item per note per run: a later step's
 // change to the same note replaces the earlier one. Pure over injected paths (the store root and the run's dirs).

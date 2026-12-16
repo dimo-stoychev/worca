@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { paintExecEnvCardBackend, paintExecEnvCardValues, readExecEnvCard, EXEC_ENV_CARD_COPY } from '../ui/public/exec-env-settings-card.mjs';
 import { paintSecurityStatus, loadSecurityStatus } from '../ui/public/security-status-view.mjs';
-import { runExecEnvSeg, execEnvSegNode, paintLocalRunNote, paintRunExecLine, NOT_SANDBOXED_TEXT } from '../ui/public/run-sandbox-note.mjs';
+import { runExecEnvSeg, execEnvSegNode, paintLocalRunNote, paintSandboxCell } from '../ui/public/run-sandbox-note.mjs';
 import { setWorcaBox, worcaBox, inHardenedBox, paintProjectAddForBox, projectAddModeForBox, _resetWorcaBoxForTests, HARDENED_ADD_NOTE } from '../ui/public/worca-box.mjs';
 import { docsUrl, DOCS_BASE } from '../ui/public/docs-links.mjs';
 import { setExecEnvListForTests, setExecEnvSelectValue } from '../ui/public/exec-envs.mjs';
@@ -101,44 +101,44 @@ test('Security card: a failed fetch says so instead of a blank card', async () =
   assert.equal(posture.where, 'native');
 });
 
-test('run page segment: a backend, its slot wait, its first-use image build, and Local on a native install only', () => {
+test('run page segment: a backend, its slot wait, its first-use image build; none for Local', () => {
   const o = { label: (n) => (n === 'docker' ? 'Local sandbox (Docker)' : n), titleWithArticle: () => 'a Docker' };
   assert.deepEqual(runExecEnvSeg({ execEnv: 'docker' }, o).slice(0, 2), ['rd-exec-env', 'Local sandbox (Docker)']);
   assert.equal(runExecEnvSeg({ execEnv: 'docker', execEnvWaiting: true }, o)[1], 'waiting for a Docker slot');
   const build = runExecEnvSeg({ execEnv: 'docker', execEnvWaiting: true, execEnvPreparing: 'image-build' }, o);
   assert.equal(build[1], 'building the sandbox image, first use…');
   assert.match(build[3].title, /once per Worca upgrade/);
-  const local = runExecEnvSeg({}, { ...o, box: 'native' });
-  assert.equal(local[1], NOT_SANDBOXED_TEXT);
-  assert.equal(local[3].href, docsUrl('choose-a-setup'));
-  for (const box of ['container', 'hardened', 'hosted', null]) assert.equal(runExecEnvSeg({}, { ...o, box }), null, String(box));
+  for (const r of [{}, { execEnv: 'local' }, null]) assert.equal(runExecEnvSeg(r, o), null, JSON.stringify(r));
   const doc = domOf('');
-  const a = execEnvSegNode(doc, local);
-  assert.equal(a.tagName, 'A');
-  assert.equal(a.target, '_blank');
-  assert.match(a.title, /directly on this machine/);
   assert.equal(execEnvSegNode(doc, runExecEnvSeg({ execEnv: 'docker' }, o)).tagName, 'SPAN');
 });
 
-test('run card line: under the status block, shown, changed and hidden with the segment', () => {
-  const doc = domOf('<div class="rd-sheet"><div class="run-status"></div></div>');
-  const block = doc.querySelector('.run-status');
+test('the Details strip\'s Sandbox cell: the segment\'s words capitalised, rebuilt with the segment, hidden with none', () => {
+  const doc = domOf(`<dl class="rd-kv rov-strip"><div class="rd-kv-row" data-fact="project"><dt class="rd-kv-k">Project</dt><dd class="rd-kv-v">p</dd></div>
+    <div class="rd-kv-row" data-fact="sandbox" hidden><dt class="rd-kv-k">Sandbox</dt><dd class="rd-kv-v"></dd></div></dl>`);
+  const row = doc.querySelector('[data-fact="sandbox"]');
+  const dd = row.querySelector('.rd-kv-v');
   const o = { label: () => 'Local sandbox (Docker)', titleWithArticle: () => 'a Docker' };
-  paintRunExecLine(block, runExecEnvSeg({}, { ...o, box: 'native' }));
-  const line = block.nextElementSibling;
-  assert.equal(line.className, 'rd-exec-line');
-  assert.equal(line.textContent, 'Not sandboxed · Choose a setup');
-  assert.equal(line.querySelector('a.docs-link').href, docsUrl('choose-a-setup'));
-  assert.match(line.title, /directly on this machine/);
-  paintRunExecLine(block, runExecEnvSeg({ execEnv: 'docker', execEnvPreparing: 'image-build' }, o));
-  assert.equal(doc.querySelectorAll('.rd-exec-line').length, 1);
-  assert.equal(line.textContent, 'Building the sandbox image, first use…');
-  paintRunExecLine(block, runExecEnvSeg({ execEnv: 'docker', execEnvWaiting: true }, o));
-  assert.equal(line.textContent, 'Waiting for a Docker slot');
-  paintRunExecLine(block, runExecEnvSeg({ execEnv: 'docker' }, o));
-  assert.equal(line.textContent, 'Runs in Local sandbox (Docker)');
-  paintRunExecLine(block, null);
-  assert.equal(line.hidden, true);
+  paintSandboxCell(row, runExecEnvSeg({}, o));
+  assert.equal(dd.textContent, '');
+  assert.equal(row.hidden, true, 'a Local run has no cell');
+  paintSandboxCell(row, runExecEnvSeg({ execEnv: 'docker', execEnvPreparing: 'image-build' }, o));
+  assert.equal(row.hidden, false, 'syncFacts showed the cell');
+  assert.equal(dd.textContent, 'Building the sandbox image, first use…');
+  assert.match(dd.title, /once per Worca upgrade/);
+  const words = dd.firstChild;
+  paintSandboxCell(row, runExecEnvSeg({ execEnv: 'docker', execEnvPreparing: 'image-build' }, o));
+  assert.equal(dd.firstChild, words, 'the same words: nothing rebuilt');
+  paintSandboxCell(row, runExecEnvSeg({ execEnv: 'docker', execEnvWaiting: true }, o));
+  assert.equal(dd.textContent, 'Waiting for a Docker slot');
+  assert.equal(dd.hasAttribute('title'), false);
+  paintSandboxCell(row, runExecEnvSeg({ execEnv: 'docker' }, o));
+  assert.equal(dd.textContent, 'Local sandbox (Docker)', 'the sandbox\'s label');
+  assert.equal(dd.querySelector('a'), null, 'words only');
+  paintSandboxCell(row, null);
+  assert.equal(dd.textContent, '');
+  assert.equal(row.hidden, true, 'no segment, no cell');
+  paintSandboxCell(null, null);   // no cell on the page: nothing to do
 });
 
 test("New run's note: the real markup, shown for Local on a native install, with the Choose a setup link", () => {

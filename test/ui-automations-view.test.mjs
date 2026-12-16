@@ -4,6 +4,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
 import { prControl, waitLine, renderAutomations, eventStatus } from '../ui/public/automations-view.mjs';
 
 const trackDom = useDomRelease(afterEach);
@@ -69,4 +70,18 @@ test('eventStatus and the Recent meta line: reasons and triage carry no colon fo
   const root = renderAutomations(doc, { scope: 'project', repo: 'o/r', forge: 'github', rules: [], switches: [], queue: [],
     events: [{ id: 'e1', number: 4, title: 'How do I export?', kind: 'issue', action: 'propose', phase: 'question', status: 'skipped', reason: 'question' }] });
   assert.equal(root.querySelector('.automations-event .hint').textContent, 'Triage and propose · triaged as question · a question · commented, no run');
+});
+
+test('#1706: a waiting event\'s Start now shows the run icon and still starts it; Remove does not', () => {
+  const doc = domOf().window.document;
+  const started = [];
+  const root = renderAutomations(doc, { scope: 'project', repo: 'o/r', forge: 'github', rules: [], events: [], switches: [],
+    queue: [{ id: 'e1', number: 3, title: 'Crash', kind: 'issue', action: 'propose', reason: 'daily-cap' }] },
+  { onStartNow: (e) => started.push(e.id), onRemoveQueued() {} });
+  const [startNow, remove] = root.querySelectorAll('.automations-waiting .pl-actions button');
+  assertRunIcon(startNow, 'Start now');
+  assertNoRunIcon(remove);
+  assert.equal(startNow.type, 'button');
+  startNow.click();
+  assert.deepEqual(started, ['e1']);
 });

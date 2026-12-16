@@ -81,20 +81,7 @@ test('neverDecide clarify/questions also covers a form the clarifier or an agent
   assert.notEqual(await decideAsk(f('questions'), { config: { ...cfg, neverDecide: ['clarify'] } }), null, 'only the matching origin');
 });
 
-test('care (Shaper small runs B2): Worca\'s Care pick, nothing blocks', async () => {
-  const r = await decideAsk({ kind: 'care', id: 'care-1', care: { pick: { position: 'thorough', reason: 'Worca picks Thorough: it touches payments' } } }, { config: cfg });
-  assert.deepEqual(r.payload, { care: { position: 'thorough' } });
-  assert.equal(r.record.choice, 'thorough');
-  assert.equal(r.record.rationale, 'Worca picks Thorough: it touches payments');
-});
-
-test('prototype (Shaper small runs C1, D19): Worca\'s pick per moment', async () => {
-  const pick = async (prototype) => (await decideAsk({ kind: 'prototype', id: 'p-1', prototype }, { config: cfg }))?.payload;
-  assert.deepEqual(await pick({ moment: 'offered', offer: { primary: 'build' } }), { decision: 'build' });
-  assert.deepEqual(await pick({ moment: 'offered', offer: { primary: 'skip' } }), { decision: 'skip' });
-  assert.deepEqual(await pick({ moment: 'built' }), { decision: 'confirm' });
-  assert.deepEqual(await pick({ moment: 'remark' }), { decision: 'keep' });
-  assert.deepEqual(await pick({ moment: 'failed', attempt: 1 }), { decision: 'build' });
-  assert.deepEqual(await pick({ moment: 'failed', attempt: 2 }), { decision: 'skip' });
-  assert.equal(await decideAsk({ kind: 'prototype', id: 'p-2', prototype: {} }, { config: cfg }), null);
+test('08-9: Away decides no care or prototype ask any more (no run raises one): they wait like any unknown kind', async () => {
+  assert.equal(await decideAsk({ kind: 'care', id: 'care-1', care: { pick: { position: 'thorough', reason: 'r' } } }, { config: cfg }), null);
+  assert.equal(await decideAsk({ kind: 'prototype', id: 'p-1', prototype: { moment: 'built' } }, { config: cfg }), null);
 });

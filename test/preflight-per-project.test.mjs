@@ -4,20 +4,19 @@
 // the no-tool shape — what matters is the Map shape, the keying, and order safety.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { detectToolsPerProject, detectTools, _resetToolProbeCache } from '../src/core/preflight.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 const tmpDirs = [];
 async function makeTmpDir(prefix = 'worca-cc-pf-') {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const dir = tmpDir(prefix);
   tmpDirs.push(dir);
   return dir;
 }
 import { after } from 'node:test';
+import { tmpDir } from './helpers/tmp.mjs';
 after(async () => { await Promise.all(tmpDirs.map((d) => rm(d, { recursive: true, force: true }))); });
 beforeEach(() => { _resetToolProbeCache(); });
 

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { settingsErrorReply, SETTINGS_FIELD_LABELS } from '../src/core/settings-errors.mjs';
 import { checkRows } from './helpers/rows.mjs';
-import { CHAT_SOURCE_BRANCH_SETTING } from '../src/shared/chat-source-branch.mjs';
+import { CHAT_SOURCE_BRANCH_SETTING, SOURCE_BRANCH_TEXT } from '../src/shared/chat-source-branch.mjs';
 
 const NO_KEY = /\b[a-z]+[A-Z][a-z]\w*\b|\b(?:askWeb|memoryDefrag|workspaceScan|nightMode|actions|sync|schedule|criteria|chat|search)\.\w+/;
 // [raw validator message (verbatim from src/core), ctx, field, error]
@@ -64,7 +64,17 @@ test('the chatLinksInPanel label (issue 1064)', () => {
 
 test('chat.sourceBranch: its field label is the setting name, and a refusal names the field', () => {
   assert.equal(SETTINGS_FIELD_LABELS['chat.sourceBranch'], CHAT_SOURCE_BRANCH_SETTING);
-  const reply = settingsErrorReply(new Error('chat.sourceBranch must be one of current | ask | require'), 'chat');
+  const reply = settingsErrorReply(new Error('chat.sourceBranch must be one of current | require | decide | fixed'), 'chat');
   assert.equal(reply.field, 'chat.sourceBranch');
   assert.match(reply.error, /^“Chat runs: source branch” must be one of/);
+});
+
+test('chat.sourceBranchFixed has its own field label', () => {
+  assert.equal(SETTINGS_FIELD_LABELS['chat.sourceBranchFixed'], 'Chat runs: fixed branch');
+});
+
+test('the per-project refusal maps to field chat.sourceBranch and names the project\'s Settings', () => {
+  const reply = settingsErrorReply(new Error(SOURCE_BRANCH_TEXT.perProject), 'chat');
+  assert.equal(reply.field, 'chat.sourceBranch');
+  assert.equal(reply.error, '“Chat runs: source branch” is set per project. Set in this project\'s Settings › Chat › Chat runs: source branch.');
 });

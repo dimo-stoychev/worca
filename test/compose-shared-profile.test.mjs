@@ -6,12 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { readServerSource } from '../src/core/read-server-source.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DOCKER = join(ROOT, 'docker');
@@ -118,7 +118,7 @@ const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k
 
 test('docker compose config: the merged shared instance (skipped without the docker CLI; it needs no daemon)', (t) => {
   if (spawnSync('docker', ['compose', 'version'], { encoding: 'utf8' }).status !== 0) { t.skip('no docker compose CLI'); return; }
-  const dir = mkdtempSync(join(tmpdir(), 'worca-shared-'));
+  const dir = tmpDir('worca-shared-');
   try {
     for (const f of [...LIST, 'shared.env.example']) copyFileSync(join(DOCKER, f), join(dir, f));
     mkdirSync(join(dir, 'secrets'));

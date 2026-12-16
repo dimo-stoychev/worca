@@ -22,7 +22,7 @@ export const MCP_ERRORS = Object.freeze({
   name: 'name is required: the new server name (add), or the name or id list_mcp_servers shows (edit, remove)',
   unknown: (n) => `no MCP server "${shown(n)}" — list_mcp_servers shows them`,
   readOnly: (n, origin) => `"${n}" comes from ${origin} and is read-only here — only Manual servers can be edited or removed from chat`,
-  taken: (n) => `the name "${n}" is taken — choose another`,
+  taken: (n) => `the name "${n}" is taken; choose another`,
   slot: (where) => `${where} must be text or {"secret": true}`,
   partialRef: (where) => `${where}: \${…} works only as the whole value of an env or header — send {"secret": true} for it instead`,
   looksSecret: (where) => `${where} looks like a secret — send {"secret": true} for its env or header; the user pastes the value or picks an MCP_ variable on ${MCP_PAGE}`,
@@ -361,7 +361,7 @@ export function mcpEventPrompt({ cardId, state, card = {}, result = null }) {
 /** The user-row notice above the event turn. */
 export function mcpNoticeText({ state, card = {}, result = null }) {
   const s = clip(card.summary, 160);
-  if (state === 'declined') return `Declined — ${s}`;
-  if (state === 'failed') return `Could not apply — ${s}: ${clip(scrub(result?.error || 'unknown error'), 200)}`;
-  return `Applied — ${s}${result?.detail ? ` · ${clip(scrub(result.detail), 200)}` : ''}`;
+  if (state === 'declined') return `Declined: ${s}`;
+  if (state === 'failed') return `Could not apply (${s}): ${clip(scrub(result?.error || 'unknown error'), 200)}`;
+  return `Applied: ${s}${result?.detail ? ` · ${clip(scrub(result.detail), 200)}` : ''}`;
 }

@@ -77,7 +77,7 @@ test('a resume whose work/ was deleted by hand stops loudly, not in git', async 
   const o = await createOrchestratorFor({ projectDir: noProjectWorkDir(id), auto: true, claude: { mock: true }, resume: readPipelineForResume(id) });
   const res = await o.resume();
   assert.equal(res.status, 'error');
-  assert.match(String(res.error || ''), /^work folder missing: .* — cannot resume$/);
+  assert.match(String(res.error || ''), /^work folder missing: .*; cannot resume$/);
 });
 
 test('a run paused before its setup made work/ resumes: the setup replay creates the folder', { timeout: 180000 }, async () => {
@@ -117,7 +117,7 @@ test('a resume never works through a work/ an agent swapped for a link: it stops
   try { symlinkSync(victim, work, 'junction'); } catch (e) { if (e.code === 'EPERM') return; throw e; }   // Windows without the privilege
   const o = await createOrchestratorFor({ projectDir: work, auto: true, claude: { mock: true }, resume: readPipelineForResume(id) });
   const res = await o.resume();
-  assert.match(String(res.error || ''), /work folder is not the run's own: .* — cannot resume/);
+  assert.match(String(res.error || ''), /work folder is not the run's own: .*; cannot resume/);
   assert.equal(readFileSync(join(victim, '.claude', 'rules', 'worca', 'mine.md'), 'utf8'), 'keep', 'nothing is mounted through the link');
   assert.equal(existsSync(join(victim, '.claude', 'skills')), false, 'no skill mount lands behind the link');
 });

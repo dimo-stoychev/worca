@@ -102,6 +102,7 @@ Git credentials, when the instance's owners configure them in your interface (al
 | `GH_TOKEN` | A GitHub token instead of an App. |
 | `WORCA_ADO_TOKEN` | Azure DevOps token. |
 | `WORCA_BB_TOKEN`, `WORCA_BB_EMAIL` | Bitbucket token, and the Atlassian account email for an API token. |
+| `WORCA_BB_SERVER_HOSTS`, `WORCA_BB_SERVER_TOKEN` | Self-hosted Bitbucket Server: the comma-separated host allowlist and the HTTP access token for clone, fetch, push and pull requests. `WORCA_BB_SERVER_READ_TOKEN` / `WORCA_BB_SERVER_WRITE_TOKEN` split read from write. |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Commit identity. Leave them unset rather than empty: git refuses an empty name. |
 | `WORCA_CLONE_ALLOW` | Comma-separated patterns Worca may clone from, such as `github.com/acme/*`. Unset: any. |
 | `WORCA_GH_AS_PERSON` | `prefer` or `required`: pushes and pull requests go out as the person who acted ([Push as me](credential-broker.md#push-as-me)). |

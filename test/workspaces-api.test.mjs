@@ -18,9 +18,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
+import { existsSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -31,6 +30,7 @@ import { templateRepo } from './helpers/git-dir.mjs';
 import { writeStoreMeta, recordArtifact } from '../src/core/artifacts.mjs';
 import { noProjectWorkDir, projectKey } from '../src/core/store.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // ── Robust temp-repo teardown (fixes a full-suite-only ENOTEMPTY flake) ──────
 // The run-returns-200 workspace test POSTs a workspace run; the route fires
@@ -119,7 +119,7 @@ const created = [];
 
 before(async () => {
   // A throwaway git repo to absorb any orch.run() worktree (see CONTAINMENT).
-  cwdSandbox = mkdtempSync(join(tmpdir(), 'worca-cc-wsapi-cwd-'));
+  cwdSandbox = tmpDir('worca-cc-wsapi-cwd-');
   const g = (a) => spawnSync('git', a, { cwd: cwdSandbox });
   g(['init', '-q', '-b', 'main']);
   g(['config', 'user.email', 't@t']);
@@ -129,7 +129,7 @@ before(async () => {
   g(['commit', '-qm', 'init']);
   process.chdir(cwdSandbox);
 
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wsapi-'));
+  homeDir = tmpDir('worca-cc-wsapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests(); // reopen the DB singleton against THIS home before any /api/workspaces call
@@ -179,7 +179,7 @@ function freshRepo(prefix = 'worca-cc-wsapi-repo-') {
 
 /** A plain (non-git) directory. */
 async function freshDir(prefix = 'worca-cc-wsapi-plain-') {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const dir = tmpDir(prefix);
   created.push(dir);
   return dir;
 }
@@ -1007,7 +1007,7 @@ test('GET /api/runs and DELETE /api/runs/:id 400 without projectDir/workspaceId'
 
 // test/workspaces-api.test.mjs — append (imports gain `projectKey` from '../src/core/store.mjs' and `basename` from 'node:path')
 function freshFolder() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-wsapi-folder-'));
+  const dir = tmpDir('worca-cc-wsapi-folder-');
   writeFileSync(join(dir, 'notes.txt'), 'n\n');
   created.push(dir);
   return dir;

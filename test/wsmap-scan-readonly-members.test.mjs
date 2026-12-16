@@ -10,11 +10,10 @@
 // — pass the launch check and the setup, and a scan over them runs to done without a write.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -28,6 +27,7 @@ import { WORKSPACE_SCAN_WORKFLOW_ID } from '../src/core/graph/builtin-workflows.
 import { finalizeWorkspaceScan, WORKSPACE_SCAN_OUTPUT_FILE } from '../src/core/workspace-scan-run.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { isTerminal } from '../src/core/failure-policy.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const prevRunRoot = process.env.WORCA_RUN_ROOT;
@@ -42,7 +42,7 @@ after(() => Promise.all(created.map((d) => rm(d, { recursive: true, force: true,
 const git = (dir, ...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
 /** A throwaway repo holding `files` (posix relative paths), committed unless `commit` is false. */
 async function repo(label, files, { commit = true } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), `worca-cc-wsro-${label}-`));
+  const dir = tmpDir(`worca-cc-wsro-${label}-`);
   created.push(dir);
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.email', 't@t');
@@ -150,7 +150,7 @@ test('finalize files the workspace under the frozen id: a member whose repositor
   git(sub, 'commit', '-qm', 'own');
   const now = workspaceKey({ name: 'Moved Root', projectPaths: [sub, other] });
   assert.notEqual(now, frozen, 'precondition: the project set keys differently now');
-  const pipelineDir = await mkdtemp(join(tmpdir(), 'worca-cc-wsro-run-'));
+  const pipelineDir = tmpDir('worca-cc-wsro-run-');
   created.push(pipelineDir);
   await writeFile(join(pipelineDir, WORKSPACE_SCAN_OUTPUT_FILE), '# Workspace: Moved Root\n## Overview\nTwo services.\n');
   const res = await finalizeWorkspaceScan({ workspaceId: frozen, name: 'Moved Root', projectPaths: [sub, other], pipelineDir });
@@ -166,12 +166,12 @@ test('members worca users really have pass both checks: a linked worktree and a 
   const { scanMemberProblems } = workspaces;
   assert.equal(typeof scanMemberProblems, 'function', 'workspaces.mjs exports scanMemberProblems');
   const main = await repo('main', { 'package.json': '{"name":"main"}\n' });
-  const wtParent = await mkdtemp(join(tmpdir(), 'worca-cc-wsro-wt-'));
+  const wtParent = tmpDir('worca-cc-wsro-wt-');
   created.push(wtParent);
   const wt = join(wtParent, 'wt');
   git(main, 'worktree', 'add', '-q', '-b', 'feature', wt);
   const target = await repo('target', { 'a.txt': 'a\n' });
-  const linkParent = await mkdtemp(join(tmpdir(), 'worca-cc-wsro-link-'));
+  const linkParent = tmpDir('worca-cc-wsro-link-');
   created.push(linkParent);
   const link = join(linkParent, 'link');
   await symlink(target, link, 'junction');   // Windows: a junction (no privilege needed); the type is ignored elsewhere

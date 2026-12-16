@@ -3,8 +3,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { mkdtemp, writeFile, readFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, readFile, chmod } from 'node:fs/promises';
 import { join, resolve, isAbsolute } from 'node:path';
 import {
   buildAskSpawnOptions, buildMcpConfig, buildMockMarkers, MCP_FORWARD_ENV,
@@ -168,7 +167,7 @@ test('memoryDir: the mount rides --add-dir plus the CLAUDE_CODE_ADDITIONAL_DIREC
 // ONE fake bin dumps both argv and env; one runClaude spawn (with a memoryDir and a caller
 // modelEnv) feeds the argv, env and memory-mount rows.
 test('fake bin: the recipe (with a memoryDir) reaches the spawned argv and env — flags, --add-dir last, sandbox var wins, CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1, WORCA_* scrubbed except WORCA_HOST_PID and WORCA_TEST_CONCURRENCY', POSIX_SHIM, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-ask-spawn-'));
+  const dir = tmpDir('worca-ask-spawn-');
   const envOut = join(dir, 'env.txt');
   const argvOut = join(dir, 'argv.txt');
   const bin = join(dir, 'fake-claude.sh');
@@ -243,7 +242,7 @@ test('buildMcpConfig: resolved base, argv twins of the env, execPath default', (
   const fwd = buildMcpConfig({ homeBase: '/b', threadId: 't', serverPath: '/s.mjs', env: { WORCA_CLAUDE_BIN: '/x/claude.exe', WORCA_AUTO_MODEL: 'claude-sonnet-5', HOME: '/h', WORCA_MOCK: '1' } });
   assert.deepEqual(fwd.mcpServers.worca.env, { WORCA_HOME: resolve('/b'), WORCA_ASK_THREAD_ID: 't', WORCA_CLAUDE_BIN: '/x/claude.exe', WORCA_AUTO_MODEL: 'claude-sonnet-5' }, 'HOME / WORCA_MOCK are not forwarded');
   assert.deepEqual(MCP_FORWARD_ENV, ['WORCA_CLAUDE_BIN', 'ORCH_CLAUDE_BIN', 'WORCA_AUTO_MODEL', 'WORCA_PROJECTS_ROOT', 'WORCA_CLONE_ALLOW', 'WORCA_FLAGS', 'WORCA_BOX',
-    'WORCA_CODEX_BIN', 'WORCA_COPILOT_BIN', 'WORCA_GEMINI_BIN', 'WORCA_GOOSE_BIN', 'WORCA_OPENCODE_BIN', 'WORCA_QWEN_BIN']);
+    'WORCA_CODEX_BIN', 'WORCA_COPILOT_BIN', 'WORCA_GEMINI_BIN', 'WORCA_AGY_BIN', 'WORCA_GOOSE_BIN', 'WORCA_OPENCODE_BIN', 'WORCA_QWEN_BIN']);
   assert.ok(!MCP_FORWARD_ENV.some((k) => /TOKEN|KEY|SECRET|GH_/.test(k)), 'no credential is ever forwarded to the MCP child');
   assert.throws(() => buildAskSpawnOptions({ ...base(), scratchDir: '' }), /scratchDir/);
   assert.throws(() => buildAskSpawnOptions({ ...base(), mcpConfigPath: undefined }), /mcpConfigPath/);
@@ -265,6 +264,19 @@ test('web on: native WebFetch/WebSearch stay denied and never allowed, and the w
       assert.ok(!SANDBOX_NOTE_WEB.includes('or use the network'));
     } },
   ]);
+});
+
+test('buildMcpConfig adds the switch and the origin only when given', () => {
+  const at = (more) => buildMcpConfig({ homeBase: '/h', threadId: 'ask_00000001', serverPath: '/s.mjs', env: {}, ...more }).mcpServers.worca.env;
+  assert.deepEqual(at({}), { WORCA_HOME: resolve('/h'), WORCA_ASK_THREAD_ID: 'ask_00000001' }, 'absent by default');
+  assert.deepEqual(at({ widgets: false, turnOrigin: null }), at({}));
+  assert.equal(at({ widgets: true }).WORCA_ASK_WIDGETS, '1');
+  assert.ok(!('WORCA_ASK_TURN' in at({ widgets: true })));
+  assert.equal(at({ turnOrigin: 'event' }).WORCA_ASK_TURN, 'event');
+  assert.ok(!('WORCA_ASK_WIDGETS' in at({ turnOrigin: 'event' })), 'the origin rides every turn, the switch only when the server gives the turn widgets');
+  const relay = buildMcpConfig({ homeBase: '/h', threadId: 'ask_00000001', serverPath: '/s.mjs', env: {}, widgets: true, turnOrigin: 'person',
+    relay: { url: 'http://127.0.0.1:1/api/ask/relay', token: 'tok' } }).mcpServers.worca.env;
+  assert.deepEqual(relay, { WORCA_ASK_RELAY_TOKEN: 'tok', WORCA_ASK_THREAD_ID: 'ask_00000001' }, 'the relay child forwards lines only');
 });
 
 test('buildMcpConfig: unchanged without web; WORCA_ASK_WEB with web, never the key value (M1: the json sits in the chat cwd)', () => {
@@ -316,6 +328,7 @@ test('webKeyVar refuses reserved and malformed key var names defensively (any ca
 import { createHash } from 'node:crypto';
 import { sandboxNote } from '../src/core/ask/spawn.mjs';
 import { keepListNames } from '../src/core/mcp/keep-list.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const sha = (t) => createHash('sha256').update(t).digest('hex');
 const REG = () => ({
@@ -333,8 +346,8 @@ const REG = () => ({
 const EMPTY = () => ({ servers: {}, env: {}, secretValues: [], grants: [], disallowedTools: [], copies: [], skipped: [], skippedTools: [], sets: [] });
 
 test('§9.3 sandboxNote: today\'s two notes byte for byte without copies; with copies the network sentence names them', () => {
-  assert.equal(sha(sandboxNote()), '655b1ddb591fcc66fb4b25af1e58c78d1e0968bb10653e0fb6bd0c4f24c3d66d', 'SANDBOX_NOTE (+ the draft/graph sentence)');
-  assert.equal(sha(sandboxNote({ web: true })), '08d6d0d1183dd2af282d176d6cfe60ffe53aa60e43fa3281541da3fa6362a6dc', 'SANDBOX_NOTE_WEB (+ the draft/graph sentence)');
+  assert.equal(sha(sandboxNote()), '8d2b7c5c2b74f3f48dcd80016735c02d48d0fab43b065027cbd62429e8acb99b', 'SANDBOX_NOTE (+ the draft/graph sentence, + propose_run_sequence 05-5)');
+  assert.equal(sha(sandboxNote({ web: true })), 'fa274509ee4cb361d0f27f70e4f2c46cd5916fde058a6749b5764e2b73c261b8', 'SANDBOX_NOTE_WEB (+ the draft/graph sentence, + propose_run_sequence 05-5)');
   assert.equal(sandboxNote({ web: false, copies: [] }), SANDBOX_NOTE);
   assert.equal(sandboxNote({ web: true, copies: [] }), SANDBOX_NOTE_WEB);
   const off = sandboxNote({ copies: ['jira', 'sentry_billing'] });
@@ -385,6 +398,12 @@ test('§9.2 buildAskSpawnOptions registry: ToolSearch, grants, spawnEnv, redactV
   const args = buildClaudeArgs(o);
   assert.equal(args[args.indexOf('--tools') + 1], 'Task,Read,Grep,Glob,ToolSearch');
   assert.equal(args[args.indexOf('--allowedTools') + 1], 'Task,Read,Grep,Glob,ToolSearch,mcp__worca,mcp__postgres-ro_billing,mcp__sentry_billing');
+});
+
+test('a result with no copies still hands the chat spawn MCP_TIMEOUT (worca\'s own server), and nothing else', () => {
+  const none = { ...EMPTY(), env: { MCP_TIMEOUT: '60000' } };
+  assert.deepEqual(buildAskSpawnOptions({ ...base(), registry: none }).spawnEnv, { MCP_TIMEOUT: '60000' });
+  assert.deepEqual(buildAskSpawnOptions({ ...base(), registry: { ...none, env: { MCP_TIMEOUT: '45000' } } }).spawnEnv, { MCP_TIMEOUT: '45000' });
 });
 
 test('§5.5.1 a stdio copy adds the keep-list names present in worca\'s env to envAllowlist (every LC_*, REQUESTS_CA_BUNDLE); http-only adds none', (t) => {

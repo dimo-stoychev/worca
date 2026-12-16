@@ -3,8 +3,7 @@
 // classes, preflight and the spawn path.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   buildQwenArgs, createQwenNormalizer, classifyQwenError, QWEN_SESSION_PREFIX, qwenRulePlan, qwenSystemSettings,
@@ -15,13 +14,14 @@ import { NO_MCP_SERVER } from '../src/core/engines/gemini-family.mjs';
 import { EVENT_TYPES, isNormalized } from '../src/core/engines/events.mjs';
 import { CAPABILITY_KEYS } from '../src/core/engines/capabilities.mjs';
 import { fakeQwen, qwenReplyLines } from './helpers/fake-gemini-family.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const FIX = new URL('./fixtures/qwen/', import.meta.url);
 const fixture = (name) => readFileSync(new URL(name, FIX), 'utf8');
 const frames = (name) => fixture(name).split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-qwen-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-qwen-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const replay = (name, opts) => { const n = createQwenNormalizer(opts); return { events: frames(name).flatMap((f) => n.push(f)), final: n.finish() }; };
 
@@ -58,6 +58,16 @@ test('normalizer: a relative file path is made absolute against the spawn\'s cwd
   const n = createQwenNormalizer({ cwd: '/w/run' });
   const out = n.push({ type: 'assistant', session_id: 's', parent_tool_use_id: null, message: { id: 'm', role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'read_file', input: { file_path: 'a.txt' } }] } });
   assert.deepEqual(out.find((e) => e.type === 'tool').calls[0].input, { file_path: '/w/run/a.txt' });
+});
+
+test('a qwen assistant frame with a thinking block yields a thinking event ahead of its text; never the answer', () => {
+  const n = createQwenNormalizer();
+  const out = n.push({ type: 'assistant', message: { id: 'm', content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'hi' }] } });
+  assert.deepEqual(out.map((e) => e.type), ['thinking', 'text']);
+  assert.deepEqual(out[0], { type: 'thinking', text: 'hmm', parentId: null, messageId: 'm' });
+  const { events } = replay('denied.jsonl');
+  assert.ok(events.some((e) => e.type === 'thinking' && /^Initiating Authorization Check/.test(e.text)), 'the capture\'s reasoning');
+  assert.equal(n.finish().text, 'hi', 'reasoning is never the answer');
 });
 
 test('normalizer (capture): a denied call is an error result naming the rule', () => {

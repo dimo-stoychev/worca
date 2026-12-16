@@ -3,21 +3,21 @@
 // custom Codex models that refuse routing env. Sandboxes HOME (settings.json) and WORCA_HOME.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
 import { listModels, CODEX_BUILTIN_MODELS, COPILOT_BUILTIN_MODELS, PREDEFINED_MODELS, engineOfModel, enginesOfModel, catalogHasModel, resolveModelEnv } from '../src/core/config.mjs';
 import { findBridgedEntry } from '../src/core/bridge/registry.mjs';
-import { addGlobalModel, updateGlobalModel, listGlobalModels, setHideBuiltinModels } from '../src/core/settings.mjs';
+import { addGlobalModel, updateGlobalModel, listGlobalModels, setHideBuiltinModels, settingsFile } from '../src/core/settings.mjs';
 import { CODEX_EFFORTS } from '../src/core/model-env.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
 let home;
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-eng-cat-home-'));
-  const whome = await mkdtemp(join(tmpdir(), 'worca-eng-cat-whome-'));
+  home = tmpDir('worca-eng-cat-home-');
+  const whome = tmpDir('worca-eng-cat-whome-');
   dirs.push(home, whome);
   _resetForTests();
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = whome;
@@ -39,7 +39,7 @@ test('every catalog row names its engine; the Codex built-ins follow the Claude 
   const codex = cat.filter((m) => m.engine === 'codex');
   assert.deepEqual(codex.map((m) => m.id), CODEX_BUILTIN_MODELS.map((m) => m.id));
   assert.deepEqual(codex.find((m) => m.id === 'gpt-5.6-sol'), {
-    id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', efforts: CODEX_EFFORTS, engine: 'codex', builtin: true, custom: false, hasEnv: false, routed: false,
+    id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], engine: 'codex', builtin: true, custom: false, hasEnv: false, routed: false,
     connection: { kind: 'signin', engine: 'codex' }, harnesses: ['codex'],
   });
 });
@@ -87,18 +87,39 @@ test('a Codex custom model takes Codex efforts and refuses env, a non-Responses 
   assert.deepEqual(m, { id: 'cx-tune', label: 'cx-tune', efforts: ['low', 'high'], engine: 'codex' });
   assert.equal(engineOfModel('cx-tune'), 'codex', 'a custom entry names its engine');
   assert.equal((await listModels('')).find((r) => r.id === 'cx-tune').engine, 'codex');
-  await assert.rejects(() => addGlobalModel({ id: 'cx-2', engine: 'codex', efforts: ['max'] }), /unknown effort "max" — must be one of minimal \| low \| medium \| high/);
+  await assert.rejects(() => addGlobalModel({ id: 'cx-2', engine: 'codex', efforts: ['none'] }), /unknown effort "none"; must be one of minimal \| low \| medium \| high \| xhigh \| max \| ultra/);
   await assert.rejects(() => addGlobalModel({ id: 'cx-3', engine: 'codex', env: { ANTHROPIC_BASE_URL: 'https://x' } }), /a codex model takes no env/);
   await assert.rejects(() => addGlobalModel({ id: 'cx-4', engine: 'codex', upstream: { provider: 'openai', api: 'openai-chat', model: 'gpt-x' } }), /a codex model speaks the Responses API only/);
   await assert.rejects(() => addGlobalModel({ id: 'cx-4', engine: 'codex', upstream: { provider: 'copilot', api: 'openai-responses', model: 'gpt-x' } }), /OpenAI-compatible endpoint only/);
   await assert.rejects(() => addGlobalModel({ id: 'cx-4', engine: 'codex', upstream: { provider: 'anthropic', api: 'anthropic', model: 'x' } }), /OpenAI-compatible endpoint only/);
   await assert.rejects(() => addGlobalModel({ id: 'cx-4', engine: 'codex', upstream: { provider: 'openai', api: 'openai-responses', model: 'x', openrouter: { models: ['a/b'] } } }), /openrouter is not available on a codex model/);
   await assert.rejects(() => addGlobalModel({ id: 'claude-opus-5-5', engine: 'codex' }), /is a Claude model id/);
-  await assert.rejects(() => addGlobalModel({ id: 'gpt-5.5', label: 'Claude-side' }), /"gpt-5.5" is the id of Codex's built-in gpt-5.5 \(ChatGPT sign-in\) — give this entry its own id, such as "my-gpt-5.5"/);
+  await assert.rejects(() => addGlobalModel({ id: 'gpt-5.5', label: 'Claude-side' }), /"gpt-5.5" is the id of Codex's built-in gpt-5.5 \(ChatGPT sign-in\); give this entry its own id, such as "my-gpt-5.5"/);
   await assert.rejects(() => addGlobalModel({ id: 'cx-5', engine: 'gpt' }), /engine must be one of claude \| codex \| copilot \| cursor \| gemini \| goose \| opencode \| qwen/);
   await assert.rejects(() => updateGlobalModel('cx-tune', { engine: 'claude' }), /engine cannot change/);
   await assert.rejects(() => updateGlobalModel('cx-tune', { env: { X: '1' } }), /a codex model takes no env/);
   assert.deepEqual((await updateGlobalModel('cx-tune', { efforts: ['minimal'] })).efforts, ['minimal']);
+});
+
+test('a stored Codex entry without efforts means the four it was saved with; all seven, chosen, are stored by name', async () => {
+  const raw = async () => JSON.parse(await readFile(settingsFile(), 'utf8')).models;
+  // Saved when Codex had four efforts, all ticked: no `efforts` key on disk.
+  await mkdir(dirname(settingsFile()), { recursive: true });
+  await writeFile(settingsFile(), JSON.stringify({ models: [{ id: 'cx-old', engine: 'codex' }] }));
+  assert.deepEqual(listGlobalModels().find((m) => m.id === 'cx-old').efforts, ['minimal', 'low', 'medium', 'high'], 'absent = the four, not all seven');
+  assert.deepEqual((await listModels('')).find((r) => r.id === 'cx-old').efforts, ['minimal', 'low', 'medium', 'high']);
+  await updateGlobalModel('cx-old', { label: 'Old' });
+  assert.equal('efforts' in (await raw()).find((m) => m.id === 'cx-old'), false, 'an edit that leaves efforts alone keeps the key absent');
+  await addGlobalModel({ id: 'cx-all', engine: 'codex', efforts: ['ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal'] });
+  assert.deepEqual((await raw()).find((m) => m.id === 'cx-all').efforts, ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'all seven are stored by name');
+  assert.deepEqual(listGlobalModels().find((m) => m.id === 'cx-all').efforts, ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+  await addGlobalModel({ id: 'cx-four', engine: 'codex', efforts: ['minimal', 'low', 'medium', 'high'] });
+  assert.equal('efforts' in (await raw()).find((m) => m.id === 'cx-four'), false, 'the four defaults are stored as no key');
+  await addGlobalModel({ id: 'cx-other-four', engine: 'codex', efforts: ['low', 'medium', 'high', 'xhigh'] });
+  assert.deepEqual((await raw()).find((m) => m.id === 'cx-other-four').efforts, ['low', 'medium', 'high', 'xhigh'], 'four others are not the default');
+  assert.deepEqual((await updateGlobalModel('cx-all', { efforts: [] })).efforts, ['minimal', 'low', 'medium', 'high'], '[] resets to the defaults');
+  await addGlobalModel({ id: 'claude-all', efforts: ['medium', 'high', 'xhigh', 'max'] });
+  assert.equal('efforts' in (await raw()).find((m) => m.id === 'claude-all'), false, 'Claude: every effort is still the default');
 });
 
 test('a Codex model takes an OpenAI-compatible Responses endpoint as its upstream', async () => {
@@ -122,7 +143,7 @@ test('a Codex model takes an OpenAI-compatible Responses endpoint as its upstrea
 test('a hand-edited Codex entry with env or upstream reads without them, loudly', async () => {
   await mkdir(join(home, '.worca-cc'), { recursive: true });
   await writeFile(join(home, '.worca-cc', 'settings.json'), JSON.stringify({
-    models: [{ id: 'cx-hand', engine: 'codex', efforts: ['minimal', 'max'], env: { ANTHROPIC_BASE_URL: 'https://x' }, upstream: { provider: 'openai', api: 'openai-chat', model: 'gpt-x' } }],
+    models: [{ id: 'cx-hand', engine: 'codex', efforts: ['minimal', 'none'], env: { ANTHROPIC_BASE_URL: 'https://x' }, upstream: { provider: 'openai', api: 'openai-chat', model: 'gpt-x' } }],
   }));
   const warned = [];
   const orig = console.warn;
@@ -131,7 +152,7 @@ test('a hand-edited Codex entry with env or upstream reads without them, loudly'
     assert.deepEqual(listGlobalModels(), [{ id: 'cx-hand', label: 'cx-hand', efforts: ['minimal'], engine: 'codex' }]);
   } finally { console.warn = orig; }
   assert.ok(warned.some((w) => /cx-hand.*ANTHROPIC_BASE_URL.*a codex model takes no routing env/.test(w)), warned.join('\n'));
-  assert.ok(warned.some((w) => /cx-hand.*dropping upstream — a codex model speaks the Responses API only/.test(w)));
+  assert.ok(warned.some((w) => /cx-hand.*dropping upstream; a codex model speaks the Responses API only/.test(w)));
 });
 
 test('a Claude entry is stored and read exactly as before', async () => {
@@ -189,8 +210,8 @@ test('a custom OpenCode model: provider/model id, OpenCode\'s variants as effort
   assert.equal((await listModels('')).some((r) => r.engine === 'opencode' && r.builtin), false, 'no OpenCode built-ins');
 });
 
-test('Gemini CLI and Qwen Code models: their CLI\'s own sign-in, their own efforts — no env, no upstream', async () => {
-  for (const [engine, label, id, efforts] of [['gemini', 'Gemini CLI', 'gemini-3.8-flash', ['low', 'medium', 'high']], ['qwen', 'Qwen Code', 'qwen3-coder-plus', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
+test('Antigravity (AGY) and Qwen Code models: their CLI\'s own sign-in, their own efforts — no env, no upstream', async () => {
+  for (const [engine, label, id, efforts] of [['gemini', 'Antigravity (AGY)', 'gemini-4-neon', ['none', 'low', 'medium', 'high', 'xhigh', 'max']], ['qwen', 'Qwen Code', 'qwen3-coder-plus', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
     assert.deepEqual(await addGlobalModel({ id, engine }), { id, label: id, efforts, engine });
     assert.equal(engineOfModel(id), engine);
     await assert.rejects(() => addGlobalModel({ id: `${engine}-1`, engine, env: { X: '1' } }), new RegExp(`a ${engine} model takes no env`));
@@ -200,4 +221,5 @@ test('Gemini CLI and Qwen Code models: their CLI\'s own sign-in, their own effor
     await assert.rejects(() => addGlobalModel({ id: 'gpt-5.6-sol', engine }), /is a built-in model id/);
     await assert.rejects(() => updateGlobalModel(id, { env: { X: '1' } }), new RegExp(`a ${engine} model takes no env`));
   }
+  assert.deepEqual(await addGlobalModel({ id: 'gemini-4-neon-high', engine: 'gemini' }), { id: 'gemini-4-neon-high', label: 'gemini-4-neon-high', efforts: [], engine: 'gemini' });
 });

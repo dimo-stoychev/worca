@@ -46,7 +46,7 @@ test('renderQuestion form asks: projection + reply command, capped safely, unren
       assert.equal(msg.severity, 'warning');
       assert.match(body, /\*\*Run:\*\* `\*2951`/, 'the run ref is the last 4 id chars');
       assert.match(body, /\*\*Status:\*\* waiting on a form from Designer/);
-      assert.match(body, /Review mockups — Designer/, "projectForm's title line");
+      assert.match(body, /Review mockups \(Designer\)/, "projectForm's title line");
       assert.match(body, /Two directions\./, 'a display widget contributes its text');
       assert.match(body, /1\. Verdict \{verdict\}/);
       assert.match(body, /2\. Tags \{tags\}/);
@@ -69,7 +69,7 @@ test('renderQuestion form asks: projection + reply command, capped safely, unren
       });
       const body = text(renderQuestion(META, junk));
       assert.match(body, /\*\*Status:\*\* waiting on a form from Designer/);
-      assert.match(body, /Review mockups — Designer/);
+      assert.match(body, /Review mockups \(Designer\)/);
     } },
   ]);
 });
@@ -223,7 +223,7 @@ test('surface:"web" form: notification has no reply command and /answer is decli
   await checkRows([
     { name: 'renderQuestion: a surface:"web" form prints the projection and NO reply command', run: () => {
       const body = text(renderQuestion(META, web));
-      assert.match(body, /Pick a mockup — Designer/);
+      assert.match(body, /Pick a mockup \(Designer\)/);
       assert.match(body, /Answer this form in the worca web UI\./);
       assert.equal(/\/answer/.test(body), false, 'a web-only form offers no chat grammar');
     } },
@@ -249,4 +249,11 @@ test('/answer: the clarify and gate paths are unchanged; /help and /status name 
   assert.match(text(await clarify.send('/help')), /field=value/);
   const form = fixture(formQuestion());
   assert.match(text(await form.send('/status *2951')), /waiting on the `review-mockups` form/);
+});
+
+test('/answer on a form: a refused answer replies that it was not taken', async () => {
+  const { send } = fixture(formQuestion(), { answer: () => false });
+  const out = (await send('/answer *2951 verdict=approve')).body.map((s) => s.value).join('\n');
+  assert.match(out, /answer was not taken/);
+  assert.doesNotMatch(out, /Answered the/);
 });

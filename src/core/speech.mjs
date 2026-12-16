@@ -70,7 +70,7 @@ async function callUpstream(f, url, init, key, ms) {
   try {
     r = await f(url, { ...init, headers, signal });
   } catch (err) {
-    throw new SpeechError(`speech server unreachable at ${url} — ${err && err.message ? err.message : String(err)}`, 502);
+    throw new SpeechError(`speech server unreachable at ${url}: ${err && err.message ? err.message : String(err)}`, 502);
   }
   if (r.status === 401 || r.status === 403) throw new SpeechError(`speech server rejected the key (${r.status})`, 502);
   if (!r.ok) {

@@ -2,19 +2,19 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { withNoGit } from './helpers/git-off.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, testing, home;
 const env0 = { WORCA_HOME: process.env.WORCA_HOME, WORCA_MOCK: process.env.WORCA_MOCK };
 const created = [];
 before(async () => {
-  home = mkdtempSync(join(tmpdir(), 'worca-wsfold-home-'));
+  home = tmpDir('worca-wsfold-home-');
   Object.assign(process.env, { WORCA_HOME: home, WORCA_MOCK: '1' });
   _resetForTests();
   const mod = await import('../ui/server.mjs');
@@ -31,7 +31,7 @@ after(async () => {
 });
 const get = (p) => fetch(`${base}${p}`);
 const post = (p, body = {}) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-const folder = (tag) => { const d = mkdtempSync(join(tmpdir(), `worca-wsfold-${tag}-`)); writeFileSync(join(d, 'notes.txt'), 'n\n'); created.push(d); return d; };
+const folder = (tag) => { const d = tmpDir(`worca-wsfold-${tag}-`); writeFileSync(join(d, 'notes.txt'), 'n\n'); created.push(d); return d; };
 async function register(...dirs) {
   for (const [i, d] of dirs.entries()) assert.equal((await post('/api/projects', { name: `Fold ${created.length}-${i}`, path: d })).status, 200);
 }

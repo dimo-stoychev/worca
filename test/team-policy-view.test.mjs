@@ -1,14 +1,14 @@
 // test/team-policy-view.test.mjs — pure renderers of ui/public/team-policy-view.mjs (team-policy
-// design §11, boards 2–11) and the cost-banner delegation in stats-view.mjs.
+// design §11, boards 2–11) and the team-cap words stats-view.mjs delegates to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
   projectTpState, renderPolicyEnableDialogBody, renderPolicyEditor, docFromEditor, editorDirty,
   renderPolicyHeader, renderPolicyPluginsPanel, renderPolicyCatalogPanel,
-  renderTeamCapPauseBanner, renderRequiredStrip, renderSetupChecklist, POLICY_PAUSE_REASONS, requiredAllLabel,
+  teamCapPauseWords, renderRequiredStrip, renderSetupChecklist, POLICY_PAUSE_REASONS, requiredAllLabel,
 } from '../ui/public/team-policy-view.mjs';
-import { renderCostPauseBanner } from '../ui/public/stats-view.mjs';
+import { costPauseWords } from '../ui/public/stats-view.mjs';
 import { FIELDS } from '../src/core/policy/registry.mjs';
 
 const dom = new JSDOM('<!doctype html><body></body>');
@@ -182,30 +182,34 @@ test('editor (board 5): registry-driven rows, kind segments, docFromEditor round
   root.remove();
 });
 
-test('team-cap pause banner (board 9) and the stats-view delegation', () => {
-  const rec = { pauseReason: 'cost_pipeline_policy', pauseDetail: 'team cost cap reached ($10.00 >= $10.00, acme/gateway)', pipelineId: 'p1', totalCostUsd: 10 };
-  const b = renderTeamCapPauseBanner(rec, { doc, budget: { pipelineLimitUsd: 25 } });
-  assert.equal(b.className, 'cost-banner cb-policy cb-policy-pipeline');
-  assert.equal(b.querySelector('b').textContent, 'Paused: team cost cap reached');
-  // Board 9: the figures and the home from the harness detail, and the developer's own limit.
-  assert.equal(b.querySelector('.cb-text').textContent,
-    "This pipeline's estimated cost hit $10.00, the per-pipeline cap of $10.00 set by acme/gateway's team policy. Your own limit is $25.00. You can continue past the team cap for this pipeline; the overshoot is recorded to team metrics.");
-  assert.equal(b.querySelector('.cb-home').textContent, 'acme/gateway', 'the home is inline, not a block <b>');
-  const tot = renderTeamCapPauseBanner({ pauseReason: 'cost_total_policy', pauseDetail: 'team total cap reached ($160.00 >= $150.00 this month, acme/gateway)' }, { doc, budget: {} });
-  assert.match(tot.querySelector('.cb-text').textContent, /^Estimated spend is \$160\.00 this month, past the \$150\.00 total cap set by acme\/gateway's team policy\. You can continue past the team cap once for this period/);
-  assert.equal(b.querySelector('.cb-past-team-cap').textContent, 'Continue past team cap (this pipeline)');
-  assert.equal(b.querySelector('.cb-past-team-cap').dataset.pipelineId, 'p1');
-  assert.ok(b.querySelector('.cb-policy-open'));
-  assert.equal(b.querySelector('.cb-override'), null, 'never the local-cap action');
-  const t = renderTeamCapPauseBanner({ pauseReason: 'cost_total_policy', pauseDetail: '' }, { doc });
-  assert.equal(t.querySelector('b').textContent, 'Paused: team total cap reached');
-  assert.equal(t.querySelector('.cb-past-team-cap').textContent, 'Continue past team cap (this period)');
-  for (const reason of POLICY_PAUSE_REASONS) {
-    const via = renderCostPauseBanner({ pauseReason: reason, pipelineId: 'p1', totalCostUsd: 1 }, { doc, budget: {} });
-    assert.ok(via.classList.contains('cb-policy'), `${reason} delegates to the policy variant`);
+// Run page restyle plan 2 (C4): the row that needs you says a team-cap pause in these words; costPauseWords hands both
+// team reasons to teamCapPauseWords (run 08: no banner is left to compare them with).
+test('team-cap words: costPauseWords says teamCapPauseWords\' words for both team reasons', () => {
+  const PIPE = 'Team cost cap reached';
+  const TOTAL = 'Team total cap reached';
+  const cases = [
+    [{ pauseReason: 'cost_pipeline_policy', pauseDetail: 'team cost cap reached ($10.00 >= $10.00, acme/gateway)', pipelineId: 'p1' }, { pipelineLimitUsd: 25 },
+      PIPE, "This pipeline's estimated cost hit $10.00, the per-pipeline cap of $10.00 set by acme/gateway's team policy. Your own limit is $25.00. You can continue past the team cap for this pipeline; the overshoot is recorded to team metrics."],
+    [{ pauseReason: 'cost_pipeline_policy', pauseDetail: 'team cost cap reached ($10.00 >= $10.00, acme/gateway)' }, {},
+      PIPE, "This pipeline's estimated cost hit $10.00, the per-pipeline cap of $10.00 set by acme/gateway's team policy. You can continue past the team cap for this pipeline; the overshoot is recorded to team metrics."],
+    [{ pauseReason: 'cost_total_policy', pauseDetail: 'team total cap reached ($160.00 >= $150.00 this month, acme/gateway)' }, { totalLimitUsd: 200 },
+      TOTAL, "Estimated spend is $160.00 this month, past the $150.00 total cap set by acme/gateway's team policy. Your own total limit $200.00 still applies. You can continue past the team cap once for this period; the overshoot is recorded to team metrics."],
+    [{ pauseReason: 'cost_total_policy', pauseDetail: 'team total cap reached ($1,160.00 >= $1,150.00, acme/gateway)' }, {},
+      TOTAL, "Estimated spend is $1,160.00 this period, past the $1,150.00 total cap set by acme/gateway's team policy. You can continue past the team cap once for this period; the overshoot is recorded to team metrics."],
+    [{ pauseReason: 'cost_total_policy', pauseDetail: '' }, {},
+      TOTAL, 'This is the total cap set by the team policy for this period; your own limits still apply. You can continue past it once for this period; the overshoot is recorded to team metrics.'],
+    [{ pauseReason: 'cost_pipeline_policy' }, null,
+      PIPE, 'This is the per-pipeline cap set by the team policy; your own limits still apply. You can continue past it for this pipeline; the overshoot is recorded to team metrics.'],
+  ];
+  for (const [rec, budget, title, text] of cases) {
+    for (const words of [costPauseWords(rec, { budget }), teamCapPauseWords(rec, { budget })]) {
+      assert.deepEqual(words, { title, text }, JSON.stringify(rec));
+    }
   }
-  const local = renderCostPauseBanner({ pauseReason: 'cost_pipeline', pipelineId: 'p1', totalCostUsd: 1 }, { doc, budget: { pipelineLimitUsd: 1 } });
-  assert.ok(local.classList.contains('cb-pipeline'), 'the local variant is untouched');
+  assert.deepEqual(POLICY_PAUSE_REASONS, ['cost_pipeline_policy', 'cost_total_policy']);
+  assert.equal(costPauseWords({ pauseReason: 'cost_pipeline_policy' }).title, PIPE);
+  assert.equal(costPauseWords({ pauseReason: 'cost_total_policy' }).title, TOTAL);
+  assert.doesNotThrow(() => teamCapPauseWords({ pauseReason: 'cost_total_policy' }));
 });
 
 test('plugins strip + setup checklist (boards 10–11)', () => {
@@ -309,9 +313,9 @@ test('header panel: the published document — title, source, version, notes, an
   assert.equal(carrier.querySelector('.tp-edit').disabled, false);
   assert.equal(carrier.querySelector('.tp-head-actions .hint'), null);
   assert.equal(renderPolicyHeader(PAYLOAD, { doc, editing: true }).querySelector('.tp-edit').textContent, 'Cancel editing');
-  const ws = renderPolicyHeader({ ...PAYLOAD, scope: { kind: 'workspace', id: 'w', name: 'IoT SP' }, policy: { ...PAYLOAD.policy, workspaceRun: true } }, { doc });
+  const ws = renderPolicyHeader({ ...PAYLOAD, scope: { kind: 'workspace', id: 'w', name: 'IoT Platform' }, policy: { ...PAYLOAD.policy, workspaceRun: true } }, { doc });
   assert.match(ws.querySelectorAll('.tp-facts dd')[0].textContent, /^Policy home gateway · the home follows it through billing-api$/);
-  assert.match(ws.querySelectorAll('.tp-facts dd')[1].textContent, /^Workspace runs of IoT SP/);
+  assert.match(ws.querySelectorAll('.tp-facts dd')[1].textContent, /^Workspace runs of IoT Platform/);
 });
 
 test('editor: a night.criteria row renders five weight inputs and reads back the set ones', () => {

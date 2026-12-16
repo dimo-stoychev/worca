@@ -4,12 +4,12 @@
 // secret in the DOM over the real server-side view.
 import { test, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { openMcpImport, pickable, targetText, IMPORT_MAX, IMPORT_HINT, HOME_NOTE } from '../ui/public/mcp-server-import.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-ui-mcp-import-');
 
@@ -424,7 +424,7 @@ test('Cancel or Close before an answer lands: nothing opens, nothing is handed o
 
 test('no secret in the DOM: the real discovery view and review over a fixture home with secrets', async () => {
   const SECRET = 'sk-live-123';
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'worca-ui-mcp-import-home-')));
+  const home = realpathSync(tmpDir('worca-ui-mcp-import-home-'));
   try {
     mkdirSync(join(home, '.cursor'), { recursive: true });
     writeFileSync(join(home, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: {

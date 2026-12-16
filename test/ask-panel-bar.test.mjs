@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makePanel } from './helpers/ask-panel-harness.mjs';
+import { makePanel, openChat } from './helpers/ask-panel-harness.mjs';
 
 test('the composer row is the compact bar; Attach, Send and Stop carry a styled tip and no native title', () => {
   const ctx = makePanel();
@@ -49,17 +49,24 @@ test('Sets: the layers icon and a bare number', () => {
   ctx.panel.destroy();
 });
 
-test('Project: back to no project is the dashed folder at 16px again; a design that fixes the scope adds it to the tip, never a native title', () => {
+// A chat with a design (thread.designId): the panel mounts its designChat, which lends the composer its own parts.
+const DESIGN_TID = 'ask_0000000d';
+const designThreadGet = (url) => (url === `/api/ask/threads/${DESIGN_TID}`
+  ? { ok: true, status: 200, json: async () => ({ thread: { id: DESIGN_TID, title: 'A tea shop', designId: 'd_00000000000d', context: { pinned: false }, engine: 'claude' }, messages: [], attachments: [], runLinks: [], inFlight: null }) }
+  : null);
+
+test('Project: back to no project is the dashed folder at 16px again; a design that fixes the scope adds it to the tip, never a native title', async () => {
   let setComposer = null;
-  const designChat = { enabled: () => true, mountStart(slot, api) { setComposer = api.setComposer; }, mount() {}, unmount() {} };
-  const ctx = makePanel({ deps: { designChat } });
+  const designChat = { enabled: () => true, mount(slot, api) { setComposer = api.setComposer; }, unmount() {} };
+  const ctx = makePanel({ deps: { designChat }, fetchHandler: (url) => designThreadGet(url) ?? { ok: true, status: 200, json: async () => ({}) } });
   ctx.panel.open();
   const btn = ctx.doc.querySelector('[data-ask-scope-btn]');
   ctx.panel.setScope({ pinned: true, projectKey: 'demo', label: 'Demo' });
   assert.equal(btn.querySelector('svg').getAttribute('width'), '16');
   ctx.panel.setScope({ pinned: false });
   assert.deepEqual([btn.classList.contains('is-bare'), btn.querySelector('svg path').getAttribute('stroke-dasharray'), btn.querySelector('svg').getAttribute('width')], [true, '2.6 3.2', '16']);
-  assert.equal(ctx.panel.startDesign(), true);
+  await openChat(ctx, DESIGN_TID);
+  assert.equal(typeof setComposer, 'function', 'precondition: the design chat mounted');
   setComposer({ payload: () => ({}), scope: 'fixed' });
   assert.deepEqual([btn.dataset.tip, btn.getAttribute('aria-label'), btn.hasAttribute('title')], ['Chat scope: No project · set when the design started', 'Chat scope: No project', false]);
   ctx.panel.destroy();
@@ -122,10 +129,10 @@ test('fit: each painter that changes the row refits after its change (the last m
     if (url === `/api/ask/threads/${TID}/messages` && method === 'POST') return json(202, { userMessageId: 'askm_u0000001', assistantMessageId: MID });
     if (url.startsWith('/api/requirements/search')) return json(200, { features: [{ seq: 5, id: 'FEAT-5', title: 'Login flow', criteriaCount: 3, startable: true }] });
     if (url === '/api/requirements/attach/resolve') return json(200, { items: JSON.parse(opts.body).seqs.map((seq) => ({ seq, status: 'ok' })) });
-    return json(200, {});
+    return designThreadGet(url) ?? json(200, {});
   };
   let lend = null;
-  const designChat = { enabled: () => true, mountStart(slot, api) { lend = api.setComposer; }, mount() {}, unmount() {} };
+  const designChat = { enabled: () => true, mount(slot, api) { lend = api.setComposer; }, unmount() {} };
   const ctx = makePanel({ resizeObserver: true, fetchHandler: handler, deps: { designChat } });
   const { doc, window } = ctx;
   const settle = async () => { for (let i = 0; i < 6; i += 1) await ctx.tick(); ctx.flush(); };
@@ -171,7 +178,8 @@ test('fit: each painter that changes the row refits after its change (the last m
   ctx.panel.close();
   r = await refit(() => ctx.panel.open());
   assert.equal(r.fit, '6', 'openPage');
-  assert.equal(ctx.panel.startDesign(), true);
+  await openChat(ctx, DESIGN_TID);
+  assert.equal(typeof lend, 'function', 'precondition: the design chat mounted');
   r = await refit(() => lend({ send: async () => ({ ok: true }), nodes: [doc.createElement('button')] }));
   assert.deepEqual([r.fit, r.last.ext], ['6', false], 'setComposerExt lends');
   r = await refit(() => lend(null));

@@ -10,17 +10,16 @@
 // rest of the test's scratch. Synchronous (mkdtempSync) so the env var is set
 // at module-eval time, before any test body runs.
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { _resetForTests } from '../../src/core/db.mjs';
+import { tmpDir } from './tmp.mjs';
 
 let quarantine = null;
 /** Where late writes land once a file's home is gone: one folder per test process, removed when the process exits,
  *  so it never grows across runs. */
 function quarantineHome() {
   if (!quarantine) {
-    quarantine = mkdtempSync(join(tmpdir(), 'worca-cc-test-quarantine-'));
+    quarantine = tmpDir('worca-cc-test-quarantine-');
     const dir = quarantine;
     process.once('exit', () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ } });
   }
@@ -47,7 +46,7 @@ function quarantineHome() {
  * @returns {string} the isolated home dir
  */
 export function useTempHome(after, prefix = 'worca-cc-home-') {
-  const home = mkdtempSync(join(tmpdir(), prefix));
+  const home = tmpDir(prefix);
   process.env.WORCA_HOME = home;
   _resetForTests(); // db reopens at this home on the next getDb()
   after(() => {

@@ -27,7 +27,7 @@ export function mapStopReason(finish, { emitted = false } = {}) {
 }
 
 /** The overloaded_error a turn with no visible output becomes (ChatStreamTranslator#finish). */
-export const EMPTY_TURN_MESSAGE = 'upstream returned no output (no text or tool call) — an upstream glitch; retrying';
+export const EMPTY_TURN_MESSAGE = 'upstream returned no output (no text or tool call), an upstream glitch; retrying';
 
 /** chat/completions usage -> Anthropic usage (§5.8). */
 export function mapUsage(usage) {

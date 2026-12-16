@@ -21,10 +21,11 @@ import { composeSpawnEnv } from '../src/core/engines/spawn.mjs';
 import { _runOptsForTests as runOpts } from '../src/core/phases.mjs';
 import { envForShell, buildEnvelope } from '../src/core/graph/script-runner.mjs';
 import { tryShellEnv } from '../src/core/workflow-tests/shell-step.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home;
 const readLog = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-before(() => { home = mkdtempSync(join(tmpdir(), 'worca-cc-wftguard-')); _resetForTests(); process.env.WORCA_HOME = home; });
+before(() => { home = tmpDir('worca-cc-wftguard-'); _resetForTests(); process.env.WORCA_HOME = home; });
 after(() => { _resetForTests(); delete process.env.WORCA_HOME; rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 
 test('what the hook stops, and what it lets through', () => {
@@ -757,7 +758,7 @@ test('git in a try cannot sign in: the credential helper is reset, ssh fails fas
   const env = withTryGuardEnv(env0, { logFile: join(home, 'calls-git.ndjson') }, { home });
   const helpers = execFileSync('git', ['config', '--get-all', 'credential.helper'], { env, encoding: 'utf8' }).split(/\r?\n/);
   assert.equal(helpers[helpers.length - 2], '', 'the last entry resets the list');
-  const repo = mkdtempSync(join(tmpdir(), 'worca-cc-wftguard-repo-'));
+  const repo = tmpDir('worca-cc-wftguard-repo-');
   // Async on purpose: a spawnSync would block this process, and with it the test's own HTTP server.
   const gitAsync = (args, e) => new Promise((done) => execFile('git', args, { cwd: repo, env: e, timeout: 30000 },
     (err, _out, stderr) => done({ status: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stderr: String(stderr) })));
@@ -958,7 +959,7 @@ test('review fix 1 (8): the .cmd stand-in does not run what its arguments hold, 
 test('final review: the hook still runs when started through a linked folder (a symlinked install path never fails open)', async () => {
   const { symlinkSync } = await import('node:fs');
   const { dirname, basename } = await import('node:path');
-  const link = join(mkdtempSync(join(tmpdir(), 'worca-cc-wftlink-')), 'linked');
+  const link = join(tmpDir('worca-cc-wftlink-'), 'linked');
   symlinkSync(dirname(TRY_GUARD_PATH), link, process.platform === 'win32' ? 'junction' : 'dir');
   const viaLink = join(link, basename(TRY_GUARD_PATH));
   const log = join(home, 'linked-calls.ndjson');

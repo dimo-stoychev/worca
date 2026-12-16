@@ -1,4 +1,4 @@
-// test/ui-tab-fold.test.mjs — which tabs of a detail screen's row go under "More" at a given width (jsdom does no
+// test/ui-tab-fold.test.mjs — which tabs of a detail screen's tab line go under "More" at a given width (jsdom does no
 // layout, so the decision is a pure function: widths in, folded keys out). The wiring is test/ui-detail-tabs.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,97 +6,79 @@ import { foldTabs } from '../ui/public/tab-fold.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 const tabs = (...pairs) => pairs.map(([key, width]) => ({ key, width }));
-// A run page: five row tabs and three others. Gap 10, More 50.
-const ROW = tabs(['overview', 100], ['task', 60], ['diff', 60], ['qa', 60], ['logs', 60]);
-const REST = tabs(['actions', 80], ['workflow', 90], ['agents', 70]);
-const fold = (over = {}) => foldTabs({ row: ROW, rest: REST, active: 'overview', avail: 1000, gap: 10, more: 50, ...over });
-// The default split drawn: 340 of row + More 50 + 5 gaps.
-const DEFAULT_WIDTH = 440;
+// A run page's ten tabs in table order. Gap 10, More 50.
+const TABS = tabs(['overview', 100], ['task', 60], ['diff', 60], ['artifacts', 90], ['actions', 80], ['workflow', 90],
+  ['qa', 60], ['logs', 60], ['sessions', 80], ['agents', 70]);
+const fold = (over = {}) => foldTabs({ tabs: TABS, active: 'overview', avail: 1000, gap: 10, more: 50, ...over });
+// All ten drawn: 750 of tabs and 9 gaps.
+const ALL = 840;
+// The foldable tabs, in the order they give way.
+const RIGHT_TO_LEFT = ['agents', 'sessions', 'logs', 'qa', 'workflow', 'actions', 'artifacts', 'diff', 'task'];
 
-test('a bar the default split fits keeps it: the others under More, no row tab folded', async () => {
+test('all tabs that fit: nothing folds, no More', async () => {
   await checkRows([
-    { name: 'wide', run: () => assert.deepEqual(fold(), { rest: true, extra: [] }) },
-    { name: 'exactly wide enough', run: () => assert.deepEqual(fold({ avail: DEFAULT_WIDTH }), { rest: true, extra: [] }) },
-    { name: 'width never pulls a tab out of More', run: () => assert.deepEqual(fold({ avail: 100000 }), { rest: true, extra: [] }) },
-    { name: 'one other tab that fits stays in the row', run: () => assert.deepEqual(fold({ rest: tabs(['workflow', 90]) }), { rest: false, extra: [] }) },
-    { name: 'no other tab', run: () => assert.deepEqual(fold({ rest: [] }), { rest: false, extra: [] }) },
+    { name: 'wide', run: () => assert.deepEqual(fold(), []) },
+    { name: 'exactly wide enough', run: () => assert.deepEqual(fold({ avail: ALL }), []) },
+    { name: 'any number of tabs stays on the line', run: () => assert.deepEqual(fold({ avail: 100000 }), []) },
+    { name: 'one tab', run: () => assert.deepEqual(fold({ tabs: tabs(['overview', 100]), avail: 100 }), []) },
   ]);
 });
 
-test('a narrow bar folds the row from the right until it fits', async () => {
+test('a narrow bar folds from the right end: Agents, Sessions, Logs, Q&A before Workflow and Actions', async () => {
   await checkRows([
-    { name: 'one tab', run: () => assert.deepEqual(fold({ avail: DEFAULT_WIDTH - 1 }), { rest: true, extra: ['logs'] }) },
-    { name: 'it fits with that one gone', run: () => assert.deepEqual(fold({ avail: DEFAULT_WIDTH - 70 }), { rest: true, extra: ['logs'] }) },
-    { name: 'two tabs', run: () => assert.deepEqual(fold({ avail: DEFAULT_WIDTH - 71 }), { rest: true, extra: ['logs', 'qa'] }) },
-    { name: 'down to Overview, Task and More', run: () => assert.deepEqual(fold({ avail: 230 }), { rest: true, extra: ['logs', 'qa', 'diff'] }) },
+    // 680 of tabs, More and 9 gaps: 820.
+    { name: 'one tab', run: () => assert.deepEqual(fold({ avail: ALL - 1 }), ['agents']) },
+    { name: 'it fits with that one gone', run: () => assert.deepEqual(fold({ avail: 820 }), ['agents']) },
+    { name: 'two tabs', run: () => assert.deepEqual(fold({ avail: 819 }), ['agents', 'sessions']) },
+    { name: 'Logs and Q&A, Workflow still drawn', run: () => assert.deepEqual(fold({ avail: 590 }), RIGHT_TO_LEFT.slice(0, 4)) },
+    { name: 'then Workflow and Actions', run: () => assert.deepEqual(fold({ avail: 400 }), RIGHT_TO_LEFT.slice(0, 6)) },
+    { name: 'down to Overview, Task and More', run: () => assert.deepEqual(fold({ avail: 230 }), RIGHT_TO_LEFT.slice(0, 8)) },
   ]);
 });
 
-test('the gaps and the More button are counted, once there is a More', async () => {
-  const row = tabs(['overview', 100], ['task', 100]);
+test('the gaps and More count once something folds; More is not counted while nothing folds', async () => {
+  const two = tabs(['overview', 100], ['task', 100]);
+  const run = (avail) => foldTabs({ tabs: two, active: 'overview', avail, gap: 10, more: 50 });
   await checkRows([
-    { name: 'no More: two tabs and one gap', run: () => assert.deepEqual(
-      foldTabs({ row, rest: [], active: 'overview', avail: 210, gap: 10, more: 50 }), { rest: false, extra: [] }) },
-    { name: 'the gap tips it', run: () => assert.deepEqual(
-      foldTabs({ row, rest: [], active: 'overview', avail: 209, gap: 10, more: 50 }), { rest: false, extra: ['task'] }) },
-    // 340 of tabs and 4 gaps would fit in 390; More and its gap do not.
-    { name: 'More tips it', run: () => assert.deepEqual(fold({ avail: 390 }), { rest: true, extra: ['logs'] }) },
+    { name: 'no More: two tabs and one gap', run: () => assert.deepEqual(run(210), []) },
+    { name: 'the gap tips it', run: () => assert.deepEqual(run(209), ['task']) },
+    // 680 of tabs and 8 gaps would fit in 800; More and its gap do not.
+    { name: 'More and its gap tip it', run: () => assert.deepEqual(fold({ avail: 800 }), ['agents', 'sessions']) },
   ]);
 });
 
-test('Overview and the open tab are pinned: never folded by width, and the open one is counted when it sits under More', async () => {
+test('Overview and the open tab are never folded', async () => {
   await checkRows([
-    { name: 'the open row tab is skipped', run: () => assert.deepEqual(fold({ active: 'logs', avail: DEFAULT_WIDTH - 1 }), { rest: true, extra: ['qa'] }) },
+    { name: 'the open tab is skipped', run: () => assert.deepEqual(fold({ active: 'agents', avail: ALL - 1 }), ['sessions']) },
     { name: 'a tiny bar keeps Overview, the open tab and More', run: () => assert.deepEqual(
-      fold({ active: 'diff', avail: 1 }), { rest: true, extra: ['logs', 'qa', 'task'] }) },
-    // The open Actions (80) joins the row: 440 + 90.
-    { name: 'the open other tab takes room', run: () => assert.deepEqual(fold({ active: 'actions', avail: 529 }), { rest: true, extra: ['logs'] }) },
-    { name: 'and fits beside the whole row', run: () => assert.deepEqual(fold({ active: 'actions', avail: 530 }), { rest: true, extra: [] }) },
-    { name: 'no open tab', run: () => assert.deepEqual(fold({ active: null, avail: 1 }), { rest: true, extra: ['logs', 'qa', 'diff', 'task'] }) },
+      fold({ active: 'actions', avail: 1 }), RIGHT_TO_LEFT.filter((k) => k !== 'actions')) },
+    // Overview, Task, the open Agents and More: 280 and 3 gaps.
+    { name: 'the open tab past the fold point takes room', run: () => assert.deepEqual(
+      fold({ active: 'agents', avail: 310 }), RIGHT_TO_LEFT.slice(1, 8)) },
+    { name: 'no open tab', run: () => assert.deepEqual(fold({ active: null, avail: 1 }), RIGHT_TO_LEFT) },
   ]);
 });
 
-test('a lone other tab goes under More first; row tabs fold only if the row still does not fit', async () => {
-  const rest = tabs(['workflow', 90]);
-  // In the row: 340 + 90 + 5 gaps = 480. Under More: 340 + 50 + 5 gaps = 440.
-  await checkRows([
-    { name: 'it fits', run: () => assert.deepEqual(fold({ rest, avail: 480 }), { rest: false, extra: [] }) },
-    { name: 'the lone tab folds first', run: () => assert.deepEqual(fold({ rest, avail: 479 }), { rest: true, extra: [] }) },
-    { name: 'then the row, from the right', run: () => assert.deepEqual(fold({ rest, avail: 439 }), { rest: true, extra: ['logs'] }) },
-    { name: 'the open lone tab is skipped', run: () => assert.deepEqual(
-      fold({ rest, active: 'workflow', avail: 479 }), { rest: false, extra: ['logs'] }) },
-  ]);
+test('an unmeasured bar folds nothing', async () => {
+  await checkRows([0, -1, Number.NaN, undefined].map((avail) => (
+    { name: `avail ${avail}`, run: () => assert.deepEqual(foldTabs({ tabs: TABS, active: 'overview', avail, gap: 10, more: 50 }), []) }
+  )));
 });
 
-test('an unmeasured bar keeps the default split', async () => {
-  await checkRows([0, -1, Number.NaN, undefined].flatMap((avail) => [
-    { name: `avail ${avail}`, run: () => assert.deepEqual(foldTabs({ row: ROW, rest: REST, active: 'overview', avail, gap: 10, more: 50 }), { rest: true, extra: [] }) },
-    { name: `avail ${avail}, one other tab`, run: () => assert.deepEqual(
-      foldTabs({ row: ROW, rest: REST.slice(0, 1), active: 'overview', avail, gap: 10, more: 50 }), { rest: false, extra: [] }) },
-  ]));
-});
-
-test('a bar nothing fits in folds everything foldable, and empty or unmeasured input never throws', async () => {
+test('empty input and widths that are not finite never throw', async () => {
   await checkRows([
-    { name: 'queue exhausted, lone tab included', run: () => assert.deepEqual(
-      fold({ rest: tabs(['workflow', 90]), avail: 1 }), { rest: true, extra: ['logs', 'qa', 'diff', 'task'] }) },
-    { name: 'nothing to fold', run: () => assert.deepEqual(
-      foldTabs({ row: [], rest: [], active: null, avail: 1, gap: 10, more: 50 }), { rest: false, extra: [] }) },
+    { name: 'nothing to fold', run: () => assert.deepEqual(foldTabs({ tabs: [], active: null, avail: 1, gap: 10, more: 50 }), []) },
     { name: 'widths that are not finite count as 0', run: () => assert.deepEqual(
-      foldTabs({ row: tabs(['overview', Number.NaN], ['task', undefined]), rest: [], active: 'overview', avail: 1, gap: Number.NaN, more: Infinity }),
-      { rest: false, extra: [] }) },
+      foldTabs({ tabs: tabs(['overview', Number.NaN], ['task', undefined]), active: 'overview', avail: 1, gap: Number.NaN, more: Infinity }), []) },
   ]);
 });
 
-test('monotone prefix: every narrower bar folds at least what a wider one folds, in the same order', () => {
-  for (const [rest, active] of [[REST, 'overview'], [REST, 'diff'], [REST, 'actions'], [REST.slice(0, 1), 'overview'], [REST.slice(0, 1), 'workflow'], [[], 'qa'],
-    [[], 'overview']]) {
-    // The lone tab's fold (rest) comes before the row keys, so it reads as the queue's first item.
-    const queue = (r) => [...(r.rest && rest.length === 1 ? ['rest'] : []), ...r.extra];
-    let wider = queue(fold({ rest, active, avail: 700 }));
-    for (let avail = 700; avail >= 1; avail--) {
-      const now = queue(fold({ rest, active, avail }));
-      assert.deepEqual(now.slice(0, wider.length), wider, `${active}, ${rest.length} others, at ${avail}px`);
+test('monotone: every narrower bar folds at least what a wider one folds, in the same order', () => {
+  for (const active of ['overview', 'diff', 'actions', 'agents', null]) {
+    let wider = fold({ active, avail: 1100 });
+    for (let avail = 1100; avail >= 1; avail--) {
+      const now = fold({ active, avail });
+      assert.deepEqual(now.slice(0, wider.length), wider, `${active}, at ${avail}px`);
       wider = now;
     }
   }
@@ -104,7 +86,7 @@ test('monotone prefix: every narrower bar folds at least what a wider one folds,
 
 test('half a pixel of rounding does not fold a tab', async () => {
   await checkRows([
-    { name: 'within tolerance', run: () => assert.deepEqual(fold({ avail: DEFAULT_WIDTH - 0.5 }), { rest: true, extra: [] }) },
-    { name: 'past it', run: () => assert.deepEqual(fold({ avail: DEFAULT_WIDTH - 0.6 }), { rest: true, extra: ['logs'] }) },
+    { name: 'within tolerance', run: () => assert.deepEqual(fold({ avail: ALL - 0.5 }), []) },
+    { name: 'past it', run: () => assert.deepEqual(fold({ avail: ALL - 0.6 }), ['agents']) },
   ]);
 });

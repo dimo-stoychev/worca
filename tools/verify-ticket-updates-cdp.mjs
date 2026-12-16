@@ -87,11 +87,12 @@ process.env.WORCA_FLAGS = 'ticketUpdates';
 const mod = (p) => import(new URL(p, import.meta.url).href);
 const { linkPlugin } = await mod('../src/core/plugin-store.mjs');
 const { createProfile, writePluginConfig, readTicketUpdates, readPluginState } = await mod('../src/core/plugin-config.mjs');
-const { setUiLevel } = await mod('../src/core/settings.mjs');
+const { setUiLevel, setSecretVaultEnabled } = await mod('../src/core/settings.mjs');
 const { createPipeline } = await mod('../src/core/artifacts.mjs');
 const { retryWriteback } = await mod('../src/core/sources.mjs');
 const { getDb } = await mod('../src/core/db.mjs');
 await setUiLevel('advanced');   // the Marketplace page is Advanced
+await setSecretVaultEnabled(false);   // the seeded token stays in the temp home, never the OS key store
 await linkPlugin('jira-source', fileURLToPath(new URL('../plugins/jira-source', import.meta.url)));
 createProfile('jira-source', 'acme', 'Acme');
 await writePluginConfig('jira-source', [{ key: 'baseUrl', type: 'text' }, { key: 'token', type: 'text', secret: true }],

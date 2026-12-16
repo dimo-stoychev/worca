@@ -3,23 +3,23 @@
 // (issue #421), spawned like workflow-export-cli.test.mjs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
-import { mkdtempSync, existsSync } from 'node:fs';
+import { rm, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
 
 const home = useTempHome(after);
 const created = [];
-const scratchCwd = mkdtempSync(join(tmpdir(), 'worca-cc-wfs-cwd-'));
+const scratchCwd = tmpDir('worca-cc-wfs-cwd-');
 created.push(scratchCwd);
 async function freshDir(prefix) {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const dir = tmpDir(prefix);
   created.push(dir);
   return dir;
 }

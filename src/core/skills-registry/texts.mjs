@@ -12,12 +12,12 @@ export const SKILL_PROBLEM_REASONS = ['missing-skill', 'plugin-disabled', 'inval
  *  another engine with no `.agents/skills` mount to put the skills in. */
 export const SKILL_LAYER_REASONS = ['sideload-disabled', 'cli-no-plugin-dir', 'engine-no-skill-mount'];
 /** A skill whose SKILL.md frontmatter declares `hooks:` is mounted, and says so everywhere it is shown. */
-export const SKILL_HOOKS_TEXT = "declares hooks — they run shell commands outside Worca's guardrails when the skill is used";
+export const SKILL_HOOKS_TEXT = "declares hooks; they run shell commands outside Worca's guardrails when the skill is used";
 
 const WHY = {
   'missing-skill': 'the skill is no longer installed',
   'plugin-disabled': 'plugin disabled',
-  'invalid-skill': 'the skill is invalid — check it in Connectors › Skills',
+  'invalid-skill': 'the skill is invalid; check it in Connectors › Skills',
   'needs-consent': 'turn it on in the team checklist',
   off: 'off',
   'opted-out': 'opted out for this run',
@@ -57,5 +57,5 @@ export function skillLayerText(reason, engine = null) {
  *  (Claude Code's) never run. `names`: the names they got in `.agents/skills`. */
 export function skillHooksIgnoredText(engine, names) {
   const n = names.length;
-  return `${n === 1 ? 'set skill' : 'set skills'} ${names.join(', ')} ${n === 1 ? 'declares' : 'declare'} hooks, which ${engineLabel(engine)} does not run — the ${n === 1 ? 'skill loads' : 'skills load'} without them`;
+  return `${n === 1 ? 'set skill' : 'set skills'} ${names.join(', ')} ${n === 1 ? 'declares' : 'declare'} hooks, which ${engineLabel(engine)} does not run; the ${n === 1 ? 'skill loads' : 'skills load'} without them`;
 }

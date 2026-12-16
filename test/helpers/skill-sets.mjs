@@ -1,8 +1,7 @@
 // test/helpers/skill-sets.mjs — skills registry fixtures for the pipeline tests (design §4.3):
 // library skills imported through the real stage/commit API and set memberships through the
 // real store API, under the caller's temp WORCA_HOME (test/helpers/temp-home.mjs).
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitDir } from './git-dir.mjs';
 import { projectKey } from '../../src/core/store.mjs';
@@ -10,6 +9,7 @@ import { createSet, setProjectAssignment, putSkillMember } from '../../src/core/
 import { stageImport } from '../../src/core/skills-registry/import.mjs';
 import { commitImport } from '../../src/core/skills-registry/library.mjs';
 import { loadSkillCatalog } from '../../src/core/skills-registry/catalog.mjs';
+import { tmpDir } from './tmp.mjs';
 
 const rand = () => Math.random().toString(36).slice(2, 7);
 
@@ -19,7 +19,7 @@ process.on('exit', () => {
 });
 /** A scratch folder under the OS tmpdir, removed when the test process exits. */
 export function scratchDir(prefix) {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = tmpDir(prefix);
   made.push(dir);
   return dir;
 }

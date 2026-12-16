@@ -1,5 +1,5 @@
 // src/shared/secrets-notice.mjs — the one wording of the message about secrets moved into the Worca vault, for the CLI
-// (stderr, at each vault-aware start until acknowledged) and Settings › About. Pure, no imports: the browser loads it
+// (stderr, at each vault-aware start until acknowledged) and Settings › General › Secret vault. Pure, no imports: the browser loads it
 // from /src/shared. A notice is `{ id, at, label, keys: [{ store, name }], left }` and never holds a value.
 
 const MAX_NAME = 200;
@@ -12,11 +12,10 @@ export function keyName(key) {
 
 /**
  * The lines of `notice`. `surface` is `cli` or `settings`: Settings omits the backend sentence (the Secrets row right
- * above shows the store) and the action line (its Got it button is the action). `settingsReachable` false (the flag is
- * off, so Settings does not show it) ends the CLI action line after "this message.".
+ * above shows the store) and the action line (its Got it button is the action).
  * @returns {string[]}
  */
-export function noticeLines(notice, { surface = 'cli', settingsReachable = true } = {}) {
+export function noticeLines(notice, { surface = 'cli' } = {}) {
   const keys = Array.isArray(notice?.keys) ? notice.keys.map(keyName).filter(Boolean) : [];
   const n = keys.length;
   const left = Number.isInteger(notice?.left) && notice.left > 0 ? notice.left : 0;
@@ -27,9 +26,7 @@ export function noticeLines(notice, { surface = 'cli', settingsReachable = true 
   for (const k of keys) lines.push(`  - ${k}`);
   if (left) lines.push(`${left} ${left === 1 ? 'secret was' : 'secrets were'} left in the config file (too large, or saved for another Worca home).`);
   if (surface === 'cli') {
-    lines.push(settingsReachable
-      ? 'Run `worca secrets ack` to dismiss this message, or press Got it in Settings › About.'
-      : 'Run `worca secrets ack` to dismiss this message.');
+    lines.push('Run `worca secrets ack` to dismiss this message, or press Got it in Settings › General › Secret vault.');
   }
   return lines;
 }

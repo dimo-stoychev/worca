@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpdir } from 'node:os';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { collectFacts } from '../src/core/repo-readiness/facts.mjs';
@@ -13,11 +12,12 @@ import { CLAUDE_INSTRUCTION_FILES } from '../src/core/engines/claude.mjs';
 import { CODEX_INSTRUCTION_FILES } from '../src/core/engines/codex.mjs';
 import { COPILOT_INSTRUCTION_FILES } from '../src/core/engines/copilot.mjs';
 import { CURSOR_INSTRUCTION_FILES } from '../src/core/engines/cursor.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const LEVELS = ['ready', 'partial', 'not-ready', 'unknown'];
 
 function gitDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'int-'));
+  const dir = tmpDir('int-');
   execSync('git init -q && git config user.email "t@t" && git config user.name "T" && git commit --allow-empty -m "init" -q', { cwd: dir, stdio: 'ignore' });
   return dir;
 }

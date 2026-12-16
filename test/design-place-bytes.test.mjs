@@ -3,21 +3,18 @@
 // inode; an open reader keeps the old bytes), never truncated in place nor written through a link (SPEC D16, §8 item 2).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync,
-  symlinkSync, writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
   designWorkDir, ensureDesignFolders, inWorkFolder, placeWorkBytes, placeWorkFile,
 } from '../src/core/design/paths.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-design-place-bytes-');
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'place-bytes-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('place-bytes-'); dirs.push(d); return d; };
 
 const POSIX = process.platform !== 'win32';
 const D = 'd_0000000000b1';

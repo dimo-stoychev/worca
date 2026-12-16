@@ -14,10 +14,9 @@
 // sandbox HOME.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile, readFile, realpath, lstat, readdir } from 'node:fs/promises';
+import { rm, mkdir, writeFile, readFile, realpath, lstat, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 
 import {
@@ -38,6 +37,7 @@ import { NO_PROJECT_KEY } from '../src/shared/no-project.mjs';
 import { withEnv } from './helpers/with-env.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { strictMcpFor } from '../src/core/phases.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WIN_SYMLINK = { skip: process.platform === 'win32' ? 'creating symlinks needs a privilege (Developer Mode / admin) on Windows' : false };
 
@@ -48,7 +48,7 @@ const created = [];
 after(() => Promise.all(created.map((d) => rm(d, { recursive: true, force: true }))));
 
 async function tmp(prefix = 'worca-cc-rc-') {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const dir = tmpDir(prefix);
   created.push(dir);
   return realpath(dir);            // macOS /var -> /private/var
 }
@@ -122,6 +122,7 @@ async function assemble(over = {}) {
     ...(over.platform ? { platform: over.platform } : {}),
     ...(over.registry ? { registry: over.registry } : {}),
     ...(over.engine ? { engine: over.engine } : {}),
+    ...(over.engines ? { engines: over.engines } : {}),
     ...(over.agentIsolated ? { agentIsolated: true } : {}),
     ...(over.projectsRootIsDefault ? { projectsRootIsDefault: true } : {}),
   });
@@ -784,10 +785,10 @@ test('an approved committed server an engine cannot attach meets the same engine
     assert.deepEqual(Object.keys(JSON.parse(await readFile(rc.mcpConfigPath, 'utf8')).mcpServers).sort(), ['a', 'bad.name', 'web'], engine);
     lines[engine] = createOrchestrator({ projectDir: member.projectDir, claude: { mock: true, engine } })._engineMcpWarnings(rc);
   }
-  assert.deepEqual(lines.codex, ['engine codex: MCP servers not attached on codex — remote, and codex attaches stdio servers only: web; a name codex cannot use (only letters, digits, _ and -, at most 64 characters): bad.name']);
-  assert.deepEqual(lines.copilot, ['engine copilot: MCP servers not attached on copilot — a name copilot cannot use (only letters, digits, _ and -, at most 64 characters): bad.name']);
+  assert.deepEqual(lines.codex, ['engine codex: MCP servers not attached on codex: remote, and codex attaches stdio servers only: web; a name codex cannot use (only letters, digits, _ and -, at most 64 characters): bad.name']);
+  assert.deepEqual(lines.copilot, ['engine copilot: MCP servers not attached on copilot: a name copilot cannot use (only letters, digits, _ and -, at most 64 characters): bad.name']);
   assert.deepEqual(lines.cursor, [], 'cursor attaches every server of mcp.json');
-  assert.deepEqual(lines.goose, ['engine goose: MCP servers not attached on goose — remote, and goose attaches stdio servers only: web; a name goose cannot use (only letters, digits, _ and -, at most 64 characters): bad.name']);
+  assert.deepEqual(lines.goose, ['engine goose: MCP servers not attached on goose: remote, and goose attaches stdio servers only: web; a name goose cannot use (only letters, digits, _ and -, at most 64 characters): bad.name']);
 });
 
 test('codex: enableAllProjectMcpServers approves every committed server but a disabled one; the last layer to set it decides', async () => {
@@ -1528,8 +1529,8 @@ test('an UNREADABLE member CLAUDE.md warns ONCE by path + code, renders the plac
 });
 
 test('kind:"memory" injected entry — never rescued (sync-back is its rescue), removed at teardown with an emptied .claude/rules pruned but a project\'s own rules kept', async () => {
-  const base = await mkdtemp(join(tmpdir(), 'worca-rc-mem-'));
-  const pipelineDir = await mkdtemp(join(tmpdir(), 'worca-rc-mem-p-'));
+  const base = tmpDir('worca-rc-mem-');
+  const pipelineDir = tmpDir('worca-rc-mem-p-');
   try {
     await mkdir(join(base, '.claude', 'rules', 'worca', 'global'), { recursive: true });
     await writeFile(join(base, '.claude', 'rules', 'worca', 'global', 'x.md'), 'edited by the agent\n');
@@ -1803,8 +1804,8 @@ test('generateClaudeMd / assembleSkills: a shortened checkout is named by its di
   assert.ok(generateClaudeMd({ pipelineId: 'p1', projectsRoot: '/root', graphInstructions: {},
     members: [{ ...m, worktreeDir: undefined }] }).text.includes(`- \`repos/${key}\` — **svc**`));
 
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-rc-short-'));
-  const target = await mkdtemp(join(tmpdir(), 'worca-cc-rc-short-t-'));
+  const proj = tmpDir('worca-cc-rc-short-');
+  const target = tmpDir('worca-cc-rc-short-t-');
   try {
     await mkdir(join(proj, '.claude', 'skills', 'svc-skill'), { recursive: true });
     await writeFile(join(proj, '.claude', 'skills', 'svc-skill', 'SKILL.md'), '---\nname: svc-skill\ndescription: d\n---\nbody\n');
@@ -1816,4 +1817,14 @@ test('generateClaudeMd / assembleSkills: a shortened checkout is named by its di
     await rm(proj, { recursive: true, force: true });
     await rm(target, { recursive: true, force: true });
   }
+});
+
+test('a run whose steps use Claude Code and Codex mounts skills for both: .agents/skills holds the user\'s own skills', async () => {
+  const home = await writeTree(await tmp('worca-cc-rc-uhome-'), { '.claude/skills/mine/SKILL.md': '---\nname: mine\n---\n' });
+  const mixed = { projectKey: 'k1', projectName: 'P', projectDir: await tmp(), worktreeDir: await tmp('worca-cc-rc-uwt-') };
+  await assemble({ runRoot: await mkRunRoot(), members: [mixed], homeDir: home, engine: 'claude', engines: ['claude', 'codex'], platform: 'linux' });
+  assert.equal(existsSync(join(mixed.worktreeDir, '.agents', 'skills', 'mine')), true);
+  const claudeOnly = { ...mixed, worktreeDir: await tmp('worca-cc-rc-uwt-') };
+  await assemble({ runRoot: await mkRunRoot(), members: [claudeOnly], homeDir: home, engine: 'claude', platform: 'linux' });
+  assert.equal(existsSync(join(claudeOnly.worktreeDir, '.agents', 'skills')), false, 'a Claude-only run: as today');
 });

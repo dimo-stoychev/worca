@@ -29,9 +29,8 @@
 //   UPDATE_SEED_TRACES=1 WORCA_HOME=$(mktemp -d) node --test test/seed-traces.test.mjs
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -41,6 +40,7 @@ import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { listArtifacts } from '../src/core/artifacts.mjs';
 import { SEED_TEMPLATES } from '../src/core/graph/seed-templates.mjs';
 import { GRAPH_DEFAULT_WORKFLOW } from '../src/core/graph/builtin-workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -54,7 +54,7 @@ before(async () => {
   // 4). Pin it so an inherited value cannot reorder a trace.
   prevEnv.WORCA_MAX_PARALLEL = process.env.WORCA_MAX_PARALLEL;
   process.env.WORCA_MAX_PARALLEL = '4';
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-seedtrace-home-'));
+  sandboxHome = tmpDir('worca-seedtrace-home-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;

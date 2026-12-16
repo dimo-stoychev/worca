@@ -2,11 +2,11 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { execCli, cliRefusal, _testing } from '../src/core/engines/exec-cli.mjs';
+import { writeFileSync, rmSync } from 'node:fs';
+import { execCli, cliRefusal, cliCause, _testing } from '../src/core/engines/exec-cli.mjs';
 import { _testing as resolverTesting } from '../src/core/cli-resolve.mjs';
 import { GEMINI_CLI } from '../src/core/engines/cli-specs.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const savedPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
 const savedPath = process.env.PATH;
@@ -27,19 +27,25 @@ test('off win32 the bin and args go to execFile as given, with windowsHide', asy
   assert.deepEqual(calls, [['gemini', ['--version'], { windowsHide: true, timeout: 5 }]]);
 });
 
+test('cliCause: not there (ENOENT) is missing; there but not runnable is cli', () => {
+  assert.equal(cliCause({ code: 'ENOENT' }), 'missing');
+  for (const code of ['EACCES', 'EINVAL', 127, undefined]) assert.equal(cliCause({ code }), 'cli', String(code));
+  assert.equal(cliCause(null), 'cli');
+});
+
 test('an ENOENT is tagged with the resolver explanation, and cliRefusal replaces the install tail with it', async () => {
   _testing.set({ execFile: enoent, explain: (bin, spec) => `hint for ${spec.id}:${bin}` });
   const err = await run();
   assert.equal(err.cliHint, 'hint for gemini:gemini');
   const text = cliRefusal({ bin: 'gemini', err, install: 'npm i -g @google/gemini-cli' });
-  assert.equal(text, 'cannot run gemini (ENOENT) — hint for gemini:gemini');
+  assert.equal(text, 'cannot run gemini (ENOENT): hint for gemini:gemini');
   assert.ok(!text.includes('npm i -g'));
 });
 
 test('no shim found: cliRefusal keeps the site\'s install tail verbatim', async () => {
   _testing.set({ execFile: enoent, explain: () => null });
   const err = await run();
-  assert.equal(cliRefusal({ bin: 'gemini', err, install: 'install it' }), 'cannot run gemini (ENOENT) — install it');
+  assert.equal(cliRefusal({ bin: 'gemini', err, install: 'install it' }), 'cannot run gemini (ENOENT): install it');
 });
 
 test('a synchronous throw from execFile reaches the callback, tagged', async () => {
@@ -57,7 +63,7 @@ test('win32 pure-JS shim: execFile receives node + the entry script + the args',
   resolverTesting.set({ readFile: () => shimText });
   const seen = [];
   _testing.set({ execFile: (f, a, o, cb) => { seen.push([f, a, o.windowsHide]); cb(null, '', ''); } });
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-execcli-'));
+  const dir = tmpDir('worca-cc-execcli-');
   try {
     writeFileSync(join(dir, 'gemini.cmd'), '');
     writeFileSync(join(dir, 'g.js'), '');

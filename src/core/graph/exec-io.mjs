@@ -51,12 +51,12 @@ export async function readVerdict(verdictPath) {
   try {
     text = await readFile(verdictPath, 'utf8');
   } catch (err) {
-    throw Object.assign(new Error(`verdict file unreadable: ${verdictPath} — ${err?.message || err}`),
+    throw Object.assign(new Error(`verdict file unreadable: ${verdictPath}: ${err?.message || err}`),
       { code: 'BAD_VERDICT' });
   }
   const data = parseVerdictText(text);
   if (!data || typeof data !== 'object' || !Array.isArray(data.issues)) {
-    throw Object.assign(new Error(`verdict file is not a review JSON: ${verdictPath} — ${BAD_VERDICT_TAIL}`),
+    throw Object.assign(new Error(`verdict file is not a review JSON: ${verdictPath}: ${BAD_VERDICT_TAIL}`),
       { code: 'BAD_VERDICT' });
   }
   const unknown = [...new Set(data.issues
@@ -70,7 +70,7 @@ export async function readVerdict(verdictPath) {
 export function unknownSeverityWarning(ctx, review) {
   const vals = review?.unknownSeverities || [];
   return vals.length
-    ? `${ctx?.nodeId || ctx?.node?.id || '?'}: verdict severity ${vals.map((v) => JSON.stringify(v)).join(', ')} is not one of critical/major/minor/suggestion — read as major`
+    ? `${ctx?.nodeId || ctx?.node?.id || '?'}: verdict severity ${vals.map((v) => JSON.stringify(v)).join(', ')} is not one of critical/major/minor/suggestion; read as major`
     : null;
 }
 
@@ -78,7 +78,7 @@ export function unknownSeverityWarning(ctx, review) {
  *  pipeline dir so the run log stays readable. */
 export function missingVerdictWarning(ctx, verdictPath) {
   const rel = ctx?.pipelineDir ? relative(ctx.pipelineDir, verdictPath) : basename(verdictPath);
-  return `verdict file missing: ${ctx?.nodeId || ctx?.node?.id || '?'} ${rel} — treated as clean`;
+  return `verdict file missing: ${ctx?.nodeId || ctx?.node?.id || '?'} ${rel}; treated as clean`;
 }
 
 /** Whether a node opted out of the missing-verdict pause (graphs built on the v1 "no file = pass"). */
@@ -89,7 +89,7 @@ export const verdictOptional = (ctx) => ctx?.node?.config?.verdictOptional === t
 export function missingVerdictError(ctx, verdictPath) {
   const rel = ctx?.pipelineDir ? relative(ctx.pipelineDir, verdictPath) : basename(verdictPath);
   return Object.assign(new Error(`verdict file missing: ${ctx?.nodeId || ctx?.node?.id || '?'} never wrote ${rel} ` +
-    '(turn cap, API error or a wrong path) — not read as approval'), { code: 'VERDICT_MISSING', errorClass: null });
+    '(turn cap, API error or a wrong path); not read as approval'), { code: 'VERDICT_MISSING', errorClass: null });
 }
 
 /** Fold a read verdict into the execution's warnings, or throw when it is missing and required. */
@@ -133,7 +133,7 @@ export async function assertOutputsWritten(ctx, ports, outputs, review) {
     }
   }
   if (missing.length) {
-    throw Object.assign(new Error(`${ctx?.nodeId || ctx?.node?.id || '?'} did not write output ${missing.join(', ')} — ` +
+    throw Object.assign(new Error(`${ctx?.nodeId || ctx?.node?.id || '?'} did not write output ${missing.join(', ')}; ` +
       'nothing to publish downstream'), { code: 'OUTPUT_MISSING', errorClass: null });
   }
 }

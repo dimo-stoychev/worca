@@ -641,3 +641,25 @@ test('ask-panel-pickers: a same-thread resync does not revert a fresh pick', asy
   assert.equal(gets(), before + 1, 'the thread really was reloaded');
   assert.deepEqual(pickerShows(ctx), ['Haiku 4.5', 'high'], 'the fresh pick stands');
 });
+
+test('ask-panel-pickers: a new chat whose engine is refused (signed out, the Everyday role empty) shows the refusal line in the model menu; a chat with a reply does not', async () => {
+  const message = 'Set the Everyday tasks role in Models › Jobs: Chat has no model. Or choose “Let Claude Code decide”.';
+  const refused = { ...CATALOG, default: null, defaults: { claude: null }, askEngine: 'claude', refusals: { claude: { code: 'model-role-unset', message, role: 'everyday' } } };
+  const withCatalog = (cat, opts) => { const base = handler(opts); return (url, o) => (url === '/api/ask/models' ? { ok: true, status: 200, json: async () => cat } : base(url, o)); };
+  const openMenu = async (ctx) => {
+    ctx.panel.open();
+    await ctx.tick(); await ctx.tick();
+    ctx.doc.querySelector('[data-ask-model-btn]').click();
+    await ctx.tick();
+    return ctx.doc.querySelector('.ask-pop-model [data-ask-refusal]');
+  };
+  const line = await openMenu(makePanel({ fetchHandler: withCatalog(refused) }));
+  assert.ok(line, 'the refusal line is shown');
+  assert.equal(line.textContent, message);
+  assert.equal(await openMenu(makePanel({ fetchHandler: withCatalog(CATALOG) })), null, 'no refusal: no line');
+  const ctx = makePanel({ fetchHandler: withCatalog(refused, { messages: [{ id: 'askm_00000001', role: 'user', text: 'hi' }, { id: 'askm_00000002', role: 'assistant', text: 'yo', model: 'claude-opus-5-5' }] }) });
+  await openChat(ctx, TID);
+  ctx.doc.querySelector('[data-ask-model-btn]').click();
+  await ctx.tick();
+  assert.equal(ctx.doc.querySelector('.ask-pop-model [data-ask-refusal]'), null, 'a chat with a reply keeps its engine and model');
+});

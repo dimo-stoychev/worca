@@ -2,16 +2,16 @@
 // never the .git folder, text with a cap, and a folder's uncommitted changes through git-info.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { listFolder, readFolderFile, openFolderFile, workingTreeChanges, cleanRel, TOOL_FOLDER_LIMITS } from '../src/core/tool-folder.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const made = [];
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 function tree() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'worca-tool-folder-')));
+  const root = realpathSync(tmpDir('worca-tool-folder-'));
   made.push(root);
   mkdirSync(join(root, 'src'));
   mkdirSync(join(root, '.git'));
@@ -19,7 +19,7 @@ function tree() {
   writeFileSync(join(root, 'src', 'a.js'), 'export const a = 1;\n');
   writeFileSync(join(root, 'README.md'), '# hi\n');
   writeFileSync(join(root, 'bin.dat'), Buffer.from([1, 0, 2, 3]));
-  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'worca-tool-out-')));
+  const outside = realpathSync(tmpDir('worca-tool-out-'));
   made.push(outside);
   writeFileSync(join(outside, 'secret.txt'), 'nope');
   symlinkSync(outside, join(root, 'out-link'));
@@ -81,7 +81,7 @@ test('readFolderFile: a multi-byte character cut by the cap is dropped, never ha
 });
 
 test('workingTreeChanges: tracked edits and new files against HEAD, with a patch and counts', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'worca-tool-git-')));
+  const root = realpathSync(tmpDir('worca-tool-git-'));
   made.push(root);
   const git = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: root, encoding: 'utf8' });
   git('init', '-q', '-b', 'dev');

@@ -1,9 +1,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-const home = mkdtempSync(join(tmpdir(), 'act-settings-'));
+import { rmSync } from 'node:fs';
+import { tmpDir } from './helpers/tmp.mjs';
+const home = tmpDir('act-settings-');
 const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
 process.env.HOME = home; process.env.USERPROFILE = home;
 after(() => { for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } rmSync(home, { recursive: true, force: true }); });

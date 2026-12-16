@@ -31,6 +31,7 @@ const { setActionsSettings } = await import('../src/core/settings.mjs');
 const { checkoutRecordsFor, findPipelineRowById, persistPrState } = await import('../src/core/artifacts.mjs');
 const { keepAfterRun, releaseKeptCheckouts } = await import('../src/core/checkout.mjs');
 const azurePr = await import('../src/core/pr/azure.mjs');
+const { noteLimited, _testing: hostLimits } = await import('../src/core/host-rate-limit.mjs');
 
 const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 const created = [];
@@ -116,4 +117,25 @@ test('until-pr: the default prState releases a checkout whose Azure DevOps PR co
     const { released } = await withEnv({ ...NO_ADO, WORCA_ADO_TOKEN: 'pat' }, () => releaseKeptCheckouts());
     assert.ok(released.includes(id), JSON.stringify(released));
   } finally { azurePr._testing.reset(); }
+});
+
+test('until-pr: a held read keeps the checkout, and makes no request', async () => {
+  await setActionsSettings({ keep: 'until-pr' });
+  await releaseKeptCheckouts({ prState: async () => 'MERGED' });           // clear earlier rows' checkouts, no gh
+  const feature = 'worca-cc/held';
+  const repo = await freshRepo(); git(repo, ['branch', feature]);
+  const { id } = await seedDoneRun(repo, feature);
+  await keepAfterRun({ pipelineId: id });
+  persistPrState(id, { url: 'https://dev.azure.com/acme/Shop/_git/api/pullrequest/11', number: 11, state: 'OPEN' });
+  let calls = 0;
+  azurePr._testing.setFetch(async () => { calls++; return { status: 200, ok: true, json: async () => ({ pullRequestId: 11, status: 'completed' }) }; });
+  hostLimits.useDir(join(home, 'limits'));
+  noteLimited({ host: 'dev.azure.com', resource: 'api' }, { fallbackMs: 60_000 });
+  try {
+    const held = await withEnv({ ...NO_ADO, WORCA_ADO_TOKEN: 'pat' }, () => releaseKeptCheckouts());
+    assert.deepEqual([held.released, calls], [[], 0]);
+    hostLimits.reset();
+    const after_ = await withEnv({ ...NO_ADO, WORCA_ADO_TOKEN: 'pat' }, () => releaseKeptCheckouts());
+    assert.ok(after_.released.includes(id), 'released once the wait is over');
+  } finally { azurePr._testing.reset(); hostLimits.reset(); }
 });

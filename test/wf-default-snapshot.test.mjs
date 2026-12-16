@@ -4,15 +4,15 @@
 // Regenerate deliberately with UPDATE_RESOLVED_GRAPHS=1 and review the diff.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { resolveGraph } from '../src/core/workflows.mjs';
 import { GRAPH_DEFAULT_WORKFLOW } from '../src/core/graph/builtin-workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = dirname(HERE);
@@ -21,12 +21,12 @@ const GRAPH_DIR = join(FIX, 'resolved-graphs');
 const UPDATE = process.env.UPDATE_RESOLVED_GRAPHS === '1';
 
 const home = useTempHome(after);
-const projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-snap-'));
+const projectDir = tmpDir('worca-cc-snap-');
 let sandboxHome;
 const prevEnv = {};
 const ENV = ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK'];
 before(() => {
-  sandboxHome = mkdtempSync(join(tmpdir(), 'worca-snap-home-'));
+  sandboxHome = tmpDir('worca-snap-home-');
   for (const k of ENV) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });

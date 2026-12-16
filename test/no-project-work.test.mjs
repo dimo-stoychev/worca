@@ -1,16 +1,17 @@
 // test/no-project-work.test.mjs — P3: a run's work/ folder moves into its pipeline dir and lists what to index.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, symlink, rm, rename } from 'node:fs/promises';
+import { mkdir, writeFile, symlink, rm, rename } from 'node:fs/promises';
 import { existsSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { harvestWork, WORK_INDEX_MAX } from '../src/core/no-project-work.mjs';
 import { RUN_ROOT_KNOWN_SET, RETAIN_REASONS, scanStrayEntries, writeRunManifest } from '../src/core/run-manifest.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 async function fixture() {
-  const base = await mkdtemp(join(tmpdir(), 'worca-np-work-'));
+  const base = tmpDir('worca-np-work-');
   const workDir = join(base, 'runs', 'abcd1234', 'work');
   const pipelineDir = join(base, 'store', 'p');
   await mkdir(join(workDir, 'charts'), { recursive: true });

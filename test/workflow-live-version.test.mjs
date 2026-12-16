@@ -1,19 +1,18 @@
 // test/workflow-live-version.test.mjs — D2: once a workflow has versions, new runs use the version in use.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { tmpDir } from './helpers/tmp.mjs';
 
 process.env.WORCA_FLAGS = 'workflowTests';          // before the flag module is first read
-const { writeGraphWorkflow, readRunnableWorkflow, assertRunnableWorkflow, resolveGraph } = await import('../src/core/workflows.mjs');
+const { writeGraphWorkflow, readRunnableWorkflow, readRunTemplate, assertRunnableWorkflow, resolveGraph } = await import('../src/core/workflows.mjs');
 const { insertVersionTx, setLiveVersionTx } = await import('../src/core/workflow-revisions.mjs');
 const { getDb, tx, _resetForTests } = await import('../src/core/db.mjs');
 const { loadAgentRegistry } = await import('../src/core/agent-registry.mjs');
 
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wflive-'));
+  const dir = tmpDir('worca-cc-wflive-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
 });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; delete process.env.WORCA_FLAGS; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });
@@ -88,4 +87,14 @@ test('M8: a `use` that is none of live, draft or a version number is refused, ne
   for (const bad of ['3', 0, -1, 1.5, 'drafts', null]) {
     await assert.rejects(readRunnableWorkflow('wf_live', { use: bad }), { code: 'BAD_REQUEST' }, `use ${JSON.stringify(bad)}`);
   }
+});
+
+test('readRunTemplate (chat flow C15): the version the run will use; null for no row or a live version that is gone', async () => {
+  await withVersion1ThenDraftEdit();
+  const live = await readRunTemplate('wf_live');
+  assert.deepEqual([live.versionNo, live.name], [1, 'Live test'], 'the live version, never the draft');
+  assert.equal(await readRunTemplate('wf_nope'), null);
+  getDb().prepare('UPDATE workflows SET live_version_no = 7 WHERE id = ?').run('wf_live');
+  await assert.rejects(readRunnableWorkflow('wf_live'), { code: 'NOT_FOUND' });
+  assert.equal(await readRunTemplate('wf_live'), null, 'a version that is gone reads as no workflow to run');
 });

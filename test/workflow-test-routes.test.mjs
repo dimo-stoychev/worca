@@ -2,17 +2,16 @@
 // the test as testRunId. registerWorkflowTestRoutes on a fake app, with a run handler that refuses every try (403).
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { registerWorkflowTestRoutes, WORKFLOW_TEST_ROUTES } from '../src/core/workflow-tests/routes.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import * as service from '../src/core/workflow-tests/service.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
-beforeEach(async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-wftroutes-')); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
+beforeEach(async () => { const d = tmpDir('worca-cc-wftroutes-'); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; delete process.env.WORCA_FLAGS; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });
 
 function boot(extra = {}) {

@@ -1,11 +1,12 @@
 // test/helpers/tool-overview-boot.mjs — the shared boot and fixtures of ui-tool-overview-app.test.mjs and ui-tool-overview-app-more.test.mjs (split to keep each host file near 12 tests).
 import { after } from 'node:test';
-import { mkdtempSync, writeFileSync, realpathSync, rmSync } from 'node:fs';
+import { writeFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildThreadOverview } from '../../src/core/ask/overview.mjs';
 // Static, so its afterEach (each test's jsdom window released, its timers stopped) is a file-level hook.
 import { bootChat, ok } from './chat-panel-boot.mjs';
+import { tmpDir } from './tmp.mjs';
 
 export const PK = 'app-0000aaaa';
 export const TID = 'ask_0000ab0e';
@@ -31,7 +32,7 @@ after(() => { for (const d of outDirs) rmSync(d, { recursive: true, force: true 
  *  report.pdf shown AND saved in the out folder, live.pdf only saved, shot.png shown. A server regression reddens the
  *  jsdom rows too. */
 export async function realOverview() {
-  const out = realpathSync(mkdtempSync(join(tmpdir(), 'worca-ovapp-')));
+  const out = realpathSync(tmpDir('worca-ovapp-'));
   outDirs.push(out);
   writeFileSync(join(out, 'report.pdf'), PDF_TEXT);
   writeFileSync(join(out, 'live.pdf'), PDF_TEXT);

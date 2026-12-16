@@ -1,9 +1,8 @@
 // test/secrets-os-store.test.mjs — the OS key store seam: the test switch, the time limit and the error mapping.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -12,9 +11,10 @@ import {
 } from '../src/core/secrets/os-store.mjs';
 import { VaultError } from '../src/core/secrets/refs.mjs';
 import { fakeAccounts, readFakeCalls, writeFakeState } from './helpers/os-store-fake.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
-const ROOT = mkdtempSync(join(tmpdir(), 'worca-os-store-'));
+const ROOT = tmpDir('worca-os-store-');
 after(() => rmSync(ROOT, { recursive: true, force: true, maxRetries: 5 }));
 const STATE = join(ROOT, 'fake', 'state.json');
 writeFakeState(STATE, { state: 'available' });

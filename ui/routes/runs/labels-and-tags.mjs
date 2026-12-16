@@ -5,7 +5,7 @@ import { actorOf, byActor, startedByOf } from '../../../src/core/identity.mjs';
 import { unreadCount } from '../../../src/core/notifications.mjs';
 import { countProjects } from '../../../src/core/projects.mjs';
 import { changeLabels, deleteLabel, editRunLabels, labelVocabulary, readLabelsFor, renameLabel } from '../../../src/core/run-labels-store.mjs';
-import { editRunTags, tagVocabulary } from '../../../src/core/run-tags-store.mjs';
+import { editRunTags, changeRunTag, tagVocabulary } from '../../../src/core/run-tags-store.mjs';
 import { scheduleCounts } from '../../../src/core/scheduler.mjs';
 import { projectKey } from '../../../src/core/store.mjs';
 import { allTagDimensions, dimensionsForTarget, prefillSources, teamTagPolicy } from '../../../src/core/tag-dimensions.mjs';
@@ -36,10 +36,15 @@ app.get('/api/counts', (req, res) => {
 app.put('/api/runs/:id/tags', (req, res) => {
   const row = findPipelineRowById(req.params.id);
   if (!row) return res.status(404).json({ error: 'pipeline not found' });
-  if (!Array.isArray(req.body?.tags)) return badRequest(res, 'tags must be a list of strings');
+  const body = req.body || {};
+  const given = ['tags', 'set', 'remove'].filter((k) => body[k] !== undefined);
+  if (given.length !== 1) return badRequest(res, 'tags must be a list of strings');
+  if (given[0] === 'tags' && !Array.isArray(body.tags)) return badRequest(res, 'tags must be a list of strings');
+  if (given[0] === 'set' && typeof body.set !== 'string') return badRequest(res, 'set must be key:value');
+  if (given[0] === 'remove' && typeof body.remove !== 'string') return badRequest(res, 'remove must be a key');
   const actor = actorOf(req);
   let out;
-  try { out = editRunTags(row.id, req.body.tags, { actor }); }
+  try { out = given[0] === 'tags' ? editRunTags(row.id, body.tags, { actor }) : changeRunTag(row.id, body, { actor }); }
   catch (e) { if (e?.code === 'BAD_TAGS') return badRequest(res, e.message); throw e; }
   if (out.changed) {
     appendAuditById(row.id, `Tags changed${byActor(actor)}: ${describeTagChange(out.before, out.tags)}.`, { actor });

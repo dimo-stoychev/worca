@@ -103,3 +103,27 @@ test('applyPresetStart never lays the preset\'s model picks under the card\'s la
   const picked = applyPresetStart({ workflowId: 'wf_default', prompt: 'x', overlay: { nodes: { n_plan: { model: 'claude-sonnet-4-6', effort: 'high', fanOut: false } } } }, card);
   assert.deepEqual(picked.overlay.nodes.n_plan, { model: 'claude-sonnet-4-6', effort: 'high', fanOut: false });
 });
+
+test('overlayOver: an engine travels with its model', () => {
+  assert.deepEqual(overlayOver({ nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', fanOut: true } } }, { nodes: { n_plan: { model: 'claude-opus-5-5', effort: '' } } }).nodes.n_plan,
+    { model: 'claude-opus-5-5', effort: '', fanOut: true });
+  assert.deepEqual(overlayOver({ nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex' } } }, { nodes: { n_plan: { fanOut: true } } }).nodes.n_plan,
+    { model: 'gpt-5.5', engine: 'codex', fanOut: true });
+});
+test('Review Focus 5: a preset\'s harness never rides under a card\'s own model', () => {
+  const preset = { id: 'p1', workflowId: 'wf_default', setup: { overlay: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', fanOut: true } } } } };
+  const body = applyPresetStart({ workflowId: 'wf_default', overlay: { nodes: { n_plan: { model: 'claude-opus-5-5', effort: '' } } } }, preset);
+  assert.deepEqual(body.overlay.nodes.n_plan, { fanOut: true, model: 'claude-opus-5-5', effort: '' });
+});
+
+test('a plan is the task, never a setup key: a preset start carries it, and a schedule following the preset keeps it (03-6 Δ1)', () => {
+  const plan = { artifact: { run: 'ab12cd34', path: 'plans/a.md' }, files: ['notes.md'] };
+  assert.equal(PRESET_SETUP_KEYS.includes('plan'), false);
+  assert.deepEqual(setupFromBody({ workflowId: 'wf_auto', plan }), { workflowId: 'wf_auto' });
+  assert.deepEqual(presetRunBody(QUICK, { projectDir: '/p', plan }).plan, plan);
+  const stored = { projectDir: '/p', workflowId: 'wf_old', plan, internal: { planPath: '/s/plan/worca-plan-ab12cd34.md' } };
+  const b = bodyFollowingPreset(stored, QUICK);
+  assert.deepEqual(b.plan, plan);
+  assert.equal(b.workflowId, QUICK.setup.workflowId);
+  assert.deepEqual(b.internal, stored.internal);
+});

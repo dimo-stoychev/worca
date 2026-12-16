@@ -6,14 +6,14 @@
 // Gate 1 itself is P1's; here we pin the WIRING: survive, drop, report, round-trip.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalizeAgentMeta, validateMetaV2 } from '../src/shared/graph/agent-meta.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
-function tmp(prefix) { const d = mkdtempSync(join(tmpdir(), prefix)); scratch.push(d); return d; }
+function tmp(prefix) { const d = tmpDir(prefix); scratch.push(d); return d; }
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 
 /** A form that passes gate 1: schemas inside the dialect, every field reachable,

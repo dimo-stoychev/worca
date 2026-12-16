@@ -4,13 +4,13 @@
 // sandbox, its own WORCA_HOME, HOME and USERPROFILE (callers do not call useTempHome), WORCA_MOCK=1 and
 // WORCA_FLAGS=design, all set before the server import. The teardown goes through the `after` the caller passes and
 // puts every env key and the cwd back. Base: test/ask-api-workflow-cards.test.mjs (boot and teardown).
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { _resetForTests as closeDbForTests } from '../../src/core/db.mjs';
+import { tmpDir } from './tmp.mjs';
 
 const JSONH = { 'Content-Type': 'application/json' };
 const ENV_KEYS = ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_MOCK', 'WORCA_FLAGS'];
@@ -51,8 +51,8 @@ export async function bootDesignChat(after) {
   const sockets = [];
   let mod = null;
   let srv = null;
-  const cwdSandbox = mkdtempSync(join(tmpdir(), 'worca-cc-designchat-cwd-'));
-  const homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-designchat-'));
+  const cwdSandbox = tmpDir('worca-cc-designchat-cwd-');
+  const homeDir = tmpDir('worca-cc-designchat-');
 
   after(async () => {
     for (const ws of sockets) { try { ws.terminate(); } catch { /* reap */ } }

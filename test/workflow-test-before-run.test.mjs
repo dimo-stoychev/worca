@@ -4,12 +4,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { repoSnapshot } from './helpers/repo-snapshot.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, real, key, pin, copyDir, mod, pc, shell, result;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -21,7 +21,7 @@ const spec = (over = {}) => ({ key, startCommit: pin.startCommit, setupCmd: null
 const runFolders = () => (existsSync(pc.beforeRoot()) ? readdirSync(pc.beforeRoot()).filter((n) => n.startsWith('run-') && !n.endsWith('.owner.json')) : []);
 
 before(async () => {
-  home = mkdtempSync(join(tmpdir(), 'worca-cc-wftbefore-'));
+  home = tmpDir('worca-cc-wftbefore-');
   _resetForTests();
   process.env.WORCA_HOME = home;
   real = templateRepo('wftbefore', { branch: 'main', user: true, files: { 'check.js': CHECK_JS, 'state.txt': 'pass\n', 'README.md': '# hi\n' } });
@@ -46,7 +46,7 @@ test('runShellStep hands every line to onLine and still keeps only the tail', as
 });
 
 test('runCommandCheck reads the test names in the whole output, with its exit code and time', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-wftcmd-'));
+  const dir = tmpDir('worca-cc-wftcmd-');
   try {
     writeFileSync(join(dir, 'check.js'), CHECK_JS);
     writeFileSync(join(dir, 'state.txt'), 'fail\n');

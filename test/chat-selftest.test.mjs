@@ -3,16 +3,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { judgeSelfTest, startStubEndpoint, chatSelfTest, resetChatSelfTests, configFingerprint, SELF_TEST_MODEL, PROBE_COPY } from '../src/core/engines/chat-selftest.mjs';
 import { PROBE_TOOLS, PROBE_ANSWER } from '../src/core/engines/chat-probe-mcp.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-selftest-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-selftest-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 const wire = (s, t) => `mcp__${s}__${t}`;

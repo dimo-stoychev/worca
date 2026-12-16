@@ -5,15 +5,15 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sandboxEnv, sandboxMcpConfig } from '../src/core/exec-env/policy.mjs';
 import { remoteModelRoute } from '../src/core/exec-env/relay-route.mjs';
 import { prepareModelEnv } from '../src/core/model-env.mjs';
 import { isVaultRef } from '../src/core/secrets/refs.mjs';
 import { fakeVault } from './helpers/vault-on.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const dir = mkdtempSync(join(tmpdir(), 'worca-exec-env-vault-'));
+const dir = tmpDir('worca-exec-env-vault-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 const { vaultOn, vaultOf } = fakeVault(dir);
 const KEY = 'sk-ant-acme-vaulted-0001';

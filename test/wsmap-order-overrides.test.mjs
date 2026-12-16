@@ -8,9 +8,8 @@
 // ctx.workspace carries them, the join card applies them and the render card renders with them.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, mkdir } from 'node:fs/promises';
+import { rm, writeFile, readFile, mkdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { templateRepo } from './helpers/git-dir.mjs';
@@ -35,6 +34,7 @@ import { WORKSPACE_SCAN_WORKFLOW_ID } from '../src/core/graph/builtin-workflows.
 import { createOrchestratorFor } from '../src/core/engine-select.mjs';
 import { RunHarness } from '../src/core/run-harness.mjs';
 import { readPipelineForResume } from '../src/core/artifacts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // A card runs for real whatever the mock flag says; the scan below turns the mock on for its agents only.
@@ -45,7 +45,7 @@ beforeEach(() => { process.env.WORCA_RUN_ROOT = 'detached'; });
 after(() => { if (prevRunRoot === undefined) delete process.env.WORCA_RUN_ROOT; else process.env.WORCA_RUN_ROOT = prevRunRoot; });
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
-const tmp = async (p = 'worca-cc-order-') => { const d = await mkdtemp(join(tmpdir(), p)); dirs.push(d); return d; };
+const tmp = async (p = 'worca-cc-order-') => { const d = tmpDir(p); dirs.push(d); return d; };
 const AT = '2026-09-27T10:00:00.000Z';
 
 // ── the review's scenario: web uses billing; a spurious heuristic edge back makes a cycle ─────────────

@@ -20,8 +20,9 @@ import { formatInstant } from '../shared/schedule/recurrence.mjs';
 import { runCostLabel, engineLabel } from '../shared/engine-switch.mjs';
 import { parseTag, hasTag } from '../shared/run-tags.mjs';
 import { runStatusLine } from '../core/run-status.mjs';
+import { liveFeature } from '../core/workspace-prs.mjs';
 
-export const RUNS_HELP = `worca runs — list and inspect pipeline runs
+export const RUNS_HELP = `worca runs: list and inspect pipeline runs
 
 Usage:
   worca runs                      All runs across projects, newest first
@@ -34,7 +35,7 @@ Usage:
   worca runs show <id>            One run in detail (same as "worca runs <id>")
   worca runs --json               Machine-readable output (list and detail)
 
-Reads come straight from the Worca store — no Worca server needs to be up.
+Reads come straight from the Worca store; no Worca server needs to be up.
 A paused run shows its pause reason next to the status; the detail view adds
 the full message.
 `;
@@ -94,7 +95,7 @@ export function resolveRunRef(ref, fail, { unknownVerb = false } = {}) {
       ? `no run matches "${q}", and "${q}" is not a known verb either (see: worca runs help)`
       : `no run matches "${q}" (see: worca runs list)`);
   }
-  if (hits.length > 1) fail(`"${q}" matches ${hits.length > 20 ? 'more than 20' : hits.length} runs — use a longer id`);
+  if (hits.length > 1) fail(`"${q}" matches ${hits.length > 20 ? 'more than 20' : hits.length} runs; use a longer id`);
   return hits[0].id;
 }
 
@@ -141,7 +142,7 @@ async function runsList(rest, { out, c, fail }) {
   const unknown = rest.filter((a) => a.startsWith('-')
     && !['--json', '--status', '--project', '--tag'].includes(a)
     && !a.startsWith('--status=') && !a.startsWith('--project=') && !a.startsWith('--tag='));
-  if (unknown.length) fail(`unknown option(s): ${unknown.join(' ')} — see: worca runs help`);
+  if (unknown.length) fail(`unknown option(s): ${unknown.join(' ')}; see: worca runs help`);
   if (status !== null && !STATUSES.includes(String(status).toLowerCase())) {
     fail(`--status must be one of ${STATUSES.join(', ')}, got: ${status}`);
   }
@@ -189,7 +190,7 @@ async function runsList(rest, { out, c, fail }) {
 async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
   const json = argv.includes('--json');
   const unknown = argv.filter((a) => a.startsWith('-') && a !== '--json');
-  if (unknown.length) fail(`unknown option(s): ${unknown.join(' ')} — see: worca runs help`);
+  if (unknown.length) fail(`unknown option(s): ${unknown.join(' ')}; see: worca runs help`);
   const ref = argv.find((a) => !a.startsWith('-'));
   const id = resolveRunRef(ref, fail, { unknownVerb });
 
@@ -225,7 +226,8 @@ async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
     : null;
 
   const branch = (() => {
-    try { const b = JSON.parse(row.branch); return b && typeof b === 'object' ? b : null; } catch { return null; }
+    // 07-3 C14: a branch dropped as unchanged is gone (its name may be a newer run's): no feature.
+    try { const b = JSON.parse(row.branch); return b && typeof b === 'object' ? { ...b, feature: liveFeature(b) } : null; } catch { return null; }
   })();
   const link = uiUrl(row);
   const statusLine = runStatusLine(row.id);
@@ -249,7 +251,6 @@ async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
       activeMs: Number(row.total_active_ms) || 0,
       executions,
       loopDeliveries: loops,
-      ...(st.shapeStats ? { shapeStats: st.shapeStats } : {}),
       sourceBranch: (branch && branch.source) || null,
       featureBranch: (branch && branch.feature) || null,
       linesAdded: added,
@@ -265,7 +266,7 @@ async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
   out(c('bold', row.title || row.id));
   out(`  id       ${row.id}`);
   out(`  project  ${projectLabel(row)}${row.target === 'workspace' ? `  (${basename(String(row.workspace_key || ''))})` : ''}`);
-  const where = row.pause_detail ? ` — ${row.pause_detail}` : '';
+  const where = row.pause_detail ? `: ${row.pause_detail}` : '';
   out(`  status   ${row.status}${row.pause_reason ? ` (${String(row.pause_reason).replace(/_/g, ' ')})${where}` : ''}`);
   if (statusLine) out(`  state    ${statusLine}`);
   // The cycle scalar is harness-local (run-harness _phase) — the UI never shows
@@ -285,7 +286,7 @@ async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
   out(`  duration ${fmtDur(rowElapsedMs(row) ?? row.total_active_ms)}${counts.length ? ` · ${counts.join(' · ')}` : ''}`);
   // COST's sub-line, the web UI's wording (app.js: `across ${steps.length} steps`).
   const steps = Array.isArray(st.steps) ? st.steps : [];
-  out(`  cost     ${runCostLabel(st.runEngine, row.total_cost_usd, usd)}${steps.length ? ` · across ${steps.length} step${steps.length === 1 ? '' : 's'}` : ''}`);
+  out(`  cost     ${runCostLabel(st.runEngine, row.total_cost_usd, usd, st.runEngines)}${steps.length ? ` · across ${steps.length} step${steps.length === 1 ? '' : 's'}` : ''}`);
   if (branch && (branch.feature || branch.source)) {
     // The web UI's order (hd-base: `dev → worca-cc/…`), for one mental model.
     const b = branch.source && branch.feature

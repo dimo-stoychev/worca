@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
+import { fakeClock } from './helpers/design-clock.mjs';
 import { readFileSync } from 'node:fs';
 import { createVoiceController, webAudioPlayer, MERGE_GRACE_MS, READ_ONLY_ASK_TOOLS, mergeSafeBlock } from '../ui/public/ask-voice.mjs';
 import { SPOKEN_FALLBACK_LINE } from '../src/shared/speech.mjs';
@@ -588,8 +589,10 @@ const ticks = async (n = 6) => { for (let i = 0; i < n; i++) await tick(); };
  * FakeBlob); ttsConfigured false drops `configured` like the default /api/speech. speakGate(i) → a promise holding
  * render i, or null; an abort rejects it with an AbortError like speech-browser.mjs. bind: when t.frame binds the
  * oldest unbound send (noteSent, the panel's 202) to a new messageId — 'before' or 'after' its first frame, 'none' never.
+ * timers: a fakeClock (test/helpers/design-clock.mjs) that runs the controller's timers and `now` instead of the real
+ * clock; drive it with t.advance(ms).
  */
-function setupBrowser({ pause = 0.7, transcribe = () => 'hello worca', sttEngine = 'browser', tts = false, ttsEngine = 'server', ttsConfigured = true, speakGate = null, ackPhrases = [], ackAfterMs = 60_000, synthGate = null, unfinishedHoldMs = 0, holdBackstopMs, bind = 'none' } = {}) {
+function setupBrowser({ pause = 0.7, transcribe = () => 'hello worca', sttEngine = 'browser', tts = false, ttsEngine = 'server', ttsConfigured = true, speakGate = null, ackPhrases = [], ackAfterMs = 60_000, synthGate = null, unfinishedHoldMs = 0, holdBackstopMs, bind = 'none', timers = null } = {}) {
   const vad = fakeVad();
   const audio = fakeAudio();
   const states = [];
@@ -638,7 +641,8 @@ function setupBrowser({ pause = 0.7, transcribe = () => 'hello worca', sttEngine
   }
   const sends = [];
   const v = createVoiceController({
-    win: { ...win, Blob: FakeBlob }, fetch, loadVad: async () => vad.lib, playAudio: audio.play, browserSpeech, ackPhrases, ackAfterMs, now: () => clock.t, unfinishedHoldMs,
+    win: { ...win, Blob: FakeBlob, ...(timers ? { setTimeout: timers.set, clearTimeout: timers.clear } : {}) },
+    fetch, loadVad: async () => vad.lib, playAudio: audio.play, browserSpeech, ackPhrases, ackAfterMs, now: timers ? () => timers.now : () => clock.t, unfinishedHoldMs,
     ...(holdBackstopMs !== undefined ? { holdBackstopMs } : {}),
     onState: (s) => states.push(s),
     onTranscript: (text, o, meta) => { transcripts.push([text, o.autoSend]); sends.push([text, o]); sendIds.push(meta && meta.sendId); speaksAtSend.push(v.speaks()); },
@@ -660,7 +664,12 @@ function setupBrowser({ pause = 0.7, transcribe = () => 'hello worca', sttEngine
     v.onFrame(fr, live, sp);
     if (bind === 'after') bindNew(fr, fresh);
   };
-  return { v, vad, audio, states, transcripts, sends, calls, stt, clock, spoken, notices, sendIds, speaksAtSend, frame: frameFn, bargeIns: () => bargeIns };
+  /** Walk `timers` forward by ms, then settle; a timer that falls due while it settles fires, as a real one would. */
+  const advance = async (ms) => {
+    timers.tick(ms);
+    for (let i = 0; i < 6; i++) { await tick(); timers.tick(0); }
+  };
+  return { v, vad, audio, states, transcripts, sends, calls, stt, clock, spoken, notices, sendIds, speaksAtSend, frame: frameFn, bargeIns: () => bargeIns, advance };
 }
 const redemptions = (t) => t.vad.setOptionsCalls.filter((o) => 'redemptionMs' in o).map((o) => o.redemptionMs);
 /** One utterance with no frames (no draft): the VAD's real start (when asked) and its end. */
@@ -1671,12 +1680,6 @@ const spokenOf = (messageId = 'm1') => frame('ask-spoken', { messageId });
 const doneOf = (messageId = 'm1', text = 'x', status = 'done') => frame('ask-done', { messageId, text, status });
 const eventStart = (messageId = 'm9') => frame('ask-start', { messageId, userMessageId: 'u-ev' });
 const never = () => new Promise(() => {});
-/** Wait until cond() holds (polling every 2 ms): the time it held, or null after `ms`. */
-async function until(cond, ms = 600) {
-  const t0 = Date.now();
-  while (!cond()) { if (Date.now() - t0 > ms) return null; await wait(2); }
-  return Date.now();
-}
 
 test('hands-free end to end: replies and acks are heard (H1-H9)', async () => {
   await checkRows([
@@ -1834,49 +1837,51 @@ test('hands-free end to end: replies and acks are heard (H1-H9)', async () => {
   ]);
 });
 
+// The backstop is a timer: these rows run the controller on a fake clock, so each one fires at an exact time
+// whatever the machine's load (real waits measured against Date.now() failed under CI load).
 test('the speech hold always ends (K1-K5)', async () => {
   await checkRows([
     { name: 'K1: the backstop fires once while onSpeechEnd never comes: the queued reply plays and the chip follows the turn', run: async () => {
-      const t = setupBrowser({ tts: true, holdBackstopMs: 40, transcribe: texts('Show me the runs.') });
+      const t = setupBrowser({ tts: true, holdBackstopMs: 40, timers: fakeClock(), transcribe: texts('Show me the runs.') });
       await t.v.start('handsfree');
       await say(t, { realStart: false });
       t.frame(startOf(), '', null);
       t.vad.opts.onSpeechRealStart();
       t.frame(spokenOf(), '', 'Reply one. Reply two. ');
-      await ticks();
+      await t.advance(39);
       assert.deepEqual(t.audio.played, []);
       assert.equal(t.v.state(), 'listening');
-      await wait(70); await ticks();
+      await t.advance(1);
       assert.deepEqual(t.audio.played, ['Reply one.']);
       assert.deepEqual(t.states.slice(-2), ['thinking', 'speaking']);
       const n = t.states.length;
-      await wait(70); await ticks();
+      await t.advance(70);
       assert.equal(t.states.length, n, 'fired once');
     } },
     { name: 'K2: a hold released normally leaves no live backstop', run: async () => {
-      const t = setupBrowser({ tts: true, holdBackstopMs: 40, transcribe: texts('Show me the runs.', '') });
+      const t = setupBrowser({ tts: true, holdBackstopMs: 40, timers: fakeClock(), transcribe: texts('Show me the runs.', '') });
       await t.v.start('handsfree');
       await say(t, { realStart: false });
       t.frame(startOf(), '', null);
       t.vad.opts.onSpeechRealStart();
-      t.vad.opts.onSpeechEnd(new Float32Array(1600)); await ticks();   // the blip ends: the hold is released
+      t.vad.opts.onSpeechEnd(new Float32Array(1600)); await t.advance(0);   // the blip ends: the hold is released
       assert.equal(t.v.state(), 'thinking');
       const before = [...t.states];
-      await wait(80); await ticks();
+      await t.advance(80);
       assert.deepEqual(t.states, before);
       assert.deepEqual(t.audio.played, []);
     } },
     { name: 'K3: stop() during a hold: nothing plays and nothing is painted afterwards', run: async () => {
-      const t = setupBrowser({ tts: true, holdBackstopMs: 40, transcribe: texts('Show me the runs.') });
+      const t = setupBrowser({ tts: true, holdBackstopMs: 40, timers: fakeClock(), transcribe: texts('Show me the runs.') });
       await t.v.start('handsfree');
       await say(t, { realStart: false });
       t.frame(startOf(), '', null);
       t.vad.opts.onSpeechRealStart();
       t.frame(spokenOf(), '', 'Reply one. ');
-      await ticks();
+      await t.advance(0);
       await t.v.stop();
       const n = t.states.length;
-      await wait(80); await ticks();
+      await t.advance(80);
       assert.equal(t.states.length, n);
       assert.equal(t.v.state(), 'off');
       assert.deepEqual(t.audio.played, []);
@@ -1885,70 +1890,69 @@ test('the speech hold always ends (K1-K5)', async () => {
       ['a current worded draft re-arms the backstop', 'Do you know how...', true],
       ['an empty draft does not re-arm it', '', false],
     ].map(([what, draftText, rearmed]) => ({ name: `K4: ${what}`, run: async () => {
-      const t = setupBrowser({ tts: true, holdBackstopMs: 100, unfinishedHoldMs: 5000, transcribe: (i) => (i === 0 ? 'Show me the runs.' : draftText) });
+      const t = setupBrowser({ tts: true, holdBackstopMs: 100, unfinishedHoldMs: 5000, timers: fakeClock(), transcribe: (i) => (i === 0 ? 'Show me the runs.' : draftText) });
       await t.v.start('handsfree');
       await say(t, { realStart: false });
       t.frame(startOf(), '', null);
-      t.vad.opts.onSpeechRealStart();
-      const held = Date.now();
+      t.vad.opts.onSpeechRealStart();                    // the hold starts: its backstop is due at 100 ms
       t.frame(spokenOf(), '', 'Reply one. ');
-      await wait(60);
-      feed(t, SPEECH + SHORT_PAUSE);
-      await ticks();
-      const drafted = Date.now();
+      await t.advance(60);
+      feed(t, SPEECH + SHORT_PAUSE);                     // the draft, 60 ms into the hold
+      await t.advance(0);
       assert.equal(t.stt.length, 2, 'the draft ran');
-      assert.deepEqual(t.audio.played, []);
-      const at = await until(() => t.audio.played.length > 0);
-      assert.ok(at, 'the reply plays in the end');
-      if (rearmed) assert.ok(at - drafted >= 90, `re-armed at the draft: played ${at - drafted} ms after it`);
-      else assert.ok(at - drafted < 90 && at - held >= 95, `from the hold's start: ${at - held} ms after it, ${at - drafted} ms after the draft`);
+      await t.advance(39);
+      assert.deepEqual(t.audio.played, [], '99 ms into the hold');
+      await t.advance(1);
+      if (!rearmed) { assert.deepEqual(t.audio.played, ['Reply one.'], 'from the hold\'s start: 100 ms into it'); return; }
+      assert.deepEqual(t.audio.played, [], 'not from the hold\'s start');
+      await t.advance(59);
+      assert.deepEqual(t.audio.played, [], '99 ms after the draft');
+      await t.advance(1);
+      assert.deepEqual(t.audio.played, ['Reply one.'], 're-armed at the draft: 100 ms after it');
     } })),
     { name: 'K4: a new segment during a hold re-arms the backstop (server STT: no drafts)', run: async () => {
-      const t = setupBrowser({ sttEngine: 'server', tts: true, holdBackstopMs: 200, unfinishedHoldMs: 5000, transcribe: texts('Show me the runs.', 'and the ones from,') });
+      const t = setupBrowser({ sttEngine: 'server', tts: true, holdBackstopMs: 200, unfinishedHoldMs: 5000, timers: fakeClock(), transcribe: texts('Show me the runs.', 'and the ones from,') });
       await t.v.start('handsfree');
       await say(t, { realStart: false });
       t.frame(startOf(), '', null);
-      t.vad.opts.onSpeechRealStart();                    // segment 1: the hold starts
-      const held = Date.now();
-      t.vad.opts.onSpeechEnd(new Float32Array(1600)); await ticks();   // unfinished: carried, the hold stays
+      t.vad.opts.onSpeechRealStart();                    // segment 1: the hold starts, its backstop due at 200 ms
+      t.vad.opts.onSpeechEnd(new Float32Array(1600)); await t.advance(0);   // unfinished: carried, the hold stays
       assert.equal(t.sends.length, 1);
-      await wait(100 - (Date.now() - held));
-      t.vad.opts.onSpeechRealStart();                    // segment 2
-      const seg2 = Date.now();
+      await t.advance(100);
+      t.vad.opts.onSpeechRealStart();                    // segment 2, 100 ms into the hold
       t.frame(spokenOf(), '', 'Reply one. ');
-      await wait(250 - (Date.now() - held)); await ticks();
+      await t.advance(199);
       assert.deepEqual(t.audio.played, [], 'not from the hold\'s start');
-      const at = await until(() => t.audio.played.length > 0);
-      assert.ok(at, 'the reply plays in the end');
-      assert.ok(at - seg2 >= 190, `from segment 2's start: played ${at - seg2} ms after it`);
+      await t.advance(1);
+      assert.deepEqual(t.audio.played, ['Reply one.'], 'from segment 2\'s start: 200 ms after it');
     } },
     { name: 'K5: after a backstop release, the open segment\'s words follow the merge rules (reply heard and the turn ended: a plain send that stops the reply)', run: async () => {
-      const t = setupBrowser({ tts: true, holdBackstopMs: 40, transcribe: texts('Show me the runs.', 'and the failed ones.') });
+      const t = setupBrowser({ tts: true, holdBackstopMs: 40, timers: fakeClock(), transcribe: texts('Show me the runs.', 'and the failed ones.') });
       await t.v.start('handsfree');
       await say(t, { realStart: false });
       t.frame(startOf(), '', null);
       t.vad.opts.onSpeechRealStart();                    // the segment stays open
       t.frame(spokenOf(), '', 'Reply one. Reply two. ');
       t.frame(doneOf(), null, null);
-      await wait(70); await ticks();
+      await t.advance(40);
       assert.deepEqual(t.audio.played, ['Reply one.']);
-      t.vad.opts.onSpeechEnd(new Float32Array(1600)); await ticks();
+      t.vad.opts.onSpeechEnd(new Float32Array(1600)); await t.advance(0);
       assert.deepEqual(t.sends.slice(1), [['and the failed ones.', { autoSend: true }]]);
       assert.equal(t.bargeIns(), 0);
-      await ticks();
+      await t.advance(0);
       assert.deepEqual(t.audio.played, ['Reply one.'], 'the rest of the reply is never spoken');
       assert.equal(t.v.state(), 'thinking');
     } },
     { name: 'K5: after a backstop release with the turn still running, the words stop it and go out plain at its ask-done', run: async () => {
-      const t = setupBrowser({ tts: true, holdBackstopMs: 40, transcribe: texts('Show me the runs.', 'and the failed ones.') });
+      const t = setupBrowser({ tts: true, holdBackstopMs: 40, timers: fakeClock(), transcribe: texts('Show me the runs.', 'and the failed ones.') });
       await t.v.start('handsfree');
       await say(t, { realStart: false });
       t.frame(startOf(), '', null);
       t.vad.opts.onSpeechRealStart();
       t.frame(spokenOf(), '', 'Reply one. Reply two. ');
-      await wait(70); await ticks();
+      await t.advance(40);
       assert.deepEqual(t.audio.played, ['Reply one.']);
-      t.vad.opts.onSpeechEnd(new Float32Array(1600)); await ticks();
+      t.vad.opts.onSpeechEnd(new Float32Array(1600)); await t.advance(0);
       assert.equal(t.bargeIns(), 1);
       assert.equal(t.sends.length, 1);
       assert.equal(t.v.state(), 'thinking');

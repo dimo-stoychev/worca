@@ -1,8 +1,7 @@
 // test/orchestrator-worktree.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -14,6 +13,7 @@ import { posix } from './helpers/posix-path.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { stopAt, afterStarts } from './helpers/engines.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after); // store writes -> isolated temp home, not real ~/.worca-cc
 
@@ -175,7 +175,7 @@ test('C1: on stop the worktree dir is removed but the branch is KEPT with partia
 // ── C2 / #693: a projectDir nested in an enclosing repo is refused, never git-inited ──
 // (an UNREGISTERED nested dir: git mode, L4 — e.g. a CLI run in a sub-folder)
 test('C2 (#693): a projectDir nested in an enclosing repo ends the run with a clear error; nothing is git-inited', async () => {
-  const parent = await mkdtemp(join(tmpdir(), 'worca-cc-parent-'));
+  const parent = tmpDir('worca-cc-parent-');
   created.push(parent);
   const gp = (a) => spawnSync('git', a, { cwd: parent });
   gp(['init', '-q', '-b', 'main']);
@@ -198,7 +198,7 @@ test('C2 (#693): a projectDir nested in an enclosing repo ends the run with a cl
 });
 
 test('C2 (#693): where git cannot see the enclosing repo (a ceiling, a "dubious ownership" parent), the stat walk still refuses', async () => {
-  const parent = await mkdtemp(join(tmpdir(), 'worca-cc-parent-')); created.push(parent);
+  const parent = tmpDir('worca-cc-parent-'); created.push(parent);
   const gp = (a) => spawnSync('git', a, { cwd: parent });
   gp(['init', '-q', '-b', 'main']); gp(['config', 'user.email', 't@t']); gp(['config', 'user.name', 't']);
   await writeFile(join(parent, 'root.txt'), 'root\n'); gp(['add', '-A']); gp(['commit', '-qm', 'init']);
@@ -218,7 +218,7 @@ test('C2 (#693): where git cannot see the enclosing repo (a ceiling, a "dubious 
 });
 
 test('#693: a repository an older worca git-inited inside the user\'s repository runs, with a warning that says how to fix it', async () => {
-  const parent = await mkdtemp(join(tmpdir(), 'worca-cc-parent-')); created.push(parent);
+  const parent = tmpDir('worca-cc-parent-'); created.push(parent);
   const gp = (a) => spawnSync('git', a, { cwd: parent });
   gp(['init', '-q', '-b', 'main']); gp(['config', 'user.email', 't@t']); gp(['config', 'user.name', 't']);
   await writeFile(join(parent, 'root.txt'), 'root\n'); gp(['add', '-A']); gp(['commit', '-qm', 'init']);
@@ -241,7 +241,7 @@ test('#693: a repository an older worca git-inited inside the user\'s repository
 });
 
 test('C2 (Folder mode): the same nested dir on a copy gets no .git, the parent repo is left alone, the run root is used even under legacy', async () => {
-  const parent = await mkdtemp(join(tmpdir(), 'worca-cc-parent-')); created.push(parent);
+  const parent = tmpDir('worca-cc-parent-'); created.push(parent);
   const gp = (a) => spawnSync('git', a, { cwd: parent });
   gp(['init', '-q', '-b', 'main']); gp(['config', 'user.email', 't@t']); gp(['config', 'user.name', 't']);
   await writeFile(join(parent, 'root.txt'), 'root\n'); gp(['add', '-A']); gp(['commit', '-qm', 'init']);
@@ -256,7 +256,7 @@ test('C2 (Folder mode): the same nested dir on a copy gets no .git, the parent r
 });
 
 test('source branch defaults to actual HEAD when not "main"', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-master-'));
+  const dir = tmpDir('worca-cc-master-');
   created.push(dir);
   const g = (args) => spawnSync('git', args, { cwd: dir });
   g(['init', '-q', '-b', 'master']);
@@ -302,6 +302,9 @@ test('smart naming on: a derived name that already exists gets the short run id;
   await withFlag(true, async () => {
     const repo = await freshRepo();
     const first = await branchOf(repo, { branch: { source: 'main' } });
+    // C14 (07-3): the first run stopped before it wrote anything, so its empty branch was dropped; make it exist again.
+    assert.ok(!branchList(repo).includes(first.feature));
+    spawnSync('git', ['-C', repo, 'branch', first.feature, 'main']);
     assert.ok(branchList(repo).includes(first.feature));
     const second = await branchOf(repo, { branch: { source: 'main' } });
     assert.notEqual(second.feature, first.feature);

@@ -4,6 +4,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
 import { homePresets, createHomePresets, HOME_PRESETS_MAX } from '../ui/public/chat/home-presets.mjs';
 import { createChatHome } from '../ui/public/chat/home.mjs';
 
@@ -40,6 +41,8 @@ test('the section: hidden with 0 matches; chips call onUse with the id; More cal
   assert.equal(chips.length, 6);
   assert.equal(ui.el.querySelectorAll('img').length, 0);
   assert.equal(chips[0].textContent, '<img src=x onerror=alert(1)>');
+  for (const chip of chips) assertRunIcon(chip, chip.textContent);
+  assertNoRunIcon(ui.el.querySelector('.chat-home-preset-more'));
   chips[1].click();
   assert.deepEqual(used, ['g0']);
   ui.el.querySelector('.chat-home-preset-more').click();
@@ -63,7 +66,7 @@ test('createChatHome: a visit lists the presets and a chip click calls deps.useP
     flags: async () => ({ scripts: true, tasks: false }),
     presets: async () => ({ presets: [P('g1')], target: null }),
     usePreset: (id) => used.push(id),
-    threadForRun: async () => null, openThread: () => {}, openRunPanel: () => {}, setIntent: () => {}, prefill: () => {},
+    threadForRun: async () => null, openThread: () => {}, openRun: () => {}, setIntent: () => {}, prefill: () => {},
     navigate: () => {}, level: () => 'expert',
   };
   const home = createChatHome({ doc, host: doc.querySelector('[data-chat-home]'), heroSlot: doc.querySelector('[data-chat-hero-slot]'), deps });
@@ -94,7 +97,7 @@ for (const [level, want] of [['simple', '#new'], ['advanced', '#settings/presets
       runs: () => ({ needs: [], running: [], finished: [], project: null }), threads: async () => [],
       workflows: async () => ({ list: [], portsFn: null }), flags: async () => ({ scripts: true, tasks: false }),
       presets: async () => ({ presets: Array.from({ length: 7 }, (_, i) => P(`g${i}`)), target: null, workflowNames: {} }),
-      usePreset: () => {}, threadForRun: async () => null, openThread: () => {}, openRunPanel: () => {}, setIntent: () => {}, prefill: () => {},
+      usePreset: () => {}, threadForRun: async () => null, openThread: () => {}, openRun: () => {}, setIntent: () => {}, prefill: () => {},
       navigate: (h) => went.push(h), level: () => level,
     };
     const home = createChatHome({ doc, host: doc.querySelector('[data-chat-home]'), heroSlot: doc.querySelector('[data-chat-hero-slot]'), deps });

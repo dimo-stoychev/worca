@@ -29,7 +29,7 @@ A run that writes back posts a separate comment on its ticket for each of these 
 - **Paused or errored**: the run paused itself (an error, a usage or cost limit, a stopped process). A pause you make
   yourself posts nothing.
 - **Failed or stopped**: the run ended without finishing.
-- **Completed**: the run finished. The comment says **Completed — no PR opened yet.** or **Completed — PR opened:** with
+- **Completed**: the run finished. The comment says **Completed, no PR opened yet.** or **Completed, PR opened:** with
   the PR's link.
 - **PR opened**: Worca opened a pull request for the run (Ship it, PR when done, an automation). Linking a PR that already
   exists posts nothing.

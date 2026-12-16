@@ -5,13 +5,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { engineRefusalFor } from '../src/shared/engine-switch.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = resolve(fileURLToPath(import.meta.url), '..', '..', 'src', 'cli', 'worca-cc.mjs');
 const home = useTempHome(after);
@@ -19,7 +19,7 @@ const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 function project() {
-  const d = mkdtempSync(join(tmpdir(), 'worca-cli-guardrails-'));
+  const d = tmpDir('worca-cli-guardrails-');
   dirs.push(d);
   execSync('git init -q -b main && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: d });
   return d;
@@ -39,7 +39,7 @@ test('--help lists --guardrails', () => {
 test('a fresh install refuses a Codex run on Normal and names the flag that picks Permissive', () => {
   const r = cli(['--project', project(), '--prompt', 'x', '--mock', '--yes', '--engine', 'codex']);
   assert.notEqual(r.status, 0);
-  assert.match(r.stdout + r.stderr, /guardrail set "normal" has permission rules this engine cannot enforce .* — run it with --guardrails permissive, or pass --allow-unguarded-engine/);
+  assert.match(r.stdout + r.stderr, /guardrail set "normal" has permission rules this engine cannot enforce .*: run it with --guardrails permissive, or pass --allow-unguarded-engine/);
 });
 
 test('--guardrails permissive runs a Codex project on a fresh install without --allow-unguarded-engine', () => {
@@ -61,8 +61,8 @@ test('an unknown --guardrails id exits 2 before a run starts', () => {
 });
 
 test('the UI and chat word the Permissive hint as the set, never the CLI flag', () => {
-  const cliText = 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce — run it with --guardrails permissive, or pass --allow-unguarded-engine to run it without them';
-  assert.equal(engineRefusalFor(cliText, 'ui'), 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce — run it with the Permissive set, or tick Allow unguarded to run it without them');
-  assert.equal(engineRefusalFor(cliText, 'chat'), 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce — run it with the Permissive set, or resume it in the Worca UI with Allow unguarded to run it without them');
+  const cliText = 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce: run it with --guardrails permissive, or pass --allow-unguarded-engine to run it without them';
+  assert.equal(engineRefusalFor(cliText, 'ui'), 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce: run it with the Permissive set, or tick Allow unguarded to run it without them');
+  assert.equal(engineRefusalFor(cliText, 'chat'), 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce: run it with the Permissive set, or resume it in the Worca UI with Allow unguarded to run it without them');
   assert.equal(engineRefusalFor(cliText, 'cli'), cliText);
 });

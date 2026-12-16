@@ -2,11 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rowChanges, runnableOf, snapshotBeforeWrite } from '../src/core/workflow-tests/runnable.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import * as wf from '../src/core/workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const prev = { version: 2, name: 'A', domain: 'general', graph: '{"nodes":[]}', archived_at: null };
 
@@ -28,7 +27,7 @@ test('runnableOf: rejects a bad use, passes through non-graph rows, nulls', () =
 });
 
 test('snapshotBeforeWrite: a missing row snapshots nothing and is never asked', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wfrun-'));
+  const dir = tmpDir('worca-cc-wfrun-');
   process.env.WORCA_HOME = dir; _resetForTests(); getDb();
   let asked = false;
   snapshotBeforeWrite('wf_nope', () => { asked = true; return true; }, { source: 'save' });

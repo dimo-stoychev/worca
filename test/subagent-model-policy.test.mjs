@@ -14,9 +14,7 @@
 // per-child model (runModel) is pinned in test/subagent-persist.test.mjs.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import {
   SUBAGENT_MODELS, SUBAGENT_MODEL_VALUES, SUBAGENT_AUTO, SUBAGENT_INHERIT, SUBAGENT_DEFAULT,
@@ -32,6 +30,7 @@ import { setStep, setNodeModel, readConfig, readRunConfig } from '../src/core/co
 import { sanitizeNodeDefaults, resolveGraph, writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 const prevEnv = {
@@ -41,9 +40,9 @@ const prevEnv = {
 let proj;
 // Every test gets its own home and DB; so does every row of a merged test (it calls this first).
 async function freshHome() {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-samp-home-'));
-  const whome = await mkdtemp(join(tmpdir(), 'worca-cc-samp-whome-'));
-  proj = await mkdtemp(join(tmpdir(), 'worca-cc-samp-proj-'));
+  const home = tmpDir('worca-cc-samp-home-');
+  const whome = tmpDir('worca-cc-samp-whome-');
+  proj = tmpDir('worca-cc-samp-proj-');
   dirs.push(home, whome, proj);
   _resetForTests();
   process.env.HOME = home; process.env.USERPROFILE = home;
@@ -323,4 +322,79 @@ test('routed fan-out: ONE same-endpoint block replaces auto, pins and inherit al
     'a routed detached-workspace prompt keeps the run-root caveat');
   assert.ok(!fanOutDirective(true, { endpointRouted: true }).includes('no member project'),
     'the caveat stays scoped to omitProjectAgents');
+});
+
+import { SUBAGENT_TIERS, modelTier, ctxParentModel, subagentModelCap } from '../src/core/phases.mjs';
+
+test('modelTier / ctxParentModel / subagentModelCap: the tier rule', async () => {
+  await checkRows([
+    { name: 'modelTier: family token from ids and aliases; unknown is empty', run: () => {
+      assert.deepEqual(SUBAGENT_TIERS, ['haiku', 'sonnet', 'opus', 'fable']);
+      for (const [id, tier] of [['claude-sonnet-5-5', 'sonnet'], ['opus[1m]', 'opus'], ['claude-haiku-5-5', 'haiku'],
+        ['claude-fable-5-2', 'fable'], ['us.anthropic.claude-opus-5-5-v1:0', 'opus'], ['SONNET', 'sonnet'],
+        ['sonnetish', ''], ['mythos-1', ''], ['gpt-5', ''], ['', ''], [undefined, ''], [42, '']]) {
+        assert.equal(modelTier(id), tier, String(id));
+      }
+    } },
+    { name: 'ctxParentModel: the claude step\'s model, empty for other engines or none', run: () => {
+      assert.equal(ctxParentModel({ claudeOpts: { model: 'claude-sonnet-5-5' } }), 'claude-sonnet-5-5');
+      assert.equal(ctxParentModel({ claudeOpts: { engine: 'claude', model: 'sonnet' } }), 'sonnet');
+      assert.equal(ctxParentModel({ claudeOpts: { engine: 'codex', model: 'gpt-5' } }), '');
+      assert.equal(ctxParentModel({ node: { engine: 'codex' }, claudeOpts: { model: 'sonnet' } }), '');
+      assert.equal(ctxParentModel({ claudeOpts: {} }), '');
+      assert.equal(ctxParentModel(null), '');
+    } },
+    { name: 'subagentModelCap: only auto under a haiku or sonnet step is capped; every pin, inherit and unknown give nothing', run: () => {
+      assert.equal(subagentModelCap('auto', 'claude-sonnet-5-5'), 'sonnet');
+      assert.equal(subagentModelCap('auto', 'claude-haiku-5-5'), 'haiku');
+      assert.equal(subagentModelCap('auto', 'claude-opus-5-5'), '');
+      assert.equal(subagentModelCap('auto', 'claude-fable-5-2'), '');
+      for (const [pin, parent] of [['opus', 'sonnet'], ['fable', 'sonnet'], ['fable', 'opus'], ['sonnet', 'haiku'], ['opus', 'opus']]) {
+        assert.equal(subagentModelCap(pin, parent), '', `${pin}/${parent}`);
+      }
+      assert.equal(subagentModelCap('inherit', 'sonnet'), '');
+      assert.equal(subagentModelCap('', 'sonnet'), '');
+      assert.equal(subagentModelCap('auto', 'gpt-5'), '');
+    } },
+  ]);
+});
+
+test('tier cap: the prompt block never offers a heavier model than the parent', async () => {
+  await checkRows([
+    { name: 'auto on a Sonnet step offers sonnet or haiku, with the who-checks rubric', run: () => {
+      const s = subagentModelDirective('auto', { parentModel: 'claude-sonnet-5-5' });
+      assert.match(s, /Legal values: `sonnet`, `haiku`\./);
+      assert.match(s, /WHO CHECKS THE OUTPUT/);
+      assert.match(s, /YOUR call/);
+      assert.match(s, /pass `model` on EVERY Task\/Agent call/);
+      assert.doesNotMatch(s, /opus|fable/);
+    } },
+    { name: 'auto on a Haiku step offers haiku only', run: () => {
+      const s = subagentModelDirective('auto', { parentModel: 'haiku' });
+      assert.match(s, /Legal values: `haiku`\./);
+      assert.match(s, /WHO CHECKS THE OUTPUT/);
+      assert.match(s, /pass `model` on EVERY Task\/Agent call/);
+      assert.doesNotMatch(s, /sonnet|opus|fable|between two tiers/);
+    } },
+    { name: 'an explicit pin wins over the tier cap', run: () => {
+      for (const [pin, parent] of [['opus', 'sonnet'], ['fable', 'sonnet'], ['fable', 'opus'], ['sonnet', 'haiku']]) {
+        const d = subagentModelDirective(pin, { parentModel: parent });
+        assert.equal(d, subagentModelDirective(pin));
+        assert.match(d, new RegExp('`model: "' + pin + '"`'));
+      }
+    } },
+    { name: 'an opus or fable parent, and an unknown one, keep today\'s bytes', run: () => {
+      for (const policy of ['auto', 'sonnet', 'opus', 'fable', 'inherit', '']) {
+        for (const parentModel of ['claude-opus-5-5', 'claude-fable-5-2', '', undefined, 'gpt-5', 'my-model']) {
+          assert.equal(subagentModelDirective(policy, { parentModel }), subagentModelDirective(policy), `${policy}/${parentModel}`);
+          assert.equal(fanOutDirective(true, { subagentModel: policy, parentModel }), fanOutDirective(true, { subagentModel: policy }));
+        }
+      }
+    } },
+    { name: 'routed and non-claude fan-out ignore parentModel', run: () => {
+      for (const o of [{ endpointRouted: true }, { engine: 'codex' }, { engine: 'copilot' }, { engine: 'opencode' }]) {
+        assert.equal(fanOutDirective(true, { subagentModel: 'opus', ...o, parentModel: 'sonnet' }), fanOutDirective(true, { subagentModel: 'opus', ...o }));
+      }
+    } },
+  ]);
 });

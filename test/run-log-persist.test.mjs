@@ -1,18 +1,19 @@
 // test/run-log-persist.test.mjs
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { listArtifacts } from '../src/core/artifacts.mjs';
 import { RUN_LOG_FILE, RUN_LOG_KIND } from '../src/core/run-log.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
+const THINK = Array.from({ length: 300 }, (_, i) => `reasoning line ${i}`).join('\n');
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-rlp-home-'));
+  const dir = tmpDir('worca-cc-rlp-home-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -24,7 +25,7 @@ after(async () => {
 });
 
 test('a mock run persists the full log stream (incl. a pre-bind stderr line with its provenance tag) to live-log.ndjson and indexes it', async () => {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-rlp-proj-'));
+  const projectDir = tmpDir('worca-cc-rlp-proj-');
   const orch = createOrchestrator({ projectDir, prompt: 'demo task', auto: true, claude: { mock: true } });
   const emitted = [];
   orch.on('log', (l) => emitted.push(l));
@@ -35,6 +36,7 @@ test('a mock run persists the full log stream (incl. a pre-bind stderr line with
   // writer's pre-bind buffer (push() is a no-op once the run closes the writer).
   orch._onAgentEvent('planner', { type: 'stderr', stream: 'err', text: 'Overloaded, retrying in 4s' },
     { nodeId: 'n1', stepIndex: 0, cycle: 1 });
+  orch._onAgentEvent('planner', { type: 'thinking', text: THINK, parentId: null }, { nodeId: 'n1', stepIndex: 0, cycle: 1 });
   const res = await orch.run();
   const id = orch.getState().id;
   const lines = (await readFile(join(res.pipelineDir, RUN_LOG_FILE), 'utf8'))
@@ -51,6 +53,12 @@ test('a mock run persists the full log stream (incl. a pre-bind stderr line with
       assert.ok(lines.every((l) => typeof l.ts === 'string' && 'text' in l), 'line shape == event shape');
       // the preflight line is emitted BEFORE the pipeline dir exists -> proves pre-bind buffering
       assert.ok(lines.some((l) => l.source === 'preflight'), 'pre-pipeline (preflight) lines captured');
+    } },
+    { name: 'a thinking entry round-trips with kind and full text', run: () => {
+      const l = lines.find((x) => x.kind === 'thinking');
+      assert.ok(l, 'persisted');
+      assert.equal(l.text, THINK);
+      assert.equal(l.level, 'debug');
     } },
     { name: 'the stderr provenance tag round-trips to the NDJSON', run: () => {
       const errLine = lines.find((l) => l.text === 'Overloaded, retrying in 4s');

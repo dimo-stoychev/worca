@@ -7,6 +7,7 @@
 import { bitbucketAuthHeader, readBitbucketCredentials } from '../bitbucket-credentials.mjs';
 import { bitbucketPrUrl, parseBitbucketPrUrl } from '../../shared/bitbucket-remote.mjs';
 import { sameRepo } from '../forge.mjs';
+import { limitBlocked, noteLimited, isRateLimitText, RateLimitedError, _testing as limitsTesting } from '../host-rate-limit.mjs';
 
 export const API_ORIGIN = 'https://api.bitbucket.org';
 export const BITBUCKET_TIMEOUT_MS = 20_000;
@@ -26,8 +27,12 @@ const remember = (map, key, value) => { if (map.size >= MEMO_MAX) map.clear(); m
 
 let _fetch = (...a) => globalThis.fetch(...a);
 export const _testing = {
-  setFetch(fn) { _fetch = typeof fn === 'function' ? fn : (...a) => globalThis.fetch(...a); mergeMemo.clear(); privacy.clear(); },
-  reset() { _fetch = (...a) => globalThis.fetch(...a); mergeMemo.clear(); privacy.clear(); },
+  // A scripted fetch sees today's calls: no limit window, unless a test names a dir (host-rate-limit useDir).
+  setFetch(fn) {
+    _fetch = typeof fn === 'function' ? fn : (...a) => globalThis.fetch(...a); mergeMemo.clear(); privacy.clear();
+    if (typeof fn === 'function') limitsTesting.suspendUnlessDir();
+  },
+  reset() { _fetch = (...a) => globalThis.fetch(...a); mergeMemo.clear(); privacy.clear(); limitsTesting.resume(); },
 };
 
 const repoApi = (r) => `${API_ORIGIN}/2.0/repositories/${enc(r.owner)}/${enc(r.repo)}`;
@@ -39,16 +44,25 @@ const fullName = (r) => `${r.owner}/${r.repo}`.toLowerCase();
 /** A PR whose source branch lives in the base repository (a fork's same-named branch is not ours). */
 const ownSource = (pr, r) => String(pr?.source?.repository?.full_name || '').toLowerCase() === fullName(r);
 
+/** The limit window of an API URL. */
+const limitKey = (url) => ({ host: new URL(url).host, resource: 'api' });
+
 /**
- * One REST call to api.bitbucket.org. Throws Error{kind:'auth'|'network'|'timeout'|'failed', status?, body?}.
+ * One REST call to api.bitbucket.org. Throws Error{kind:'auth'|'network'|'timeout'|'failed'|'rate-limited', status?, body?}.
+ * A GET makes no request while the host's limit window is open (`gate: false` for a read inside a write); a 429, or a
+ * 403 saying rate limit, records the window (Retry-After honoured) and throws RateLimitedError.
  * Redirects are followed by hand (at most 3): a hop on api.bitbucket.org keeps the auth header; a hop to another host
  * (a step log on storage) is followed only with `foreignRedirect` and never carries it. `text: true` reads the body as
  * text into `text`.
  */
 export async function bbFetch(role, url, { method = 'GET', body, env = process.env, text = false,
-  auth = bitbucketAuthHeader(role, env), timeoutMs = BITBUCKET_TIMEOUT_MS, foreignRedirect = false } = {}) {
+  auth = bitbucketAuthHeader(role, env), timeoutMs = BITBUCKET_TIMEOUT_MS, foreignRedirect = false, gate = true } = {}) {
   if (!auth) throw fail('auth', 'no Bitbucket credential: set WORCA_BB_TOKEN where worca runs');
   if (!String(url).startsWith(`${API_ORIGIN}/`)) throw fail('failed', 'not a Bitbucket API URL');
+  if (gate && method === 'GET') {
+    const blocked = limitBlocked(limitKey(url));
+    if (blocked) throw new RateLimitedError({ ...limitKey(url), retryAt: blocked.until });
+  }
   const signal = AbortSignal.timeout(timeoutMs);
   const accept = text ? '*/*' : 'application/json';
   let res;
@@ -75,12 +89,20 @@ export async function bbFetch(role, url, { method = 'GET', body, env = process.e
     throw fail(e?.name === 'TimeoutError' ? 'timeout' : 'network', `Bitbucket unreachable: ${e?.message || e}`);
   }
   if (res.status === 401) throw fail('auth', 'Bitbucket refused the token (expired, revoked, or missing a scope)', { status: 401 });
+  const limited = (message) => {
+    const key = limitKey(at);
+    const reset = Number(res.headers?.get?.('x-ratelimit-reset') || NaN);
+    const { until } = noteLimited(key, { retryAfter: res.headers?.get?.('retry-after'), resetAt: reset * 1000 });
+    return new RateLimitedError({ ...key, retryAt: until, message });
+  };
   if (text && res.ok) return { status: res.status, text: String(await res.text()) };
   let json = null;
   if (res.status !== 204) { try { json = await res.json(); } catch { json = null; } }
   if (!res.ok) {
     const msg = typeof json?.error?.message === 'string' ? json.error.message : '';
-    throw fail(res.status === 403 ? 'auth' : 'failed', `Bitbucket ${res.status}${msg ? `: ${msg}` : ''}`, { status: res.status, body: json });
+    const message = `Bitbucket ${res.status}${msg ? `: ${msg}` : ''}`;
+    if (res.status === 429 || (res.status === 403 && isRateLimitText(msg))) throw limited(message);
+    throw fail(res.status === 403 ? 'auth' : 'failed', message, { status: res.status, body: json });
   }
   return { status: res.status, json };
 }
@@ -129,7 +151,7 @@ async function mergeableOf(p, number, src, dst, env) {
 const commitOf = (side) => side?.commit?.hash;
 
 export function forkRefusal(baseRepo) {
-  return `Bitbucket pull requests between repositories (forks) are not supported yet — push to ${baseRepo?.name || 'the base remote'}.`;
+  return `Bitbucket pull requests between repositories (forks) are not supported yet; push to ${baseRepo?.name || 'the base remote'}.`;
 }
 
 /** { ok } | { ok:false, reason } — no network. */
@@ -141,7 +163,8 @@ export async function available({ env = process.env } = {}) {
 
 async function openPr(baseRepo, head, base, env) {
   const filter = `source.branch.name=${lit(head)} AND destination.branch.name=${lit(base)}`;
-  const { json } = await bbFetch('read', `${repoApi(baseRepo)}/pullrequests?state=OPEN&pagelen=50&q=${enc(filter)}`, { env });
+  // Part of a create (a write): never held.
+  const { json } = await bbFetch('read', `${repoApi(baseRepo)}/pullrequests?state=OPEN&pagelen=50&q=${enc(filter)}`, { env, gate: false });
   const pr = (Array.isArray(json?.values) ? json.values : []).find((x) => ownSource(x, baseRepo));
   return pr ? toPr(baseRepo, pr) : null;
 }
@@ -173,35 +196,43 @@ export async function createPr({ base, head, title, body = '', baseRepo, pushRep
   }
 }
 
-/** { state: OPEN|MERGED|CLOSED, url, number, isDraft, mergeable } | null — never throws. `withMergeable` reads the
- *  file conflicts of an OPEN PR (one more call); otherwise mergeable is UNKNOWN. */
-export async function viewPr({ prUrl, withMergeable = false, env = process.env }) {
+/** A failed lookup: null (a failure reads as "no PR"), or with `strict` the classified error. A 404 is always null. */
+function lookupFailure(e, strict) {
+  if (!strict || e?.status === 404) return null;
+  throw e?.kind ? e : fail('failed', e?.message || String(e));
+}
+
+/** { state: OPEN|MERGED|CLOSED, url, number, isDraft, mergeable } | null — never throws, unless `strict` (then only a
+ *  404 is null and every other failure throws its bbFetch error). `withMergeable` reads the file conflicts of an OPEN
+ *  PR (one more call); otherwise mergeable is UNKNOWN. */
+export async function viewPr({ prUrl, withMergeable = false, env = process.env, strict = false }) {
   const p = parseBitbucketPrUrl(prUrl);
   if (!p) return null;
   try {
     const { json } = await bbFetch('read', prApi(p), { env });
     const pr = toPr(p, json);
-    if (!pr.state || pr.number == null) return null;
+    if (!pr.state || pr.number == null) throw fail('failed', 'malformed Bitbucket pull request');
     return withMergeable && pr.state === 'OPEN'
       ? { ...pr, mergeable: await mergeableOf(p, pr.number, commitOf(json.source), commitOf(json.destination), env) } : pr;
-  } catch { return null; }
+  } catch (e) { return lookupFailure(e, strict); }
 }
 
 /** { state: OPEN|MERGED, url, number, isDraft, mergeable } | null — OPEN first, then MERGED, like the GitHub lookup;
- *  `includeClosed` adds the newest declined or superseded PR (CLOSED). Never throws. */
-export async function findPrForBranch({ head, baseRepo, includeClosed = false, withMergeable = false, env = process.env }) {
+ *  `includeClosed` adds the newest declined or superseded PR (CLOSED). Never throws, unless `strict` (see viewPr). */
+export async function findPrForBranch({ head, baseRepo, includeClosed = false, withMergeable = false, env = process.env, strict = false }) {
   if (!head || !baseRepo?.owner || !baseRepo?.repo) return null;
   try {
     const url = `${repoApi(baseRepo)}/pullrequests?${ALL_STATES}&sort=-created_on&pagelen=30&q=${enc(`source.branch.name=${lit(head)}`)}`;
     const { json } = await bbFetch('read', url, { env });
-    const raw = (Array.isArray(json?.values) ? json.values : []).filter((x) => ownSource(x, baseRepo));
+    if (!Array.isArray(json?.values)) throw fail('failed', 'malformed Bitbucket pull request listing');
+    const raw = json.values.filter((x) => ownSource(x, baseRepo));
     const pick = (state) => raw.find((x) => toPr(baseRepo, x).state === state);
     const hit = pick('OPEN') || pick('MERGED') || (includeClosed && pick('CLOSED')) || null;
     if (!hit) return null;
     const pr = toPr(baseRepo, hit);
     return withMergeable && pr.state === 'OPEN'
       ? { ...pr, mergeable: await mergeableOf(baseRepo, pr.number, commitOf(hit.source), commitOf(hit.destination), env) } : pr;
-  } catch { return null; }
+  } catch (e) { return lookupFailure(e, strict); }
 }
 
 /**
@@ -243,7 +274,7 @@ export async function markReady({ prUrl, env = process.env } = {}) {
   const p = parseBitbucketPrUrl(prUrl);
   if (!p) return { ok: false, error: 'invalid Bitbucket pull request URL' };
   try {
-    const { json } = await bbFetch('read', prApi(p), { env });
+    const { json } = await bbFetch('read', prApi(p), { env, gate: false });   // part of a write: never held
     if (json?.draft !== true) return { ok: true };
     const reviewers = (Array.isArray(json.reviewers) ? json.reviewers : []).filter((r) => r?.uuid).map((r) => ({ uuid: r.uuid }));
     await bbFetch('write', prApi(p), { method: 'PUT', env,
@@ -336,7 +367,7 @@ function contextsOf(p, statuses, headSha) {
     const state = STATUS_STATE[s.state] || 'PENDING';
     const n = pipelineNo(p, s);
     if (n != null) {
-      return { type: 'check', databaseId: n, name: statusName(p, s), isRequired: false, runId: null,
+      return { type: 'check', databaseId: n, name: statusName(p, s), isRequired: false,
         status: state === 'PENDING' ? 'IN_PROGRESS' : 'COMPLETED',
         conclusion: state === 'PENDING' ? null : state === 'SUCCESS' ? 'SUCCESS' : 'FAILURE', detailsUrl: s.url };
     }
@@ -495,11 +526,6 @@ export async function failedBuildLog({ prUrl, databaseId, env = process.env } = 
     }
     return { ok: true, text: parts.join('\n\n') };
   } catch (e) { return watchFailure(e); }
-}
-
-/** Bitbucket checks carry no runId (D5), so the watcher never asks for a re-run; any call is refused. */
-export async function requeueEvaluation() {
-  return { ok: false, class: 'failed', error: 'Bitbucket checks cannot be re-run from worca' };
 }
 
 /** Reply on a review thread (`threadId` = its root comment id); it stays open for the reviewer. */

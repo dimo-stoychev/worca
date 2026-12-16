@@ -18,6 +18,8 @@ import { MUSIC_KINDS, SOUND_LIMITS } from '../../shared/sound-services.mjs';
 export const BUILD_STATUSES = Object.freeze(['planning', 'building', 'integrating', 'paused', 'done', 'stopped', 'error', 'interrupted']);
 /** A build in one of these is still running or can resume: `paused` is open, `interrupted` is not (L1.18). */
 export const OPEN_BUILD_STATUSES = Object.freeze(['planning', 'building', 'integrating', 'paused']);
+/** Build statuses a Continue (the Resume button) picks up; `done` too, but only with reason `partial`. */
+export const CONTINUABLE_BUILD_STATUSES = Object.freeze(['paused', 'interrupted', 'stopped', 'error']);
 /** C-5 `design-agent.status`. */
 export const AGENT_STATUSES = Object.freeze(['starting', 'thinking', 'writing', 'reading', 'waiting', 'retrying', 'done', 'stopped', 'error', 'interrupted']);
 /** C-5 `design-section.status`. */

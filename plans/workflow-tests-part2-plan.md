@@ -148,8 +148,8 @@ These came up while applying the review and the connector choice. The plan build
 
 ## Global Constraints
 
-- **Worktree and branch:** `C:\Users\BRT1BG\worca-cc\worca-cc-tests2`, branch `feat/workflow-tests-part2`, stacked on `feat/workflow-tests` (PR #979, Part 1). Its PR targets `dev` after #979 merges. Until then, merge `feat/workflow-tests` in when it moves.
-- **Commits:** one per task. The message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Author email is `tomica.brkovic@yahoo.com` (already set in the worktree).
+- **Worktree and branch:** `C:\Users\me\worca-cc\worca-cc-tests2`, branch `feat/workflow-tests-part2`, stacked on `feat/workflow-tests` (PR #979, Part 1). Its PR targets `dev` after #979 merges. Until then, merge `feat/workflow-tests` in when it moves.
+- **Commits:** one per task. The message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Author email is `user@example.com` (already set in the worktree).
 - **Upstream:**
   - Target `dev`.
   - Merge commits only. Merge `dev` in, never rebase or force-push.
@@ -276,17 +276,17 @@ These came up while applying the review and the connector choice. The plan build
 
 Run (PowerShell):
 ```powershell
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests2 status --short --branch
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests2 config user.email
-Test-Path C:\Users\BRT1BG\worca-cc\worca-cc-tests2\node_modules\jsdom
+git -C C:\Users\me\worca-cc\worca-cc-tests2 status --short --branch
+git -C C:\Users\me\worca-cc\worca-cc-tests2 config user.email
+Test-Path C:\Users\me\worca-cc\worca-cc-tests2\node_modules\jsdom
 ```
-Expected: `## feat/workflow-tests-part2`, `tomica.brkovic@yahoo.com`, `True`. If `node_modules` is missing, make the junction as Part 1 did: `cmd /c mklink /J C:\Users\BRT1BG\worca-cc\worca-cc-tests2\node_modules C:\Users\BRT1BG\worca-cc\worca-cc-dev\node_modules`.
+Expected: `## feat/workflow-tests-part2`, `user@example.com`, `True`. If `node_modules` is missing, make the junction as Part 1 did: `cmd /c mklink /J C:\Users\me\worca-cc\worca-cc-tests2\node_modules C:\Users\me\worca-cc\worca-cc-dev\node_modules`.
 
 - [ ] **Step 2: Record a baseline of the files this part touches**
 
 Run:
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests2; node tools/test.mjs test/db-migrate-v77.test.mjs test/db.test.mjs test/api-run-no-project.test.mjs test/orchestrator-no-project.test.mjs test/orchestrator-questions.test.mjs test/stats-groups.test.mjs test/stats-today.test.mjs test/stats-api.test.mjs test/api-workflow-versions.test.mjs test/ui-workflows-markup.test.mjs test/ui-theme-tokens.test.mjs test/css-rules.test.mjs test/ui-levels.test.mjs test/flags-registry.test.mjs test/flags-usage.test.mjs test/ui-design-language.test.mjs test/ui-shared-controls.test.mjs test/mcp-test.test.mjs test/mcp-views.test.mjs test/mcp-pipeline-run.test.mjs test/spawn-args.test.mjs test/claude-mcpjson-guard.test.mjs test/git-missing-wrappers.test.mjs test/api-run-tags.test.mjs
+cd C:\Users\me\worca-cc\worca-cc-tests2; node tools/test.mjs test/db-migrate-v77.test.mjs test/db.test.mjs test/api-run-no-project.test.mjs test/orchestrator-no-project.test.mjs test/orchestrator-questions.test.mjs test/stats-groups.test.mjs test/stats-today.test.mjs test/stats-api.test.mjs test/api-workflow-versions.test.mjs test/ui-workflows-markup.test.mjs test/ui-theme-tokens.test.mjs test/css-rules.test.mjs test/ui-levels.test.mjs test/flags-registry.test.mjs test/flags-usage.test.mjs test/ui-design-language.test.mjs test/ui-shared-controls.test.mjs test/mcp-test.test.mjs test/mcp-views.test.mjs test/mcp-pipeline-run.test.mjs test/spawn-args.test.mjs test/claude-mcpjson-guard.test.mjs test/git-missing-wrappers.test.mjs test/api-run-tags.test.mjs
 ```
 Expected: all pass, except the four known `ui-design-language` failures (the guide, the charts, a typed "+", the member rows). Note any other failure here: it is a baseline failure, not this part's.
 
@@ -8400,7 +8400,7 @@ Expected: PASS.
      - Run `node tools/test.mjs <files>` with the list from `git diff --name-only feat/workflow-tests -- test`.
      - All must pass.
   2. **The full suite on the branch and on a `feat/workflow-tests` baseline worktree.**
-     - Use the per-file runner `node C:\Users\BRT1BG\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs <repo> <outDir>`.
+     - Use the per-file runner `node C:\Users\me\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs <repo> <outDir>`.
      - Compare the failing files. Only a file that fails here and passes on the baseline is this part's.
   3. **Smoke:** `npm run smoke`. Use WSL with portable Node 22 if the engine path needs POSIX.
   4. **A mock end-to-end run in the browser.**

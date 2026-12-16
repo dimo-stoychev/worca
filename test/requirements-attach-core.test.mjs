@@ -1,15 +1,14 @@
 // test/requirements-attach-core.test.mjs — resolveAttachments, searchFeatures, composeAttachedPrompt (FEAT-21 server core).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { emptySpec } from '../src/core/requirements/spec.mjs';
 import { createFeature, updateFeature, createStart, appendTurn, listStarts, listTurns } from '../src/core/requirements/store.mjs';
 import {
   MAX_ATTACHED, resolveAttachments, searchFeatures, composeAttachedPrompt, unavailableRefusal,
 } from '../src/core/requirements/attach.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-req-attach-core-');
 
@@ -17,7 +16,7 @@ useTempHome(after, 'worca-req-attach-core-');
 let projKey; let projDir;
 before(async () => {
   const { addProject } = await import('../src/core/projects.mjs');
-  projDir = mkdtempSync(join(tmpdir(), 'req-attach-core-proj-'));
+  projDir = tmpDir('req-attach-core-proj-');
   projKey = (await addProject({ name: 'ready-proj', path: projDir })).find((p) => p.name === 'ready-proj').key;
 });
 after(() => { if (projDir) rmSync(projDir, { recursive: true, force: true }); });

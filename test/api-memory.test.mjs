@@ -3,10 +3,8 @@
 // WS-capable server (boot idiom: test/ask-api-worktrees.test.mjs:30-35 + openWs/waitFor).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -16,6 +14,7 @@ import {
 } from '../src/core/memory-store.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { readServerSource } from '../src/core/read-server-source.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);   // outer isolation: the mock runs below finish ASYNC in-process
 
@@ -80,7 +79,7 @@ function waitFor(pred, timeoutMs = 20000) {
 const memFrames = (msgs, scope) => msgs.filter((m) => m.type === 'memory-changed' && m.scope === scope);
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apimem-'));
+  homeDir = tmpDir('worca-cc-apimem-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';

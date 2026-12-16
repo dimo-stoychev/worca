@@ -3,9 +3,7 @@
 // writeBack:true. The mock registry's own capabilities answer (A6) keeps writeBack true, so the others behave the same.
 import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb } from '../src/core/db.mjs';
@@ -15,6 +13,7 @@ import { setMockSourceResponses, callSource, PluginOpError } from '../src/core/p
 import { writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { createProfile, readPluginState, writeTicketUpdates } from '../src/core/plugin-config.mjs';
 import { retryWriteback, reportResultForPipeline, reportRunEvent, pluginTextLine, reportedAuditLine } from '../src/core/sources.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 process.env.WORCA_MOCK = '1';
@@ -31,7 +30,7 @@ const RESULTS = {
 };
 
 async function seedDonePluginPipeline(meta = META) {
-  const p = await createPipeline(await mkdtemp(join(tmpdir(), 'worca-cc-wb-')), {
+  const p = await createPipeline(tmpDir('worca-cc-wb-'), {
     promptText: '# Fix login\n\nbody', sourceType: 'plugin', sourceMeta: meta, title: 'Fix login',
   });
   getDb().prepare("UPDATE pipelines SET status = 'done' WHERE id = ?").run(p.id);
@@ -62,7 +61,7 @@ test("error/stopped rows report 'failed' even WITHOUT results.json (design PR12:
   const calls = [];
   setMockSourceResponses({ reportResult: (args) => { calls.push(args); return { ok: true }; } });
   for (const [status, i] of [['error', 0], ['stopped', 1]]) {
-    const p = await createPipeline(await mkdtemp(join(tmpdir(), 'worca-cc-wb-')), {
+    const p = await createPipeline(tmpDir('worca-cc-wb-'), {
       promptText: '# x', sourceType: 'plugin', sourceMeta: META, title: 'Broken run',
     });
     getDb().prepare('UPDATE pipelines SET status = ? WHERE id = ?').run(status, p.id);
@@ -70,7 +69,7 @@ test("error/stopped rows report 'failed' even WITHOUT results.json (design PR12:
     const out = await retryWriteback(p.id);
     assert.deepEqual(out, { ok: true }, status);
     assert.equal(calls[i].status, 'failed', `row status '${status}' maps to 'failed'`);
-    assert.match(calls[i].summary, new RegExp(`— ${status}`), 'summary carries the raw status');
+    assert.match(calls[i].summary, new RegExp(`: ${status}`), 'summary carries the raw status');
   }
 });
 
@@ -185,7 +184,7 @@ test('reportResult failure returns {ok:false,error} and NEVER throws', async () 
 test('prompt-source pipelines never call the connector (silent skip); unknown id errors', async () => {
   const calls = [];
   setMockSourceResponses({ reportResult: (args) => { calls.push(args); return { ok: true }; } });
-  const p = await createPipeline(await mkdtemp(join(tmpdir(), 'worca-cc-wb-')), { prompt: 'plain' });
+  const p = await createPipeline(tmpDir('worca-cc-wb-'), { prompt: 'plain' });
   getDb().prepare("UPDATE pipelines SET status = 'done' WHERE id = ?").run(p.id);
   assert.deepEqual(await retryWriteback(p.id), { ok: true, skipped: true });
   assert.equal(calls.length, 0);
@@ -242,7 +241,7 @@ test('e2e: write-back failure completes the run anyway, with a warn log event', 
     getTask: { id: 'T-1', title: 'Demo', url: 'https://x.test/T-1', state: 'open', updatedAt: '2026-07-12T00:00:00Z', body: 'demo body', meta: {} },
     reportResult: () => { throw new Error('tracker down'); },
   });
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-wb-e2e-'));
+  const projectDir = tmpDir('worca-cc-wb-e2e-');
   const orch = createOrchestrator({
     projectDir, auto: true, claude: { mock: true },
     source: { type: 'plugin', plugin: 'gh', sourceId: 'issues', taskId: 'T-1' },
@@ -275,7 +274,7 @@ test("e2e: a forced pause (auto-mode auth) reports 'needs-human' to the task sou
     getTask: { id: 'T-2', title: 'Pausing', url: 'https://x.test/T-2', state: 'open', updatedAt: '2026-07-12T00:00:00Z', body: 'demo body', meta: {} },
     reportResult: (args) => { calls.push(args); return { ok: true }; },
   });
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-wb-pause-'));
+  const projectDir = tmpDir('worca-cc-wb-pause-');
   const orch = createOrchestrator({
     projectDir, auto: true, claude: { mock: true },
     source: { type: 'plugin', plugin: 'gh', sourceId: 'issues', taskId: 'T-2' },
@@ -294,7 +293,7 @@ test("e2e: a forced pause (auto-mode auth) reports 'needs-human' to the task sou
   assert.equal(pauses.length, 1, 'the forced pause reported exactly once');
   assert.equal(pauses[0].id, 'T-2', 'opaque task id round-trips from source_ref');
   assert.equal(pauses[0].status, 'needs-human', "row status 'paused' maps to 'needs-human'");
-  assert.match(pauses[0].summary, /— paused/, 'thin status-only summary (no results bundle exists at a pause)');
+  assert.match(pauses[0].summary, /: paused/, 'thin status-only summary (no results bundle exists at a pause)');
 });
 
 test('e2e: a MANUAL pause never writes back — the user is driving', async () => {
@@ -303,7 +302,7 @@ test('e2e: a MANUAL pause never writes back — the user is driving', async () =
     getTask: { id: 'T-4', title: 'Held', url: 'https://x.test/T-4', state: 'open', updatedAt: '2026-07-12T00:00:00Z', body: 'demo body', meta: {} },
     reportResult: (args) => { calls.push(args); return { ok: true }; },
   });
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-wb-pause-'));
+  const projectDir = tmpDir('worca-cc-wb-pause-');
   let orch;
   orch = createOrchestrator({
     projectDir, auto: true, claude: { mock: true },
@@ -329,7 +328,7 @@ test("e2e: a SIGTERM pause (pauseForSignal) reports 'needs-human': a stopped CLI
     getTask: { id: 'T-5', title: 'Evicted', url: 'https://x.test/T-5', state: 'open', updatedAt: '2026-07-12T00:00:00Z', body: 'demo body', meta: {} },
     reportResult: (args) => { calls.push(args); return { ok: true }; },
   });
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-wb-pause-'));
+  const projectDir = tmpDir('worca-cc-wb-pause-');
   let orch;
   let accepted = null;
   orch = createOrchestrator({
@@ -366,7 +365,7 @@ test('e2e: a SIGTERM while a resume still sets up (idle) pauses it as soon as it
     getTask: { id: 'T-6', title: 'Evicted twice', url: 'https://x.test/T-6', state: 'open', updatedAt: '2026-07-12T00:00:00Z', body: 'demo body', meta: {} },
     reportResult: (args) => { calls.push(args); return { ok: true }; },
   });
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-wb-pause-'));
+  const projectDir = tmpDir('worca-cc-wb-pause-');
   let first;
   first = createOrchestrator({
     projectDir, auto: true, claude: { mock: true },
@@ -527,7 +526,7 @@ test("e2e (D6, D11): the task's meta.project picks the rule; the audit line ends
     body: 'demo body', meta: { key: 'SHOP-9', project: 'SHOP' } } });   // reportResult: the mock's (D17), it answers by the move
   writeTicketUpdates('tu-e2e', 'default', 'issues', TU_RULES);
   await withFlag(true, async () => {
-    const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-wb-tu-'));
+    const projectDir = tmpDir('worca-cc-wb-tu-');
     const orch = createOrchestrator({ projectDir, auto: true, claude: { mock: true },
       source: { type: 'plugin', plugin: 'tu-e2e', sourceId: 'issues', taskId: 'SHOP-9' } });
     const res = await orch.run();
@@ -553,7 +552,7 @@ test('run events: started and pr-opened carry their own status, summary and an e
     const p = await seedDonePluginPipeline(tuMeta('SHOP'));
     assert.deepEqual(await reportResultForPipeline(rowOf(p.id), { results: null, branch: null, prUrl: null }, { event: 'started' }), { ok: true });
     assert.equal(calls.at(-1).status, 'started');
-    assert.match(calls.at(-1).summary, new RegExp(`^### Worca CC run \`${p.id}\` — started\n`));
+    assert.match(calls.at(-1).summary, new RegExp(`^### Worca CC run \`${p.id}\`: started\n`));
     assert.match(calls.at(-1).summary, /\*\*Fix login\*\*/);
     assert.match(calls.at(-1).summary, /Worca CC started working on this ticket\./);
     assert.doesNotMatch(calls.at(-1).summary, /Diffstat|Branch/);
@@ -564,7 +563,7 @@ test('run events: started and pr-opened carry their own status, summary and an e
     assert.deepEqual(out, { ok: true });
     const c = calls.at(-1);
     assert.equal(c.status, 'pr-opened');
-    assert.match(c.summary, /— PR opened\n/);
+    assert.match(c.summary, /: PR opened\n/);
     assert.ok(c.summary.includes(`Pull request opened: ${PR} (draft) in \`api'‹x›\``), c.summary);
     assert.ok(c.summary.includes('- Branch: `worca/fix`'));
     assert.doesNotMatch(c.summary, /Diffstat/);
@@ -588,13 +587,13 @@ test('run events: the completion comment states the PR status', async () => {
   setMockSourceResponses({ reportResult: (args) => { calls.push(args); return { ok: true }; } });
   const p = await seedDonePluginPipeline();
   await reportResultForPipeline(rowOf(p.id), { results: RESULTS, branch: null, prUrl: null });
-  assert.match(calls[0].summary, new RegExp(`^### Worca CC run \`${p.id}\` — completed\n`));
-  assert.ok(calls[0].summary.includes('**Completed — no PR opened yet.**'));
-  assert.doesNotMatch(calls[0].summary, /— done/);
+  assert.match(calls[0].summary, new RegExp(`^### Worca CC run \`${p.id}\`: completed\n`));
+  assert.ok(calls[0].summary.includes('**Completed, no PR opened yet.**'));
+  assert.doesNotMatch(calls[0].summary, /: done/);
   assert.match(calls[0].summary, /3 changed, 2 new/, 'the diffstat stays');
 
   await reportResultForPipeline(rowOf(p.id), { results: RESULTS, branch: 'worca/fix', prUrl: PR });
-  assert.ok(calls[1].summary.includes(`**Completed — PR opened:** ${PR}`));
+  assert.ok(calls[1].summary.includes(`**Completed, PR opened:** ${PR}`));
   assert.doesNotMatch(calls[1].summary, /no PR opened yet/);
   assert.deepEqual(calls[1].links, [{ title: 'Pull request', url: PR }]);
 });
@@ -626,7 +625,7 @@ test('run events: the audit line names the event', () => {
 test('run events: reportRunEvent loads the row and builds the bundle per event; prompt rows skip; unknown id errors', async () => {
   const calls = [];
   setMockSourceResponses({ reportResult: (args) => { calls.push(args); return { ok: true }; } });
-  const prompt = await createPipeline(await mkdtemp(join(tmpdir(), 'worca-cc-wb-')), { prompt: 'plain' });
+  const prompt = await createPipeline(tmpDir('worca-cc-wb-'), { prompt: 'plain' });
   assert.deepEqual(await reportRunEvent(prompt.id, 'started'), { ok: true, skipped: true });
   assert.equal(calls.length, 0);
   const unknown = await reportRunEvent('deadbeef', 'started');
@@ -656,13 +655,13 @@ test('e2e run events: a run posts started then completed, once each; the termina
     getTask: GET_TASK('T-20'),
     reportResult: async (args) => { if (args.status === 'started') await delay(50); calls.push(args); return { ok: true }; },
   });
-  const orch = createOrchestrator({ projectDir: await mkdtemp(join(tmpdir(), 'worca-cc-wb-ev-')), auto: true, claude: { mock: true },
+  const orch = createOrchestrator({ projectDir: tmpDir('worca-cc-wb-ev-'), auto: true, claude: { mock: true },
     source: { type: 'plugin', plugin: 'gh', sourceId: 'issues', taskId: 'T-20' } });
   const res = await orch.run();
   assert.equal(res.status, 'done');
   assert.deepEqual(calls.map((c) => c.status), ['started', 'completed']);
-  assert.match(calls[0].summary, /— started/);
-  assert.match(calls[1].summary, /Completed — no PR opened yet\./);
+  assert.match(calls[0].summary, /: started/);
+  assert.match(calls[1].summary, /Completed, no PR opened yet\./);
   const lines = getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ? ORDER BY id').all(orch.getState().id).map((r) => r.text);
   assert.ok(lines.includes('Run start reported to the task source.'), lines.join(' | '));
   assert.ok(lines.includes('Result reported back to the task source.'), lines.join(' | '));
@@ -675,7 +674,7 @@ test('e2e run events: a manual pause still settles run() only after a slow start
     reportResult: async (args) => { if (args.status === 'started') await delay(80); calls.push(args); return { ok: true }; },
   });
   let orch;
-  orch = createOrchestrator({ projectDir: await mkdtemp(join(tmpdir(), 'worca-cc-wb-ev-')), auto: true, claude: { mock: true },
+  orch = createOrchestrator({ projectDir: tmpDir('worca-cc-wb-ev-'), auto: true, claude: { mock: true },
     source: { type: 'plugin', plugin: 'gh', sourceId: 'issues', taskId: 'T-21' },
     runners: {
       producer: async () => { orch.pause(); return { status: 'ok', summary: 'done' }; },
@@ -692,7 +691,7 @@ test('e2e run events: a failing started comment warns, never fails the run, and 
     getTask: GET_TASK('T-22'),
     reportResult: (args) => { if (args.status === 'started') throw new Error('tracker asleep'); calls.push(args); return { ok: true }; },
   });
-  const orch = createOrchestrator({ projectDir: await mkdtemp(join(tmpdir(), 'worca-cc-wb-ev-')), auto: true, claude: { mock: true },
+  const orch = createOrchestrator({ projectDir: tmpDir('worca-cc-wb-ev-'), auto: true, claude: { mock: true },
     source: { type: 'plugin', plugin: 'gh', sourceId: 'issues', taskId: 'T-22' } });
   const logs = [];
   orch.on('log', (e) => logs.push(e));
@@ -703,4 +702,23 @@ test('e2e run events: a failing started comment warns, never fails the run, and 
   assert.match(warn.text, /tracker asleep/);
   assert.doesNotMatch(warn.text, /Report result/, 'the retry button cannot re-post a start');
   assert.deepEqual(calls.map((c) => c.status), ['completed']);
+});
+
+test('a run whose branch was dropped as unchanged (07-3 C14): no report names the gone branch', async () => {
+  const calls = [];
+  setMockSourceResponses({ reportResult: (args) => { calls.push(args); return { ok: true }; } });
+  const p = await seedDonePluginPipeline();
+  const setBranch = (b) => getDb().prepare('UPDATE pipelines SET branch = ? WHERE id = ?').run(JSON.stringify(b), p.id);
+  // Control: the same row with its branch kept names it, so the assertions below can see a leak.
+  setBranch({ source: 'dev', feature: 'fix/login', branchKept: true });
+  assert.deepEqual(await retryWriteback(p.id), { ok: true });
+  assert.ok(calls.at(-1).summary.includes('- Branch: `fix/login`'), 'a kept branch is reported');
+
+  setBranch({ source: 'dev', feature: 'fix/login', branchKept: false, branchDeleted: { reason: 'unchanged', at: '2026-12-04T00:00:00Z' } });
+  assert.deepEqual(await retryWriteback(p.id), { ok: true });
+  assert.deepEqual(await reportRunEvent(p.id, 'pr-opened', { prUrl: 'https://x.test/pull/7', draft: false }), { ok: true });
+  for (const c of calls.slice(-2)) {
+    assert.doesNotMatch(c.summary, /fix\/login/, `${c.status}: no text names the dropped branch`);
+    assert.doesNotMatch(JSON.stringify(c.links), /fix\/login/, `${c.status}: no link names it`);
+  }
 });

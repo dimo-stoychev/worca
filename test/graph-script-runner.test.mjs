@@ -6,8 +6,7 @@
 // errorClass:null (D9) so classifyError can never read "timed out" as network.
 import { test, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -23,6 +22,7 @@ import { stripHostCredentials } from '../src/core/host-credentials.mjs';
 import { withEnv } from './helpers/with-env.mjs';
 import { AWAIT_PORT, PARAMS_PORT } from '../src/shared/graph/constants.mjs';
 import { probePython, resetPythonProbe } from '../src/core/graph/python-probe.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // mockEnabled() also reads the environment; these tests pin `ctx.mock === false` and WORCA_MOCK=0, so an
 // ambient flag (a developer shell, a smoke run's leftovers) must not leak in (v2 R9).
@@ -30,7 +30,7 @@ delete process.env.WORCA_MOCK;
 delete process.env.ORCH_MOCK;
 
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
 const NODE = JSON.stringify(process.execPath);                    // quoted for sh / cmd
 
@@ -178,7 +178,7 @@ test('parseFrame and shellReport are pure', () => {
   assert.deepEqual(parseFrame('{"summary":"x"}'), { ok: false, reason: 'frame has no ok field' });
   assert.deepEqual(parseFrame(' {"ok":true,"summary":"x"} '), { ok: true, frame: { ok: true, summary: 'x' } });
   const md = shellReport({ displayName: 'Run tests', ordinal: 2, command: 'npm test', exitCode: 1, durationMs: 42340, platform: 'darwin', capture: 'a\r\nb\n' });
-  assert.equal(md, '# Run tests — cycle 2\n\nCommand: `npm test`\nExit code: 1 · 42.3 s · darwin\n\n```text\na\nb\n```\n');
+  assert.equal(md, '# Run tests: cycle 2\n\nCommand: `npm test`\nExit code: 1 · 42.3 s · darwin\n\n```text\na\nb\n```\n');
   assert.match(shellReport({ displayName: 'x', ordinal: 1, command: 'c', exitCode: null, signal: 'SIGKILL', timedOut: true, durationMs: 0, platform: 'linux', capture: '' }), /\ntimed out · 0\.0 s · linux\n/);
 });
 
@@ -291,7 +291,7 @@ test('node runtime protocol failures: garbage on stdout, a crash before the fram
   process.stdout.write('not json\\n'); return {};
 }\n`);
   await assert.rejects(runScriptExecution(ctxFor({ meta: nodeMeta(), file: garbage })),
-    (e) => /^script "runTests": no result frame \(exit 0\) — stdout is not JSON/.test(e.message) && e.errorClass === null);
+    (e) => /^script "runTests": no result frame \(exit 0\): stdout is not JSON/.test(e.message) && e.errorClass === null);
   const crash = writeProgram(tmp('worca-sr-prog-'), `process.exit(3);\n`);
   await assert.rejects(runScriptExecution(ctxFor({ meta: nodeMeta(), file: crash })), /no result frame \(exit 3\)/);
   await assert.rejects(runScriptExecution(ctxFor({ meta: nodeMeta(), file: join(tmp('worca-sr-prog-'), 'missing.mjs') })),
@@ -332,7 +332,7 @@ test('shell runtime: exit 0 clean, exit 1 blocking with a synthesized major issu
   assert.equal(clean.runtime, 'shell');
   assert.deepEqual(clean.verdict, { issues: [], summary: 'Shell exited 0' });
   const report = readFileSync(clean.outputs.log.path, 'utf8');
-  assert.match(report, /^# Shell — cycle 2\n\nCommand: `.*-e .*`\nExit code: 0 · \d+\.\d s · \w+\n\n```text\n(?:[123]\n){3}```\n$/);
+  assert.match(report, /^# Shell: cycle 2\n\nCommand: `.*-e .*`\nExit code: 0 · \d+\.\d s · \w+\n\n```text\n(?:[123]\n){3}```\n$/);
   // stdout and stderr are two pipes: arrival order across them is not pinned, only that every line arrived once.
   assert.deepEqual(cleanCtx.events.filter((e) => e.type === 'text').map((e) => e.text).sort(), ['1', '2', '3']);
   assert.deepEqual(clean.warnings, []);
@@ -421,7 +421,7 @@ test('v4 T1: one child cannot flood the host — a newline-free blob is cut into
   return {};
 }\n`);
   await assert.rejects(runScriptExecution(ctxFor({ meta: nodeMeta(), file: flood, ports })),
-    (e) => /^script "runTests": stdout exceeded 8 MiB — stdout is reserved for the result frame/.test(e.message) && e.errorClass === null);
+    (e) => /^script "runTests": stdout exceeded 8 MiB; stdout is reserved for the result frame/.test(e.message) && e.errorClass === null);
   assert.deepEqual([MAX_LINE, STREAM_MAX, FRAME_MAX], [65536, 4194304, 8388608]);
 });
 
@@ -725,7 +725,7 @@ def main(api):
     return {'summary': 'x' * (9 * 1024 * 1024)}
 `);
   await assert.rejects(runScriptExecution(ctxFor({ meta, file })), (err) => {
-    assert.match(err.message, /^script "pyCard": stdout exceeded 8 MiB — stdout is reserved for the result frame; log through print\(\) or api\.log\(\)/);
+    assert.match(err.message, /^script "pyCard": stdout exceeded 8 MiB; stdout is reserved for the result frame; log through print\(\) or api\.log\(\)/);
     assert.equal(err.errorClass, null);
     return true;
   });
@@ -753,7 +753,7 @@ test('python: no interpreter is the one §7 sentence, on every host', async () =
   try {
     const { meta, file } = pyScript('def main(api):\n    return {}\n');
     await assert.rejects(runScriptExecution(ctxFor({ meta, file })), (err) => {
-      assert.equal(err.message, 'script "pyCard" needs python 3.8 or newer — none found on this machine (set WORCA_PYTHON)');
+      assert.equal(err.message, 'script "pyCard" needs python 3.8 or newer; none found on this machine (set WORCA_PYTHON)');
       assert.equal(err.errorClass, null);
       return true;
     });
@@ -822,12 +822,12 @@ test('wired params: every bad payload refuses the execution by name and spawns n
     await assert.rejects(runScriptExecution(ctx), (e) => re.test(e.message) && e.errorClass === null);
     assert.equal(existsSync(ctx.outputs.log.path), false, 'the program never ran');
   };
-  await refuses({ seq: 1, type: 'json', path: wireFile('not json') }, /^script "runTests": wired params — .*is not valid JSON/);
-  await refuses({ seq: 1, type: 'json', path: wireFile('["ref"]') }, /wired params — must be a JSON object$/);
-  await refuses({ seq: 1, type: 'json', value: { cmd: 'rm -rf /' } }, /wired params — param 'cmd' is a command param — only the card itself may set it$/);
-  await refuses({ seq: 1, type: 'json', value: { nope: 1, stat: 'yes' } }, /wired params — unknown param 'nope' — a wire can set ref, stat; param 'stat': must be true or false/);
-  await refuses({ seq: 1, type: 'json', path: join(tmp('worca-sr-wire-'), 'missing.json') }, /wired params — cannot read /);
-  await refuses({ seq: 1, type: 'json', path: wireFile(JSON.stringify({ ref: 'x'.repeat(70 * 1024) })) }, /wired params — .* is larger than 64 KiB$/);
+  await refuses({ seq: 1, type: 'json', path: wireFile('not json') }, /^script "runTests": wired params: .*is not valid JSON/);
+  await refuses({ seq: 1, type: 'json', path: wireFile('["ref"]') }, /wired params: must be a JSON object$/);
+  await refuses({ seq: 1, type: 'json', value: { cmd: 'rm -rf /' } }, /wired params: param 'cmd' is a command param; only the card itself may set it$/);
+  await refuses({ seq: 1, type: 'json', value: { nope: 1, stat: 'yes' } }, /wired params: unknown param 'nope'; a wire can set ref, stat; param 'stat': must be true or false/);
+  await refuses({ seq: 1, type: 'json', path: join(tmp('worca-sr-wire-'), 'missing.json') }, /wired params: cannot read /);
+  await refuses({ seq: 1, type: 'json', path: wireFile(JSON.stringify({ ref: 'x'.repeat(70 * 1024) })) }, /wired params: .* is larger than 64 KiB$/);
 });
 
 test('wired params: a script that DECLARES its own `params` input keeps it, and a mock run never reads the wire', async () => {
@@ -846,14 +846,14 @@ test('wired params: nothing bound still enforces a required param V22 deferred t
   const required = nodeMeta({ params: [{ id: 'ref', type: 'string', required: true }] });
   const bare = wiredCtx(undefined, { meta: required, params: {} });
   delete bare.bindings.params;                       // a loop wire is excused from the first-run barrier: the card can run before it fires
-  await assert.rejects(runScriptExecution(bare), /wired params — missing required param 'ref'$/);
+  await assert.rejects(runScriptExecution(bare), /wired params: missing required param 'ref'$/);
   assert.equal(existsSync(bare.outputs.log.path), false, 'the program never ran');
-  await assert.rejects(resolveWiredParams(wiredCtx({ seq: 1, type: 'json' })), /wired params — the wire carried no JSON$/);
+  await assert.rejects(resolveWiredParams(wiredCtx({ seq: 1, type: 'json' })), /wired params: the wire carried no JSON$/);
   // A card with no mock of its own runs for REAL on a mock run, fed by the mock agent's generic artifact.
   const events = [];
   const res = await runScriptExecution(wiredCtx({ seq: 1, type: 'json', value: { mock: true, note: 'generic artifact' } }, { claudeOpts: { mock: true }, events }));
   assert.deepEqual(res.outputs.report.value.params, { ref: 'master', stat: false, cmd: 'x' }, "the card's own params stand");
-  assert.deepEqual(res.warnings, ["script \"runTests\": wired params — unknown param 'mock' — a wire can set ref, stat; unknown param 'note' — a wire can set ref, stat — ignored on a mock run; the card's own params apply"]);
+  assert.deepEqual(res.warnings, ["script \"runTests\": wired params: unknown param 'mock'; a wire can set ref, stat; unknown param 'note'; a wire can set ref, stat; ignored on a mock run; the card's own params apply"]);
   assert.deepEqual(JSON.parse(readFileSync(res.envelopePath, 'utf8')).wiredParams, []);
   const honoured = await runScriptExecution(wiredCtx({ seq: 1, type: 'json', value: { ref: 'dev' } }, { claudeOpts: { mock: true } }));
   assert.equal(honoured.outputs.report.value.params.ref, 'dev', 'a VALID payload (an upstream script ran for real) is honoured on a mock run too');

@@ -6,21 +6,16 @@ import { resetWorkspaceGuideIfNoWorkspaces } from '../../../src/core/onboarding.
 import { WORKSPACE_RESYNTH_WORKFLOW_ID } from '../../../src/core/graph/builtin-workflows.mjs';
 import { cancelForTarget } from '../../../src/core/scheduler.mjs';
 import { assertWorkspaceScanInput } from '../../../src/core/settings.mjs';
-import { createWorkspaceWithHomes, scanSignInMessage } from '../../../src/core/workspace-scan-run.mjs';
-import { RESCAN_CHOICES, WORKSPACE_KEY_RE, addWorkspaceManualEdge, addWorkspaceMembers, checkNewWorkspace, deleteWorkspace, listWorkspaces, memoGitProbe, readWorkspace, readWorkspaceMap, readWorkspaceStacks, regenerateWorkspaceDescription, removeWorkspaceManualEdge, removeWorkspaceMember, scanMemberProblems, setWorkspaceEdgeState, setWorkspaceScanPick, updateWorkspace, updateWorkspaceStacks, workspaceMembers } from '../../../src/core/workspaces.mjs';
+import { createWorkspaceWithHomes, scanSignInMessage, pickEngine } from '../../../src/core/workspace-scan-run.mjs';
+import { scanEngineFor } from '../../../src/core/workspace-scan-engine.mjs';
+import { resolveRunEngine } from '../../../src/core/settings-cascade.mjs';
+import { workspaceScanModels } from '../../../src/core/settings.mjs';
+import { engineLabel } from '../../../src/shared/engine-switch.mjs';
+import { RESCAN_CHOICES, WORKSPACE_KEY_RE, addWorkspaceManualEdge, addWorkspaceMembers, checkNewWorkspace, deleteWorkspace, listWorkspaces, memoGitProbe, readWorkspace, readWorkspaceMap, readWorkspaceStacks, recordScanConsent, regenerateWorkspaceDescription, removeWorkspaceManualEdge, removeWorkspaceMember, scanMemberProblems, setWorkspaceEdgeState, setWorkspaceScanPick, updateWorkspace, updateWorkspaceStacks, workspaceMembers } from '../../../src/core/workspaces.mjs';
 import { effectiveEdges } from '../../../src/shared/workspace-map/overrides.mjs';
 import { workspacePrView } from '../../../src/core/pr-auto.mjs';
 import { writeWorkspaceSettings } from '../../../src/core/workspace-settings.mjs';
 import { afterMembersChanged, agentMayBeCaller, badRequest, emitChanged, liveAutoRescan, ownsWorkspaceTarget, primaryMemberOf, prunedNote, refuseAgentCaller, refuseSignedOutClaude, removeRecommendation, resolveProjectDir, runs, scanModelsFor, scanRequest, workspaceMembersBusy } from '../../server.mjs';
-import { personOf } from '../../../src/core/worca-levels/service.mjs';
-import { worcaLevelService } from '../worca-levels/worca-level.mjs';
-
-/** Worca levels: record a live event for the person behind `req`. Never fails the request it rides on. */
-async function noteWorcaSpace(req) {
-  try { await worcaLevelService().noteLiveEvent(personOf(req).person, { space: true }); }
-  catch (err) { console.error(`[worca-levels] live event not recorded: ${err?.message || err}`); }
-}
-
 export function register(app) {
 
 // A workspace id/key is "wks-<nameSlug>-<sha1[:8]>". WORKSPACE_KEY_RE is imported
@@ -140,7 +135,6 @@ app.post('/api/workspaces', async (req, res) => {
       metricsProject: body.metricsProject, policyProject: body.policyProject,
     });
     emitChanged('workspaces-changed', 'created');
-    await noteWorcaSpace(req);
     res.status(201).json({ workspace, metricsHomeAuto });
   } catch (err) {
     return workspaceFail(res, err);
@@ -241,7 +235,6 @@ app.post('/api/workspaces/:id/members', async (req, res) => {
       ...(before.policyProject && !workspace.policyProject ? ['policy'] : []),
     ];
     emitChanged('workspaces-changed', 'members');
-    await noteWorcaSpace(req);
     if (clearedHomes.includes('policy')) emitChanged('team-policy-changed', 'policy-home');
     res.json({ workspace, clearedHomes, rescan, ...(recommendation ? { recommendation } : {}) });
   } catch (err) {
@@ -356,9 +349,26 @@ app.post('/api/workspaces/:id/map/render', async (req, res) => {
  * signed-out install that reaches its models through a gateway (auto/runnable.mjs) still scans.
  */
 async function refuseSignedOutScan(res, models) {
-  if (models && modelHasBaseUrlRouting(models.scanModel)) return false;
+  // No scan model at all (the Everyday tasks role is empty and Claude Code is signed out): the role's 409.
+  if (models && models.refusal) { res.status(409).json({ code: models.refusal.code, error: models.refusal.message, role: models.refusal.role }); return true; }
+  // A null scan model ("Let Claude Code decide" as the role) names no model to sign in for.
+  if (models && ((models.scanModel === null && !models.needsModel) || modelHasBaseUrlRouting(models.scanModel))) return false;
   return refuseSignedOutClaude(res, scanSignInMessage(models));
 }
+
+/** The engine ONE scan request runs on and whether it consents to run without the guardrails (D2, D8): `{engine,
+ *  consent, body}` — `body` carries the consent into an explicit pick so a done scan stores it — or `{error}` (400). */
+function scanEngineOf(body, workspace = null) {
+  if (body.allowUnguardedEngine !== undefined && typeof body.allowUnguardedEngine !== 'boolean') return { error: 'allowUnguardedEngine must be a boolean' };
+  const picked = scanEngineFor(body, { workspace, settingsPick: workspaceScanModels(), runEngineDefault: () => resolveRunEngine({ workspace: true }).engine });
+  if (picked.error) return { error: picked.error };
+  const consent = body.allowUnguardedEngine === true && picked.engine !== 'claude';
+  const asked = consent && body.models && typeof body.models === 'object' ? { ...body, models: { ...body.models, allowUnguardedEngine: true } } : body;
+  return { engine: picked.engine, consent, body: asked };
+}
+/** A consented scan is a deliberate choice: its resolved models carry the consent, so a finished scan stores the pick with it. */
+const withConsent = (models, consent) => (consent === true && models && !models.needsModel && !models.refusal ? { ...models, allowUnguardedEngine: true } : models);
+const needsModelText = (engine) => `No scan model is set for ${engineLabel(engine)}; choose one to scan.`;
 
 // POST /api/workspaces/scan (first scan): validated exactly as the save will be (D4).
 app.post('/api/workspaces/scan', async (req, res) => {
@@ -376,11 +386,15 @@ app.post('/api/workspaces/scan', async (req, res) => {
   // A scan never inits or commits a member (scan D5): every member must be its own repository with a commit.
   const problems = scanMemberProblems(target.projectPaths);
   if (problems.length) return badRequest(res, `read-only workspace scan: ${problems.join('; ')}`);
+  const via = scanEngineOf(body);
+  if (via.error) return badRequest(res, via.error);
   let models;
-  try { models = await scanModelsFor(body, target.projectPaths); }
+  try { models = await scanModelsFor(via.body, target.projectPaths, null, via.engine); }
   catch (err) { return badRequest(res, err && err.message ? err.message : String(err)); }
-  if (await refuseSignedOutScan(res, models)) return;
-  return scanRequest(req, res, { ...target, rescan: false, models });
+  models = withConsent(models, via.consent);
+  if (models && models.needsModel) return res.status(428).json({ code: 'SCAN_MODEL_REQUIRED', engine: via.engine, error: needsModelText(via.engine) });
+  if (via.engine === 'claude' && await refuseSignedOutScan(res, models)) return;
+  return scanRequest(req, res, { ...target, rescan: false, models, engine: via.engine, allowUnguardedEngine: via.consent });
 });
 
 // POST /api/workspaces/:id/scan (re-scan): the description is replaced when the run ends done.
@@ -399,16 +413,29 @@ app.post('/api/workspaces/:id/scan', async (req, res) => {
     // Plain create accepts any git work tree; a scan also needs each member to be its own repository with a commit.
     const problems = scanMemberProblems(ws.projectPaths);
     if (problems.length) return badRequest(res, `read-only workspace scan: ${problems.join('; ')}`);
+    const via = scanEngineOf(req.body || {}, ws);
+    if (via.error) return badRequest(res, via.error);
+    const { engine } = via;
     let models;
-    try { models = await scanModelsFor(req.body || {}, ws.projectPaths, ws); }
+    try { models = await scanModelsFor(via.body, ws.projectPaths, ws, engine); }
     catch (err) { return badRequest(res, err && err.message ? err.message : String(err)); }
-    if (await refuseSignedOutScan(res, models)) return;
+    models = withConsent(models, via.consent);
+    if (engine === 'claude' && await refuseSignedOutScan(res, models)) return;
     if (models && models.needsModel) {
       return res.status(428).json({
-        code: 'SCAN_MODEL_REQUIRED', workspace: ws,
-        error: 'This workspace has no scan model saved (or the saved model is no longer available) — choose one to scan.',
+        code: 'SCAN_MODEL_REQUIRED', engine, workspace: ws,
+        error: engine === 'claude' ? 'This workspace has no scan model saved (or the saved model is no longer available); choose one to scan.' : needsModelText(engine),
       });
     }
+    // Consent: this request's, else the stored one for the same engine (D8).
+    const stored = ws.scanModels && ws.scanModels.allowUnguardedEngine === true && pickEngine(ws.scanModels) === engine;
+    const scanOpts = { id: ws.id, name: ws.name, projectPaths: ws.projectPaths, rescan: true, models, engine, allowUnguardedEngine: via.consent || stored };
+    // A consented start that keeps the stored pick records the consent on it, only after the start answered 200 (I3).
+    const keepConsent = async () => {
+      if (via.consent && !stored && !models.replacesPick && models.source !== 'explicit' && ws.scanModels && pickEngine(ws.scanModels) === engine) {
+        await recordScanConsent(ws.id, { engine, pick: ws.scanModels });   // re-reads the pick inside the write (R-3)
+      }
+    };
     if (req.body && req.body.autoRescan === true) {
       // The prompted add/remove flow: start it like startAutoRescan would (same stub-res capture,
       // same autoRescan tag) so a next member change supersedes this run exactly like a
@@ -419,13 +446,15 @@ app.post('/api/workspaces/:id/scan', async (req, res) => {
         status(c) { this.statusCode = c; return this; },
         json(p) { out = { status: this.statusCode, body: p }; this.headersSent = true; return this; },
       };
-      await scanRequest(req, stub, { id: ws.id, name: ws.name, projectPaths: ws.projectPaths, rescan: true, models });
+      await scanRequest(req, stub, scanOpts);
       const runId = out.body && out.body.runId;
       const entry = runId ? runs.get(runId) : null;
-      if (entry) entry.autoRescan = true;
+      if (entry) { entry.autoRescan = true; await keepConsent(); }
       return res.status(out.status).json(out.body || {});
     }
-    return await scanRequest(req, res, { id: ws.id, name: ws.name, projectPaths: ws.projectPaths, rescan: true, models });
+    const answered = await scanRequest(req, res, scanOpts);
+    if (res.statusCode === 200) await keepConsent();
+    return answered;
   } catch (err) {
     if (!res.headersSent) res.status(500).json({ error: err && err.message ? err.message : String(err) });
   }

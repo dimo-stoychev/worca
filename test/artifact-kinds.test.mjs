@@ -1,10 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { checkRows } from './helpers/rows.mjs';
 import {
   viewerKindFor, mimeForPath, BINARY_KINDS, RAW_KINDS, classifyExtension, TEXT_EXTENSIONS, BINARY_EXTENSIONS,
-  isBrowsableKind, isOfficePath, officeLiteFormatFor, OFFICE_LITE_LIMITS, OFFICE_MAX_BYTES,
+  isBrowsableKind, isOfficePath, officeLiteFormatFor, OFFICE_LITE_LIMITS, OFFICE_MAX_BYTES, RUN_RECORD_KINDS, readsLikeDocument,
 } from '../src/shared/artifact-kinds.mjs';
+import { START_KINDS } from '../src/shared/run-card.mjs';
+import { DIRECTIONS_KIND } from '../src/core/directions.mjs';
+import { RUN_LOG_KIND } from '../src/core/run-log.mjs';
+import { WORK_ARTIFACT_KIND } from '../src/core/no-project-work.mjs';
 
 test('viewerKindFor: one case per extension family, dotfiles and unknowns fall to text', () => {
   const cases = {
@@ -113,4 +120,114 @@ test('OFFICE_LITE_LIMITS: 50 MB compressed (the server cap), 200 MB inflated, 5,
   assert.equal(OFFICE_MAX_BYTES, 50 * 1024 * 1024);
   assert.deepEqual({ ...OFFICE_LITE_LIMITS }, { maxBytes: OFFICE_MAX_BYTES, maxTotal: 200 * 1024 * 1024, maxEntries: 5000, maxRows: 1000, maxCols: 100 });
   assert.ok(Object.isFrozen(OFFICE_LITE_LIMITS));
+});
+
+test('readsLikeDocument: Markdown, HTML, PDF, Office and plain text read like a document; data, patches and pictures do not', () => {
+  const yes = ['p1t1-plan.md', 'a/notes.markdown', 'deck/deck.html', 'x.HTM', 'out.pdf', 'a.docx', 'deck.pptx', 'q.xlsx', 'd.odt', 'notes.txt', 'A.TXT'];
+  const no = ['results.json', 'plans.json', 'diff-patch.patch', 'x.diff', 'live-log.ndjson', 'shots/s01.png', 'a.jpg', 'logo.svg', 'a.webp',
+    'clip.mp4', 'a.zip', 'deck/deck-stage.js', 'Makefile', 'weird.xyz', '', 'a.txt.json'];
+  for (const f of yes) assert.equal(readsLikeDocument(f), true, f);
+  for (const f of no) assert.equal(readsLikeDocument(f), false, f);
+  assert.equal(readsLikeDocument(undefined), false);
+});
+
+// ---- the kinds Worca records about a run itself (chat widgets fixes C8)
+
+const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+/** Step-less kinds that are neither a run record nor what a run is started with: the run's live log, the plan and files
+ *  handed to it (copied under extras/, told apart by path), the files a run without a project keeps (its output), and
+ *  the run dir itself (an empty path: nothing is recorded). A new kind must be sorted into one of the three lists. */
+const REST = new Set(['live-log', 'plan', 'extra', 'work', 'pipeline']);
+/** The constants a call may name for its kind, read from their modules. */
+const CONSTS = { DIRECTIONS_KIND, RUN_LOG_KIND, WORK_ARTIFACT_KIND };
+
+function sources(dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === 'vendor' || e.name.startsWith('.')) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) sources(p, out);
+    else if (/\.(mjs|js)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+/** The top-level arguments of the call whose `(` is at `open`, as source text (strings, nesting and comments kept). */
+function argsAt(src, open) {
+  const args = [];
+  let depth = 0;
+  let cur = '';
+  for (let i = open + 1; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== ch) j += src[j] === '\\' ? 2 : 1;
+      cur += src.slice(i, j + 1);
+      i = j;
+      continue;
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      if (depth === 0) { if (cur.trim()) args.push(cur.trim()); return args; }
+      depth -= 1;
+    } else if (ch === ',' && depth === 0) { args.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  throw new Error('unclosed call');
+}
+
+/** The kinds a kind argument can be: a literal, a constant above, or a ternary of two literals. null: not resolved. */
+function kindsOf(expr) {
+  const lit = /^'([^']*)'$/.exec(expr) || /^"([^"]*)"$/.exec(expr);
+  if (lit) return [lit[1]];
+  if (Object.hasOwn(CONSTS, expr)) return [CONSTS[expr]];
+  const tern = /^[^?]+\?\s*'([^']*)'\s*:\s*'([^']*)'$/.exec(expr);
+  if (tern) return [tern[1], tern[2]];
+  return null;
+}
+
+/** Every call that records an artifact with no step: `recordArtifact(id, kind, path)` (a fourth argument names the step)
+ *  and the harness's `this._artifact(kind, path)` (a third does). */
+function steplessCalls() {
+  const out = [];
+  for (const file of [...sources(join(ROOT, 'src')), ...sources(join(ROOT, 'ui'))]) {
+    const src = readFileSync(file, 'utf8');
+    const re = /(?<![\w$.])(?<!function\s)recordArtifact\(|\bthis\._artifact\(/g;
+    for (let m = re.exec(src); m; m = re.exec(src)) {
+      const lineStart = src.lastIndexOf('\n', m.index) + 1;
+      if (/^\s*(\/\/|\*)/.test(src.slice(lineStart, m.index))) continue;     // a comment naming the call
+      const args = argsAt(src, m.index + m[0].length - 1);
+      const viaHarness = m[0].startsWith('this.');
+      if (args.length >= (viaHarness ? 3 : 4)) continue;                       // names a step: a step's file
+      const at = `${relative(ROOT, file)}:${src.slice(0, m.index).split('\n').length}`;
+      out.push({ at, expr: args[viaHarness ? 0 : 1], kinds: kindsOf(args[viaHarness ? 0 : 1]) });
+    }
+  }
+  return out;
+}
+
+test('RUN_RECORD_KINDS: every kind Worca records with no step is a run record, a start kind or one of the rest', () => {
+  assert.deepEqual([...RUN_RECORD_KINDS].sort(),
+    ['changes', 'changes-patch', 'diff-patch', 'directions', 'folder-skipped', 'results', 'retained-work-patch']);
+  assert.ok(Object.isFrozen(RUN_RECORD_KINDS));
+  const calls = steplessCalls();
+  const found = new Set();
+  for (const c of calls) {
+    assert.ok(c.kinds, `${c.at}: the kind ${c.expr} is not resolved; name it in CONSTS or as a literal`);
+    for (const k of c.kinds) {
+      found.add(k);
+      assert.ok(RUN_RECORD_KINDS.has(k) || START_KINDS.has(k) || REST.has(k), `${c.at}: kind ${k} is in no list: sort it`);
+    }
+  }
+  // Every record kind is really written with no step, and the lists hold nothing the code no longer writes.
+  for (const k of [...RUN_RECORD_KINDS, ...START_KINDS, ...REST]) assert.ok(found.has(k), `no step-less call records ${k}`);
+  // The resolved forms: the three constants, the extras ternary and the harness's work wrapper.
+  const sites = (k) => calls.filter((c) => c.kinds.includes(k)).map((c) => c.at.split(':')[0]);
+  assert.ok(sites('directions').includes('ui/server.mjs') && sites('directions').includes('src/core/run-harness.mjs'));
+  assert.ok(sites('live-log').includes('src/core/run-harness.mjs'));
+  assert.deepEqual(sites('plan'), ['src/core/artifacts.mjs']);
+  assert.deepEqual(sites('extra'), ['src/core/artifacts.mjs']);
+  assert.deepEqual([...new Set(sites('work'))].sort(), ['src/core/artifacts.mjs', 'src/core/run-harness.mjs']);
+  assert.deepEqual(sites('pipeline'), ['src/core/run-harness.mjs']);
+  // A step's file of any kind is left out: the harness's variable-kind record names its step.
+  assert.equal(calls.some((c) => c.expr === 'kind'), false);
 });

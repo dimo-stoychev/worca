@@ -1,8 +1,7 @@
 // test/requirements-replay-tool.test.mjs — the interview cost replay tool, with a fake spawn; never a real claude and never a real model call.
 import { test, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -11,9 +10,10 @@ import {
 } from '../tools/requirements-replay.mjs';
 import { REPO_LOOK_TOOLS } from '../src/core/auto/classify.mjs';
 import { ROUND_SYSTEM_PROMPT } from '../src/core/requirements/round.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const work = mkdtempSync(join(tmpdir(), 'req-replay-'));
+const work = tmpDir('req-replay-');
 const FIXTURE = loadFixture(fileURLToPath(new URL('../tools/requirements-replay.fixture.json', import.meta.url)));
 const MODEL = 'claude-opus-5-5';
 const noMock = {};

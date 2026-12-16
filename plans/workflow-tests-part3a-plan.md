@@ -120,8 +120,8 @@ D41–D51 are the brief's (approved). These continue them. The `(technical)` row
 
 ## Global Constraints
 
-- **Worktree and branch:** `C:\Users\BRT1BG\worca-cc\worca-cc-tests3`, branch `feat/workflow-tests-part3`, stacked on `feat/workflow-tests-part2` (25d1d5233). Its PR targets `dev` after Part 2 merges. Until then, merge `feat/workflow-tests-part2` in when it moves.
-- **Commits:** one per task. The message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Author email is `tomica.brkovic@yahoo.com` (checked in Task 0).
+- **Worktree and branch:** `C:\Users\me\worca-cc\worca-cc-tests3`, branch `feat/workflow-tests-part3`, stacked on `feat/workflow-tests-part2` (25d1d5233). Its PR targets `dev` after Part 2 merges. Until then, merge `feat/workflow-tests-part2` in when it moves.
+- **Commits:** one per task. The message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Author email is `user@example.com` (checked in Task 0).
 - **Upstream:**
   - Target `dev`.
   - Merge commits only. Merge `dev` in, never rebase or force-push.
@@ -248,36 +248,36 @@ D41–D51 are the brief's (approved). These continue them. The `(technical)` row
 
 Run (PowerShell):
 ```powershell
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3 status --short --branch
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3 log -1 --format=%H
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3 config user.email
-Test-Path C:\Users\BRT1BG\worca-cc\worca-cc-tests3\node_modules\jsdom
+git -C C:\Users\me\worca-cc\worca-cc-tests3 status --short --branch
+git -C C:\Users\me\worca-cc\worca-cc-tests3 log -1 --format=%H
+git -C C:\Users\me\worca-cc\worca-cc-tests3 config user.email
+Test-Path C:\Users\me\worca-cc\worca-cc-tests3\node_modules\jsdom
 git --version; node --version
 ```
 Expected:
 - `## feat/workflow-tests-part3` and a clean tree;
 - `25d1d5233…`;
-- `tomica.brkovic@yahoo.com`;
+- `user@example.com`;
 - `True`;
 - git ≥ 2.38 and Node ≥ 22.
 
-If the email is not set, run `git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3 config user.email tomica.brkovic@yahoo.com`. If `node_modules` is missing, make the junction as Part 2 did: `cmd /c mklink /J C:\Users\BRT1BG\worca-cc\worca-cc-tests3\node_modules C:\Users\BRT1BG\worca-cc\worca-cc-dev\node_modules`.
+If the email is not set, run `git -C C:\Users\me\worca-cc\worca-cc-tests3 config user.email user@example.com`. If `node_modules` is missing, make the junction as Part 2 did: `cmd /c mklink /J C:\Users\me\worca-cc\worca-cc-tests3\node_modules C:\Users\me\worca-cc\worca-cc-dev\node_modules`.
 
 - [ ] **Step 2: Record the full-suite baseline at 25d1d5233** (about 45–60 minutes; run it in the background)
 
 Run:
 ```powershell
-node C:\Users\BRT1BG\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\BRT1BG\worca-cc\worca-cc-tests3 C:\Users\BRT1BG\worca-cc\worca-cc-tests3\.superpowers\sdd\baseline-3a 4 300
+node C:\Users\me\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\me\worca-cc\worca-cc-tests3 C:\Users\me\worca-cc\worca-cc-tests3\.superpowers\sdd\baseline-3a 4 300
 ```
 Expected: a summary with about 170–190 failing tests in a few dozen files. These are the known upstream Windows failures (git timing, `EPERM symlink`, `/` path splits, CRLF scans, CPU-time bounds, headless-Chrome PDF), not Part 3a's.
 
-Write the failing file names, one per line, to `C:\Users\BRT1BG\worca-cc\worca-cc-tests3\.superpowers\sdd\baseline-3a-failing.txt`. Every later full-suite comparison is against this list. A file that fails later and is not on it is checked with `node tools/test.mjs <file>` on 25d1d5233 and on the branch back to back, under the same load.
+Write the failing file names, one per line, to `C:\Users\me\worca-cc\worca-cc-tests3\.superpowers\sdd\baseline-3a-failing.txt`. Every later full-suite comparison is against this list. A file that fails later and is not on it is checked with `node tools/test.mjs <file>` on 25d1d5233 and on the branch back to back, under the same load.
 
 - [ ] **Step 3: Record a quick baseline of the files this part touches**
 
 Run:
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests3; node tools/test.mjs test/db-migrate-v78.test.mjs test/db.test.mjs test/workflow-test-store.test.mjs test/workflow-test-isolation.test.mjs test/api-workflow-test-try.test.mjs test/workflow-test-connectors.test.mjs test/workflow-test-result.test.mjs test/workflow-test-runner.test.mjs test/api-workflow-tests.test.mjs test/api-workflow-tests-flag-off.test.mjs test/workflow-test-routes.test.mjs test/workflow-test-checks.test.mjs test/spawn-args.test.mjs test/claude-mcpjson-guard.test.mjs test/ui-workflows-markup.test.mjs test/ui-workflow-tests-view.test.mjs test/ui-workflow-example-editor.test.mjs test/ui-workflow-test-dialogs.test.mjs test/ui-workflow-test-progress.test.mjs test/ui-workflow-test-compare.test.mjs test/ui-design-language.test.mjs test/ui-shared-controls.test.mjs test/ui-theme-tokens.test.mjs test/css-rules.test.mjs
+cd C:\Users\me\worca-cc\worca-cc-tests3; node tools/test.mjs test/db-migrate-v78.test.mjs test/db.test.mjs test/workflow-test-store.test.mjs test/workflow-test-isolation.test.mjs test/api-workflow-test-try.test.mjs test/workflow-test-connectors.test.mjs test/workflow-test-result.test.mjs test/workflow-test-runner.test.mjs test/api-workflow-tests.test.mjs test/api-workflow-tests-flag-off.test.mjs test/workflow-test-routes.test.mjs test/workflow-test-checks.test.mjs test/spawn-args.test.mjs test/claude-mcpjson-guard.test.mjs test/ui-workflows-markup.test.mjs test/ui-workflow-tests-view.test.mjs test/ui-workflow-example-editor.test.mjs test/ui-workflow-test-dialogs.test.mjs test/ui-workflow-test-progress.test.mjs test/ui-workflow-test-compare.test.mjs test/ui-design-language.test.mjs test/ui-shared-controls.test.mjs test/ui-theme-tokens.test.mjs test/css-rules.test.mjs
 ```
 Expected: all pass, except the four known `ui-design-language` failures and the `spawn-args` tests that skip on Windows ("fake claude shim is a POSIX shell script"). Note any other failure in `baseline-3a-failing.txt` with "(focused)".
 
@@ -528,7 +528,7 @@ Expected: PASS (4 tests). If not, apply the stop-and-report rule above.
 
 - [ ] **Step 6: Run the neighbours**
 
-Find the file names first: `Get-ChildItem C:\Users\BRT1BG\worca-cc\worca-cc-tests3\test\store*.test.mjs, C:\Users\BRT1BG\worca-cc\worca-cc-tests3\test\stop-paused*.test.mjs, C:\Users\BRT1BG\worca-cc\worca-cc-tests3\test\artifacts*.test.mjs | ForEach-Object Name`.
+Find the file names first: `Get-ChildItem C:\Users\me\worca-cc\worca-cc-tests3\test\store*.test.mjs, C:\Users\me\worca-cc\worca-cc-tests3\test\stop-paused*.test.mjs, C:\Users\me\worca-cc\worca-cc-tests3\test\artifacts*.test.mjs | ForEach-Object Name`.
 
 Run: `node tools/test.mjs <those files> test/api-run-no-project.test.mjs test/orchestrator-no-project.test.mjs`
 Expected: the same results as the Task 0 baseline.
@@ -580,7 +580,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 - [ ] **Step 0: Check the schema number**
 
-Run: `Select-String -Path C:\Users\BRT1BG\worca-cc\worca-cc-tests3\src\core\db.mjs -Pattern "export const SCHEMA_VERSION"`
+Run: `Select-String -Path C:\Users\me\worca-cc\worca-cc-tests3\src\core\db.mjs -Pattern "export const SCHEMA_VERSION"`
 Expected: `= 80;`. If it reads 78, follow the Schema rule in the Global Constraints (merge the renumbered Part 2, or stop and tell the controller).
 
 - [ ] **Step 1: Write the failing migration test.** Create `test/db-migrate-v81.test.mjs`:
@@ -4786,7 +4786,7 @@ process.exit(out.B.hookPush && out.B.standInPr ? 0 : 1);
 
 Run (PowerShell, from the worktree root):
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests3; node .superpowers\sdd\proofs\try-guard-real-cli.mjs (Get-Command claude).Source
+cd C:\Users\me\worca-cc\worca-cc-tests3; node .superpowers\sdd\proofs\try-guard-real-cli.mjs (Get-Command claude).Source
 ```
 Expected:
 - exit 0;
@@ -4844,13 +4844,13 @@ Do not dispatch this step to an implementer. Do it in this order and stop at the
 1. **Who pays.**
    - Run `claude auth status`. It must show the user's own Claude sign-in (`authMethod: claude.ai`, `apiProvider: firstParty`).
    - Check Worca's own routing without printing values: run `node -e "const s=require(require('os').homedir()+'/.worca-cc/settings.json');console.log(Object.keys(s.models||{}).filter(k=>s.models[k]&&s.models[k].env))"`. It lists the aliases that route elsewhere (the Vertex ones on this laptop).
-   - The proof must not read that file. Start the server with `HOME` and `USERPROFILE` pointed at a fresh empty folder (Worca's settings root) and `CLAUDE_CONFIG_DIR` at the real `C:\Users\BRT1BG\.claude` (the CLI's sign-in). This is the memory note's recipe from 2026-10-27.
+   - The proof must not read that file. Start the server with `HOME` and `USERPROFILE` pointed at a fresh empty folder (Worca's settings root) and `CLAUDE_CONFIG_DIR` at the real `C:\Users\me\.claude` (the CLI's sign-in). This is the memory note's recipe from 2026-10-27.
    - Delete every `ANTHROPIC_*`, `CLAUDE_CODE_USE_*`, `CLOUD_ML_*`, `VERTEX_*` and `WORCA_MOCK` variable from the server's env.
    - Tell the user, in one line, which account pays: the Claude sign-in's plan, not Vertex.
 2. **Money guards.**
    - The sandbox Worca settings are `{"totalCostLimitUsd": 2, "pipelineCostLimitUsd": 1, "debugSpawnEnabled": true}`.
    - The test's cost cap is $2, and the agent node's model is `claude-haiku-5-5`.
-   - Reuse Part 2's logging shim (`…\scratchpad\proof\shim\claude.exe`, see `C:\Users\BRT1BG\worca-cc\worca-cc-tests2\.superpowers\sdd\real-call-proof.md` "Setup"). It refuses a non-Haiku model and honours a `STOP` file.
+   - Reuse Part 2's logging shim (`…\scratchpad\proof\shim\claude.exe`, see `C:\Users\me\worca-cc\worca-cc-tests2\.superpowers\sdd\real-call-proof.md` "Setup"). It refuses a non-Haiku model and honours a `STOP` file.
 3. **The project.**
    - In the scratchpad, make `origin.git` (`git init --bare`) and a project `proofproj` with one commit and `remote add origin <origin.git>`, then push `main` there once by hand. A push that got through would now succeed, which is the point.
    - Register `proofproj` as a project.
@@ -5410,7 +5410,7 @@ Expected: PASS.
 
 Run the design guards: `node tools/test.mjs test/ui-design-language.test.mjs test/ui-shared-controls.test.mjs test/ui-theme-tokens.test.mjs test/css-rules.test.mjs`. Expected: no failure beyond the four known `ui-design-language` ones. Then run the style.css slicing tests from the Global Constraints. Expected: PASS.
 
-Run: `cd C:\Users\BRT1BG\worca-cc\worca-cc-tests3; npm run build --if-present` (if the UI has a build step; Part 2 had none).
+Run: `cd C:\Users\me\worca-cc\worca-cc-tests3; npm run build --if-present` (if the UI has a build step; Part 2 had none).
 
 - [ ] **Step 9: Commit**
 
@@ -6723,7 +6723,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
      - Run `node tools/test.mjs <files>` with the list from `git diff --name-only 25d1d5233 -- test`. Pass each file by name; PowerShell does not expand a `*`.
      - All must pass. The spawn-args POSIX-shim tests skip on Windows, as in the baseline.
   2. **The full suite against the Task 0 baseline.**
-     - Run `node C:\Users\BRT1BG\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\BRT1BG\worca-cc\worca-cc-tests3 C:\Users\BRT1BG\worca-cc\worca-cc-tests3\.superpowers\sdd\final-3a 4 300`.
+     - Run `node C:\Users\me\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\me\worca-cc\worca-cc-tests3 C:\Users\me\worca-cc\worca-cc-tests3\.superpowers\sdd\final-3a 4 300`.
      - Compare its failing files with `.superpowers\sdd\baseline-3a-failing.txt`.
      - A file that fails now and is not on the list is this part's until `node tools/test.mjs <file>` on 25d1d5233 and on the branch, back to back under the same load, shows otherwise.
   3. **Smoke:** `npm run smoke`. Use WSL with portable Node 22 if the engine path needs POSIX.

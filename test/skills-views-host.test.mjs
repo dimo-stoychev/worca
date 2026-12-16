@@ -4,15 +4,15 @@
 // a renamed set never takes another set's slug, so Settings shows what pipelines and Ask load.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { getSetView, viewContext } from '../src/core/mcp/views.mjs';
 import { createSet, putSkillMember } from '../src/core/mcp/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-skills-views-');
-const cfg = mkdtempSync(join(tmpdir(), 'worca-skills-views-cfg-'));
+const cfg = tmpDir('worca-skills-views-cfg-');
 after(() => rmSync(cfg, { recursive: true, force: true }));
 const put = (file, text) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, text); };
 const NOTES = 'skill:library:release-notes';

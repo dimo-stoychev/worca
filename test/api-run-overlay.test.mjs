@@ -3,11 +3,10 @@
 // manifest, stored as checked on a schedule — and never written into the project config.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);   // outer isolation: the mock run below works ASYNC in-process
 
@@ -38,8 +37,8 @@ async function untilStepper(entry, ms = 30000) {
 }
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-overlay-home-'));
-  projectsRoot = await mkdtemp(join(tmpdir(), 'worca-cc-overlay-proot-'));
+  sandboxHome = tmpDir('worca-cc-overlay-home-');
+  projectsRoot = tmpDir('worca-cc-overlay-proot-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_PROJECTS_ROOT', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -205,4 +204,14 @@ test('POST /api/run: a WORKSPACE run resolves the overlay over its primary membe
   } finally {
     for (const d of dirs) await rm(d, { recursive: true, force: true, maxRetries: 10 });
   }
+});
+
+test('POST /api/run: a pinned pick is checked on its own harness, before anything is scheduled', { timeout: 60000 }, async () => {
+  const body = { projectDir: project.path, workflowId: 'wf_default', guardrailsId: 'permissive', prompt: 'demo task', scheduledFor: DAY() };
+  const bad = await post('/api/run', { ...body, overlay: { nodes: { n_plan: { model: 'claude-opus-5-5', engine: 'codex' } } } });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /node "n_plan": claude-opus-5-5 runs on Claude Code, not on OpenAI Codex; pick a model that harness runs/);
+  const alone = await post('/api/run', { ...body, overlay: { nodes: { n_plan: { engine: 'codex' } } } });
+  assert.match((await alone.json()).error, /node "n_plan": engine needs a model beside it/);
+  assert.equal((await post('/api/run', { ...body, overlay: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex' } } } })).status, 202);
 });

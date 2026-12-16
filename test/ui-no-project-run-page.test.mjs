@@ -1,8 +1,14 @@
 // test/ui-no-project-run-page.test.mjs — P3: a run without a project in History and on the run page.
-import { test } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, go, settle, ROW, DETAIL, ok, click, secOf } from './helpers/history-detail-boot.mjs';
-import { bootApp, helloRun } from './helpers/run-page-boot.mjs';
+import { go, settle, ROW, DETAIL, ok, click, secOf, detailOn, historyFetch } from './helpers/history-detail-boot.mjs';
+import { runPageOn, helloRun } from './helpers/run-page-boot.mjs';
+import { useSharedApp } from './helpers/shared-app-boot.mjs';
+
+// The Runs list's View (Group by Project) is read when app.js loads, so it is the file's.
+const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: historyFetch(), local: { 'worca-cc.runs.view': JSON.stringify({ show: 'all', groupBy: 'project', person: '' }) } });
+const bootApp = runPageOn(app);
+const boot = detailOn(app).page;
 
 const NP_KEY = 'no-project-00000000';
 const NP_DIR = '/h/.worca-cc/runs/abcd1234/work';
@@ -29,14 +35,18 @@ test('a saved run without a project opens Details on Artifacts, at Simple level,
   assert.ok(keys.includes('artifacts'));
   for (const k of ['diff', 'actions', 'changes']) assert.equal(keys.includes(k), false, k);
   assert.equal(doc.querySelector('#hist-detail .hd-tab.active').dataset.sec, 'artifacts');
-  assert.equal(doc.querySelector('#hist-detail .rd-page-meta .kind-chip.kind-none').textContent, 'No project');
-  assert.doesNotMatch(doc.querySelector('#hist-detail .rd-page-meta').firstChild.data, /work/);
+  // Run page restyle 09 (C4): the header state line carries the kind chip and names no project folder.
+  assert.equal(doc.querySelector('#hist-detail .hd-header > .run-state-line .run-state-chips .kind-chip.kind-none').textContent, 'No project');
+  assert.doesNotMatch(doc.querySelector('#hist-detail .hd-header > .run-state-line .run-state-facts').textContent, /work/);
   assert.equal(doc.querySelector('#hist-detail .rd-route .rd-route-copy'), null, 'no project, no git chrome: no branch to copy');
   const after = doc.querySelector('#hist-detail .hd-after');
   assert.equal(after.hidden, true, 'no Run after: a run without a project cannot be chained');
   assert.equal(after.onclick, null);
 });
 
+/** The run page's state line (run page restyle run 08: the card has no status block): its state, word and words. */
+const stateOf = (el) => { const l = el.closest('.rd, .hd').querySelector('.run-state-line');
+  return { state: l.dataset.state, word: l.querySelector('.run-state-word').textContent, text: l.dataset.text }; };
 test('a finished run without a project: its Overview never says it did not complete; Archive says its files go', async () => {
   const ctx = await boot({ fetchHandler: (u) => arms(u) || ok({}) });
   go(ctx.window, `history/${NP_KEY}/abcd1234/details`);
@@ -48,7 +58,7 @@ test('a finished run without a project: its Overview never says it did not compl
   assert.ok(sec && sec.querySelector('.rd-sheet') && sec.querySelector('.hd-ov-below'), 'the Overview painted: the run card and the lists below it');
   assert.equal(sec.querySelector('.hd-ov-verdict'), null, 'no results.json: its files are the result, no verdict line');
   assert.doesNotMatch(sec.textContent, /did not complete/);
-  assert.equal(doc.querySelector('#hist-detail .rd-sheet .run-status').dataset.text, 'Finished', 'never Ready to ship');
+  assert.equal(stateOf(doc.querySelector('#hist-detail .hd')).text, 'Finished', 'never Ready to ship');
   assert.equal(doc.querySelectorAll('#hist-detail [data-model-action="ship"]').length, 0, 'no Ship it');
   click(ctx.window, doc.querySelector('#hist-detail .hd-archive'));
   await settle(ctx.window, 4);
@@ -75,7 +85,7 @@ test('an archived run without a project: Restore says its files were removed, wi
 });
 
 test('the Runs list groups it under No project with the No project chip', async () => {
-  const ctx = await boot({ local: { 'worca-cc.runs.view': JSON.stringify({ show: 'all', groupBy: 'project', person: '' }) }, fetchHandler: (u) => arms(u) || ok({}) });
+  const ctx = await boot({ fetchHandler: (u) => arms(u) || ok({}) });
   go(ctx.window, 'history');
   await settle(ctx.window, 6);
   const head = ctx.window.document.querySelector(`.runs-sec[data-section="project:${NP_KEY}"] .runs-sec-head`);   // View › Group by Project
@@ -133,11 +143,16 @@ test('a resume ticket of a run without a project says No project in Schedules, n
     return arms(u) || ok({});
   } });
   globalThis.DOMParser = ctx.window.DOMParser;   // the rows' icons parse SVG through it (schedules-view.mjs svgIcon)
-  go(ctx.window, 'schedules/once');
+  go(ctx.window, 'schedules');
   await settle(ctx.window, 6);
-  const text = ctx.window.document.getElementById('schedules-once').textContent;
-  assert.match(text, /No project · Default/);
-  assert.doesNotMatch(text, /Project · work/);
+  const doc = ctx.window.document;
+  const row = () => doc.querySelector(`#schedules-page .sx-row[data-key="t:${ticket.id}"]`);
+  assert.ok(row(), doc.getElementById('schedules-page').textContent);
+  assert.equal(row().querySelector('.sx-meta .sx-project').textContent, 'No project', 'the meta names no folder');
+  row().querySelector('.sx-row-btn').click();
+  const kv = Object.fromEntries([...row().querySelectorAll('.sx-kvs .sx-kv')].map((r) => [r.querySelector('.sx-k').textContent, r.querySelector('.sx-v').textContent]));
+  assert.equal(kv.Project, 'No project', 'nor does Details\' Project row');
+  assert.doesNotMatch(row().textContent, /\bwork\b/);
 });
 
 // Workflow tests Task 12 (G6, board 25): the saved run page's ⋯ keeps a finished no-project run of a saved workflow as a test example.
@@ -160,13 +175,16 @@ async function moreItems({ flags, detail = WF_DETAIL }) {
   return { ctx, doc, reads, items: [...doc.querySelectorAll('body > .wfv-menu .menu-item')] };
 }
 
-test('G6: More › Use as test example, before Terminal, opens "Use this run as a test example" for this run', async () => {
+test('G6: More › Use as test example, last before the run scope, opens "Use this run as a test example" for this run', async () => {
   const { ctx, doc, reads, items } = await moreItems({ flags: 'workflowTests' });
   const texts = items.map((b) => b.textContent.trim());
-  // Merge with dev's Rerun (#1519): Rerun comes first, then this item, still right before Terminal (board 25).
+  // Merge with dev's Rerun (#1519): Rerun comes first, then this item. Run page restyle 09 (C5): the run-scope group
+  // follows after a separator; a wide page lists no tool.
   const at = texts.indexOf('Use as test example');
   assert.ok(at >= 0, texts.join(' | '));
-  assert.match(texts[at + 1], /^Terminal/, 'board 25: the real items stay, Terminal next');
+  assert.equal(texts[at + 1], 'Report this run', 'board 25: the real items stay, the run scope next');
+  assert.ok(items[at].nextElementSibling.matches('.menu-sep'), 'a separator between the two groups');
+  assert.equal(texts.some((t) => /^Terminal/.test(t)), false, texts.join(' | '));
   click(ctx.window, items[at]);
   await settle(ctx.window, 6);
   assert.equal(reads.length, 1, 'GET /api/workflow-tests/past-run/abcd1234');

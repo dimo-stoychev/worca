@@ -7,6 +7,7 @@ import { TABS, CARDS, UNLISTED_CARDS, SETTING_ENTRIES, ADDON_ENTRIES, ADDON_PAGE
 import { tabFromParam } from '../ui/public/marketplace/page.mjs';
 import { parseMcpParam } from '../ui/public/mcp-view.mjs';
 import { parseModelsParam, PROVIDER_ROWS } from '../ui/public/models/page-tabs.mjs';
+import { searchRows } from '../ui/public/global-search.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 
 const doc = new JSDOM(readIndexHtml()).window.document;
@@ -24,9 +25,6 @@ test('every catalogued tab exists with the same mode, flag and name as its butto
   assert.deepEqual(TABS.map((t) => t.id).sort(), buttons.sort(), 'no tab missing from the catalogue');
 });
 
-const { CHAT_SOURCE_BRANCH_SETTING } = await import('../src/shared/chat-source-branch.mjs');
-const PAINTED_HEADINGS = { 'chat-runs-settings-card': CHAT_SOURCE_BRANCH_SETTING };
-
 test('every catalogued card sits on its form tab with the same mode, flag and heading; every form-tab card is listed', () => {
   for (const c of CARDS) {
     const card = doc.getElementById(c.id);
@@ -34,17 +32,20 @@ test('every catalogued card sits on its form tab with the same mode, flag and he
     assert.equal(card.closest('.settings-pane').dataset.tab, c.tab, `${c.id} pane`);
     assert.equal(card.dataset.minLevel, c.min, `${c.id} min level`);
     assert.equal(card.dataset.flag || '', c.flag, `${c.id} flag`);
-    // The card's h2; the root folder card has none, its first field's label names it. A heading app.js paints from a
-    // shared module is empty in the HTML: the catalogue's title is that module's constant (Chat runs: source branch).
+    // The card's h2; the root folder card has none, its first field's label names it.
     const heading = (card.querySelector('h2') || card.querySelector('.label-row label')).textContent.trim();
-    if (PAINTED_HEADINGS[c.id]) assert.equal(heading === '' ? PAINTED_HEADINGS[c.id] : heading, c.title, `${c.id} heading`);
-    else assert.equal(heading, c.title, `${c.id} heading`);
+    assert.equal(heading, c.title, `${c.id} heading`);
     assert.ok(FORM_TABS.includes(c.tab), `${c.id}: only form tabs scroll to a card`);
   }
   const onForms = [...doc.querySelectorAll('.settings-pane .settings-card')]
     .filter((n) => FORM_TABS.includes(n.closest('.settings-pane').dataset.tab)).map((n) => n.id);
   assert.deepEqual(onForms.filter((id) => !UNLISTED_CARDS.includes(id)).sort(), CARDS.map((c) => c.id).sort(),
     'a new Settings card is catalogued (with its alternative words) or named in UNLISTED_CARDS');
+});
+
+test('Chat runs: source branch is per project: no index entry, and a search for "source branch" finds no Settings card', () => {
+  assert.ok(!SETTING_ENTRIES.some((e) => e.id === 'card:chat-runs-settings-card'));
+  assert.deepEqual(searchRows({ level: 'expert', flags: {} }, 'source branch').settings, []);
 });
 
 test('locks: a mode lock below the effective mode, a flag lock per Labs feature that is off; the note names both', () => {
@@ -60,9 +61,9 @@ test('locks: a mode lock below the effective mode, a flag lock per Labs feature 
   const labels = SETTING_ENTRIES.find((e) => e.id === 'card:labels-settings-card');
   assert.deepEqual(locksFor(labels, { level: 'simple', flags: {} }).map((l) => l.key), ['runLabels']);
   assert.deepEqual(locksFor(labels, { level: 'simple', flags: { runLabels: true } }), []);
-  assert.equal(lockNote(locksFor(labels, { level: 'simple', flags: {} })), 'Turn on Labs: Run labels');
-  assert.equal(lockNote([{ type: 'mode', min: 'advanced' }, { type: 'flag', key: 'runLabels', title: 'Run labels' }]),
-    'Switch to Advanced mode · Turn on Labs: Run labels');
+  assert.equal(lockNote(locksFor(labels, { level: 'simple', flags: {} })), 'Turn on Labs: Free tags');
+  assert.equal(lockNote([{ type: 'mode', min: 'advanced' }, { type: 'flag', key: 'runLabels', title: 'Free tags' }]),
+    'Switch to Advanced mode · Turn on Labs: Free tags');
   const debug = SETTING_ENTRIES.find((e) => e.id === 'card:debug-spawn-settings-card');
   assert.equal(lockNote(locksFor(debug, { level: 'advanced', flags: {} })), 'Switch to Expert mode');
 });
@@ -172,4 +173,12 @@ test('Appearance is found by screensaver, screen saver, idle', async () => {
     const ids = searchRows({ level: 'simple', flags: {} }, q).settings.map((r) => r.id);
     assert.ok(ids.includes('card:appearance-card'), `${q}: ${ids.join(', ')}`);
   }
+});
+
+test('the old words "labels" and "cost tags" still find the Tags page cards', () => {
+  const keys = SETTING_ENTRIES.find((e) => e.id === 'card:tag-dims-settings-card');
+  const free = SETTING_ENTRIES.find((e) => e.id === 'card:labels-settings-card');
+  assert.ok(keys.alts.includes('cost tags'));
+  assert.ok(free.alts.includes('labels'));
+  assert.ok(searchRows({ level: 'expert', flags: { runLabels: true } }, 'cost tags').settings.some((r) => r.href?.includes('tags') || /tag/i.test(r.title || r.label || '')));
 });

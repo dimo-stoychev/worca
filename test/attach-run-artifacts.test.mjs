@@ -1,12 +1,12 @@
 // test/attach-run-artifacts.test.mjs — tools/attach-run-artifacts.mjs against the real schema (getDb() in a temp WORCA_HOME).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const HOME = mkdtempSync(join(tmpdir(), 'attach-home-'));
+const HOME = tmpDir('attach-home-');
 process.env.WORCA_HOME = HOME;
 process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 const { getDb } = await import('../src/core/db.mjs');
@@ -16,7 +16,7 @@ const now = new Date().toISOString();
 getDb().prepare(`INSERT INTO pipelines (id, project_key, target, title, status, phase, cycle, started_at, updated_at)
   VALUES (?, 'proj-a', 'project', ?, ?, 'plan', 1, ?, ?)`).run('abc12345', 'proof run', 'done', now, now);
 const db = () => new DatabaseSync(dbPath());
-const file = (name, text) => { const d = mkdtempSync(join(tmpdir(), 'attach-f-')); const f = join(d, name); writeFileSync(f, text); return f; };
+const file = (name, text) => { const d = tmpDir('attach-f-'); const f = join(d, name); writeFileSync(f, text); return f; };
 
 test('attach copies the files under split-proof/ and indexes one artifacts row each; a second attach adds none', async () => {
   assert.equal(dbPath(), join(HOME, '.worca-cc', 'worca-cc.db'));

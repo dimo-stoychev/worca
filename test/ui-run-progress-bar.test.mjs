@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { paintProgressBar, paintChainBar, renderRowLine } from '../ui/public/run-progress-bar.mjs';
+import { paintProgressBar, paintChainBar } from '../ui/public/run-progress-bar.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
 
@@ -161,29 +161,6 @@ test('paintChainBar', async () => {
   ]);
 });
 
-test('renderRowLine', async () => {
-  await checkRows([
-    { name: 'sets tone and width on an aria-hidden span', run() {
-      const line = renderRowLine(doc, { fraction: 0.4, tone: 'blue' });
-      assert.equal(line.tagName, 'SPAN');
-      assert.equal(line.className, 'runs-row-prog');
-      assert.equal(line.getAttribute('aria-hidden'), 'true');
-      assert.equal(line.dataset.tone, 'blue');
-      assert.equal(pct(line.querySelector('i')), 40);
-    } },
-    { name: 'from sets the start width, not the target', run() {
-      const line = renderRowLine(doc, { fraction: 0.6, tone: 'amber' }, '20.00%');
-      assert.equal(line.dataset.tone, 'amber');
-      assert.equal(pct(line.querySelector('i')), 20);
-    } },
-    { name: 'a missing progress object paints an empty blue line', run() {
-      const line = renderRowLine(doc, null);
-      assert.equal(line.dataset.tone, 'blue');
-      assert.equal(pct(line.querySelector('i')), 0);
-    } },
-  ]);
-});
-
 // Layout guards (no layout engine in jsdom): the bars must not share a flex row with the Live view switch,
 // which squeezed them to ~128px so the four stage labels overlapped.
 const css = readStyleCss();
@@ -196,10 +173,8 @@ test('neutral bar CSS: ink steps 40/60/80/100%, --line-2 upcoming, no tone colou
   assert.match(rule('.run-prog-sec'), /background:var\(--line-2\)/);
   assert.doesNotMatch(css, /data-tone="(?:amber|green|red)"\][^{]*\.run-prog-fill/);
   assert.match(rule('.run-chain-track > .run-prog-fill'), /background:var\(--ink-2\)/);
-  // A1: the Runs list row bar is ink-grey too; its data-tone stays for other readers, but no CSS colours it.
-  assert.match(rule('.runs-row-prog > i'), /background:var\(--ink-2\)/);
-  assert.doesNotMatch(css, /\.runs-row-prog\[data-tone/);
-  assert.doesNotMatch(css, /\.runs-row-prog[^{]*\{[^}]*--blue/);
+  // A list row draws no bar at all: its status ring says how far the run is (test/ui-runs-list-ring.test.mjs).
+  assert.doesNotMatch(css, /\.runs-row-prog/);
   assert.match(css, /prefers-reduced-motion: reduce\)\{[^@]*\.run-prog\[data-pulse="on"\] \.run-prog-sec\.is-current > \.run-prog-fill::after\{animation:none;\}/);
 });
 
@@ -243,4 +218,13 @@ test('stage labels line up with their segments: the marks row shares the track\'
   assert.match(mark, /min-width:0/);
   assert.match(mark, /text-overflow:ellipsis/);
   assert.match(rule('.run-prog.is-compact .run-prog-marks'), /display:none/);
+});
+
+// 08-7b: a held run's still bar left with the old Shaper; no paint marks a bar still, whatever it is given.
+test('paintProgressBar: no bar gets a data-still attribute (dev\'s markup)', () => {
+  for (const opts of [undefined, {}, { pulse: true }, { still: false }, { still: true }]) {
+    const host = doc.createElement('div');
+    paintProgressBar(host, staged(), opts);
+    assert.equal(host.getAttribute('data-still'), null, JSON.stringify(opts));
+  }
 });

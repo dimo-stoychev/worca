@@ -1,17 +1,17 @@
 // test/mcp-discover.test.mjs — the read-only reader of other tools' MCP files (src/core/mcp/discover.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { discoverMcpConfigs, discoverySources, classifyValue, homeConfigsAllowed } from '../src/core/mcp/discover.mjs';
 import { discoveryView } from '../src/core/ask/mcp-import.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SECRET = 'sk-live-123';
 const put = (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); };
 
 function fixture() {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'worca-mcp-discover-')));
+  const home = realpathSync(tmpDir('worca-mcp-discover-'));
   const proj = join(home, 'code', 'shop');
   mkdirSync(proj, { recursive: true });
   put(join(home, '.claude.json'), JSON.stringify({ numStartups: 3,
@@ -23,9 +23,9 @@ function fixture() {
   put(join(home, 'Library', 'Application Support', 'Code', 'User', 'mcp.json'),
     '// VS Code user servers\n{ "servers": { "docs": { "type": "http", "url": "https://docs.example.test/mcp", "headers": { "Authorization": "Bearer ${input:docs-token}" } }, }, "inputs": [] }\n');
   put(join(home, '.codex', 'config.toml'), '[mcp_servers.linear]\nurl = "https://mcp.linear.app/mcp"\nbearer_token_env_var = "LINEAR_TOKEN"\n');
-  put(join(home, '.gemini', 'settings.json'), JSON.stringify({ mcpServers: { search: { httpUrl: 'https://search.example.test/mcp', headers: { 'X-Api-Key': '$SEARCH_KEY' } } } }));
+  put(join(home, '.gemini', 'config', 'mcp_config.json'), JSON.stringify({ mcpServers: { search: { url: 'https://search.example.test/mcp', headers: { 'X-Api-Key': '$SEARCH_KEY' } } } }));
   put(join(proj, '.cursor', 'mcp.json'), `{ "mcpServers": { "broken": { "env": { "K": "${SECRET}" } `);   // malformed: never closed
-  // proj/.vscode/mcp.json, proj/.mcp.json, proj/.codex/config.toml and proj/.gemini/settings.json are missing paths.
+  // proj/.vscode/mcp.json, proj/.mcp.json, proj/.codex/config.toml and proj/.agents/mcp_config.json are missing paths.
   return { home, proj, projects: [{ key: 'shop-0000abcd', path: proj }] };
 }
 const run = async (f, extra = {}) => discoverMcpConfigs({ home: f.home, platform: 'darwin', env: {}, projects: f.projects, ...extra });
@@ -41,7 +41,7 @@ test('one valid file per tool: every server listed with its source file; the mal
       ['cursor', 'user', 'openai', join('~', '.cursor', 'mcp.json')],
       ['vscode', 'user', 'docs', join('~', 'Library', 'Application Support', 'Code', 'User', 'mcp.json')],
       ['codex', 'user', 'linear', join('~', '.codex', 'config.toml')],
-      ['gemini', 'user', 'search', join('~', '.gemini', 'settings.json')],
+      ['gemini', 'user', 'search', join('~', '.gemini', 'config', 'mcp_config.json')],
     ]);
     assert.equal(out.servers.find((s) => s.name === 'shop-db').id, 'claude-code:local@shop-0000abcd:shop-db');
     assert.equal(out.files.length, 11, '6 user-level files + 5 project files');
@@ -81,8 +81,8 @@ test('formats: VS Code JSONC + ${input:…}, Codex bearer_token_env_var, Gemini 
     assert.deepEqual([by('linear').type, by('linear').url, by('linear').headers.Authorization], ['http', 'https://mcp.linear.app/mcp', { secret: true, prefix: 'Bearer ', ref: 'LINEAR_TOKEN' }]);
     assert.deepEqual([by('search').type, by('search').headers['X-Api-Key']], ['http', { secret: true, ref: 'SEARCH_KEY' }]);
     assert.deepEqual(by('github').env.GITHUB_TOKEN, { secret: true, ref: 'GITHUB_TOKEN' });
-    const g = await discoverMcpConfigs({ home: f.home, platform: 'darwin', env: {}, projects: [], fs: fakeFs({ [join(f.home, '.gemini', 'settings.json')]: '{"mcpServers":{"old":{"url":"https://x.test/sse"}}}' }) });
-    assert.equal(g.servers[0].type, 'sse');
+    const g = await discoverMcpConfigs({ home: f.home, platform: 'darwin', env: {}, projects: [], fs: fakeFs({ [join(f.home, '.gemini', 'config', 'mcp_config.json')]: '{"mcpServers":{"remote":{"url":"https://x.test/mcp"}}}' }) });
+    assert.equal(g.servers[0].type, 'http');
   } finally { rmSync(f.home, { recursive: true, force: true }); }
 });
 

@@ -49,7 +49,7 @@ export async function assignPluginBases(plugin, mcpServers) {
   const ids = Object.keys(mcpServers).map((n) => `plugin:${plugin}/${n}`);
   if (!ids.length) return;
   try { await assignBases(ids); } catch (err) {
-    console.warn(`[plugin-store] ${plugin}: MCP server names not saved (${err?.message || err}) — the next reconcile retries`);
+    console.warn(`[plugin-store] ${plugin}: MCP server names not saved (${err?.message || err}); the next reconcile retries`);
   }
 }
 
@@ -72,7 +72,7 @@ export async function checkMcpStoreWritable(plugin) {
   let text;
   try { text = readFileSync(file, 'utf8'); } catch (err) {
     if (err?.code === 'ENOENT' && !lstatSync(file, { throwIfNoEntry: false })) return;   // no memberships anywhere
-    throw new McpStoreError(409, `MCP registry file mcp/sets.json cannot be read (${err?.code || err}) — fix it or remove it`);
+    throw new McpStoreError(409, `MCP registry file mcp/sets.json cannot be read (${err?.code || err}); fix it or remove it`);
   }
   if (!text.includes(`plugin:${plugin}`) && !text.includes('\\')) return;
   if ((await readMcpStore()).newer) return;
@@ -127,7 +127,7 @@ function mcpUpdateLines(plugin, pin, cand, delta, snap) {
   for (const n of delta.removedMcpServers) {
     const ms = membershipsOf(snap, (x) => x === id(n));
     lines.push(ms.length
-      ? { red: true, text: `MCP SERVER REMOVED: ${n} — leaves ${names(ms)} with its values, secrets and test results` }
+      ? { red: true, text: `MCP SERVER REMOVED: ${n}; leaves ${names(ms)} with its values, secrets and test results` }
       : { red: false, text: `removed MCP server: ${n}` });
   }
   for (const n of delta.changedMcpServers) {
@@ -138,15 +138,15 @@ function mcpUpdateLines(plugin, pin, cand, delta, snap) {
     const holders = ms.filter((m) => Object.keys(secretsOf(m.setId, id(n))).length);
     const followers = ms.filter((m) => moved.some((k) => !Object.hasOwn(m.values, k)));
     lines.push({ red: true, text: `MCP SERVER CHANGED: ${n}`
-      + (holders.length ? ` — secrets held in ${names(holders)}` : '')
-      + (followers.length ? ` — follows the new default in ${names(followers)}` : '') });
+      + (holders.length ? `; secrets held in ${names(holders)}` : '')
+      + (followers.length ? `; follows the new default in ${names(followers)}` : '') });
     for (const f of cand[n].fields) {
       if (!f.required || f.default !== undefined) continue;
       const o = Object.hasOwn(old, f.key) && old[f.key].secret === f.secret ? old[f.key] : null;
       if (o && o.required && o.default === undefined) continue;             // required before, too
       const kept = (m) => !!o && Object.hasOwn(f.secret ? secretsOf(m.setId, id(n)) : m.values, f.key);
       const skipped = ms.filter((m) => !kept(m));
-      if (skipped.length) lines.push({ red: true, text: `${n}: new required field ${f.label} — skipped in ${names(skipped)} until filled` });
+      if (skipped.length) lines.push({ red: true, text: `${n}: new required field ${f.label}; skipped in ${names(skipped)} until filled` });
     }
   }
   return lines;
@@ -226,11 +226,11 @@ export function skillUpdateLines(plugin, delta, snap) {
   const lines = delta.newSkills.map((n) => ({ red: false, text: `new skill: ${n}` }));
   for (const n of delta.removedSkills) {
     const held = sets(n);
-    lines.push(held ? { red: true, text: `SKILL REMOVED: ${n} — leaves ${held}` } : { red: false, text: `removed skill: ${n}` });
+    lines.push(held ? { red: true, text: `SKILL REMOVED: ${n}; leaves ${held}` } : { red: false, text: `removed skill: ${n}` });
   }
   for (const n of delta.changedSkills) {
     const held = sets(n);
-    lines.push(held ? { red: true, text: `SKILL CHANGED: ${n} — in ${held}${plus(n)}` } : { red: false, text: `changed skill: ${n}${plus(n)}` });
+    lines.push(held ? { red: true, text: `SKILL CHANGED: ${n}; in ${held}${plus(n)}` } : { red: false, text: `changed skill: ${n}${plus(n)}` });
   }
   return lines;
 }

@@ -2,7 +2,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { notify, withButton, fieldError, clearFieldErrors, cardAlert, trackDirty, splitMessage, TOAST_MAX, controlSnapshot }
+import { notify, dismissSubject, projectSubject, chatSubject, toastLift, placeToasts, withButton, fieldError, clearFieldErrors, cardAlert, trackDirty, splitMessage, TOAST_MAX, controlSnapshot }
   from '../ui/public/feedback.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -53,22 +53,64 @@ test('notify ok: polite role=status toast that auto-closes after 5 s, paused by 
   ]);
 });
 
-test('notify err: role=alert, stays until dismissed, Retry runs once and closes it', (t) => {
+test('notify err: role=alert, an action toast closes after 20 s, Retry runs once and closes it', (t) => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   t.after(() => mock.timers.reset());
   const { document: doc } = fresh();
   let ran = 0;
-  notify({ tone: 'err', title: 'Push failed', detail: 'HTTP 502', action: { label: 'Retry', run: () => { ran++; } } }, { doc });
-  const [el] = toasts(doc);
-  assert.equal(el.getAttribute('role'), 'alert');
-  mock.timers.tick(10 * 60 * 1000);
+  const retry = () => notify({ tone: 'err', title: 'Push failed', detail: 'HTTP 502', action: { label: 'Retry', run: () => { ran++; } } }, { doc });
+  retry();
+  assert.equal(toasts(doc)[0].getAttribute('role'), 'alert');
+  mock.timers.tick(19999);
   assert.equal(toasts(doc).length, 1);
-  el.querySelector('.toast-act').click();
+  mock.timers.tick(1);
+  assert.equal(toasts(doc).length, 0);
+  retry();
+  toasts(doc)[0].querySelector('.toast-act').click();
   assert.equal(ran, 1);
   assert.equal(toasts(doc).length, 0);
   notify({ tone: 'err', title: 'Again' }, { doc });
   toasts(doc)[0].querySelector('.toast-x').click();
   assert.equal(toasts(doc).length, 0);
+});
+
+test('notify warn/err without action close after 10 s, paused by hover and focus', (t) => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.after(() => mock.timers.reset());
+  const w = fresh(); const doc = w.document;
+  for (const tone of ['warn', 'err']) {
+    notify({ tone, title: tone }, { doc });
+    mock.timers.tick(9999);
+    assert.equal(toasts(doc).length, 1, `${tone} still there at 9999 ms`);
+    mock.timers.tick(1);
+    assert.equal(toasts(doc).length, 0, `${tone} gone at 10 s`);
+  }
+  // A button that is not built (no run function) does not buy the longer time.
+  notify({ tone: 'warn', title: 'x', action: { label: 'Open' } }, { doc });
+  mock.timers.tick(10000);
+  assert.equal(toasts(doc).length, 0);
+  const { el } = notify({ tone: 'warn', title: 'hovered' }, { doc });
+  mock.timers.tick(5000);
+  el.dispatchEvent(new w.MouseEvent('mouseenter'));
+  mock.timers.tick(60000);
+  assert.equal(toasts(doc).length, 1, 'paused while hovered');
+  el.dispatchEvent(new w.MouseEvent('mouseleave'));
+  mock.timers.tick(5000);
+  assert.equal(toasts(doc).length, 0);
+  const f = notify({ tone: 'err', title: 'focused' }, { doc }).el;
+  f.dispatchEvent(new w.FocusEvent('focusin'));
+  mock.timers.tick(60000);
+  assert.equal(toasts(doc).length, 1, 'paused while focused');
+});
+
+test('notify: an explicit timeout: 0 keeps a toast of any tone', (t) => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.after(() => mock.timers.reset());
+  const { document: doc } = fresh();
+  notify({ tone: 'info', title: 'stays', timeout: 0 }, { doc });
+  notify({ tone: 'err', title: 'stays too', timeout: 0 }, { doc });
+  mock.timers.tick(10 * 60 * 1000);
+  assert.equal(toasts(doc).length, 2);
 });
 
 test('notify: at most 3, the oldest success goes first; a key replaces; focus never moves', () => {
@@ -278,6 +320,189 @@ test('trackDirty + withButton: Save disabled until a change, reverting disables,
       } finally { mock.timers.reset(); }
     } },
   ]);
+});
+
+test('dismissSubject removes only matching toasts: string, array and predicate forms', () => {
+  const { document: doc } = fresh();
+  const titles = () => toasts(doc).map((n) => n.querySelector('.tt').textContent);
+  const raise = (title, subject) => notify({ tone: 'err', title, subject, timeout: 0 }, { doc }).el;
+  assert.equal(projectSubject('a'), 'project:a');
+  assert.equal(chatSubject('ask_1'), 'chat:ask_1');
+  assert.equal(raise('pa', projectSubject('a')).dataset.subject, 'project:a');
+  raise('pb', projectSubject('b'));
+  raise('plain');
+  for (const bad of [undefined, null, '']) assert.equal(dismissSubject(bad, { doc }), 0);
+  assert.equal(dismissSubject(projectSubject('a'), { doc }), 1);
+  assert.deepEqual(titles(), ['pb', 'plain']);
+  raise('c1', chatSubject('ask_1'));
+  assert.equal(dismissSubject([chatSubject('ask_1'), projectSubject('zz')], { doc }), 1);
+  assert.deepEqual(titles(), ['pb', 'plain']);
+  raise('c2', chatSubject('ask_2'));
+  assert.equal(dismissSubject((s) => s.startsWith('chat:'), { doc }), 1);
+  assert.deepEqual(titles(), ['pb', 'plain'], 'the untagged toast never reaches the predicate');
+  for (const ignored of [7, '', {}]) assert.equal(raise('odd', ignored).hasAttribute('data-subject'), false);
+});
+
+test('dismissSubject: focus inside a removed toast goes back', () => {
+  const w = new JSDOM('<!doctype html><body><button id="trig">Go</button><div id="toasts" class="toasts"></div></body>', { pretendToBeVisual: true }).window;
+  const doc = w.document;
+  const trig = doc.getElementById('trig');
+  trig.focus();
+  const { el } = notify({ tone: 'err', title: 'x', subject: projectSubject('a') }, { doc });
+  el.querySelector('.toast-x').focus();
+  assert.equal(dismissSubject(projectSubject('a'), { doc }), 1);
+  assert.equal(doc.activeElement, trig);
+});
+
+// ---- placement: the stack keeps clear of any row that holds a primary button ----------------------------------------
+const box = (left, top, right, bottom) => ({ left, top, right, bottom });
+const STACK = box(1000, 600, 1380, 800);                        // 200 px of toasts, resting bottom right
+
+test('toastLift: the smallest lift that clears every row under the stack', async () => {
+  const row = (top, bottom, left = 900, right = 1400) => box(left, top, right, bottom);
+  await checkRows([
+    { name: 'no rows', run: () => assert.equal(toastLift(STACK, []), 0) },
+    { name: 'a row well below the stack', run: () => assert.equal(toastLift(STACK, [row(812, 848)]), 0) },
+    { name: 'a row closer than the gap below', run: () => assert.equal(toastLift(STACK, [row(806, 842)]), 6) },
+    { name: 'a row under the stack: its bottom ends one gap above the row', run: () => {
+      const L = toastLift(STACK, [row(760, 796)]);
+      assert.equal(L, 52);
+      assert.ok(STACK.bottom - L + 12 <= 760);
+    } },
+    { name: 'a row beside the stack never counts', run: () => assert.equal(toastLift(STACK, [row(760, 796, 100, 990)]), 0) },
+    { name: 'clearing the lower row lands on the upper one: clear both', run: () => {
+      assert.equal(toastLift(STACK, [row(760, 796), row(700, 736)]), 112);
+      assert.equal(toastLift(STACK, [row(760, 796), row(520, 556)]), 292);
+    } },
+    { name: 'gap and minTop are options', run: () => {
+      assert.equal(toastLift(STACK, [row(760, 796)], { gap: 0 }), 40);
+      assert.equal(toastLift(STACK, [row(760, 796)], { minTop: 590 }), 0);
+    } },
+    { name: 'clearing a high row would push the stack off the top: the on-screen lift that overlaps fewest', run: () => {
+      const tall = box(1000, 100, 1380, 800);                   // only 92 px of room above
+      assert.equal(toastLift(tall, [row(300, 336)]), 0, 'never lifted off the screen');
+      // Lifting over the low row (52) stays on screen and leaves only the high one covered.
+      assert.equal(toastLift(tall, [row(760, 796), row(300, 336)]), 52);
+    } },
+  ]);
+});
+
+/** A rect on a jsdom node (jsdom lays nothing out); null hides it. */
+const place = (node, rect) => {
+  node.getClientRects = () => (rect ? [rect] : []);
+  node.getBoundingClientRect = () => rect || box(0, 0, 0, 0);
+};
+/** A window whose toast region rests at STACK, however it is transformed; frames run by hand. */
+function layoutWindow(body) {
+  const w = fresh();
+  const doc = w.document;
+  Object.defineProperty(w, 'innerHeight', { value: 900, configurable: true });
+  const region = doc.getElementById('toasts');
+  for (const [k, v] of Object.entries({ offsetLeft: 1000, offsetTop: 600, offsetWidth: 380, offsetHeight: 200 })) {
+    Object.defineProperty(region, k, { value: v, configurable: true });
+  }
+  const frames = [];
+  w.requestAnimationFrame = (fn) => { frames.push(fn); return frames.length; };
+  const frame = () => { for (const fn of frames.splice(0)) fn(); };
+  doc.body.insertAdjacentHTML('beforeend', body);
+  return { w, doc, region, frames, frame, lift: () => region.style.getPropertyValue('--toast-lift') };
+}
+const FOOT = '<footer class="ask-rp-foot"><button class="btn btn-quiet" id="later">Not now</button><button class="btn btn-primary" id="go">Start run</button></footer>';
+const placeFoot = (doc, top) => {
+  place(doc.querySelector('footer'), box(600, top - 12, 1300, top + 48));
+  place(doc.getElementById('later'), box(1100, top, 1180, top + 36));
+  place(doc.getElementById('go'), box(1190, top, 1290, top + 36));
+};
+
+test('placeToasts writes --toast-lift from the real DOM, the same every time, and drops it when the row goes', () => {
+  const { doc, region, lift } = layoutWindow(FOOT);
+  notify({ tone: 'err', title: 'x', timeout: 0 }, { doc });
+  placeFoot(doc, 760);
+  assert.equal(placeToasts(doc), 52);                           // the buttons' line (760), not the footer box (748)
+  assert.equal(lift(), '52px');
+  let writes = 0;
+  const set = region.style.setProperty.bind(region.style);
+  region.style.setProperty = (...a) => { writes += 1; set(...a); };
+  assert.equal(placeToasts(doc), 52);
+  assert.equal(writes, 0, 'an unchanged lift is not written again');
+  for (const n of doc.querySelectorAll('footer, footer button')) place(n, null);
+  assert.equal(placeToasts(doc), 0);
+  assert.equal(lift(), '');
+  placeFoot(doc, 960);                                          // scrolled out of the viewport
+  assert.equal(placeToasts(doc), 0);
+});
+
+test('placeToasts: a tall parent counts only its button line, and a button in a toast never counts', () => {
+  const { doc, lift } = layoutWindow('<form><button type="button" class="btn" id="a">A</button><button class="btn btn-primary" id="b">Save</button></form>');
+  notify({ tone: 'err', title: 'x', timeout: 0, action: { label: 'Retry', run() {} } }, { doc });
+  const act = doc.querySelector('.toast-act');
+  act.classList.add('btn-primary');
+  place(act, box(1050, 700, 1120, 730));
+  place(act.parentElement, box(1040, 640, 1370, 740));
+  place(doc.querySelector('form'), box(0, 0, 1440, 900));       // the whole viewport
+  place(doc.getElementById('a'), box(1100, 100, 1180, 136));
+  place(doc.getElementById('b'), box(1190, 100, 1290, 136));
+  assert.equal(placeToasts(doc), 0);
+  assert.equal(lift(), '');
+});
+
+test('notify schedules placement, a later row re-places, and an empty region resets the lift and stops watching', async () => {
+  const { w, doc, frames, frame, lift } = layoutWindow('<div id="host"></div>');
+  const mutations = () => new Promise((r) => setImmediate(r));
+  const a = notify({ tone: 'err', title: 'a', timeout: 0 }, { doc });
+  const b = notify({ tone: 'err', title: 'b', timeout: 0 }, { doc });
+  await mutations();
+  assert.equal(frames.length, 1, 'one frame for any number of changes');
+  frame();
+  assert.equal(lift(), '');
+  doc.getElementById('host').innerHTML = FOOT;                  // the run card arrives after the toast
+  placeFoot(doc, 760);
+  await mutations();
+  frame();
+  assert.equal(lift(), '52px');
+  for (const change of [
+    () => w.dispatchEvent(new w.Event('resize')),
+    () => doc.getElementById('host').dispatchEvent(new w.Event('scroll')),
+    () => doc.querySelector('footer').classList.add('moved'),
+  ]) {
+    placeFoot(doc, 740);
+    change();
+    await mutations();
+    frame();
+    assert.equal(lift(), '72px');
+    placeFoot(doc, 760);
+    w.dispatchEvent(new w.Event('resize'));
+    frame();
+  }
+  a.close();
+  assert.equal(lift(), '52px', 'one toast left: still placed');
+  b.close();
+  assert.equal(lift(), '');
+  await mutations();
+  frame();
+  w.dispatchEvent(new w.Event('resize'));
+  doc.querySelector('footer').classList.add('again');
+  await mutations();
+  assert.equal(frames.length, 0, 'no toast: nothing watches');
+  notify({ tone: 'err', title: 'c', timeout: 0 }, { doc });
+  frame();
+  assert.equal(lift(), '52px', 'watching again with the next toast');
+  doc.getElementById('toasts').replaceChildren();               // emptied without dismiss()
+  await mutations();
+  frame();
+  assert.equal(lift(), '');
+});
+
+test('placement falls back to a timer without requestAnimationFrame', (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const { w, doc, lift } = layoutWindow(FOOT);
+  w.requestAnimationFrame = undefined;
+  placeFoot(doc, 760);
+  notify({ tone: 'err', title: 'x', timeout: 0 }, { doc });
+  assert.equal(lift(), '');
+  mock.timers.tick(16);
+  assert.equal(lift(), '52px');
 });
 
 test('splitMessage: short head becomes the title', () => {

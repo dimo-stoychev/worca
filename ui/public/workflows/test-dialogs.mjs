@@ -1,7 +1,7 @@
 // ui/public/workflows/test-dialogs.mjs — the workflow tests dialogs (plans/workflow-tests-part2-plan.md Tasks 12–13):
 // pick a past run (G7), use this run as a test example (board 3), and test a version with its connectors (boards 4, 30). Pure DOM.
 import { el, btn, seg, field, testDialog, runStatusBadge, refusedRun, startInto, noteField, NOTE_HINT_SUGGEST } from './test-ui.mjs';
-import { icon } from '../icons.mjs';
+import { icon, setRunButton } from '../icons.mjs';
 import { fmtUsd, andList, parseUsd } from '../../../src/shared/workflow-tests/checks.mjs';
 import { estimateOf, fmtUsdRange, aboutUsd } from '../../../src/shared/workflow-tests/compare.mjs';
 import { serverName } from '../../../src/shared/workflow-tests/connector-name.mjs';
@@ -461,6 +461,7 @@ export function openTestVersionDialog({ doc, win, options = [], a = null, b = 'd
       } finally { posting = false; }
     },
   });
+  setRunButton(dlg.okButton, 'Start');   // this dialog's Start creates the test runs
 
   function paint() {
     const held = [boxA, boxB].find((x) => x === doc.activeElement) || null;   // the rows are rebuilt: a ticked box keeps the focus
@@ -525,7 +526,7 @@ export function openTestVersionDialog({ doc, win, options = [], a = null, b = 'd
     }
     const total = e ? e.total : 0;
     // C16: a disabled Start for no saved version or the same version twice reads just "Start"; "Start 0 tries" only when all is reused.
-    dlg.okButton.textContent = noA || same || !e ? 'Start' : `Start ${total} ${total === 1 ? 'try' : 'tries'}`;
+    setRunButton(dlg.okButton, noA || same || !e ? 'Start' : `Start ${total} ${total === 1 ? 'try' : 'tries'}`);
     dlg.okButton.disabled = posting || noA || same || !e || total === 0;
     // Board 34's aside: too little free disk keeps "Start 30 tries", disabled, and says why (D60).
     const disk = !noA && !same && projectTest() && plan.project.disk ? plan.project.disk : null;

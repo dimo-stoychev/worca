@@ -13,7 +13,7 @@ import { pauseConsequences, describePauseReason, giveUpOption } from '../failure
 import { projectForm } from '../../shared/forms/project.mjs';
 import { CHAT_PROJECTION_MAX } from '../ask-projection.mjs';
 import { awayAnswersSummary } from '../../shared/away-mode/labels.mjs';
-import { usageLimitSwitches, engineLabel, engineReportsCost, runCostLabel } from '../../shared/engine-switch.mjs';
+import { usageLimitSwitches, engineLabel, engineReportsCost, runCostLabel, runCostKnown } from '../../shared/engine-switch.mjs';
 import { readyEnginesCached } from '../engines/ready-cache.mjs';
 import { runHeadlineMs } from '../../shared/run-elapsed.mjs';
 
@@ -32,9 +32,10 @@ export function fmtUsd(usd) {
   return `$${Number(usd).toFixed(2)}`;
 }
 
-/** A run's cost: fmtUsd (null when unset), or "cost unknown" on an engine that reports no cost — never $0.00. */
-export function fmtRunCost(engine, usd) {
-  return engineReportsCost(engine) ? fmtUsd(usd) : runCostLabel(engine, usd, fmtUsd);
+/** A run's cost: fmtUsd (null when unset), or "cost unknown" on an engine that reports no cost — never $0.00; "cost
+ *  partly unknown" on a run whose steps (`engines`) used such a harness beside one that reports a cost. */
+export function fmtRunCost(engine, usd, engines = null) {
+  return runCostKnown(engine, engines) === 'all' ? fmtUsd(usd) : runCostLabel(engine, usd, fmtUsd, engines);
 }
 
 function mdMsg(text, severity) {
@@ -69,7 +70,7 @@ export function renderDone(meta, payload = {}) {
     const isError = severity === 'error';
     const reason = payload.reason ? (describePauseReason(payload.reason) || payload.reason) : null;
     const parts = head(isError ? '\u{1F534}' : '⏸', meta);
-    parts.push(`   **Status:** paused${reason ? ` — ${reason}` : ''}`);
+    parts.push(`   **Status:** paused${reason ? `: ${reason}` : ''}`);
     if (payload.detail && payload.reason) {
       // Already bounded (PAUSE_DETAIL_MAX, middle-clipped so the runner's trailing
       // cause survives) — a head clip here would throw exactly that tail away.
@@ -103,7 +104,7 @@ export function renderDone(meta, payload = {}) {
   parts.push('   **Status:** completed');
   const dur = fmtMs(runHeadlineMs(meta));
   if (dur) parts.push(`   **Duration:** ${dur}`);
-  const cost = fmtRunCost(meta.runEngine, meta.totalCostUsd);
+  const cost = fmtRunCost(meta.runEngine, meta.totalCostUsd, meta.runEngines);
   if (cost) parts.push(`   **Cost:** ${cost}`);
   pushPending(parts, meta);
   pushAway(parts, meta);
@@ -171,7 +172,7 @@ export function renderQuestion(meta, payload = {}) {
     // is tap-to-copy on Telegram, so the whole command — ref included — is one tap.
     const giveUp = giveUpOption(payload.recovery?.options).id === 'abort' ? 'abort the run' : 'pause the run';
     parts.push(kind === 'gate'
-      ? `   Reply: \`/approve ${ref}\` — no more cycles, continue · \`/retry ${ref}\` — run another cycle`
+      ? `   Reply: \`/approve ${ref}\`: no more cycles, continue · \`/retry ${ref}\`: run another cycle`
       : `   Reply: \`/approve ${ref}\` to retry · \`/abort ${ref}\` to ${giveUp}`);
     return mdMsg(parts.join('\n'), 'warning');
   }
@@ -201,7 +202,7 @@ export function renderQuestion(meta, payload = {}) {
     } catch {
       // A junk envelope must still NOTIFY — the notifier's guard would otherwise
       // swallow the throw and the user would never learn a run is waiting.
-      projection = `${String(payload.title || payload.form || 'form')}${payload.agent ? ` — ${payload.agent}` : ''}`;
+      projection = `${String(payload.title || payload.form || 'form')}${payload.agent ? ` (${payload.agent})` : ''}`;
     }
     for (const line of projection.split('\n')) parts.push(line ? `   ${line}` : '');
     if (webOnly) parts.push('   Answer this form in the worca web UI.');
@@ -231,7 +232,9 @@ export function renderSchedule(n = {}) {
   const title = String(n.title || 'Scheduled run').trim();
   const name = title.length > 60 ? `${title.slice(0, 60)}…` : title;
   const msg = String(n.message || '');
-  const label = String(n.kind || '').startsWith('automation_') ? 'Automation' : 'Schedule';   // #711 rides the same feed
+  const kind = String(n.kind || '');
+  // #711 rides the same feed; so does a stopped run sequence's one notice (plan 04 C8).
+  const label = kind.startsWith('automation_') ? 'Automation' : kind === 'sequence_stopped' ? 'Run sequence' : 'Schedule';
   return mdMsg(`${icon} **${label}:** ${name}\n   ${msg.length > 300 ? `${msg.slice(0, 300)}…` : msg}`, n.severity === 'info' ? 'info' : 'warning');
 }
 
@@ -243,7 +246,7 @@ export function renderAway(text) {
 export function renderPrWatch({ kind = 'needs-person', title = 'Pull request', message = '' } = {}) {
   const icon = kind === 'published' ? '✅' : kind === 'started' ? '🔧' : '⚠️';
   const severity = kind === 'needs-person' ? 'warning' : 'info';
-  return mdMsg(`${icon} **PR watch — ${String(title).slice(0, 80)}:** ${String(message).slice(0, 300)}`, severity);
+  return mdMsg(`${icon} **PR watch (${String(title).slice(0, 80)}):** ${String(message).slice(0, 300)}`, severity);
 }
 
 export function renderTest() {

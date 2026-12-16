@@ -116,9 +116,23 @@ test('3: a group head, a folded group, a row', () => {
   assert.equal(rowEl(root, 'claude-opus-5-5').querySelector('.badge'), null, 'no chip, no badge');
 });
 
+test('2: a ready harness with no models draws its head folded, and when opened only the empty line', () => {
+  const doc = docOf();
+  const d = data({ engines: [{ name: 'claude', ready: true }, { name: 'opencode', ready: true }] });
+  const shut = grp(draw(doc, d), 'opencode');
+  assert.equal(shut.querySelector('.mdl-grp-title').textContent, 'OpenCode');
+  assert.equal(shut.querySelector('.mdl-grp-toggle .mdl-st.ok').textContent, 'Ready');
+  assert.equal(shut.querySelector('.mdl-grp-body'), null, 'folded by default');
+  const body = grp(draw(doc, d, view({ fold: { opencode: false } })), 'opencode').querySelector('.mdl-grp-body');
+  assert.deepEqual(texts(body.children), ['No OpenCode models yet. Add one with Add model.']);
+  assert.equal(body.firstElementChild.className, 'mdl-note');
+});
+
 test('3: a ready harness says so; a used row and the open row wear their classes', () => {
   const doc = docOf();
-  const uses = { 'gw-claude': [{ kind: 'role', engine: 'claude', key: 'deep', label: 'Deep' }, { kind: 'step', engine: 'claude', key: 'plan', label: 'Plan' }] };
+  // A used Codex built-in keeps the unready Codex listed, so its state word shows.
+  const uses = { 'gw-claude': [{ kind: 'role', engine: 'claude', key: 'deep', label: 'Deep' }, { kind: 'step', engine: 'claude', key: 'plan', label: 'Plan' }],
+    'gpt-6-luna': [{ kind: 'step', engine: 'codex', key: 'review', label: 'Review' }] };
   const d = data({ uses, engines: [{ name: 'claude', ready: true }, { name: 'codex', ready: false }] });
   const root = draw(doc, d, view({ open: 'GW-Claude' }));
   assert.equal(grp(root, 'claude').querySelector('.mdl-grp-toggle .mdl-st.ok').textContent, 'Ready');

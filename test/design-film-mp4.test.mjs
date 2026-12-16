@@ -5,8 +5,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { JSDOM, VirtualConsole } from 'jsdom';
@@ -21,6 +20,7 @@ import { captureCsp } from '../src/core/design/render.mjs';
 import { clipKey, musicKey } from '../src/core/design/sound.mjs';
 import { createDesign, updateDesign } from '../src/core/design/store.mjs';
 import { silentWav } from '../src/core/sound.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useDesignEnv(after);
 const dirs = [];
@@ -48,7 +48,7 @@ function put(work, files) {
 }
 /** A video's work folder outside any design: the kit staged, `files` written. */
 async function world(files = FILES) {
-  const d = mkdtempSync(join(tmpdir(), 'dfilm-mp4-')); dirs.push(d);
+  const d = tmpDir('dfilm-mp4-'); dirs.push(d);
   const work = join(d, 'work'); mkdirSync(work);
   put(work, files);
   await stageDesignKit({ kind: 'video', workDir: work });
@@ -130,7 +130,7 @@ test('the mix: nothing to play is no mix; a voice alone, music alone, and a clip
 
 test('a job folder holds what the render reads: the capture page, the sound\'s files, the mix and the settings', async () => {
   const d = await seedFilm();
-  const dir = mkdtempSync(join(tmpdir(), 'dfilm-job-')); dirs.push(dir);
+  const dir = tmpDir('dfilm-job-'); dirs.push(dir);
   const job = await prepareFilmJob({ design: d, dir });
   assert.match(job.key, /^[0-9a-f]{64}$/);
   assert.deepEqual([job.total, job.seconds, job.problems], [300, 5, []]);
@@ -142,7 +142,7 @@ test('a job folder holds what the render reads: the capture page, the sound\'s f
   assert.equal(written.mix.at(-1), join(dir, 'mix.wav'));
   assert.ok(written.mix.includes(join(dir, 'sound', 'voice-a.wav')));
   // The same round is the same key; a changed scene, or changed sound, is another.
-  const again = mkdtempSync(join(tmpdir(), 'dfilm-job-')); dirs.push(again);
+  const again = tmpDir('dfilm-job-'); dirs.push(again);
   assert.equal((await prepareFilmJob({ design: d, dir: again })).key, job.key);
   writeFileSync(join(designWorkDir(d.id), 'assets/sound/voice-a.wav'), silentWav(1.1));
   rmSync(again, { recursive: true }); mkdirSync(again);
@@ -151,7 +151,7 @@ test('a job folder holds what the render reads: the capture page, the sound\'s f
 
 test('a silent film\'s job has no mix and no sound folder', async () => {
   const d = await seedFilm({ sound: false });
-  const dir = mkdtempSync(join(tmpdir(), 'dfilm-job-')); dirs.push(dir);
+  const dir = tmpDir('dfilm-job-'); dirs.push(dir);
   await prepareFilmJob({ design: d, dir });
   const written = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
   assert.deepEqual([written.mix, written.audio], [null, null]);

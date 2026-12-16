@@ -2,8 +2,7 @@
 // before any spawn (the injected exec / fetchGit / spawnImpl count 0).
 import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkRows } from './helpers/rows.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -46,7 +45,7 @@ test('U2a features while git is missing', async (t) => {
       const x = counting(); seedBuiltinMarketplace();
       await assert.rejects(addMarketplace(URL_, { exec: x.fn }), { code: 'GIT_MISSING', message: 'git is not installed on this machine' });
       await assert.rejects(addMarketplace('https://bitbucket.org/acme/plugins', { exec: x.fn }), { code: 'GIT_MISSING', message: BITBUCKET_NEEDS_GIT });
-      const folder = mkdtempSync(join(tmpdir(), 'worca-p0-plugin-'));
+      const folder = tmpDir('worca-p0-plugin-');
       writeFileSync(join(folder, 'worca-cc-plugin.json'), '{"name":"p0"}');
       await assert.rejects(addMarketplace(folder, { exec: x.fn }), { code: 'PLUGIN_FOLDER' });
       const OFF = 'never synced; refresh failed: GitHub unreachable (ENOTFOUND)';
@@ -63,7 +62,7 @@ test('U2a features while git is missing', async (t) => {
         { status: 409, code: 'GIT_MISSING', message: 'git is not installed on this machine' });
     } },
     { name: 'clone: CloneError git-missing, nothing spawned, no folder', run: async () => {
-      let n = 0; const dir = join(mkdtempSync(join(tmpdir(), 'worca-p0-clone-')), 'repo');
+      let n = 0; const dir = join(tmpDir('worca-p0-clone-'), 'repo');
       await assert.rejects(runClone({ url: URL_, host: 'github.com', dir, branch: null }, { spawnImpl: () => { n += 1; throw new Error('spawned'); } }), { code: 'git-missing' });
       assert.equal(n, 0); assert.equal(existsSync(dir), false);
     } },
@@ -97,6 +96,7 @@ import { readScope } from '../src/core/metrics/read.mjs';
 import { addProject, listProjects } from '../src/core/projects.mjs';
 import { writeTeamMetricsPrefs } from '../src/core/config.mjs';
 import { makeRecord } from './fixtures/team-metrics/records.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('the team-metrics checkout survives git going missing (the page keeps reading it)', async (t) => {
   withNoGit(t);

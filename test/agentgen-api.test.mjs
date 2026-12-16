@@ -16,14 +16,14 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after); // outlives the per-suite hooks (background gen scratch writes)
 
@@ -35,14 +35,14 @@ const created = [];
 
 before(async () => {
   // A throwaway git repo to absorb anything cwd-relative (belt-and-braces).
-  cwdSandbox = mkdtempSync(join(tmpdir(), 'worca-cc-agentgenapi-cwd-'));
+  cwdSandbox = tmpDir('worca-cc-agentgenapi-cwd-');
   const g = (a) => spawnSync('git', a, { cwd: cwdSandbox });
   g(['init', '-q', '-b', 'main']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
   writeFileSync(join(cwdSandbox, 'README.md'), '# sandbox\n');
   g(['add', '-A']); g(['commit', '-qm', 'init']);
   process.chdir(cwdSandbox);
 
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-agentgenapi-'));
+  homeDir = tmpDir('worca-cc-agentgenapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -154,4 +154,18 @@ test('POST /api/agents/generate/stop: calls orch.stop(); idempotent on unknown i
     assert.equal(entry.status, 'stopped');
   } finally { runs.delete(entry.id); }
   assert.equal((await post('/api/agents/generate/stop', { genId: 'agen_unknown' })).status, 200);
+});
+
+test('POST /api/agents/generate: signed out + empty Everyday role -> 409 model-role-unset, nothing registered', async () => {
+  const { _setRoleAuthForTests, _resetRoleAuthForTests } = await import('../src/core/config.mjs');
+  const before = [...runs.values()].filter((e) => e.kind === 'agentgen').length;
+  _setRoleAuthForTests('signed-out');
+  try {
+    const r = await post('/api/agents/generate', { name: 'Refused Gen', purpose: 'p' });
+    assert.equal(r.status, 409);
+    const j = await r.json();
+    assert.deepEqual([j.code, j.role], ['model-role-unset', 'everyday']);
+    assert.match(j.error, /Set the Everyday tasks role in Models › Jobs/);
+    assert.equal([...runs.values()].filter((e) => e.kind === 'agentgen').length, before, 'no generation started');
+  } finally { _resetRoleAuthForTests(); }
 });

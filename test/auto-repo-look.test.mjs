@@ -1,7 +1,7 @@
 // test/auto-repo-look.test.mjs — the throwaway detached checkout the chat's classifier reads.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -9,15 +9,16 @@ import { gitDir } from './helpers/git-dir.mjs';
 import { spawnSync } from 'node:child_process';
 import { openRepoLook, openWorkspaceRepoLook, sweepRepoLooks, REPO_LOOK_DIRNAME, REPO_LOOK_MAX_MEMBERS } from '../src/core/auto/repo-look.mjs';
 import { runGitCapture } from '../src/core/worktree.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const base = () => mkdtempSync(join(tmpdir(), 'worca-look-base-'));
+const base = () => tmpDir('worca-look-base-');
 // git records the REALPATH of a checkout (`/private/var/…` for a `/var/…` tmpdir on macOS), so
 // registrations are matched by the unique dir NAME, never by the path string.
 const registered = async (projectDir, cwd) => (await runGitCapture(projectDir, ['worktree', 'list', '--porcelain'])).stdout.includes(basename(cwd));
 
 test('a directory without a git repository yields null (text-only classification)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-look-nogit-'));
+  const dir = tmpDir('worca-look-nogit-');
   assert.equal(await openRepoLook(dir, base()), null);
   assert.equal(await openRepoLook('', base()), null);
   assert.equal(await openRepoLook(gitDir('look-nobase'), ''), null);
@@ -83,7 +84,7 @@ test('openWorkspaceRepoLook checks out each member at repos/<key>; close() remov
 
 test('openWorkspaceRepoLook skips a non-git member', async () => {
   const a = gitDir('wlook-git');
-  const plain = mkdtempSync(join(tmpdir(), 'worca-look-plain-'));
+  const plain = tmpDir('worca-look-plain-');
   const notes = [];
   const look = await openWorkspaceRepoLook([{ projectKey: 'alpha', projectDir: a }, { projectKey: 'plain', projectDir: plain }], base(), { log: (m) => notes.push(m) });
   assert.deepEqual(look.members, ['alpha']);
@@ -131,7 +132,7 @@ test('openWorkspaceRepoLook aborted after the first checkout yields null and lea
 
 test('openWorkspaceRepoLook with no usable member yields null and leaves no dir', async () => {
   const baseDir = base();
-  const plain = mkdtempSync(join(tmpdir(), 'worca-look-plain2-'));
+  const plain = tmpDir('worca-look-plain2-');
   assert.equal(await openWorkspaceRepoLook([{ projectKey: 'plain', projectDir: plain }], baseDir), null);
   assert.deepEqual(lookDirs(baseDir), []);
   assert.equal(await openWorkspaceRepoLook([], baseDir), null);

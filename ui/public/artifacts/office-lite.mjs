@@ -13,7 +13,7 @@ import { readOdp, readPptx } from './office-slides.mjs';
 import { readOdt } from './office-text.mjs';
 import { renderDocx } from './office-docx.mjs';
 
-export const LITE_NOTE = 'Simplified preview — install LibreOffice for full fidelity';
+export const LITE_NOTE = 'Simplified preview: install LibreOffice for full fidelity';
 export const LITE_VENDOR = Object.freeze({ jszip: '/vendor/jszip/jszip.min.js', docx: '/vendor/docx-preview/docx-preview.min.js' });
 
 const STALE = Object.freeze({ state: 'stale' });
@@ -179,7 +179,7 @@ function slidesView(doc, model, thumbUrl) {
   const list = el(doc, 'ol', 'olp-slides');
   for (const s of model.slides) {
     const li = el(doc, 'li', 'olp-slide');
-    li.append(el(doc, 'h3', 'olp-slide-title', `Slide ${s.n}${s.title ? ` — ${s.title}` : ''}${s.hidden ? ' (hidden)' : ''}`));
+    li.append(el(doc, 'h3', 'olp-slide-title', `Slide ${s.n}${s.title ? `: ${s.title}` : ''}${s.hidden ? ' (hidden)' : ''}`));
     for (const p of s.paragraphs) li.append(el(doc, 'p', null, p));
     list.append(li);
   }

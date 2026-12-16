@@ -2,11 +2,11 @@
 // project overrides, the fallback hint, and the body mapping of the form's markers (via the stored schedule request).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome, srv, base, runs, projectDir;
@@ -18,7 +18,7 @@ const call = async (method, path, body) => {
 };
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-naming-home-'));
+  sandboxHome = tmpDir('worca-cc-naming-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK', 'WORCA_FLAGS']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -53,7 +53,7 @@ test('flag off: both routes answer 404', async () => {
 test('flag on, mock: 200 shape; an empty prompt is 400', async () => {
   process.env.WORCA_FLAGS = 'smartRunNaming';
   const ok = await call('POST', '/api/naming/suggest', { prompt: TASK });
-  assert.equal(ok.status, 200);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(ok.body.source, 'model');
   assert.match(ok.body.branch, /^feat\//);
   assert.deepEqual(ok.body.types, ['feat', 'fix', 'chore', 'docs', 'refactor', 'test']);
@@ -104,7 +104,7 @@ test('GET /api/naming/config: a stale namingModel warns once per id, not on ever
   try {
     for (let i = 0; i < 3; i++) assert.equal((await call('GET', '/api/naming/config')).body.picked.stale, 'gone-naming-model');
   } finally { console.warn = warn; }
-  const hits = warnings.filter((w) => w === '[worca] namingModel "gone-naming-model" is no longer in the catalog — run naming uses the cheapest ready Claude model');
+  const hits = warnings.filter((w) => /^\[worca\] namingModel "gone-naming-model" is no longer in the catalog; run naming uses \S+ until the setting is fixed$/.test(w));
   assert.equal(hits.length, 1, warnings.join('\n'));
   await call('POST', '/api/settings', { namingModel: null });
 });
@@ -140,4 +140,41 @@ test('start mapping: flag off ignores every marker', async () => {
   const off = await startOpts('-smartRunNaming', { title: 'My title', featureBranch: 'fix/c', featureBranchSuggested: true, featureBranchFallback: true });
   assert.ok(!off.titleLocked);
   assert.equal(off.branch.feature, 'fix/c'); assert.equal(off.branch.suggested, false); assert.equal(off.branch.legacy, false);
+});
+
+test('a project\'s team Quick role reaches run naming through the route; a call with no project gets another model', async () => {
+  const { mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync, mkdtempSync, rmSync } = await import('node:fs');
+  const { delimiter } = await import('node:path');
+  const { writeTeamPolicyPrefs, _setRoleAuthForTests, _resetRoleAuthForTests } = await import('../src/core/config.mjs');
+  const { projectKey } = await import('../src/core/store.mjs');
+  process.env.WORCA_FLAGS = 'smartRunNaming';
+  // A recording `claude` ahead of the suite's PATH guard: it logs its argv and says nothing, so each suggestion falls back.
+  const bin = tmpDir('worca-naming-bin-');
+  const log = join(bin, 'argv.log');
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexit 0\n`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const picked = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
+  const modelOf = (text) => text.trim().split('\n').pop().match(/--model (\S+)/)?.[1];
+  writeTeamPolicyPrefs(projectKey(projectDir), { present: true, hasOrigin: true, docKnown: true, slug: 'acme/naming', headSha: 'abc1234', delegateTo: null,
+    unknownSchema: false, warnings: [], checkedAt: new Date().toISOString(),
+    doc: { schema: 1, fields: { 'models.roles': { kind: 'default', value: { claude: { quick: { model: 'claude-opus-5-5', effort: 'high' } } } } }, workspaceRuns: {}, catalogs: { guardrailSets: [], models: [] } } });
+  const prev = { WORCA_MOCK: process.env.WORCA_MOCK, PATH: process.env.PATH };
+  delete process.env.WORCA_MOCK;
+  process.env.PATH = bin + delimiter + process.env.PATH;
+  _setRoleAuthForTests('signed-in');
+  try {
+    const team = await call('POST', '/api/naming/suggest', { prompt: TASK, projectDir });
+    assert.equal(team.status, 200, JSON.stringify(team.body));
+    assert.equal(modelOf(picked()), 'claude-opus-5-5', 'the project\'s team Quick role: ' + picked());
+    const before = picked();
+    const none = await call('POST', '/api/naming/suggest', { prompt: TASK });
+    assert.equal(none.status, 200);
+    const after1 = picked();
+    assert.notEqual(after1, before, 'the no-project call spawned too');
+    assert.notEqual(modelOf(after1), 'claude-opus-5-5', 'no project: the team role does not leak through the pick cache');
+  } finally {
+    for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    _resetRoleAuthForTests();
+    rmSync(bin, { recursive: true, force: true });
+  }
 });

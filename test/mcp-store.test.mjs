@@ -119,7 +119,7 @@ test('hand-edited or corrupt files never throw on read; a locked write refuses a
   const fixed = [['secrets', { sets: {} }], ['servers', { bases: {} }],
     ['sets', { sets: { billing: 5, shop: { name: 'Shop', slug: 'shop', members: [null] } }, teams: { 'acme/x': 'oops' }, retired: [] }]];
   for (const [name, obj] of fixed) { // each damaged file stops every locked write until it is fixed
-    await assert.rejects(createSet('Billing'), { status: 409, message: `MCP registry file mcp/${name}.json is damaged — fix it or remove it` });
+    await assert.rejects(createSet('Billing'), { status: 409, message: `MCP registry file mcp/${name}.json is damaged; fix it or remove it` });
     put(name, obj);
   }
   assert.equal((await createSet('Billing')).id, 'billing');
@@ -196,7 +196,7 @@ test('a damaged file (sets/servers/secrets that does not parse, a top-level key 
       assert.equal((await createSet('Shop')).id, 'shop');
       const typo = JSON.stringify(secrets).replace('"tokB"', '"tokB",');
       writeFileSync(file('secrets'), typo);
-      await assert.rejects(createSet('Old'), { status: 409, message: 'MCP registry file mcp/secrets.json is damaged — fix it or remove it' });
+      await assert.rejects(createSet('Old'), { status: 409, message: 'MCP registry file mcp/secrets.json is damaged; fix it or remove it' });
       assert.equal(readFileSync(file('secrets'), 'utf8'), typo, 'secrets.json is left as it was');
     } },
     { name: 'a sets.json or servers.json that does not parse aborts every locked write; reads still work, nothing is swept', run: async () => {
@@ -207,7 +207,7 @@ test('a damaged file (sets/servers/secrets that does not parse, a top-level key 
         put('sets', { sets: { billing: { name: 'Billing', slug: 'billing', members: [{ server: 'manual:pg', enabled: true, values: {} }] } }, retired: ['old'] });
         writeFileSync(file(name), text);
         assert.equal(typeof (await readMcpStore()).sets, 'object'); // a read never throws
-        await assert.rejects(createSet('Old'), { status: 409, message: `MCP registry file mcp/${name}.json is damaged — fix it or remove it` });
+        await assert.rejects(createSet('Old'), { status: 409, message: `MCP registry file mcp/${name}.json is damaged; fix it or remove it` });
         assert.equal(disk('secrets').sets.billing['manual:pg'].password.value, 'keep', name);
         assert.equal(readFileSync(file(name), 'utf8'), text, `${name}.json is left as it was`);
       }
@@ -218,17 +218,17 @@ test('a damaged file (sets/servers/secrets that does not parse, a top-level key 
       for (const patch of [{ retired: 'old' }, { teams: [] }, { sets: null }, { projects: [] }]) {
         put('sets', { sets: { billing: { name: 'Billing', slug: 'billing', members: [{ server: 'manual:a', enabled: true, values: {} }] } }, retired: ['old'], ...patch });
         put('secrets', secrets);
-        await assert.rejects(createSet('Old'), { status: 409, message: 'MCP registry file mcp/sets.json is damaged — fix it or remove it' }, JSON.stringify(patch));
+        await assert.rejects(createSet('Old'), { status: 409, message: 'MCP registry file mcp/sets.json is damaged; fix it or remove it' }, JSON.stringify(patch));
         assert.deepEqual(disk('secrets'), secrets, JSON.stringify(patch));
       }
       put('sets', {});
       for (const bad of [{ manual: [] }, { policy: 5 }, { bases: 'x' }]) {
         put('servers', bad);
-        await assert.rejects(createSet('Old'), { status: 409, message: 'MCP registry file mcp/servers.json is damaged — fix it or remove it' }, JSON.stringify(bad));
+        await assert.rejects(createSet('Old'), { status: 409, message: 'MCP registry file mcp/servers.json is damaged; fix it or remove it' }, JSON.stringify(bad));
       }
       put('servers', {});
       put('secrets', { sets: 'x' });
-      await assert.rejects(createSet('Old'), { status: 409, message: 'MCP registry file mcp/secrets.json is damaged — fix it or remove it' });
+      await assert.rejects(createSet('Old'), { status: 409, message: 'MCP registry file mcp/secrets.json is damaged; fix it or remove it' });
     } },
   ]);
 });

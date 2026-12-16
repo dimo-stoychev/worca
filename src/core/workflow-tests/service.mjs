@@ -438,13 +438,12 @@ export async function usablePastRun(workflowId, pipelineId, registry) {
 }
 
 export async function exampleFromRun(workflowId, { pipelineId, name, keepRequest = true, keepAnswers = true, verdict = null, note = null,
-  setupCmd = null, criteria } = {}, { by = null, registry, catalog } = {}) {
+  setupCmd = null, criteria } = {}, { by = null, registry } = {}) {
   const past = await usablePastRun(workflowId, pipelineId, registry);
   if (verdict !== null && verdict !== 'good' && verdict !== 'not-good') throw err('verdict must be "good" or "not-good"', 'BAD_REQUEST');
   const clean = exampleName(name, past);
-  // Final review M10: picked criteria (board 3) and their suggested checking model (D87) are worked out before anything is written,
-  // and saved by the one create, so a failure here leaves no example behind.
-  const judged = criteria && criteria.length ? await withJudgeModel(workflowId, { criteria }, null, catalog ? { catalog } : {}) : {};
+  // Final review M10: picked criteria (board 3) are saved by the one create, so a failure here leaves no example behind.
+  const judged = criteria && criteria.length ? { criteria } : {};   // no judge pinned: the example follows the Deep thinking role
   // D65: a project run's example starts exactly where the run started, with no changes (runs start from commits).
   let project = null;
   if (past.project) {

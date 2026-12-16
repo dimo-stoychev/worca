@@ -4,13 +4,12 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import * as cs from '../src/core/workflow-tests/criteria-store.mjs';
 import { registerCriteriaRoutes } from '../src/core/workflow-tests/criteria-routes.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const GOOD = '## Success metric\n\nCut export tickets by 60% within one quarter, counted by the Export tag.\n\n## Risks\n\nLarge accounts.';
 const WFID = 'wf_frames';
@@ -18,7 +17,7 @@ const W = `/api/workflows/${WFID}/tests`;
 let home, srv, base;
 const frames = [];
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-wftframes-'));
+  home = tmpDir('worca-cc-wftframes-');
   _resetForTests();
   process.env.WORCA_HOME = home; process.env.WORCA_FLAGS = 'workflowTests'; process.env.WORCA_MOCK = '1';
   const app = express(); app.use(express.json());

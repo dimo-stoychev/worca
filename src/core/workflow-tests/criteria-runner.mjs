@@ -1,6 +1,7 @@
 // src/core/workflow-tests/criteria-runner.mjs — Part 4 (plans/workflow-tests-part4-plan.md D90, D91): an example's criteria checked on a
 // try, and the criteria phase at the end of a test (the reused tries, and any still missing). One failed criterion never stops the
 // others; a try is never failed by a check that did not run.
+import { judgeModelOfExample } from './judge-models.mjs';
 import { recordTestJudgeCost } from '../cost-budget.mjs';
 import { mainResult, readTryPatch } from './result.mjs';
 import { exampleSourcesText } from './sources-text.mjs';
@@ -10,6 +11,7 @@ import { finishedTry, pairTriesOf } from '../../shared/workflow-tests/criteria-v
 import * as store from './store.mjs';
 import * as cs from './criteria-store.mjs';
 import { tx } from '../db.mjs';
+import { claudeAuthForRoles } from '../config.mjs';
 
 /** D90: what the checking model reads of a try: its main result, and a project try's diff under a heading. */
 export async function subjectOfTry(t, { readMain = mainResult, readPatch = readTryPatch } = {}) {
@@ -38,7 +40,7 @@ export function createCriteriaJudge(deps = {}) {
 
   /** The criteria of `example` that the finished try `t` still needs checked by the example's model. */
   const missingOf = (example, t) => {
-    const model = example && example.judge ? example.judge.model : null;
+    const model = judgeModelOfExample(example);
     if (!model || !finishedTry(t)) return [];
     return ((example && example.criteria) || []).filter((c) => cs.needsJudging(t.id, cs.criterionFp(c.text), model));
   };
@@ -47,7 +49,7 @@ export function createCriteriaJudge(deps = {}) {
   // finished are left as a stop leaves them (the cut call by cutCode, then leaveUnchecked's sweep at the end of a test).
   async function judgeTry(example, t, { testRunId = null, mock = false, stopped = () => false, overCap = () => false, signal = null } = {}) {
     const halted = () => stopped() || !!(signal && signal.aborted);
-    const model = example && example.judge ? example.judge.model : null;
+    const model = judgeModelOfExample(example);
     const todo = missingOf(example, t);
     if (!todo.length) return [];
     const subject = await d.subjectOf(t);
@@ -83,6 +85,8 @@ export function createCriteriaJudge(deps = {}) {
    *  `onProgress(null)` before the pairs (fix round 1: the line counts earlier tries, never the pair calls). */
   async function judgeMissing(run, { stopped = () => false, overCap = () => false, onProgress = null, signal = null } = {}) {
     const halted = () => stopped() || !!(signal && signal.aborted);
+    // An unpinned example's judge follows the Deep thinking role (judgeModelOfExample): read the sign-in once first.
+    try { await claudeAuthForRoles(); } catch { /* unknown */ }
     const examples = new Map();
     const exampleOf = (id) => { if (!examples.has(id)) examples.set(id, store.readExample(run.workflowId, id)); return examples.get(id); };
     const todo = store.triesOfRun(run.id).filter((t) => (t.status === 'passed' || t.status === 'failed') && missingOf(exampleOf(t.exampleId), t).length);
@@ -114,7 +118,7 @@ export function createCriteriaJudge(deps = {}) {
     for (const t of tries) {
       if (!examples.has(t.exampleId)) examples.set(t.exampleId, store.readExample(run.workflowId, t.exampleId));
       const ex = examples.get(t.exampleId);
-      const model = ex && ex.judge ? ex.judge.model : null;
+      const model = judgeModelOfExample(ex);
       if (!model) continue;
       for (const c of ex.criteria || []) {
         const fp = cs.criterionFp(c.text);
@@ -134,7 +138,7 @@ export function createCriteriaJudge(deps = {}) {
       if (stopped() || (signal && signal.aborted) || overCap()) return;
       const ex = store.readExample(run.workflowId, id);
       const liked = ex ? cs.readLiked(ex.id) : null;
-      if (!ex || !ex.judge || (!ex.criteria.length && !liked)) continue;
+      if (!ex || !judgeModelOfExample(ex) || (!ex.criteria.length && !liked)) continue;
       const { A, B } = pairTriesOf(tries, id);
       if (!A || !B) continue;
       const fp = cs.pairFp(liked ? cs.likedSha(ex.id) : null);
@@ -142,9 +146,9 @@ export function createCriteriaJudge(deps = {}) {
       if (had && had.fp === fp && !cs.RETRY_ERRORS.includes(had.error)) continue;
       const book = (usd, costKind) => {
         try {
-          return d.book({ workflowId: run.workflowId, exampleId: id, testRunId: run.id, purpose: 'pair', model: ex.judge.model, amountUsd: usd, costKind });
+          return d.book({ workflowId: run.workflowId, exampleId: id, testRunId: run.id, purpose: 'pair', model: judgeModelOfExample(ex), amountUsd: usd, costKind });
         } catch (e) {
-          console.error(`[workflow-tests] spend not recorded: USD ${usd} (${costKind}), model ${ex.judge.model}, workflow ${run.workflowId}, example ${id}, test run ${run.id}: ${e && e.message ? e.message : e}`);
+          console.error(`[workflow-tests] spend not recorded: USD ${usd} (${costKind}), model ${judgeModelOfExample(ex)}, workflow ${run.workflowId}, example ${id}, test run ${run.id}: ${e && e.message ? e.message : e}`);
           throw e;
         }
       };
@@ -153,11 +157,11 @@ export function createCriteriaJudge(deps = {}) {
       let capped = false;
       const budget = () => { if (overCap()) { capped = true; return { blocked: true }; } return d.budget(); };
       // Fix round 3 (final review M8): the first order's answer a cut-short pass kept on its row (same question and model) is not asked again.
-      const first = had && had.fp === fp && had.model === ex.judge.model && had.variant && had.variant.first ? had.variant.first : null;
+      const first = had && had.fp === fp && had.model === judgeModelOfExample(ex) && had.variant && had.variant.first ? had.variant.first : null;
       const said = await d.judgePair({ a: await d.subjectOf(A), b: await d.subjectOf(B), liked: liked ? liked.text : null, context: d.contextOf(ex),
-        model: ex.judge.model, mock: !!(A.mock || B.mock), signal, book, ...(first ? { first } : {}) }, { budget });
+        model: judgeModelOfExample(ex), mock: !!(A.mock || B.mock), signal, book, ...(first ? { first } : {}) }, { budget });
       const j = said.error === 'limit' && capped ? { ...said, error: 'cap' } : cutCode(said, () => stopped() || !!(signal && signal.aborted), stopped, overCap);
-      cs.insertJudgement({ workflowId: run.workflowId, exampleId: id, fp, model: ex.judge.model, purpose: 'pair', tryId: A.id, otherTryId: B.id, testRunId: run.id,
+      cs.insertJudgement({ workflowId: run.workflowId, exampleId: id, fp, model: judgeModelOfExample(ex), purpose: 'pair', tryId: A.id, otherTryId: B.id, testRunId: run.id,
         variant: { question: liked ? 'liked' : 'better', swapped: j.swapped, ...(j.first ? { first: j.first } : {}) }, j });
       if (j.error === 'limit' || j.error === 'cap') return;   // the rest wait for the next pass
     }

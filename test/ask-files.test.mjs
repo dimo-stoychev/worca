@@ -7,17 +7,17 @@
 // the module touches no store and no DB.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, mkdir, symlink, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, mkdir, symlink, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import {
   ASK_FILE_MIMES, sniffMime, refusePathShape, mimeMatchesAccept, isInside,
   snapshotAskFiles, readAskFileEntry, decodePlainText,
 } from '../src/core/ask-files.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
-async function tmp() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-askfiles-')); dirs.push(d); return d; }
+async function tmp() { const d = tmpDir('worca-cc-askfiles-'); dirs.push(d); return d; }
 after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);

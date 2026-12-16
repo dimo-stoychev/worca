@@ -10,7 +10,7 @@
 //   askRow()          the Ask row's words, read at render ({ title, meta }; default Ask in Chat · opens a chat)
 //   navigate(href)    a row with a route ('#running/…', '#projects/…', …)
 //   openWorkflow(id)  a workflow row
-//   onLabel(label)    a "Runs labelled hotfix" row: apply the Runs list label filter
+//   onLabel(label)    a "Runs tagged hotfix" row: apply the Runs list label filter
 //   openSetting(row)  a Settings, Add-ons or Plugins row; a locked one carries row.locks (default: navigate(row.href))
 //   searchChats(q)    #948 s2: the Chats group's rows (global-search.mjs chatRows), async; null = none
 //   chatsFirst()      the Chats group leads (the Chat page); else it follows Runs
@@ -20,6 +20,7 @@
 // document — app.js creates this before any page-level Escape handler, and stopImmediatePropagation
 // keeps a run's detail from stepping back on the same key.
 import { searchRows, shortcutLabel, isSearchCombo } from './global-search.mjs';
+import { iconSvg } from './icons.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 // Lucide, 24-unit grid (the canvas kit's icon set).
@@ -31,7 +32,6 @@ const ICONS = Object.freeze({
     'M15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Z'],
   schedule: ['m17 2 4 4-4 4', 'M3 11v-1a4 4 0 0 1 4-4h14', 'm7 22-4-4 4-4', 'M21 13v1a4 4 0 0 1-4 4H3'],
   ticket: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z', 'M12 6v6l4 2'],
-  label: ['M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z', 'M7.5 7.5h.01'],
   setting: ['M21 4h-7', 'M10 4H3', 'M21 12h-9', 'M8 12H3', 'M21 20h-5', 'M12 20H3', 'M14 2v4', 'M8 10v4', 'M16 18v4'],
   addon: ['M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z',
     'M12 22V12', 'm3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7', 'm7.5 4.27 9 5.15'],
@@ -41,6 +41,13 @@ const ICONS = Object.freeze({
 });
 
 function icon(doc, kind) {
+  if (kind === 'label') {   // the shared tag glyph (icons.mjs)
+    const w = doc.createElement('span');
+    w.innerHTML = iconSvg('tag', 16);
+    const t = w.firstChild;
+    t.setAttribute('class', 'tsearch-ic');
+    return t;
+  }
   const s = doc.createElementNS(SVG_NS, 'svg');
   for (const [k, v] of Object.entries({ class: 'tsearch-ic', viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none',
     stroke: 'currentColor', 'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) {

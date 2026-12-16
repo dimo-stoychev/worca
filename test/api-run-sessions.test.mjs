@@ -1,20 +1,20 @@
 // test/api-run-sessions.test.mjs — every session of a run, and its raw trace, over HTTP.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile, appendFile, symlink, link, chmod, truncate } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile, appendFile, symlink, link, chmod, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { SEED_TEMPLATES } from '../src/core/graph/seed-templates.mjs';
 import { createSessionTrace, sessionsReport, sessionReport, reconcileMismatches, TRACE_READ_MAX } from '../src/core/session-trace.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const SID = 's_aaaaaaaa';
 let srv, base, home, runId, plainId;
 const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-sess-api-'));
+  home = tmpDir('worca-sess-api-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK', 'WORCA_FLAGS']) prev[k] = process.env[k];
   Object.assign(process.env, { HOME: home, USERPROFILE: home, WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_MOCK: '1', WORCA_FLAGS: 'sessionGroups' });
   srv = (await import('../ui/server.mjs')).server;
@@ -78,7 +78,7 @@ async function writeTrace(dir, sid, recs, { tail = '', at = {} } = {}) {
 }
 
 test('v2 — sessionsReport: failed checks (turn and epoch, once each), skipped lines, odd dirs, links, order', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-sess-report-'));
+  const dir = tmpDir('worca-sess-report-');
   try {
     const epochBad = { epoch: 1, harnessTotalUsd: 1.2, bookedUsd: 0.9, tolerance: 0.024, ok: false };
     const epochOk = { epoch: 2, harnessTotalUsd: 0.5, bookedUsd: 0.5, tolerance: 0.01, ok: true };

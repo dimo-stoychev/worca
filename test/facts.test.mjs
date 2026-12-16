@@ -1,13 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, chmodSync, existsSync, readFileSync, symlinkSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync, chmodSync, existsSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { collectFacts, fingerprintOf, quickFingerprint, presentFiles, INSTRUCTION_CANDIDATES, HEAVY_DIRS, MANIFEST_READ_CAP, TEXT_READ_CAP } from '../src/core/repo-readiness/facts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 function gitDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'readiness-'));
+  const dir = tmpDir('readiness-');
   execSync('git init', { cwd: dir, stdio: 'ignore' });
   execSync('git config user.email "test@test"', { cwd: dir, stdio: 'ignore' });
   execSync('git config user.name "Test"', { cwd: dir, stdio: 'ignore' });
@@ -33,7 +34,7 @@ describe('facts.collectFacts', () => {
   });
 
   it('returns not-a-repo for non-git dirs', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'not-repo-'));
+    const dir = tmpDir('not-repo-');
     try {
       const f = await collectFacts(dir);
       assert.strictEqual(f.isRepo, false);
@@ -79,7 +80,7 @@ describe('facts.collectFacts', () => {
   });
 
   it('a fresh git init with no commits is a repo with no HEAD', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'readiness-empty-'));
+    const dir = tmpDir('readiness-empty-');
     try {
       execSync('git init', { cwd: dir, stdio: 'ignore' });
       const f = await collectFacts(dir);
@@ -197,7 +198,7 @@ describe('facts.fingerprintOf', () => {
   });
 
   it('handles a non-repo facts object', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'not-repo-'));
+    const dir = tmpDir('not-repo-');
     try {
       assert.strictEqual(fingerprintOf(await collectFacts(dir)).length, 40);
     } finally { rmRf(dir); }
@@ -221,7 +222,7 @@ describe('exports', () => {
 describe('facts.quickFingerprint', () => {
   it('equals fingerprintOf(collectFacts) without collecting the rest: clean, modified, untracked, not a repo', async () => {
     const dir = gitDir();
-    const plain = mkdtempSync(join(tmpdir(), 'qfp-'));
+    const plain = tmpDir('qfp-');
     try {
       assert.equal(await quickFingerprint(dir), fingerprintOf(await collectFacts(dir)));
       writeFileSync(join(dir, 'CLAUDE.md'), '# c');
@@ -287,7 +288,7 @@ describe('facts: git calls are async and guarded', () => {
 describe('facts: a Folder project runs no git', () => {
   const POSIX = { skip: process.platform === 'win32' ? 'the git shim is a POSIX shell script' : false };
   function withGitShim(fn) {
-    const shim = mkdtempSync(join(tmpdir(), 'readiness-gitshim-'));
+    const shim = tmpDir('readiness-gitshim-');
     const log = join(shim, 'calls.tsv');
     const real = execSync('command -v git', { encoding: 'utf8' }).trim();
     writeFileSync(join(shim, 'git'), `#!/bin/sh\nprintf '%s\\t%s\\n' "$PWD" "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
@@ -297,7 +298,7 @@ describe('facts: a Folder project runs no git', () => {
   }
 
   it('collectFacts and quickFingerprint in folder mode spawn no git, and still read the instruction files', POSIX, async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'readiness-folder-'));
+    const dir = tmpDir('readiness-folder-');
     try {
       writeFileSync(join(dir, 'CLAUDE.md'), '# c');
       writeFileSync(join(dir, 'package.json'), '{"scripts":{"test":"node --test"}}');
@@ -317,7 +318,7 @@ describe('facts: a Folder project runs no git', () => {
   });
 
   it('folder mode lists .cursor/rules/**/*.mdc and .github/instructions/**/*.instructions.md from disk without git', POSIX, async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'readiness-folder-'));
+    const dir = tmpDir('readiness-folder-');
     try {
       mkdirSync(join(dir, '.cursor/rules/a'), { recursive: true });
       mkdirSync(join(dir, '.github/instructions'), { recursive: true });
@@ -338,8 +339,8 @@ describe('facts: a Folder project runs no git', () => {
   });
 
   it('folder mode does not follow a symlinked parent of a rule dir out of the folder', POSIX, async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'readiness-folder-'));
-    const outside = mkdtempSync(join(tmpdir(), 'readiness-outside-'));
+    const dir = tmpDir('readiness-folder-');
+    const outside = tmpDir('readiness-outside-');
     try {
       mkdirSync(join(outside, 'rules'), { recursive: true });
       writeFileSync(join(outside, 'rules/x.mdc'), '# x');

@@ -2,17 +2,16 @@
 // resolveGraph: node.askQuestions precedence matrix (spec 2026-07-11 §4).
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { resolveGraph, writeGraphWorkflow, GRAPH_DEFAULT_WORKFLOW } from '../src/core/workflows.mjs';
 import { setStep, setNodeModel } from '../src/core/config.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 const dirs = [];
 beforeEach(async () => {
-  const h = await mkdtemp(join(tmpdir(), 'worca-cc-qwf-home-'));
+  const h = tmpDir('worca-cc-qwf-home-');
   homes.push(h);
   _resetForTests();
   process.env.WORCA_HOME = h;
@@ -22,7 +21,7 @@ after(async () => {
   delete process.env.WORCA_HOME;
   await Promise.all([...homes, ...dirs].map((d) => rm(d, { recursive: true, force: true })));
 });
-async function tmp() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-qwf-')); dirs.push(d); return d; }
+async function tmp() { const d = tmpDir('worca-cc-qwf-'); dirs.push(d); return d; }
 
 // Hand-built registry: capable+off, locked-on, locked-off, unsupported. Every
 // entry is meta v2 (resolveGraph refuses an un-ported sidecar).

@@ -77,7 +77,7 @@ test('errors: not an agent node, unknown model, an effort the model lacks, an ef
     'node "n_plan": unknown model "gone"', 'node "n_impl": model claude-haiku-4-5 has no effort "max"']);
   assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { effort: 'high' } } })), ['node "n_plan": an effort needs a model']);
   assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { reason: 'x' } } })), [PROPOSAL_ERRORS.nodeNoModel('n_plan')]);
-  assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { model: 'gpt-5.5' } } })), ['node "n_plan": gpt-5.5 runs on OpenAI Codex, not on Claude Code — pick a model this run\'s engine runs']);
+  assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { model: 'gpt-5.5' } } })), ['node "n_plan": gpt-5.5 runs on OpenAI Codex, not on Claude Code; pick a model this run\'s engine runs']);
   assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { model: 'claude-opus-5-5', fanOut: true } } })), ['nodes.n_plan: unknown key "fanOut"']);
   assert.deepEqual(errs(await validateProposal({ ...base, nodes: ['n_plan'] })), ['nodes must be an object keyed by node id']);
   assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { model: 'claude-opus-5-5', subagentModel: 'gpt' } } })), ['node "n_plan": unknown sub-agent model "gpt"']);
@@ -88,7 +88,7 @@ test('the engine: a named engine decides; without one the run\'s default engine 
   ok(await a.validateProposal({ ...base, engine: 'codex', nodes: { n_plan: { model: 'gpt-5.5', effort: 'low' } } }));
   assert.equal(a.calls.auth, 0);
   const b = validator({ resolveEngine: () => 'codex' });
-  assert.deepEqual(errs(await b.validateProposal({ ...base, nodes: { n_plan: { model: 'claude-opus-5-5' } } })), ['node "n_plan": claude-opus-5-5 runs on Claude Code, not on OpenAI Codex — pick a model this run\'s engine runs']);
+  assert.deepEqual(errs(await b.validateProposal({ ...base, nodes: { n_plan: { model: 'claude-opus-5-5' } } })), ['node "n_plan": claude-opus-5-5 runs on Claude Code, not on OpenAI Codex; pick a model this run\'s engine runs']);
 });
 
 test('nodes are refused with Auto (it picks at start) and the Memory defragment workflow (Settings › Memory owns its model)', async () => {
@@ -101,7 +101,7 @@ test('signed out: every agent node needs a model the install can run (routed thr
   let probes = 0;
   const { validateProposal } = validator({ claudeAuth: async () => { probes += 1; return 'signed-out'; } });
   assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { model: 'claude-opus-5-5' } } })), [
-    'node "n_impl": needs a model — this install has no default model (Claude Code is not signed in)',
+    'node "n_impl": needs a model; this install has no default model (Claude Code is not signed in)',
     PROPOSAL_ERRORS.signedOutPick('n_plan', 'claude-opus-5-5')]);
   ok(await validateProposal({ ...base, nodes: { n_plan: { model: 'gw-coder' }, n_impl: { model: 'GW-CODER', effort: 'high' } } }));
   assert.equal(probes, 2, 'probed once per proposal with nodes');
@@ -109,7 +109,7 @@ test('signed out: every agent node needs a model the install can run (routed thr
   // provider reads "not ready" there must count in both processes alike (the run fails fast if it really is not).
   const unready = validator({ claudeAuth: async () => 'signed-out', listModels: async () => MODELS.map((m) => (m.id === 'gw-coder' ? { ...m, needsSignIn: true } : m)) });
   assert.deepEqual(errs(await unready.validateProposal({ ...base, nodes: { n_plan: { model: 'gw-coder' } } })),
-    ['node "n_impl": needs a model — this install has no default model (Claude Code is not signed in)'], 'the routed model still counts');
+    ['node "n_impl": needs a model; this install has no default model (Claude Code is not signed in)'], 'the routed model still counts');
 });
 
 test('team policy: a model outside the allowed list is a WARNING on the card, never a refusal; a workspace asks its policy home', async () => {
@@ -156,7 +156,7 @@ test('the sign-in answer is the parent turn\'s: the MCP child reads WORCA_ASK_CL
   try {
     const { validateProposal } = validator({ claudeAuth: undefined });   // the default reader
     assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { model: 'gw-coder' } } })),
-      ['node "n_impl": needs a model — this install has no default model (Claude Code is not signed in)']);
+      ['node "n_impl": needs a model; this install has no default model (Claude Code is not signed in)']);
   } finally {
     if (prev === undefined) delete process.env.WORCA_ASK_CLAUDE_AUTH; else process.env.WORCA_ASK_CLAUDE_AUTH = prev;
   }
@@ -171,7 +171,7 @@ test('the sign-in answer is the parent turn\'s: the MCP child reads WORCA_ASK_CL
 test('the turn\'s own re-validation passes the answer it handed the child: validateProposal\'s claudeAuth wins over every reader', async () => {
   const { validateProposal, calls } = validator();
   assert.deepEqual(errs(await validateProposal({ ...base, nodes: { n_plan: { model: 'gw-coder' } } }, { claudeAuth: 'signed-out' })),
-    ['node "n_impl": needs a model — this install has no default model (Claude Code is not signed in)']);
+    ['node "n_impl": needs a model; this install has no default model (Claude Code is not signed in)']);
   ok(await validateProposal({ ...base, nodes: { n_plan: { model: 'claude-opus-5-5' } } }, { claudeAuth: 'signed-in' }));
   assert.equal(calls.auth, 0, 'no probe of its own');
 });
@@ -232,7 +232,7 @@ test('signed out (the answer the turn handed down): a plain Claude proposal is t
 test('signed out: another engine\'s model gets its engine error only (it never "needs the Claude Code sign-in"); a plain defragment proposal gets no note (nodes are refused there)', async () => {
   const { validateProposal } = validator({ claudeAuth: async () => 'signed-out' });
   const e = errs(await validateProposal({ ...base, nodes: { n_plan: { model: 'gpt-5.5' }, n_impl: { model: 'gw-coder' } } }));
-  assert.deepEqual(e, ['node "n_plan": gpt-5.5 runs on OpenAI Codex, not on Claude Code — pick a model this run\'s engine runs']);
+  assert.deepEqual(e, ['node "n_plan": gpt-5.5 runs on OpenAI Codex, not on Claude Code; pick a model this run\'s engine runs']);
   const defrag = await validateProposal({ ...base, workflowId: 'wf_memory_defrag', memoryScope: 'project' }, { claudeAuth: 'signed-out' });
   assert.equal(defrag.ok, true, JSON.stringify(defrag));
   assert.equal('notes' in defrag, false, 'the note asks for nodes, which the defragment workflow refuses');
@@ -247,8 +247,8 @@ test('Copilot runs catalog models: a Claude pick on a Copilot run gets the per-n
   for (const [over, named] of [[{}, { engine: 'copilot' }], [{ resolveEngine: () => 'copilot' }, {}]]) {
     const { validateProposal } = validator(over);
     assert.deepEqual(errs(await validateProposal({ ...base, ...named, nodes: { n_plan: { model: 'claude-opus-5-5' }, n_impl: { model: 'claude-haiku-4-5', effort: 'high' } } })),
-      ['node "n_plan": claude-opus-5-5 runs on Claude Code, not on GitHub Copilot — pick a model this run\'s engine runs',
-        'node "n_impl": claude-haiku-4-5 runs on Claude Code, not on GitHub Copilot — pick a model this run\'s engine runs']);
+      ['node "n_plan": claude-opus-5-5 runs on Claude Code, not on GitHub Copilot; pick a model this run\'s engine runs',
+        'node "n_impl": claude-haiku-4-5 runs on Claude Code, not on GitHub Copilot; pick a model this run\'s engine runs']);
   }
   // Codex runs catalog models: a Claude pick keeps its own per-node error there.
   const { validateProposal } = validator();

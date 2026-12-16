@@ -23,6 +23,7 @@ import { ACTION_DONE } from './receipts.mjs';
 
 const md = (value) => ({ kind: 'markdown', value });
 const reply = (text, severity = 'info') => ({ title: null, body: [md(text)], severity });
+const notTaken = (ref) => reply(`\`${ref}\`: the answer was not taken: the question is no longer pending or the answer does not fit it. \`/status ${ref}\` shows what it is waiting on.`, 'warning');
 /** A completed action that still reads as a warning (pause, stop): the message's receipt is ✅, not "refused". */
 const doneReply = (text) => ({ ...reply(text, 'warning'), [ACTION_DONE]: true });
 
@@ -48,18 +49,18 @@ export function parseDuration(str) {
 
 const HELP_TEXT = [
   '**Worca chat commands**',
-  '`/runs` — live runs · `/last` — latest finished pipeline',
-  '`/status [*ref]` — run detail · `/cost [*ref]` — run cost',
+  '`/runs`: live runs · `/last`: latest finished pipeline',
+  '`/status [*ref]`: run detail · `/cost [*ref]`: run cost',
   `\`/pause [*ref]\` · \`/stop [*ref]\` · \`/resume [*ref] [${SWITCH_ENGINES.join('|')}]\` (an engine continues the run on it)`,
-  '`/approve [*ref]` — at a gate: no more cycles, continue · on a recovery prompt: retry · on an Auto proposal: accept',
-  '`/retry [*ref]` — at a gate: run another cycle',
-  '`/abort [*ref]` — give up on a recovery prompt (pauses the run; nothing is discarded)',
-  '`/cancel [*ref]` — cancel an Auto workflow proposal (stops the run) or give up on a recovery prompt',
-  '`/answer [*ref] <n|text> [| …]` — answer clarify questions (option number, or text for free-text); on an Auto proposal, the change you want',
-  '`/answer [*ref] field=value [| field2=a,b]` — answer a form (escape a literal `|`, `,`, `=` or `:` with `\\`)',
-  '`/direct [*ref] <text>` — push a direction to a live run (non-blocking; the next step reads it)',
-  '`/projects` · `/use <name>` — scope commands to one project',
-  '`/mute 30m|2h|1d` · `/unmute` — silence notifications for this chat',
+  '`/approve [*ref]`: at a gate: no more cycles, continue · on a recovery prompt: retry · on an Auto proposal: accept',
+  '`/retry [*ref]`: at a gate: run another cycle',
+  '`/abort [*ref]`: give up on a recovery prompt (pauses the run; nothing is discarded)',
+  '`/cancel [*ref]`: cancel an Auto workflow proposal (stops the run) or give up on a recovery prompt',
+  '`/answer [*ref] <n|text> [| …]`: answer clarify questions (option number, or text for free-text); on an Auto proposal, the change you want',
+  '`/answer [*ref] field=value [| field2=a,b]`: answer a form (escape a literal `|`, `,`, `=` or `:` with `\\`)',
+  '`/direct [*ref] <text>`: push a direction to a live run (non-blocking; the next step reads it)',
+  '`/projects` · `/use <name>`: scope commands to one project',
+  '`/mute 30m|2h|1d` · `/unmute`: silence notifications for this chat',
   '`/whoami` · `/help`',
   '_`*ref` is a run-id suffix, e.g. `*2951`; omit it when only one run is live._',
 ].join('\n');
@@ -130,7 +131,7 @@ function resolveTarget(arg, live, rows, { wantLive = false, targetable = LIVE, n
 }
 
 function disambiguate(candidates) {
-  const lines = ['Ambiguous — use a longer suffix:'];
+  const lines = ['Ambiguous: use a longer suffix:'];
   for (const c of candidates.slice(0, 6)) {
     lines.push(`• ${statusEmoji(c.status)} \`${runRef(c.id)}\` ${String(c.title || '').slice(0, 50)}`);
   }
@@ -139,7 +140,7 @@ function disambiguate(candidates) {
 
 function runLine(r) {
   const title = String(r.title || '(untitled)').slice(0, 60);
-  return `${statusEmoji(r.status)} \`${runRef(r.runId || r.id)}\` ${r.status} — ${title}`;
+  return `${statusEmoji(r.status)} \`${runRef(r.runId || r.id)}\` ${r.status}: ${title}`;
 }
 
 /** Final segment of a host-native path, on either separator ("/x/proj",
@@ -204,17 +205,17 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
     use: async ({ chatKey, args }) => {
       if (!args[0]) {
         const cur = projectOf(chatKey);
-        return reply(cur ? `Active project: **${cur}** (\`/use -\` to clear)` : 'No active project — commands see all runs. `/use <name>` to scope.');
+        return reply(cur ? `Active project: **${cur}** (\`/use -\` to clear)` : 'No active project. Commands see all runs. `/use <name>` to scope.');
       }
       if (args[0] === '-') {
         chatContext.set(chatKey, { active_project: null });
-        return reply('Cleared — commands see all runs.');
+        return reply('Cleared. Commands see all runs.');
       }
       const projects = await actions.listProjects();
       const hit = projects.find((p) => p.name === args[0]);
       if (!hit) return reply(`Unknown project "${args[0]}". \`/projects\` lists them.`, 'warning');
       chatContext.set(chatKey, { active_project: hit.name });
-      return reply(`Active project: **${hit.name}** — /runs, /status now scope to it.`);
+      return reply(`Active project: **${hit.name}**; /runs, /status now scope to it.`);
     },
 
     runs: async ({ chatKey }) => {
@@ -239,7 +240,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       if (!rows.length) return reply('No pipelines yet.');
       const r = rows[0];
       const bits = [runLine({ ...r, runId: r.id })];
-      const cost = fmtRunCost(r.runEngine, r.totalCostUsd);
+      const cost = fmtRunCost(r.runEngine, r.totalCostUsd, r.runEngines);
       if (cost) bits.push(`   **Cost:** ${cost}`);
       const dur = fmtMs(r.totalActiveMs);
       if (dur) bits.push(`   **Active:** ${dur}`);
@@ -252,7 +253,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       if (t.row) {
         const r = t.row;
         return reply([runLine({ ...r, runId: r.id }),
-          ...(fmtRunCost(r.runEngine, r.totalCostUsd) ? [`   **Cost:** ${fmtRunCost(r.runEngine, r.totalCostUsd)}`] : []),
+          ...(fmtRunCost(r.runEngine, r.totalCostUsd, r.runEngines) ? [`   **Cost:** ${fmtRunCost(r.runEngine, r.totalCostUsd, r.runEngines)}`] : []),
           ...(r.pauseReason ? [`   **Pause reason:** ${describePauseReason(r.pauseReason) || r.pauseReason}`] : []),
           ...(r.pauseDetail ? [`   **${pauseConsequences(r.pauseReason).severity === 'error' ? 'Error' : 'Cause'}:** ${r.pauseDetail}`] : []),
         ].join('\n'));
@@ -271,17 +272,17 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
         const activeLabel = active.length === 0 ? '—'
           : (active.length === 1 ? active[0] : `${active.length} agents running`);
         lines.push(`   **Executions:** ${doneSteps}/${ledger.length} done · **Active:** ${activeLabel}`);
-        const cost = fmtRunCost(state.runEngine, state.totalCostUsd);
+        const cost = fmtRunCost(state.runEngine, state.totalCostUsd, state.runEngines);
         if (cost) lines.push(`   **Cost:** ${cost}`);
       }
       const pq = actions.pendingQuestion(r.runId);
       if (pq) {
         const ref = runRef(r.runId);
         lines.push(pq.kind === 'form'
-          ? `   ❓ waiting on the \`${pq.form}\` form — \`/answer ${ref} <field>=<value>\``
+          ? `   ❓ waiting on the \`${pq.form}\` form: \`/answer ${ref} <field>=<value>\``
           : pq.kind === 'workflow'
-            ? `   ❓ waiting on you to accept the proposed workflow — \`/approve ${ref}\` · \`/answer ${ref} <what to change>\` · \`/cancel ${ref}\``
-            : `   ❓ waiting on you — \`/approve ${ref}\` or \`/answer ${ref} <n>\``);
+            ? `   ❓ waiting on you to accept the proposed workflow: \`/approve ${ref}\` · \`/answer ${ref} <what to change>\` · \`/cancel ${ref}\``
+            : `   ❓ waiting on you: \`/approve ${ref}\` or \`/answer ${ref} <n>\``);
       }
       return reply(lines.join('\n'));
     },
@@ -289,16 +290,16 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
     cost: async ({ chatKey, args }) => {
       const t = resolveTarget(args[0], scopedRuns(chatKey), await actions.history({ limit: 50 }));
       if (t.error) return t.error;
-      if (t.row) return reply(`\`${runRef(t.row.id)}\` cost: ${fmtRunCost(t.row.runEngine, t.row.totalCostUsd) || '$0.00'}`);
+      if (t.row) return reply(`\`${runRef(t.row.id)}\` cost: ${fmtRunCost(t.row.runEngine, t.row.totalCostUsd, t.row.runEngines) || '$0.00'}`);
       const state = actions.runState(t.run.runId);
-      return reply(`\`${runRef(t.run.runId)}\` cost so far: ${fmtRunCost(state?.runEngine, state?.totalCostUsd) || '$0.00'}`);
+      return reply(`\`${runRef(t.run.runId)}\` cost so far: ${fmtRunCost(state?.runEngine, state?.totalCostUsd, state?.runEngines) || '$0.00'}`);
     },
 
     pause: async ({ chatKey, args, actor }) => {
       const t = resolveTarget(args[0], scopedRuns(chatKey), [], { wantLive: true });
       if (t.error) return t.error;
       await actions.pause(t.run.runId, actor);
-      return doneReply(`⏸ Pausing \`${runRef(t.run.runId)}\` — resume from the UI or \`/resume ${runRef(t.run.runId)}\`.`);
+      return doneReply(`⏸ Pausing \`${runRef(t.run.runId)}\`; resume from the UI or \`/resume ${runRef(t.run.runId)}\`.`);
     },
 
     stop: async ({ chatKey, args, actor }) => {
@@ -338,7 +339,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       if (rows.length > 1) return disambiguate(rows.map((r) => ({ id: r.id, title: r.title, status: r.status })));
       const row = rows[0];
       if (row.status === 'interrupted') {
-        return reply(`\`${runRef(row.id)}\` is interrupted — it stays resumable: \`/resume ${runRef(row.id)}\`.`, 'warning');
+        return reply(`\`${runRef(row.id)}\` is interrupted; it stays resumable: \`/resume ${runRef(row.id)}\`.`, 'warning');
       }
       const out = await actions.stopPaused(row.id, actor);
       if (out?.ok) return doneReply(`⏹ Stopped \`${runRef(row.id)}\` (${String(row.title || '').slice(0, 50)}).`);
@@ -351,7 +352,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       const engineArg = args.find((a) => SWITCH_ENGINES.includes(String(a).toLowerCase()));
       const engine = engineArg ? String(engineArg).toLowerCase() : null;
       const refs = args.filter((a) => a !== engineArg);
-      if (refs.length > 1) return reply(`Unknown engine \`${refs[1]}\` — use ${engineList(SWITCH_ENGINES, (e) => e)}.`, 'warning');
+      if (refs.length > 1) return reply(`Unknown engine \`${refs[1]}\`; use ${engineList(SWITCH_ENGINES, (e) => e)}.`, 'warning');
       const ref = refs[0];
       // Resolve against PAUSED/INTERRUPTED history rows (resume works across
       // restarts); a live match means it's already running.
@@ -367,9 +368,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       }
       const out = engine ? await actions.resume(t.row.id, actor, { engine }) : await actions.resume(t.row.id, actor);
       const on = engine ? ` on ${engineLabel(engine)}` : '';
-      // Shaper small runs slice 7 (D18): a resume held for its turn started nothing.
-      if (out?.held) return reply(`Resume of \`${runRef(t.row.id)}\` waits its turn (after run ${out.after})`);
-      if (out?.ok) return reply(`▶️ Resuming \`${runRef(t.row.id)}\`${on} — ${String(t.row.title || '').slice(0, 50)}`);
+      if (out?.ok) return reply(`▶️ Resuming \`${runRef(t.row.id)}\`${on}: ${String(t.row.title || '').slice(0, 50)}`);
       // The engine gate's consent is a UI checkbox, never a chat word: the refusal sends the person there.
       const why = out?.code === 'engine-refused' ? engineRefusalFor(out.error, 'chat') : out?.error;
       return reply(`Could not resume \`${runRef(t.row.id)}\`${on}: ${why || 'unknown error'}`, 'error');
@@ -391,9 +390,9 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       if (pq.kind === 'workflow') {
         const hasRefArg = !!(args[0] && args[0].startsWith('*'));
         const change = (hasRefArg ? args.slice(1) : args).join(' ').trim();
-        if (!change) return reply(`Say what to change: \`/answer ${formRef} <what to change>\` — or \`/approve ${formRef}\` to accept, \`/cancel ${formRef}\` to cancel.`, 'warning');
-        await actions.answer(t.run.runId, pq.id, { decision: 'revise', text: change }, actor);
-        return reply(`✏️ \`${formRef}\` — asked Auto to revise the workflow: “${change.slice(0, 120)}”`, 'success');
+        if (!change) return reply(`Say what to change: \`/answer ${formRef} <what to change>\`; or \`/approve ${formRef}\` to accept, \`/cancel ${formRef}\` to cancel.`, 'warning');
+        if (await actions.answer(t.run.runId, pq.id, { decision: 'revise', text: change }, actor) === false) return notTaken(formRef);
+        return reply(`✏️ \`${formRef}\`: asked Auto to revise the workflow: “${change.slice(0, 120)}”`, 'success');
       }
       if (pq.kind === 'form') {
         // Spec §8: `/answer <ref> field=value | field2=a,b`. The grammar itself —
@@ -420,25 +419,27 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
             ...parsed.errors.map((e) => `• ${e.path ? `\`${e.path}\`: ` : ''}${e.message}`),
             '', `Reply: \`/answer ${formRef} ${example}\``].join('\n'), 'warning');
         }
+        let taken;
         try {
-          await actions.answer(t.run.runId, pq.id, { values: parsed.values }, actor);
+          taken = await actions.answer(t.run.runId, pq.id, { values: parsed.values }, actor);
         } catch (err) {
           if (!err || err.code !== 'INVALID_ANSWER') throw err;   // the handler's catch owns everything else
-          return reply([`\`${formRef}\` — that answer was rejected:`,
+          return reply([`\`${formRef}\`: that answer was rejected:`,
             ...(Array.isArray(err.errors) ? err.errors : []).map((e) => `• ${e.path ? `\`${e.path}\`: ` : ''}${e.message}`),
             '', 'The question is still open.'].join('\n'), 'warning');
         }
+        if (taken === false) return notTaken(formRef);
         return reply(`✅ Answered the \`${pq.form}\` form on \`${formRef}\`.`, 'success');
       }
       if (pq.kind !== 'clarify' && pq.kind !== 'questions') {
-        return reply(`\`${runRef(t.run.runId)}\` is waiting on ${pq.kind} — use \`/approve\` or \`/retry\`.`, 'warning');
+        return reply(`\`${runRef(t.run.runId)}\` is waiting on ${pq.kind}; use \`/approve\` or \`/retry\`.`, 'warning');
       }
       const questions = Array.isArray(pq.questions) ? pq.questions : [];
       const hasRef = !!(args[0] && args[0].startsWith('*'));
       const rest = (hasRef ? args.slice(1) : args).join(' ').trim();
       const ref = runRef(t.run.runId);
       const usage = () => reply(
-        `Need ${questions.length} answer${questions.length === 1 ? '' : 's'} — option numbers, or text for free-text questions, separated by \`|\`.\nExample: \`/answer ${ref} ${questions.map((q) => (q.options?.length ? '1' : '<your answer>')).join(' | ')}\``,
+        `Need ${questions.length} answer${questions.length === 1 ? '' : 's'}: option numbers, or text for free-text questions, separated by \`|\`.\nExample: \`/answer ${ref} ${questions.map((q) => (q.options?.length ? '1' : '<your answer>')).join(' | ')}\``,
         'warning');
       if (!rest) return usage();
       // Parsing spec:
@@ -469,12 +470,12 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
         } else if (q.allowFreeText !== false && part) {
           answers.push({ id: q.id, choice: part });   // free text is a choice string (app.js:3717)
         } else if (!opts.length) {
-          return reply(`Q${i + 1} needs a written answer — got nothing.`, 'warning');
+          return reply(`Q${i + 1} needs a written answer; got nothing.`, 'warning');
         } else {
           return reply(`Q${i + 1} takes an option number (1–${opts.length}), not text.`, 'warning');
         }
       }
-      await actions.answer(t.run.runId, pq.id, { answers }, actor);
+      if (await actions.answer(t.run.runId, pq.id, { answers }, actor) === false) return notTaken(ref);
       return reply(`✅ Answered ${questions.length} question${questions.length === 1 ? '' : 's'} on \`${ref}\`.`, 'success');
     },
 
@@ -575,7 +576,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       // off mid-word — the exact divergence DIRECTIONS_CLOSED was extracted to end.
       if (text.length > DIRECTION_MAX_CHARS) {
         return reply(`That direction is ${text.length} characters; the limit is ${DIRECTION_MAX_CHARS}. `
-          + 'Shorten it — a truncated direction reaches the agent cut off mid-sentence.', 'warning');
+          + 'Shorten it. A truncated direction reaches the agent cut off mid-sentence.', 'warning');
       }
       // postDirection throws RUN_FINISHED when the run settles between resolving it
       // and posting — reachable simply by timing, since /direct targets live AND
@@ -587,7 +588,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
         rec = await actions.direct(t.run.runId, text, platform);
       } catch (err) {
         if (err && err.code === 'RUN_FINISHED') {
-          return reply(`\`${runRef(t.run.runId)}\` has finished — a direction posted now would never be read.`, 'warning');
+          return reply(`\`${runRef(t.run.runId)}\` has finished; a direction posted now would never be read.`, 'warning');
         }
         if (err && /unknown runId/.test(String(err.message || ''))) {
           return reply(`\`${runRef(t.run.runId)}\` is no longer running. \`/runs\` lists what is.`, 'warning');
@@ -599,9 +600,9 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       // HTTP twin 404s on the same null; reporting success here would tell the
       // user a direction was filed that no step will ever read.
       if (!rec) {
-        return reply(`Could not file that direction for \`${runRef(t.run.runId)}\` — the run is not addressable yet. Try again in a moment.`, 'warning');
+        return reply(`Could not file that direction for \`${runRef(t.run.runId)}\`; the run is not addressable yet. Try again in a moment.`, 'warning');
       }
-      return reply(`Direction **${rec.id}** recorded for \`${runRef(t.run.runId)}\` — the next step will see it.`, 'success');
+      return reply(`Direction **${rec.id}** recorded for \`${runRef(t.run.runId)}\`; the next step will see it.`, 'success');
     },
 
     mute: async ({ chatKey, args }) => {
@@ -644,11 +645,11 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
     let what;
     if (pq.kind === 'gate') {
       if (givingUp) {
-        return reply(`Gates have no ${verb} — \`/approve ${ref}\` continues without another cycle, `
+        return reply(`Gates have no ${verb}; \`/approve ${ref}\` continues without another cycle, `
           + `\`/retry ${ref}\` runs another cycle, \`/stop ${ref}\` stops the run.`, 'warning');
       }
       payload = { decision: verb === 'approve' ? 'continue' : 'another' };
-      what = payload.decision === 'continue' ? 'approved — continuing' : 'sent back for another cycle';
+      what = payload.decision === 'continue' ? 'approved; continuing' : 'sent back for another cycle';
     } else if (pq.kind === 'recovery') {
       // /abort and /cancel are the give-up choice; what it does (pause or abort) is
       // the row's option (failure-policy.mjs) — the option id is the wire decision.
@@ -661,11 +662,11 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
         return reply(`To change the proposed workflow, say what to change: \`/answer ${ref} <what to change>\`.`, 'warning');
       }
       payload = { decision: verb === 'approve' ? 'accept' : 'cancel' };
-      what = payload.decision === 'accept' ? 'workflow accepted — the run continues' : 'workflow proposal cancelled — the run stops';
+      what = payload.decision === 'accept' ? 'workflow accepted; the run continues' : 'workflow proposal cancelled; the run stops';
     } else {
-      return reply(`\`${ref}\` is waiting on ${pq.kind} — use \`/answer ${ref} <n>\`.`, 'warning');
+      return reply(`\`${ref}\` is waiting on ${pq.kind}; use \`/answer ${ref} <n>\`.`, 'warning');
     }
-    await actions.answer(t.run.runId, pq.id, payload, actor);
+    if (await actions.answer(t.run.runId, pq.id, payload, actor) === false) return notTaken(ref);
     return reply(`✅ \`${ref}\` ${what}.`, 'success');
   }
 
@@ -695,7 +696,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       if (!parsed) return null; // non-commands are never interpreted
       const handler = Object.hasOwn(handlers, parsed.command) ? handlers[parsed.command] : null;
       const chatKey = `${platform}:${msg.chatId}`;
-      if (!handler) return reply(`Unknown command \`/${parsed.command}\` — \`/help\` lists commands.`, 'warning');
+      if (!handler) return reply(`Unknown command \`/${parsed.command}\`; \`/help\` lists commands.`, 'warning');
       // Who sent it, as attribution TEXT ("ada via Slack"): the platform's display name or
       // user id, never a sign-in identity. Actions that change a run record it.
       const meta = msg.meta && typeof msg.meta === 'object' ? msg.meta : {};

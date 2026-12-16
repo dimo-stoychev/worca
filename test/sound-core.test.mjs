@@ -5,15 +5,14 @@
 // state and Test, and when sound is ready.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { updateSound } from '../src/core/settings.mjs';
 import { SOUND_LIMITS, voiceUsd, musicUsd } from '../src/shared/sound-services.mjs';
 import { fakeMp3 } from './helpers/promo-fixtures.mjs';
 import {
   SoundError, soundState, soundReady, listVoices, voiceSample, speak, compose, testSound, audioInfo, silentWav,
 } from '../src/core/sound.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 delete process.env.WORCA_MOCK; delete process.env.ORCH_MOCK; delete process.env.WORCA_PROMO_ELEVENLABS_BASE;
 
@@ -21,7 +20,7 @@ delete process.env.WORCA_MOCK; delete process.env.ORCH_MOCK; delete process.env.
 const KEY = '5f1c9e2ab7d04c3e8a6b1d9f0e2acdef';
 
 async function withSandbox(fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-soundcore-'));
+  const home = tmpDir('worca-cc-soundcore-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try { return await fn(home); } finally {

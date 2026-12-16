@@ -148,8 +148,11 @@ test('refusal kinds: busy, gates, cost limit, turn cap and browser confirmations
   assert.equal(cardRefusal({ status: 409, body: { error: 'a turn in flight' } }).failed, false);
   assert.equal(cardRefusal({ status: 409, body: { code: 'sync-diverged' } }).failed, false);
   assert.equal(cardRefusal({ status: 400, body: { error: 'card is not proposed' } }).failed, true);
-  // Chat runs: source branch (D23): a card Start with no branch is picked on the worca card, never a failure.
-  assert.deepEqual(cardRefusal({ status: 400, body: { code: 'source-branch-required', error: 'pick a branch' } }), { text: SAY.confirmInWorca(null), failed: false });
+  // Chat runs: source branch: a card Start with no branch is a question in the conversation, never a failure.
+  assert.deepEqual(cardRefusal({ status: 400, body: { code: 'source-branch-required', error: 'pick a branch' } }), { text: SAY.askBranch, failed: false });
+  assert.match(SAY.askBranch, /Which branch should this run start from\? Reply with its name/);
+  assert.deepEqual(cardRefusal({ status: 400, body: { code: 'source-branch-fixed-missing', error: 'The fixed source branch "x" no longer exists.' } }),
+    { text: 'The fixed source branch "x" no longer exists.', failed: false });
   assert.equal(refusalText({ status: 400, body: { error: 'x' } }), SAY.failed('x'), 'the text helpers keep their strings');
   assert.equal(turnRefusalText({ ok: false, status: 403, error: 'cost limit' }), SAY.budget);
 });
@@ -671,7 +674,7 @@ test('live status restart sweep: a status left working becomes Interrupted, or t
   const B = liveBridge();
   B.msgs.push(B.reply({ status: 'error', text: '', blocks: [{ kind: 'notice', text: 'interrupted by restart' }] }));
   await B.bridge.reconcile(c);
-  assert.deepEqual(B.editsOf(id).map((p) => p.message.body[0].value), ['⏹️ Interrupted — send your message again.']);
+  assert.deepEqual(B.editsOf(id).map((p) => p.message.body[0].value), ['⏹️ Interrupted; send your message again.']);
   assert.equal(B.posts.filter((p) => !p.options).length, 0, 'no second "the reply failed" post');
   assert.deepEqual(C.listStatuses(c.id), []);
   await B.bridge.reconcile(c);

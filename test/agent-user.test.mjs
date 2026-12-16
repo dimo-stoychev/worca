@@ -4,15 +4,15 @@
 // changes when it is unset. A fake `sudo` on PATH records the argv and runs the command.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, chmod, readFile, mkdir, stat } from 'node:fs/promises';
+import { writeFile, chmod, readFile, mkdir, stat } from 'node:fs/promises';
 import { chmodSync, statSync, readdirSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
 import {
   agentIdentity, resolveOnPath, agentSpawn, killAgentGroup, killAgentGroupSync, shareWithAgent, assertOwnFolders,
 } from '../src/core/agent-user.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { runOpts } from '../src/core/phases.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'sudo and the fake bins are POSIX' : false };
 const ID = { user: 'worca-agent', home: '/data/agent-home', gid: 1001 };
@@ -54,7 +54,7 @@ test('agentSpawn: a caller\'s own HOME for the agent (a Goose chat\'s home) repl
 const mode = async (p) => (await stat(p)).mode & 0o7777;
 
 test('shareWithAgent: the whole staged folder for the group (sub-folders traversable, executables kept), traverse-only above it up to stopAt', POSIX, async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-share-'));
+  const root = tmpDir('worca-share-');
   const tmpBase = join(root, 'tmp');
   const staged = join(tmpBase, 'gemini', 'ask_1', '.gemini');
   await mkdir(join(staged, 'agents'), { recursive: true, mode: 0o700 });
@@ -84,7 +84,7 @@ test('shareWithAgent: the whole staged folder for the group (sub-folders travers
 });
 
 test('V10: shareWithAgent gives staged files to the agent user\'s own group; a non-sticky parent gets traverse only, a sticky one keeps its bits', POSIX, async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-share-'));
+  const root = tmpDir('worca-share-');
   const tmpBase = join(root, 'tmp');
   const staged = join(tmpBase, 'copilot', 'spawn-1');
   await mkdir(staged, { recursive: true });
@@ -112,7 +112,7 @@ test('V10: shareWithAgent gives staged files to the agent user\'s own group; a n
 });
 
 test('V10: assertOwnFolders refuses a link, or a folder another user made, between the shared base and the chat folder', POSIX, async () => {
-  const root = await mkdtemp(join(tmpdir(), 'worca-own-'));
+  const root = tmpDir('worca-own-');
   const ask = join(root, 'ask');
   await mkdir(join(ask, 'gemini', 't1'), { recursive: true });
   assert.doesNotThrow(() => assertOwnFolders(join(ask, 'gemini', 't1', '.gemini'), ask), 'worca\'s own folders, and one not made yet');
@@ -162,7 +162,7 @@ async function withAgentEnv(dir, fn) {
 }
 
 test('runClaude asAgent: the spawn goes through sudo as the agent, with the agent\'s HOME', POSIX, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-agent-user-'));
+  const dir = tmpDir('worca-agent-user-');
   const log = join(dir, 'sudo.log');
   const out = join(dir, 'env.txt');
   const bin = join(dir, 'fake-claude.sh');
@@ -180,7 +180,7 @@ test('runClaude asAgent: the spawn goes through sudo as the agent, with the agen
 });
 
 test('runClaude without asAgent, or with no agent user configured, never calls sudo', POSIX, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-agent-user-'));
+  const dir = tmpDir('worca-agent-user-');
   const log = join(dir, 'sudo.log');
   const bin = join(dir, 'fake-claude.sh');
   await writeFile(bin, '#!/bin/sh\nexit 0\n');

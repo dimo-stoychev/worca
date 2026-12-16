@@ -1,12 +1,12 @@
 // test/claude-args-session-host.test.mjs — the host spawn's flags reach argv; its definitions ride a file in the shared staging dir.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, readFile, chmod } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { buildClaudeArgs, runClaude } from '../src/core/claude-runner.mjs';
 import { planClaudeInvocation, stageClaudeInvocation, argvLength, ARGV_INLINE_LIMIT, buildSettingsPayload } from '../src/core/engines/claude.mjs';
-import { hostGuardHookEntry } from '../src/core/host-guard.mjs';   // v4
+import { hostGuardHookEntry } from '../src/core/host-guard.mjs';
+import { tmpDir } from './helpers/tmp.mjs';   // v4
 
 process.env.WORCA_HOST_GUARD = '0';
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'POSIX fake claude' : false };
@@ -81,7 +81,7 @@ test('a host spawn with a 60 KB member brief stays under the argv limit (Windows
 });
 
 test('runClaude FORWARDS forwardSubagentText and agentsViaFile to the real spawn (drop-at-gate guard)', POSIX_SHIM, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-host-argv-')); dirs.push(dir);
+  const dir = tmpDir('worca-host-argv-'); dirs.push(dir);
   const out = join(dir, 'argv.txt');
   const seen = join(dir, 'agents-seen.json');
   const bin = join(dir, 'fake-claude.sh');
@@ -101,7 +101,7 @@ test('runClaude FORWARDS forwardSubagentText and agentsViaFile to the real spawn
 test('M-11 — the capability probe reads --forward-subagent-text from --help and the agents file from the version', POSIX_SHIM, async () => {
   const { probeClaudeCapabilities } = await import('../src/core/preflight.mjs');
   const fake = async (version, help) => {                          // v2: hermetic, like test/skills-host.test.mjs:126-131
-    const d = await mkdtemp(join(tmpdir(), 'worca-probe-')); dirs.push(d);
+    const d = tmpDir('worca-probe-'); dirs.push(d);
     const bin = join(d, 'claude');
     await writeFile(bin, `#!/bin/sh\ncase "$1" in\n  --version) echo "${version} (Claude Code)";;\n  --help) printf '%s\\n' ${JSON.stringify(help)};;\nesac\nexit 0\n`);
     await chmod(bin, 0o755);
@@ -133,7 +133,7 @@ test('v4 — the main-thread guard is appended after the host guard, never in it
 test('v4 — the agents-file floor is 2.1.281 itself; v5: a CLI with no version or no --help reads false, never throws', POSIX_SHIM, async () => {
   const { probeClaudeCapabilities } = await import('../src/core/preflight.mjs');
   const fake = async (version, help = '  --mcp-config <configs...>') => {   // null ⇒ that probe exits 1 (execSafe → null)
-    const d = await mkdtemp(join(tmpdir(), 'worca-probe-')); dirs.push(d);
+    const d = tmpDir('worca-probe-'); dirs.push(d);
     const bin = join(d, 'claude');
     const say = (v) => (v === null ? 'exit 1' : `printf '%s\\n' ${JSON.stringify(v)}`);
     await writeFile(bin, `#!/bin/sh\ncase "$1" in\n  --version) ${say(version === null ? null : `${version} (Claude Code)`)};;\n  --help) ${say(help)};;\nesac\nexit 0\n`);

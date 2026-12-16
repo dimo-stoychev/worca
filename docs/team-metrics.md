@@ -16,7 +16,7 @@ ticket, By actor and By model mix tables; the runs table; and **Export CSV**.
 
 ![Team metrics page for the nimbus-crm project on the Overview tab, range Last month and synced just now: Spend, Runs, Cost per run, Duration, Autonomy and Review cycles tiles with their change against the previous month, Spend per week grouped by workflow, Runs per week by outcome, and the By workflow and By ticket tables](screenshots/team-metrics.png)
 
-Nothing about a run's own branch or history changes — `worca-metrics` carries only
+Nothing about a run's own branch or history changes, `worca-metrics` carries only
 `.worca-metrics/` and is never merged into anything.
 
 [Workflow test](workflow-tests.md) tries (Labs) never write a record.
@@ -26,17 +26,17 @@ Nothing about a run's own branch or history changes — `worca-metrics` carries 
 A project turns team metrics on from its project page's **Team** tab (`Set up metrics…`; the Projects
 list row only carries a one-line status chip), in one of two modes:
 
-- **Here, on this repository** — Worca creates the orphan branch `worca-metrics` on `origin`,
-  holding only `.worca-metrics/`, and pushes it. Every finished run — done, failed or stopped —
+- **Here, on this repository**: Worca creates the orphan branch `worca-metrics` on `origin`,
+  holding only `.worca-metrics/`, and pushes it. Every finished run (done, failed or stopped)
   is then pushed there as one file, by every teammate whose Worca sees the branch.
-- **In another project that already records** (**delegate**) — Worca writes a tiny marker
+- **In another project that already records** (**delegate**): Worca writes a tiny marker
   branch on this project's own origin that points at the target project's slug. This
   project's single-project runs land on the target's branch, still labelled with this project's
   name. A delegate must be a project (or workspace member/home) Worca already knows about on
   this machine; delegating to a project that itself delegates ("chains") is rejected.
 
 If a teammate has already enabled the branch on `origin` before you do, clicking **Set up metrics…**
-here **joins** it instead of creating a second orphan history — the push-not-fast-forward from
+here **joins** it instead of creating a second orphan history; the push-not-fast-forward from
 a race is exactly this case, handled the same way.
 
 At enable time you also pick an **attribution** policy for the whole team, once: record the
@@ -46,12 +46,12 @@ on the branch by hand.
 Without git, a folder that names no repository asks for it once (**GitHub repository**, `owner/name`); team policy uses the same answer.
 
 Discovery keeps each project's local view of the branch current: the web server refreshes it on
-a schedule and on demand ("Check now" on the workspace card), and a CLI-only machine — no UI
-server running — refreshes it only when you run `worca add` or `worca metrics push`.
+a schedule and on demand ("Check now" on the workspace card), and a CLI-only machine; no UI
+server running; refreshes it only when you run `worca add` or `worca metrics push`.
 
 ## "Include my runs"
 
-Once a project is enabled (or delegating), its own switch — "Include my runs" — controls whether
+Once a project is enabled (or delegating), its own switch, "Include my runs", controls whether
 *your* runs on that project are recorded at all. Turning it off does not touch the branch or
 anyone else's records; it only stops your own machine from pushing new ones for that project.
 For a workspace run, this checks the workspace's **metrics home** project's toggle, not the
@@ -66,12 +66,12 @@ until you pick one. The home is a per-machine choice (teammates pick their own);
 page reads every recording member, so a workspace's runs are aggregated wherever they were
 written. Records are matched to a workspace by its id, so renaming a workspace keeps its history.
 
-The Workspaces list names every workspace once, as a row: the name and a one-line summary —
-"3 projects · ⌇ acme/gateway · 12 workspace runs · 2 not recording" — where the Team metrics icon
+The Workspaces list names every workspace once, as a row: the name and a one-line summary,
+e.g. "3 projects · ⌇ acme/gateway · 12 workspace runs · 2 not recording", where the Team metrics icon
 marks the metrics home (the project is never labelled "home"), the run count is the workspace's
 own, and "N not recording" appears only when a member has no metrics at all. The row opens the
 workspace page; its Overview carries a **METRICS HOME** card and its **Team** tab the one **Projects**
-table with four columns — the status first (is it recording?), then the branch (where), then the
+table with four columns; the status first (is it recording?), then the branch (where), then the
 run count on the right edge (no icon in the project column, so every name lines up; the home is
 told by its status, and **Workspace runs** is filled on the home row only):
 
@@ -87,7 +87,7 @@ told by its status, and **Workspace runs** is filled on the home row only):
 **Metrics status** says which metrics exist for a project: none ("–"), project metrics (its
 single-project runs are recorded, on its own branch or wherever it delegates), workspace metrics
 (it is the home, so the workspace's runs are recorded there), or both. Routing is a consolidation
-detail — the **Metrics branch** column says where each project's runs land — not a status.
+detail (the **Metrics branch** column says where each project's runs land) not a status.
 
 The home comes first, then members that need attention, then the routed ones; past six members
 the table collapses behind **Show N more** and the table head sums up the rest ("44 routed · 5
@@ -102,7 +102,7 @@ workspace runs follow that switch).
 ## Cost
 
 The Overview tab opens with three chips: **Overview** (the
-page as before), **By person** (the By actor table on its own) and **Cost**. Cost is the same Cost and
+page as before), **By person** (the By actor table) and **Cost**. Cost is the same Cost and
 value report as Statistics › Cost (see [statistics.md](./statistics.md)): KPIs, a filter bar,
 Allocate by → then by, a stacked area chart, one expandable table, saved views and Download CSV, over
 every team record in the range. The chosen chip, the report's choices and its saved views are kept in
@@ -111,7 +111,7 @@ this browser, apart from the Statistics ones.
 A run's whole cost lands in the period it **started** (team records carry one total per run), unlike
 Statistics, which counts spend when it happened. Team records carry no Chat spend, so there is no
 Chat row, and they are mostly teammates' runs, so the report does not link to the Runs list. PRs
-count as opened; records do not say whether one merged. The page's cost tag filter and row filters
+count as opened; records do not say whether one merged. The page's tag filter and row filters
 step aside on Cost: the report has its own filter bar.
 
 **Person × value.** Under the table, a grid shows each person's AI spend per value of the Allocate by
@@ -119,7 +119,7 @@ dimension: the same columns as the table (top 5, Other, Unallocated) and a Total
 cell is a larger share of the largest cell; every cell prints its amount. Allocated by Person, the
 grid steps aside.
 
-**Missing cost tags.** When a cost tag key is required (team policy or Settings › Labels & cost tags),
+**Missing tags.** When a tag key is required (team policy or Settings › Tags),
 a strip above the chart lists who ran runs without it, how many and how much, for the runs the report
 shows: for example **Developer A · 3 runs · $4.00 · missing Client** for three acme runs started
 without `client`.
@@ -153,7 +153,7 @@ run it. It reads the same records for the same scope; nothing extra is recorded.
   People are named the same way everywhere, by **git identity, not by a host account**, so it works
   the same on GitHub, Azure DevOps or GitLab:
   - a run's person is the git user who drove most of the item's runs (`actor`), and a pull
-    request's is the git author of most of its commits (`authorName`) — the same name, from the
+    request's is the git author of most of its commits (`authorName`); the same name, from the
     same `git config`; Worca's own run commits (`orchestrator@local`) never count;
   - both carry a **person key**, `sha256("worca:" + lower-cased git email)` cut to 16 hex (`actorKey`
     on runs, `authorKey` on PR events), so one person is one group even when their name is spelled
@@ -221,8 +221,8 @@ It degrades rather than fails:
 ## Chat
 
 The chat reads team metrics and can propose configuration changes, through four tools. It is
-gnostic about the domain — scopes, ranges, the metrics home, routing, attribution, "Include my
-runs" — and agnostic about the mechanics: it never sees slug directories, the outbox, worktrees
+gnostic about the domain; scopes, ranges, the metrics home, routing, attribution, "Include my
+runs"; and agnostic about the mechanics: it never sees slug directories, the outbox, worktrees
 or the fetch schedule.
 
 - **`get_team_metrics`** (a project or a workspace, or the scope pinned for the chat; a range,
@@ -231,7 +231,7 @@ or the fetch schedule.
   records). The rules make the model state the scope and the range with every figure and say
   when the numbers rest on pending or failed pushes.
 - **`list_team_metrics_runs`** returns the run rows behind those numbers, newest first and
-  paged. Each row says whether the run is `local` — then `get_run`, `get_run_diff` and the
+  paged. Each row says whether the run is `local`; then `get_run`, `get_run_diff` and the
   artifact tools open it; a teammate's run is a row only.
 - **`list_projects`** carries each project's metrics state (`on`, `off`, `delegated`,
   `no-origin`, `not-git`, `blocked`, `delegate-invalid`, plus its "Include my runs" switch,
@@ -240,9 +240,9 @@ or the fetch schedule.
 - **`push_team_metrics`** is the page's "Push now" for a scope or for everything pending on this
   machine.
 - **`propose_metrics_change`** never changes anything: it validates a change and the chat shows
-  a card the user applies or declines. Four kinds — `enable` (here, or delegating to another
+  a card the user applies or declines. Four kinds; `enable` (here, or delegating to another
   project), `record` (this machine's "Include my runs"), `workspace_home` (set or clear a
-  workspace's metrics home) and `route_members` — cover everything the project page's and the
+  workspace's metrics home) and `route_members`; cover everything the project page's and the
   workspace page's Team tabs can do. Enabling creates a branch on the team's origin, attribution is a team
   decision made once and routing pushes marker branches to other repositories, which is why none
   of them is a direct tool. Applying happens in the UI server behind the click; the card then
@@ -254,8 +254,8 @@ group-by and filters, so "why did spend jump?" refers to the chart on screen.
 
 ## The sync chip and push failures
 
-Each enabled project's Team block (and, in short, its Projects-row chip) shows one status line —
-the "sync chip" — that reflects the state of its outbox and its last push, not just whether the
+Each enabled project's Team block (and, in short, its Projects-row chip) shows one status line,
+the "sync chip", that reflects the state of its outbox and its last push, not just whether the
 toggle is on:
 
 | Chip state | Meaning | Action shown |
@@ -267,12 +267,12 @@ toggle is on:
 | Push failed / Push rejected · branch protection (red) | The last push attempt failed; runs stay queued | `Retry` |
 | Delegated (green, "recorded in `<slug>`") | Enabled via delegation, sink resolves | "Include my runs" switch |
 | Delegate invalid (red) | The delegation marker points at a target that no longer records, chains to another delegate, or is not a project Worca knows on this machine | `Change…` |
-| Blocked (amber, "branch not read yet") | Enabled, but the branch's config has never been successfully read (`configKnown:false`) — runs are being skipped until the next successful fetch | none |
+| Blocked (amber, "branch not read yet") | Enabled, but the branch's config has never been successfully read (`configKnown:false`); runs are being skipped until the next successful fetch | none |
 
 A push failure never loses a run: the file stays in the local outbox and is retried on the next
 flush (scheduled, `Push now`, or `worca metrics push`), up to 5 attempts before it is reported as
 failed in the UI. The most common rejection is a branch-protection rule on `worca-metrics`
-itself — see the next section.
+itself, see the next section.
 
 ## Loading
 
@@ -282,7 +282,7 @@ Both metrics surfaces wait on git, so neither blocks on it:
   worktree at once and, when a fetch from origin is due (implicit, at most once a minute per
   repository, or forced by Refresh), runs it *after* the response under the repository's lock.
   Meanwhile the chip shows a spinner and "Checking origin…", Refresh is held, and the body
-  carries `aria-busy`. When the fetch settles — new commits or not, failure included — one
+  carries `aria-busy`. When the fetch settles (new commits or not, failure included) one
   `team-metrics-changed` event (`fetched` / `fetch-failed`) reaches the page, which reloads and
   repaints the chip ("Synced just now", or the fetch's stderr). A repository whose branch has
   never been fetched on this machine answers "pending" with no records; the clone happens in the
@@ -291,7 +291,7 @@ Both metrics surfaces wait on git, so neither blocks on it:
 - **First paint** is a skeleton of the page (six KPI tiles, two charts, the breakdown grid and
   the runs card, as shimmer bars), never a "Loading…" line, so the layout lands once. Each scope's
   last payload is kept for the session: switching back paints it at once, dimmed, while the read
-  is out. A different scope always gets the skeleton — never the previous scope's numbers.
+  is out. A different scope always gets the skeleton; never the previous scope's numbers.
 - **Workspace and project cards** paint their metrics columns from the last `/scopes` payload,
   which also lives in `localStorage` (small: statuses only), and revalidate. A workspace the
   copy does not know shows the same table with shimmer cells and "checking metrics…" in its
@@ -302,12 +302,12 @@ Both metrics surfaces wait on git, so neither blocks on it:
 
 Worca pushes to `worca-metrics` directly, without opening a pull request. If your repository
 protects branches by a wildcard rule (e.g. `*` or `worca-*`), you must add an exemption for
-`worca-metrics` — otherwise every push is rejected and the sync chip shows **Push rejected ·
+`worca-metrics`: otherwise every push is rejected and the sync chip shows **Push rejected ·
 branch protection**. The enable dialog and the rejected-chip hint both say this.
 
 ## Disabling for the team
 
-Team metrics has no per-project "off" switch that affects the branch itself — disabling for
+Team metrics has no per-project "off" switch that affects the branch itself, disabling for
 everyone means deleting the shared branch on `origin`:
 
 ```bash
@@ -317,7 +317,7 @@ git push origin --delete worca-metrics
 Any teammate with push access can run this. It is shown as the title/tooltip of the status text
 on every enabled project's cell, so it is discoverable without reading this document. After
 deletion, the project's local outbox is retained for 30 days from the moment the branch is
-observed gone, then dropped — re-enabling within that window does not resurrect old queued
+observed gone, then dropped; re-enabling within that window does not resurrect old queued
 files.
 
 ## `worca metrics push`
@@ -326,7 +326,7 @@ files.
 worca metrics push [--project <path>]
 ```
 
-Flushes pending run records to their `worca-metrics` branch — every outbox on the machine
+Flushes pending run records to their `worca-metrics` branch; every outbox on the machine
 without `--project`, or just one project's with it. This is the CLI-only counterpart to the
 web server's background flush and the page's `Push now` button; it also refreshes discovery
 first (best-effort, offline keeps the cached verdicts), so a branch a teammate enabled since the
@@ -334,6 +334,22 @@ last discovery is picked up. A CLI-driven run also awaits any in-flight flush fo
 seconds before the process exits, so a run's own record isn't stranded in the outbox; anything
 still queued after that is covered by a later `worca metrics push`. Exit code `0` means every
 outbox pushed (or nothing was pending); `1` means at least one could not be pushed.
+
+## `worca metrics migrate-actors`
+
+```bash
+worca metrics migrate-actors [--project <path>] [--name <value>]... [--dry-run]
+```
+
+A one-time, re-runnable rewrite of the **current files** on the `worca-metrics` branch. A
+record is changed only when its `actor` is not empty, does not end in `@shared`, has no
+`actorKey`, and matches (trimmed, lower-cased) a known sign-in name or address: every `--name`,
+the names of runs this machine started through a gate, and older address-shaped starters (not
+`local`, not `pr-watch`, not `github:` or `azure:`, not "someone via Slack", not the operator
+name). It flushes pending runs first, writes one commit and survives a concurrent push. Run it
+with `--dry-run` first to see the count. Earlier commits are not rewritten: an address already
+pushed stays in the branch's git history. Run it again after teammates upgrade. A team branch
+reached over HTTPS without a git checkout is not supported.
 
 ## `worca metrics pr-workflow`
 
@@ -348,16 +364,16 @@ workflow to stdout instead. Commit and push the file afterwards.
 
 ## Requirements
 
-- **git ≥ 2.31** on every machine that records or reads team metrics — or, on a machine without git, a team repository on **github.com**: worca then reads and writes `worca-metrics` through the GitHub API with its own GitHub credential (anonymous reads work for public repositories; writing needs `GH_TOKEN` / `WORCA_GH_WRITE_TOKEN` or the GitHub App). Without a token GitHub allows 60 API requests an hour, shared by everything worca reads from GitHub, and a private repository needs `GH_TOKEN` or the GitHub App.
+- **git ≥ 2.31** on every machine that records or reads team metrics; or, on a machine without git, a team repository on **github.com**: worca then reads and writes `worca-metrics` through the GitHub API with its own GitHub credential (anonymous reads work for public repositories; writing needs `GH_TOKEN` / `WORCA_GH_WRITE_TOKEN` or the GitHub App). Without a token GitHub allows 60 API requests an hour, shared by everything worca reads from GitHub, and a private repository needs `GH_TOKEN` or the GitHub App.
 - Without git, a team repository on another host is out of reach: **Set up team metrics…** shows `Needs git` inside its dialog, and that project's discovery and pushes wait until git is installed.
-- Metrics commits and pushes **bypass the repository's client hooks and commit signing** — the
+- Metrics commits and pushes **bypass the repository's client hooks and commit signing**, the
   metrics git worktree shares `.git/hooks` (and `core.hooksPath`) with the project, so every
   metrics git command runs with an empty `core.hooksPath` and `commit.gpgsign=false` /
   `push.gpgSign=false`. This is deliberate: a project's own `pre-commit`/`pre-push`/
   `post-checkout`/`reference-transaction` hooks are not meant to run against an orphan branch
   they don't know about, and a signing prompt cannot be answered headlessly.
 - The `worca-metrics` branch must be exempt from branch protection / rulesets on `origin` (see
-  above) — Worca never opens a pull request for it.
+  above); Worca never opens a pull request for it.
 
 ## Privacy
 
@@ -365,9 +381,20 @@ A run record carries no hostnames or local filesystem paths: any absolute path i
 message is replaced with the literal `<path>` before the record is written (URLs are left
 intact, so a GitHub issue or PR link in an error stays readable). What it does carry: the task
 title, the source it came from (if any) and its own URL, cost and timing, git branch/diff stats,
-and — unless the team chose "No attribution" when enabling — the git user name of whoever ran
-it, with a one-way person key derived from their git email (the address itself is never
-written). Anyone with read access to the repository can read every record on `worca-metrics`, and
+and (unless the team chose "No attribution" when enabling) who ran it, in one of two ways.
+A local install or the CLI records the git user name, with a one-way person key derived from
+the git email (the address itself is never written). A person who signed in through a gate (a
+shared instance with Cloudflare Access or a trusted identity header) is recorded as
+`HASH@shared`, where the 16 hex are the same one-way key of their sign-in name or address, and
+`actorKey` holds the same hash; their sign-in address is never written. A start whose sign-in is
+unknown is keyed the same way when its name is an address. The key hides the address from a
+reader, but someone who already knows an address can compute its key. A run started with the
+single-operator name (`WORCA_IDENTITY_NAME`), a scheduler, PR-watch or a chat platform keeps
+today's actor. The name shown for a `HASH@shared` row is looked up on each instance from the
+names its own runs were started by, and falls back to the key; it is never stored on the
+branch. Records with the same key or the same git name count as one person on the page, under
+the git name when there is one. The CSV export's `person` column holds the name shown on this
+instance, which can be a sign-in address. `enabledBy` and `updatedBy` in `config.json` are unchanged. Anyone with read access to the repository can read every record on `worca-metrics`, and
 anyone with push access can write to it; there is no additional access control layer on top of
 your existing git permissions.
 
@@ -379,10 +406,10 @@ Team metrics v1 has a few honest gaps and costs, documented rather than hidden:
   **not recorded**. Only a run that reaches a terminal state (`done`, `error`, `stopped`) is
   ever recorded; a run left parked forever never gets there.
 - `git.head` is usually `null`. At the moment a run is recorded, the worktree's `HEAD` is still
-  the pre-run checkpoint — the agent's own commit happens after that point — so recording `HEAD`
+  the pre-run checkpoint (the agent's own commit happens after that point) so recording `HEAD`
   then would mislabel the previous commit as this run's.
 - A CLI-only machine (no UI server running) refreshes its discovery cache only when you run
-  `worca add` or `worca metrics push` — there is no hourly background loop without the server.
+  `worca add` or `worca metrics push`; there is no hourly background loop without the server.
 - A page load can wait behind a running flush of the same slug: flush and read share the same
   per-slug lock.
 - "Check now" and the workspace member scan discover **sequentially**, project by project, so a
@@ -390,7 +417,7 @@ Team metrics v1 has a few honest gaps and costs, documented rather than hidden:
 - The `malformed` / `needs a newer Worca` counts shown in the sync chip are **per branch**, so a
   delegate home's counts are shown for every project that delegates to it, not split per
   delegating project.
-- A run recorded twice — once as `stopped`, then again as `done` after a resume — rewrites the
+- A run recorded twice (once as `stopped`, then again as `done` after a resume) rewrites the
   **same** file on the branch: the last terminal state wins. This is a deliberate exception to
   "records are immutable" (the alternative, two files for one run, would double-count that
   run's spend in every KPI).
@@ -400,20 +427,20 @@ Team metrics v1 has a few honest gaps and costs, documented rather than hidden:
 Team metrics keeps its own working state under `~/.worca-cc/metrics/` (see
 [`docs/storage.md`](./storage.md) for the full directory layout):
 
-- `repos/` — one detached git worktree per recording project, checked out at
+- `repos/`: one detached git worktree per recording project, checked out at
   `origin/worca-metrics`.
-- `outbox/` — pending run records per project (the durability point before a push succeeds),
+- `outbox/`: pending run records per project (the durability point before a push succeeds),
   plus the cross-process lock file for that project's slug.
-- `ledger/` — one small per-run status file used by the History header to show whether a run's
+- `ledger/`: one small per-run status file used by the History header to show whether a run's
   record made it to the branch.
-- `snapshots/` — without git, or for a folder whose GitHub repository was typed: a copy of each `worca-metrics` branch's
+- `snapshots/`: without git, or for a folder whose GitHub repository was typed: a copy of each `worca-metrics` branch's
   `.worca-metrics/`, refreshed from the GitHub API (the changed files one by one when at most 20 changed, else one download).
   Until that copy exists, a worktree git left in `repos/` is read as it is.
 
 ## Human hours and "Saved"
 
 Every execution of a run earns an estimate of the hours a developer would have needed to
-produce what it produced — code lines and files changed in the worktree, plan and review
+produce what it produced; code lines and files changed in the worktree, plan and review
 markdown written (prose only, code fences excluded), verdict and decomposition JSON, and for
 verifiers the diff and documents they read. The estimate is a fixed heuristic: no model call,
 no network, the same answer every time. It never looks at which agent ran; custom agents from
@@ -462,6 +489,6 @@ indexed markdown; their steps carry no per-step figure.
 
 ## Record schema
 
-The full field-by-field reference for the JSON written to the branch — including the v1 field
-table, versioning rules and worked examples — lives in
+The full field-by-field reference for the JSON written to the branch, including the v1 field
+table, versioning rules and worked examples, lives in
 [`docs/team-metrics-record-v1.md`](./team-metrics-record-v1.md).

@@ -7,14 +7,14 @@
 import { test, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { sealBrokerSecret, resetBrokerClient, brokerInfo, mintSpawnToken } from '../src/core/broker-client.mjs';
 import { checkBrokerAtBoot } from '../src/core/broker-boot.mjs';
 import { scriptBaseEnv } from '../src/core/graph/script-runner.mjs';
 import { MODEL_CREDENTIAL_ENV_KEYS } from '../src/core/broker-guard.mjs';
 import { readServerSource } from '../src/core/read-server-source.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SECRET = 's'.repeat(40);
 let server; let url; let mode = 'single'; let githubSlot = false;
@@ -46,7 +46,7 @@ after(() => server?.close());
 beforeEach(() => {
   for (const k of KEYS) SAVED[k] = process.env[k];
   for (const k of MODEL_CREDENTIAL_ENV_KEYS) delete process.env[k];
-  home = mkdtempSync(join(tmpdir(), 'worca-seal-'));
+  home = tmpDir('worca-seal-');
   process.env.HOME = home;
   delete process.env.WORCA_AGENT_USER; delete process.env.WORCA_AGENT_HOME; delete process.env.WORCA_AGENT_ISOLATION;
   process.env.WORCA_BROKER_URL = url;

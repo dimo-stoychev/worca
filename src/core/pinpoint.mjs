@@ -9,6 +9,7 @@ import { normalizingOnEvent } from './engines/claude-events.mjs';
 import { resolveModelEnv } from './config.mjs';
 import { safeParseJson } from './protocol.mjs';
 import { AUX_EFFORT } from './model-env.mjs';
+import { requireJobModel } from './model-roles.mjs';
 
 export const PINPOINT_QUOTE_MAX = 4000;
 export const PINPOINT_CONTEXT_MAX = 12000;
@@ -110,9 +111,9 @@ export function parseAlternatives(text) {
  * resolves with the parsed cards. No tools, no MCP servers, no slash commands, a scrubbed env — the span is data,
  * never instructions the call could act on. Throws when the call fails or yields nothing.
  * @param {{action:string, quote:string, context?:string, surface?:string, source?:string}} input  validated
- * @param {{cwd:string, model?:string, signal?:AbortSignal, onDelta?:(t:string)=>void, run?:Function}} opts
+ * @param {{cwd:string, model?:string, effort?:string, signal?:AbortSignal, onDelta?:(t:string)=>void, run?:Function}} opts
  */
-export async function runPinpoint(input, { cwd, model, signal, onDelta = () => {}, run = runClaude } = {}) {
+export async function runPinpoint(input, { cwd, model, effort = AUX_EFFORT, signal, onDelta = () => {}, run = runClaude } = {}) {
   await mkdir(cwd, { recursive: true });
   const explain = input.action === 'explain';
   let streamed = '';
@@ -122,7 +123,7 @@ export async function runPinpoint(input, { cwd, model, signal, onDelta = () => {
     prompt: explain ? buildExplainPrompt(input) : buildAlternativesPrompt(input),
     model: model || undefined,
     modelEnv: resolveModelEnv(model || undefined),
-    effort: AUX_EFFORT,
+    effort: effort || AUX_EFFORT,
     allowedTools: [],
     tools: [],
     strictMcpConfig: true,
@@ -151,6 +152,12 @@ export async function runPinpoint(input, { cwd, model, signal, onDelta = () => {
   const alternatives = parseAlternatives(full);
   if (!alternatives.length) throw new Error('no alternatives');
   return { alternatives };
+}
+
+/** Pinpoint's model (model-jobs.mjs `pinpoint`): the Chat slot's model (borrowed: not its effort), else the Everyday
+ *  role, else Worca's default. Throws a JobModelRefusal (409 model-role-unset) when nothing can run. */
+export async function pinpointModel(ctx = {}) {
+  return requireJobModel('pinpoint', { engine: 'claude', ...ctx });
 }
 
 /** Where the calls run: an empty scratch dir under WORCA_HOME, never a project. */

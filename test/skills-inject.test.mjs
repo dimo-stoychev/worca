@@ -1,14 +1,14 @@
 // test/skills-inject.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateSkills, injectSkills } from '../src/core/skills.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-inject-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-inject-'); dirs.push(d); return d; };
 after(async () => { await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });
 
 test('injectSkills copies a bundle skill into each TARGET .claude/skills (creating parents)', async () => {

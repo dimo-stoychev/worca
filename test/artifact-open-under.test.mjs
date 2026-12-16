@@ -3,14 +3,14 @@
 // link anywhere below the base AND that the open file is that same file (dev/ino), so a swap in either order fails.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openArtifactUnder } from '../src/core/artifacts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'symlinks and FIFOs' : false };
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'worca-open-under-')));
+const root = realpathSync(tmpDir('worca-open-under-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 const base = join(root, 'run'); mkdirSync(join(base, 'work'), { recursive: true });
 const secret = join(root, 'ui.json'); writeFileSync(secret, '{"token":"secret"}');

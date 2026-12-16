@@ -5,15 +5,15 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, fchmodSync, mkdtempSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { agentPool, agentIdentityFor, claimRunDir } from '../src/core/agent-pool.mjs';
 import { claimForAgent, claimFileForAgent, claimExtraFile, claimExtrasDir } from '../src/core/agent-user.mjs';
 import { withBillTo } from '../src/core/billing.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const dir = mkdtempSync(join(tmpdir(), 'worca-rundir-'));
+const dir = tmpDir('worca-rundir-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const ENV = {

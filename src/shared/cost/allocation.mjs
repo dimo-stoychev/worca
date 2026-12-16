@@ -103,7 +103,7 @@ function level(runs, dim, opts) {
   }
   const make = (kind, value, rs, label) => ({
     // D20: the value is encoded, so a '/' in it cannot split the parent/child row paths the table builds.
-    kind, dim, value, key: kind === 'value' ? `v:${encodeURIComponent(value)}` : kind, label: label ?? valueLabel(dim, value),
+    kind, dim, value, key: kind === 'value' ? `v:${encodeURIComponent(value)}` : kind, label: label ?? (dim === 'person' && kind === 'value' && typeof rs[0]?.personLabel === 'string' ? rs[0].personLabel : valueLabel(dim, value)),
     ...sum(rs, opts.rate),
     // factIds feed the chart (deleted runs' spend included); runIds are the runs a person can open or tag.
     factIds: [...new Set(rs.map((r) => r.id).filter(Boolean))],

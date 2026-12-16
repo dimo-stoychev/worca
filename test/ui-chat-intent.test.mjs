@@ -11,6 +11,7 @@ import {
   createIntentAddon, installIntentAddon, intentText, splitIntentLead, INTENTS, INTENT_ADDON_ID,
 } from '../ui/public/chat/intent.mjs';
 import { composerAddons, _resetChatExtensions } from '../ui/public/chat/extensions.mjs';
+import { INTENT_LEADS } from '../src/shared/intent-leads.mjs';
 
 const trackDom = useDomRelease(afterEach);
 const DEFAULT_PH = 'Ask about any run, agent, or project…';   // P1's resting placeholder (setPlaceholder(null))
@@ -182,25 +183,12 @@ test('every intent: a chip label, an icon, a placeholder and one plain sentence 
     assert.equal(intentText(id, 'x'), `${it.lead}\n\nx`);
   }
   assert.equal(intentText('nope', ' x '), 'x');
-  assert.deepEqual(Object.keys(INTENTS), ['run', 'shape', 'workflow', 'schedule', 'track', 'diff', 'script',
-    'away', 'metrics', 'model', 'workspace', 'remember', 'tasks']);
+  assert.deepEqual(Object.keys(INTENTS), ['run', 'workflow', 'schedule', 'track', 'diff', 'script',
+    'away', 'metrics', 'model', 'workspace', 'remember', 'tasks'], 'no Shaper intent (plan 08, 08-4)');
+  assert.equal(setup().ctl.set('shape'), false, 'shape arms nothing');
   assert.equal(INTENTS.away.prefill, "I'm away now", 'an empty composer never sends: Step away arrives with its text (P2\'s receipt words, straight apostrophe)');
   assert.equal(INTENTS.metrics.placeholder, 'Which project or workspace?', 'get_team_metrics needs a scope; the range defaults to this month');
   assert.deepEqual(Object.keys(INTENTS).filter((id) => INTENTS[id].prefill), ['away']);
-});
-
-test('Shaper (Shape it first): it arms and the send leads with its sentence', () => {
-  assert.equal(INTENTS.shape.label, 'Shaper');
-  assert.equal(INTENTS.shape.help, undefined);
-  assert.equal(INTENTS.shape.badge, undefined, 'no Beta badge: Shaper is no longer beta');
-  const s = setup();
-  assert.equal(s.ctl.set('shape'), true);
-  assert.equal(s.ctl.current(), 'shape');
-  assert.equal(s.chip().querySelector('.chat-intent-l').textContent, 'Shaper');
-  assert.equal(s.input.placeholder, 'Describe the problem…');
-  const sent = s.handle.transformSend('Uploads fail on large files');
-  assert.ok(sent.startsWith(INTENTS.shape.lead), sent);
-  assert.equal(sent, `${INTENTS.shape.lead}\n\nUploads fail on large files`);
 });
 
 test('the home placeholder never changes on its own: no timer, the resting placeholder stays', () => {
@@ -280,11 +268,11 @@ test('leaving the chat a send created, by address (the logo, the Chat row, Back)
   assert.equal(s.handle.transformSend('fix it'), 'Propose a pipeline run for this task.\n\nfix it');
   s.setThread({ id: 'ask_0000000a', messages: [] });                // P1 made the chat; its message POST is still out
   leave('#chat/ask_0000000a');
-  assert.equal(s.ctl.current(), 'run', 'the page still shows that chat (its run panel, another view): kept');
+  assert.equal(s.ctl.current(), 'run', 'the page still shows that chat: kept');
   s.setThread(null);                                                // the logo: P1 opened a new chat
   leave('#chat/new');
   assert.equal(s.ctl.current(), 'run', 'an address that named no chat: kept');
-  leave('#chat/ask_0000000a/run/r1/qa');
+  leave('#chat/ask_0000000a');
   assert.equal(s.ctl.current(), null, 'the chat the send rode is gone from the page: the intent is spent');
   assert.equal(s.chip(), null);
   assert.equal(s.input.placeholder, DEFAULT_PH);
@@ -292,7 +280,7 @@ test('leaving the chat a send created, by address (the logo, the Chat row, Back)
 });
 
 test('splitIntentLead: the Shaper lead is for the model only (D21)', () => {
-  const lead = INTENTS.shape.lead;
+  const lead = INTENT_LEADS.shape;
   assert.equal(lead, 'Shape this task first: propose a run with `shape`.', 'the model-facing lead is unchanged');
   assert.deepEqual(splitIntentLead(`${lead}\n\nUploads fail on large files`), { intent: 'shape', text: 'Uploads fail on large files' });
   assert.deepEqual(splitIntentLead(lead), { intent: 'shape', text: '' });
@@ -329,4 +317,100 @@ test('a workflow on any intent but run is ignored', () => {
   s.ctl.set('script', { workflow: { id: 'wf_pay', name: 'Payroll close' } });
   assert.equal(s.doc.querySelector('.chat-intent-l').textContent, 'Write a script');
   assert.equal(s.ctl.workflow(), null);
+});
+
+// The role picker's two hooks: the bubble drops the role line, and the controller tells a subscriber about the pin.
+test('splitIntentLead: the role paragraph after the Shaper lead leaves the bubble and comes back as `role`', () => {
+  const lead = INTENT_LEADS.shape;
+  // M5 (Δ52): compliance was a small-runs lead and is no lead any more; product is a plain one.
+  assert.deepEqual(splitIntentLead(`${lead}\n\nAsking as: product.\n\nUploads fail`), { intent: 'shape', role: 'product', text: 'Uploads fail' });
+  assert.deepEqual(splitIntentLead(`${lead}\n\nAsking as: qa.`), { intent: 'shape', role: 'qa', text: '' });
+  assert.deepEqual(splitIntentLead(`${lead}\n\nAsking as: ux.\n\n> From plan.md:\n> x\n\nWhy?`),
+    { intent: 'shape', role: 'ux', text: '> From plan.md:\n> x\n\nWhy?' });
+});
+
+test('splitIntentLead: no role key without a real role line right after the Shaper lead', () => {
+  const lead = INTENT_LEADS.shape;
+  assert.deepEqual(splitIntentLead(`${lead}\n\nAsking as: boss.\n\nx`), { intent: 'shape', text: 'Asking as: boss.\n\nx' });
+  assert.deepEqual(splitIntentLead(`${lead}\n\nx\n\nAsking as: qa.`), { intent: 'shape', text: 'x\n\nAsking as: qa.' });
+  assert.deepEqual(splitIntentLead('Asking as: qa.\n\nx'), { intent: null, text: 'Asking as: qa.\n\nx' });
+  assert.deepEqual(splitIntentLead(`${INTENTS.run.lead}\n\nAsking as: qa.`), { intent: null, text: `${INTENTS.run.lead}\n\nAsking as: qa.` });
+});
+
+test('onChange fires once per set and clear, after the chip is repainted, and stops once unsubscribed', () => {
+  const s = setup();
+  const seen = [];
+  const off = s.ctl.onChange(() => seen.push([s.ctl.current(), s.chip()?.dataset.intent ?? null]));
+  assert.equal(typeof off, 'function');
+  assert.deepEqual(seen, [], 'subscribing alone fires nothing');
+  s.ctl.set('workflow');
+  assert.deepEqual(seen, [['workflow', 'workflow']]);
+  s.ctl.set('run', { focus: false });
+  assert.deepEqual(seen.at(-1), ['run', 'run']);
+  s.ctl.clear();
+  assert.deepEqual(seen.at(-1), [null, null]);
+  assert.equal(seen.length, 3);
+  s.ctl.clear();
+  s.ctl.set('nope');
+  assert.equal(seen.length, 3, 'nothing changed: nothing fired');
+  off();
+  s.ctl.set('workflow');
+  assert.equal(seen.length, 3);
+});
+
+test('onChange also fires when the pin goes by itself: ✕, Backspace, leave(), and the message landing', () => {
+  const s = setup();
+  const seen = [];
+  s.ctl.onChange(() => seen.push(s.ctl.current()));
+  s.ctl.set('workflow');
+  s.chip().querySelector('.chat-intent-x').click();
+  s.ctl.set('workflow');
+  key(s.doc, s.input, 'Backspace');
+  s.ctl.set('workflow');
+  s.ctl.leave();
+  s.ctl.set('workflow');
+  s.handle.transformSend('x');
+  s.handle.update({ id: 'ask_00000001', messages: [{ role: 'user' }] });
+  assert.deepEqual(seen, ['workflow', null, 'workflow', null, 'workflow', null, 'workflow', null]);
+});
+
+// Guide's "never on send": the controller tells a subscriber about every Ask send, with the sending composer's field.
+test('onSend subscribers: each is called once per send with that mount\'s field, after the onSend option; an unsubscribed one is not; a throw blocks nothing', () => {
+  const order = [];
+  const s = setup({ onSend: () => order.push('option') });
+  assert.equal(typeof s.ctl.onSend, 'function', 'the controller\'s subscription');
+  const gone = [];
+  const got = [];
+  const off = s.ctl.onSend((e) => gone.push(e));
+  s.ctl.onSend(() => { order.push('boom'); throw new Error('boom'); });
+  s.ctl.onSend((e) => { order.push('kept'); got.push(e); });
+  assert.equal(typeof off, 'function');
+  off();
+  assert.deepEqual(order, [], 'subscribing alone calls nothing');
+  s.ctl.set('workflow');
+  assert.equal(s.handle.transformSend('Uploads fail on large files'), `${INTENTS.workflow.lead}\n\nUploads fail on large files`);
+  assert.deepEqual(order, ['option', 'boom', 'kept'], 'the option once, then each subscriber once');
+  assert.equal(got.length, 1);
+  assert.equal(got[0].field, s.input);
+  assert.equal(gone.length, 0);
+  s.ctl.clear();
+  assert.equal(s.handle.transformSend('plain'), 'plain');
+  assert.equal(got.length, 2, 'every Ask send, with or without an intent');
+});
+
+test('onSend subscribers: a second composer\'s send carries its own field', () => {
+  const s = setup();
+  assert.equal(typeof s.ctl.onSend, 'function', 'the controller\'s subscription');
+  const fields = [];
+  s.ctl.onSend((e) => fields.push(e.field));
+  const other = s.doc.createElement('div');
+  other.className = 'ask-composer';
+  other.innerHTML = '<div class="ask-composer-box"><div class="chat-composer-lead"></div><textarea class="ask-input"></textarea></div>';
+  s.doc.body.appendChild(other);
+  const second = s.ctl.addon.mount(other.querySelector('.chat-composer-lead'), { doc: s.doc });
+  second.transformSend('x');
+  s.handle.transformSend('y');
+  assert.equal(fields.length, 2);
+  assert.equal(fields[0], other.querySelector('.ask-input'));
+  assert.equal(fields[1], s.input);
 });

@@ -71,12 +71,11 @@ test('WORCA_MOCK=1 routes runClaude to the mock adapter (no process spawned)', a
 });
 
 import { isNormalized } from '../src/core/engines/events.mjs';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('runClaude emits only the normalized vocabulary (mock implementer: session, sub-agents, result)', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'worca-registry-'));
+  const cwd = tmpDir('worca-registry-');
   try {
     const events = [];
     await runClaude({ cwd, mock: true, prompt: 'x\nMOCK_ROLE: implementer', onEvent: (e) => events.push(e) });

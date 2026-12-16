@@ -3,11 +3,10 @@
 // command, npm failure summaries, the install runner (no network: exec is a fake) and the record.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { npmInstallArgs, startCommand, manualUpdateCommand, summarizeNpmFailure, runNpmInstall,
   readUpdateRecord, writeUpdateRecord, supervisorMatches } from '../src/core/ui-update.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('supervisorMatches: only the direct parent pid counts; an inherited or legacy flag does not', () => {
   assert.equal(supervisorMatches({ WORCA_UI_SUPERVISOR: '4242' }, 4242), true);
@@ -61,7 +60,7 @@ test('runNpmInstall: literal args, never an args array with a shell (DEP0190), o
 });
 
 test('update record round-trips atomically; a corrupt file reads as null', () => {
-  const file = join(mkdtempSync(join(tmpdir(), 'upd-')), 'update.json');
+  const file = join(tmpDir('upd-'), 'update.json');
   assert.equal(readUpdateRecord(file), null);
   writeUpdateRecord({ state: 'requested', to: '1.14.0' }, file);
   assert.deepEqual(readUpdateRecord(file), { state: 'requested', to: '1.14.0' });

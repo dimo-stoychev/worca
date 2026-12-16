@@ -5,8 +5,7 @@
 // pre-pause point and the rehydrate bag all flow through them.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -15,6 +14,7 @@ import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { createPipeline } from '../src/core/artifacts.mjs';
 import { RunHarness } from '../src/core/run-harness.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -22,7 +22,7 @@ const dirs = [];
 after(async () => { for (const d of dirs) await rm(d, { recursive: true, force: true }).catch(() => {}); });
 
 async function makeRepo() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-harness-'));
+  const dir = tmpDir('worca-harness-');
   dirs.push(dir);
   await writeFile(join(dir, 'README.md'), '# demo\n', 'utf8');
   execFileSync('git', ['init', '-q'], { cwd: dir });
@@ -192,6 +192,7 @@ test('run(): a throw AFTER createPipeline pauses on the pre-engine point with re
 test('resume(): the shell consumes the _engineRehydrate bag and never reads rp.bus', async () => {
   const dir = await makeRepo();
   const p = await createPipeline(dir, { promptText: 'demo', sourceType: 'prompt' });
+  getDb().prepare("UPDATE pipelines SET status = 'paused' WHERE id = ?").run(p.id); // a parked run, as resume() requires
   const rp = {
     version: 99, kind: 'stub-boundary', stepIndex: 0, pipelineDir: p.dir,
     stepModels: null, workflowId: 'wf_stub', guardrailsId: 'permissive', toolInstruction: '',

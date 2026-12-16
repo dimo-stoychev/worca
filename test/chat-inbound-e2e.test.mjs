@@ -8,14 +8,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { writePluginConfig } from '../src/core/plugin-config.mjs';
 import { mockSentMessages, clearMockSentMessages } from '../src/core/chat/channel-host.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 process.env.WORCA_MOCK = '1';
 useTempHome(after);
@@ -32,7 +32,7 @@ let home, prevHome, prevProfile;
 before(async () => {
   // settings.json lives under HOME, not WORCA_HOME: sandbox it before the
   // server import so the /api/settings round-trip never touches the real file.
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-chat-e2e-home-'));
+  home = tmpDir('worca-cc-chat-e2e-home-');
   prevHome = process.env.HOME; prevProfile = process.env.USERPROFILE;
   process.env.HOME = home; process.env.USERPROFILE = home;
   const cur = pluginCurrentDir(NAME);
@@ -113,7 +113,7 @@ test('a live run is visible and a gate answered from chat clears pendingQuestion
     await inject('/approve *e-77');
     assert.deepEqual(answered, [['gate-7', { decision: 'continue' }]]);
     assert.equal(runs.get('run-e2e-77').pendingQuestion, null, 'resolvePending cleared the card');
-    assert.match(lastReplyText(), /approved — continuing/);
+    assert.match(lastReplyText(), /approved; continuing/);
   } finally {
     runs.delete('run-e2e-77');
   }

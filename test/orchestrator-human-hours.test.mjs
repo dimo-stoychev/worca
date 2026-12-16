@@ -13,6 +13,7 @@ import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { readPipelineForResume } from '../src/core/artifacts.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -183,7 +184,7 @@ test('a paused script next to a paused agent never takes the agent\'s code at th
   const { tmpdir } = await import('node:os');
   // A script layer with one program: it writes 300 lines into its cwd (the run's checkout), then
   // waits until the pause kills it. Outside the repo, so its own files are never code.
-  const scriptsDir = await mkdtemp(join(tmpdir(), 'worca-hh-scripts-'));
+  const scriptsDir = tmpDir('worca-hh-scripts-');
   t.after(() => rm(scriptsDir, { recursive: true, force: true }));
   await writeFile(join(scriptsDir, 'slowWrite.mjs'), [
     "import { writeFileSync } from 'node:fs';",

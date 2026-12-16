@@ -12,7 +12,7 @@
 // project dir is not a git repo: no worktree, so no graph build.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -24,12 +24,13 @@ import { prepare } from '../src/core/db.mjs';
 import { roundUsd, sumStepCosts } from '../src/core/run-harness.mjs';
 import { setNightMode } from '../src/core/settings.mjs';
 import { runCostBreakdown } from '../src/shared/cost/breakdown.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);                                   // sqlite (cost_ledger, sub_agents, night_decisions) under WORCA_HOME
 let home; const prev = {};
 const dirs = [];
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cost-inv-home-'));
+  home = tmpDir('worca-cost-inv-home-');
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = home; }
 });
 after(async () => {
@@ -123,7 +124,7 @@ function unattended(orch, clock, questions) {
 async function setup() {
   await setNightMode({ enabled: false, graceMinutes: 1, window: null, strategy: 'analysis' });
   await writeGraphWorkflow(G);
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cost-inv-proj-'));
+  const projectDir = tmpDir('worca-cost-inv-proj-');
   dirs.push(projectDir);
   return projectDir;
 }

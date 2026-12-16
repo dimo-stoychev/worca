@@ -1,0 +1,46 @@
+/* ---------- Chat: moment track ---------- */
+/* A stack of short ticks at the conversation's left edge (chat/moments.mjs sets its left, top and height): one tick per
+   message you sent, 12px apart whatever lies between the messages, shown at rest. The tick of the message being read is
+   longer and dark; the ticks near the pointer or the focus grow toward it. The group lets the pointer through to the
+   transcript under it: only the stack takes it. */
+.chat-moments{position:absolute;width:40px;pointer-events:none;}
+.chat-moments[hidden]{display:none;}
+.chat-moments-view{position:absolute;inset:0;overflow:hidden;}
+/* A stack taller than the track fades at an end that has more ticks beyond it. */
+.chat-moments-view[data-more="above"]{-webkit-mask-image:linear-gradient(to bottom,transparent,var(--ink) 52px);mask-image:linear-gradient(to bottom,transparent,var(--ink) 52px);}
+.chat-moments-view[data-more="below"]{-webkit-mask-image:linear-gradient(to top,transparent,var(--ink) 52px);mask-image:linear-gradient(to top,transparent,var(--ink) 52px);}
+.chat-moments-view[data-more="above below"]{-webkit-mask-image:linear-gradient(to bottom,transparent,var(--ink) 52px,var(--ink) calc(100% - 52px),transparent);mask-image:linear-gradient(to bottom,transparent,var(--ink) 52px,var(--ink) calc(100% - 52px),transparent);}
+.chat-moments-stack{display:flex;flex-direction:column;width:40px;pointer-events:auto;}
+/* A tick: a 40x12px button holding a 2px bar. Later rules win: the current tick is never under 22px, and amber and
+   red outrank the dark of the current or pointed tick. */
+.chat-moment{flex:none;display:flex;align-items:center;width:40px;height:12px;padding:0;border:0;background:transparent;cursor:pointer;}
+/* The app's focus ring, inset: the view clips at the tick's own edges. */
+.chat-moment:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;border-radius:var(--r-xs);}
+.chat-moment::before{content:"";display:block;width:12px;height:2px;border-radius:var(--r-xs);background:var(--ink-3);transition:width .12s ease-out;}
+.chat-moment[data-near="2"]::before{width:16px;}
+.chat-moment[aria-current="true"]::before,.chat-moment[data-near="1"]::before{width:22px;}
+.chat-moment[data-near="0"]::before,.chat-moment:focus-visible::before{width:30px;}
+.chat-moment[aria-current="true"]::before,.chat-moment[data-near="0"]::before,.chat-moment:focus-visible::before{background:var(--ink);}
+.chat-moment[data-tone="wait"]::before{background:var(--amber);}
+.chat-moment[data-tone="fail"]::before{background:var(--red);}
+/* The hover and focus card: the .pp-pop popover, 320px wide. Not laid out at rest (the tooltip rule). */
+.chat-moment-card{display:none;gap:4px;width:320px;max-width:calc(100vw - 16px);padding:10px 14px 12px;pointer-events:none;}
+.chat-moment-card.is-open{display:flex;}
+.chat-moment-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13px/1.5 var(--sans);}
+.chat-moment-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;font:400 12px/1.55 var(--sans);color:var(--ink-2);}
+.chat-moment-status{display:flex;align-items:center;gap:8px;min-width:0;margin-top:4px;font:400 12px/1.5 var(--sans);color:var(--ink-2);}
+.chat-moment-desc[hidden],.chat-moment-status[hidden]{display:none;}
+.chat-moment-status > .status-dot{flex:none;}
+.chat-moment-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* A jump lands the message 24px under the top of the view, rings it, and the ring fades. The ring's selectors outrank
+   the chat's no-animation rule for cards; the second one is for a message with no bubble, where the row takes it. */
+.chat-convo .ask-msg-user{scroll-margin-top:24px;}
+.chat-convo .ask-msg .chat-moment-hit,.chat-convo .ask-msg.chat-moment-hit{box-shadow:0 0 0 2px var(--ink-3);animation:chat-moment-hit 1.4s ease-in forwards;}
+@keyframes chat-moment-hit{from{box-shadow:0 0 0 2px var(--ink-3);}to{box-shadow:0 0 0 2px transparent;}}
+@media (max-width:760px){
+  .chat-moments{display:none;}
+}
+@media (prefers-reduced-motion:reduce){
+  .chat-moment::before{transition:none;}
+  .chat-moment-card,.chat-convo .ask-msg .chat-moment-hit,.chat-convo .ask-msg.chat-moment-hit{animation:none;}
+}

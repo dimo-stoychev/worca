@@ -2,8 +2,6 @@
 // Run a whole v2 graph offline: the real scheduler + the real executor, wired by the
 // same ctx shape P4's GraphOrchestrator._execute will build (minus the ledger, the DB
 // and the harness). Everything spawns through the offline mock (`claudeOpts.mock`).
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createScheduler } from '../../src/core/graph/scheduler.mjs';
 import {
@@ -12,6 +10,7 @@ import {
 } from '../../src/core/graph/executor.mjs';
 import { scriptNodeCtx } from '../../src/shared/graph/script-meta.mjs';
 import { realRegistryIndex, realPortsFn } from './graph-ports.mjs';
+import { tmpDir } from './tmp.mjs';
 
 /**
  * @param {object} o
@@ -111,8 +110,8 @@ export function agentCtx(key, over = {}) {
   const template = { nodes: [node], wires: [] };
   const portsFn = realPortsFn();
   const ports = portsFn(node) || {};
-  const pipelineDir = mkdtempSync(join(tmpdir(), 'graph-ctx-p-'));
-  const projectDir = mkdtempSync(join(tmpdir(), 'graph-ctx-d-'));
+  const pipelineDir = tmpDir('graph-ctx-p-');
+  const projectDir = tmpDir('graph-ctx-d-');
   const runCtx = { pipelineDir, projectDir, baseName: 'feature', datePrefix: '01-01-26', workspaceKey: null, duplicateKey: false, slice: null, planVersion: () => 1 };
   const executionId = `x:${node.id}:1`;
   return {

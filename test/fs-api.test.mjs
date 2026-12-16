@@ -4,17 +4,17 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { _testing as dialogTesting } from '../src/core/folder-dialog.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, fixture, srv, base, prevHome;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-fsapi-'));
+  homeDir = tmpDir('worca-cc-fsapi-');
   fixture = join(homeDir, 'fixture');
   await mkdir(join(fixture, 'sub-a'), { recursive: true });
   await mkdir(join(fixture, 'sub-b'));
@@ -48,7 +48,7 @@ test('GET /api/fs/dirs lists only visible subdirectories', async () => {
 });
 
 test('GET /api/fs/dirs in local mode lists any folder, unlimited (the hosted limit does not apply)', async () => {
-  const outside = await mkdtemp(join(tmpdir(), 'worca-cc-fsapi-out-'));
+  const outside = tmpDir('worca-cc-fsapi-out-');
   try {
     await mkdir(join(outside, 'elsewhere'));
     const r = await fetch(`${base}/api/fs/dirs?path=${encodeURIComponent(outside)}`);

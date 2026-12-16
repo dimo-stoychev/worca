@@ -2,14 +2,14 @@
 // Plan Task 10: the Design assembler for build, run and dist (SPEC C-7), and its html-scan helpers.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, symlinkSync, chmodSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, symlinkSync, chmodSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { assembleDesign, BRIDGE_MARKER, readConfined } from '../src/core/design/assemble.mjs';
 import { HTML_MAX_DEPTH, HTML_MAX_SCAN_LENGTH, scanShellSlots, stripActive } from '../src/core/design/html-scan.mjs';
 import { DesignError } from '../src/core/design/ids.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SHELL = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--></head><body><main><!--worca:sections--></main><!--worca:foot--></body></html>';
 const SLOTTED = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--></head><body><div class="band"><div data-worca-slot="pricing"></div><div data-worca-slot="hero"></div></div><main><!--worca:sections--></main><!--worca:foot--></body></html>';
@@ -28,7 +28,7 @@ const BASE = { 'shell.html': SHELL, 'tokens.css': ':root{--a:1}', 'global.css': 
 const FOOTER = { 'sections/footer/index.html': '<footer data-section="footer">F</footer>' };
 const dirs = []; after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 function world(files = BASE) {
-  const d = mkdtempSync(join(tmpdir(), 'dasm-')); dirs.push(d);
+  const d = tmpDir('dasm-'); dirs.push(d);
   const work = join(d, 'work'); mkdirSync(work);
   for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); }
   return work;

@@ -227,7 +227,7 @@ export async function deleteGuardrailSet(id) {
     if (references.length) {
       const lines = references.map((r) => `  - ${r.id} (referenced by ${r.referencedBy.join(', ')})`);
       const err = new ReferencedError(
-        `cannot delete guardrail set "${id}" — still referenced:\n${lines.join('\n')}`,
+        `cannot delete guardrail set "${id}"; still referenced:\n${lines.join('\n')}`,
         references,
       );
       err.code = 'REFERENCED'; // structural server match (the 409 mapping)

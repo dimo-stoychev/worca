@@ -2,8 +2,7 @@
 // never runs here (it asks the running server over HTTP and follows its log), unregistered dirs are refused.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -11,9 +10,10 @@ import { cmdExecEnv } from '../src/cli/exec-env.mjs';
 import { addProject } from '../src/core/projects.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { readProjectExecEnv } from '../src/core/config.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cli-execenv-')); after(() => rmSync(scratch, { recursive: true, force: true }));
+const scratch = tmpDir('worca-cli-execenv-'); after(() => rmSync(scratch, { recursive: true, force: true }));
 const specFile = join(scratch, 'spec.json');
 const repo = gitDir('cli-execenv');
 const KEY = projectKey(repo);

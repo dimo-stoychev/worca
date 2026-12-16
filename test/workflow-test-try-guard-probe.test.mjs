@@ -8,17 +8,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const HARNESS = pathToFileURL(join(import.meta.dirname, '..', 'src', 'core', 'run-harness.mjs')).href;
 const GUARD_ENV = pathToFileURL(join(import.meta.dirname, '..', 'src', 'core', 'workflow-tests', 'try-guard-env.mjs')).href;
 
 /** What a harness with no explicit claude.bin probes, under `env`. */
 function probeUnder(env) {
-  const home = mkdtempSync(join(tmpdir(), 'worca-cc-wftprobe-'));
+  const home = tmpDir('worca-cc-wftprobe-');
   try {
     const code = `
       const { RunHarness } = await import(${JSON.stringify(HARNESS)});

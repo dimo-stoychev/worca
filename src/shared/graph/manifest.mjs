@@ -19,6 +19,10 @@ import { portsFnFor, portsOf, resolveOrOutType } from './ports.mjs';
 import { classifyLoops } from './loops.mjs';
 import { rankNodes } from './layout.mjs';
 import { pickTemplateExtras, normalizeSessions } from './template.mjs';
+import { isIconImageUrl } from './agent-icon.mjs';
+import { sanitizeIcon } from './icon-sanitize.mjs';
+// Kept importable from here: the canvas, the run line and the stores reach it through this module.
+export { sanitizeIcon };
 
 /** Agent key -> the UI stepper bucket. The only copy: the v1 original left
  *  workflows.mjs with the topology helpers. */
@@ -29,60 +33,6 @@ export const UI_PHASE = Object.freeze({
   workspaceReviewer: 'review',
 });
 
-const ICON_MAX = 2048;
-/** The icon is an ALLOWLIST, not a denylist: a sidecar can be user- or
- *  plugin-authored (exactly what v1's UI refuses to inline — `safeAgentIcon`),
- *  the markup rides the manifest into innerHTML, and the manifest is persisted,
- *  so it outlives any renderer-side fix. A denylist of `on…=` handlers misses
- *  `/`, `"` and `'` as attribute separators and every entity encoding; these
- *  three tables cover the whole shipped icon vocabulary instead. */
-const ICON_TAGS = new Set(['path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon', 'g']);
-const ICON_ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
-  'width', 'height', 'points', 'transform', 'opacity', 'fill', 'fill-rule', 'fill-opacity',
-  'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray',
-  'stroke-dashoffset', 'stroke-miterlimit', 'vector-effect', 'clip-rule']);
-// Both alternations are UNAMBIGUOUS at every position (the bare class excludes
-// the quotes), so neither can backtrack quadratically on a malformed icon.
-const ICON_TAG_RE = /<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
-const ICON_ATTR_RE = /([a-zA-Z][a-zA-Z0-9:-]*)\s*=\s*("[^"]*"|'[^']*')/g;
-
-/** Inline SVG markup rides the manifest into innerHTML, so anything outside the
- *  allowlist is dropped WHOLE (never truncated — a half tag is worse).
- *  EXPORTED (C-2): the composer's canvas reaches the SAME untrusted field through
- *  GET /api/agents rather than through a manifest, and it had only an
- *  `origin === 'user'` denylist — so a plugin sidecar's icon went to innerHTML
- *  verbatim. One allowlist, both paths. Idempotent: a string that passes is
- *  returned unchanged, so sanitizing an already-sanitized icon is a no-op. */
-export function sanitizeIcon(raw) {
-  const s = typeof raw === 'string' ? raw.trim() : '';
-  if (!s || s.length > ICON_MAX) return '';
-  let cursor = 0;
-  ICON_TAG_RE.lastIndex = 0;
-  for (let m; (m = ICON_TAG_RE.exec(s));) {
-    if (s.slice(cursor, m.index).trim()) return '';           // a text node between tags
-    cursor = m.index + m[0].length;
-    if (!ICON_TAGS.has(m[2].toLowerCase())) return '';
-    if (m[1]) { if (m[3].trim()) return ''; continue; }        // a closing tag carries nothing
-    if (!iconAttrsOk(m[3])) return '';
-  }
-  return cursor === s.length ? s : '';                        // trailing text or an unclosed tag
-}
-
-/** Every attribute quoted, named in ICON_ATTRS, and free of `<`/`&` — an
- *  entity-encoded `javascript:` decodes only AFTER the filter would have run. */
-function iconAttrsOk(rawAttrs) {
-  const attrs = rawAttrs.replace(/\/\s*$/, '');               // the self-closing slash
-  let cursor = 0;
-  ICON_ATTR_RE.lastIndex = 0;
-  for (let m; (m = ICON_ATTR_RE.exec(attrs));) {
-    if (attrs.slice(cursor, m.index).trim()) return false;    // a bare or unquoted attribute
-    cursor = m.index + m[0].length;
-    if (!ICON_ATTRS.has(m[1].toLowerCase())) return false;
-    if (/[<&]/.test(m[2])) return false;
-  }
-  return !attrs.slice(cursor).trim();
-}
-
 const isNode = (n) => Boolean(n) && typeof n === 'object' && !Array.isArray(n) && typeof n.id === 'string';
 const isWire = (w) => Boolean(w) && typeof w === 'object' && !Array.isArray(w)
   && typeof w?.from?.node === 'string' && typeof w?.to?.node === 'string';
@@ -90,10 +40,11 @@ const isWire = (w) => Boolean(w) && typeof w === 'object' && !Array.isArray(w)
 /**
  * @param {object} tpl resolved v2 template
  * @param {Record<string,object>} agentsByKey merged registry metas
- * @param {{overlays?:{nodes?:object, wires?:object}, scripts?:Record<string,object>}} [opts] effective per-node config + per-wire budgets; the script registry slice
+ * @param {{overlays?:{nodes?:object, wires?:object}, scripts?:Record<string,object>, engine?:string}} [opts] effective per-node config + per-wire budgets; the script registry slice; the run's default harness (a cell names its own only when it differs)
  */
 export function buildGraphManifest(tpl, agentsByKey, opts = {}) {
   const overlays = opts.overlays || {};
+  const runEngine = typeof opts.engine === 'string' && opts.engine ? opts.engine : 'claude';
   const scripts = opts.scripts || {};
   const nodeOverlays = overlays.nodes || {};
   const wireOverlays = overlays.wires || {};
@@ -144,10 +95,16 @@ export function buildGraphManifest(tpl, agentsByKey, opts = {}) {
     if (node.kind === 'agent') {
       cell.color = meta?.color || '';
       cell.icon = sanitizeIcon(meta?.icon);
+      // An uploaded image icon, copied in like the SVG one so History needs no registry; absent otherwise (cells stay byte-equal).
+      if (isIconImageUrl(meta?.iconImage)) cell.iconImage = meta.iconImage;
       cell.model = over.model ?? cfg.model ?? '';
       // The resolver names an agent node's effort on purpose (undefined = none: an effort only travels with the model
       // that named it, workflows.mjs), so the template's own effort is a fallback only when no resolution was handed in.
       cell.effort = Object.hasOwn(over, 'effort') ? (over.effort ?? '') : (cfg.effort ?? '');
+      // The step's harness, only off the run's default harness (absent = the default), so a one-harness run's cells
+      // stay byte-equal. The template's own pin counts only beside its model. A role entry keeps its own (cell.roles).
+      const stepEngine = over.engine ?? (typeof cfg.model === 'string' && cfg.model ? cfg.engine : undefined);
+      if (typeof stepEngine === 'string' && stepEngine && stepEngine !== runEngine) cell.engine = stepEngine;
       cell.askQuestions = !!(over.askQuestions ?? cfg.askQuestions ?? meta?.questionsDefault ?? false);
       cell.awaitAll = !!(over.awaitAll ?? cfg.awaitAll ?? false);
       cell.fanOut = !!(over.fanOut ?? cfg.fanOut ?? meta?.fanOut ?? false);
@@ -166,6 +123,9 @@ export function buildGraphManifest(tpl, agentsByKey, opts = {}) {
       // Run progress: the stage rides the manifest like color/icon, so a run (and a resume,
       // which rebuilds the manifest from the registry) never needs the live registry for it.
       if (meta?.progressStage) cell.progressStage = meta.progressStage;
+      // 07-3 C18.5: the run asks its own manifest whether it writes the project (writes-project.mjs); absent otherwise,
+      // so every manifest of today's agents is byte for byte the same.
+      if (meta?.writesProject === false) cell.writesProject = false;
     }
     if (node.kind === 'script') {
       cell.color = meta?.color || '';
@@ -255,6 +215,7 @@ export function manifestPortsFn(manifest) {
       displayName: cell.label,
       color: cell.color,
       icon: cell.icon,
+      ...(cell.iconImage ? { iconImage: cell.iconImage } : {}),
       runtime: cell.runtime,
       // A verdict-bearing node is one with a conditional output — enough for V13
       // and firedOutputs; the filename itself never leaves the engine.
@@ -288,4 +249,29 @@ export function manifestTemplate(manifest) {
     }),
     ...(sessions ? { sessions } : {}),
   };
+}
+
+/** Every harness a manifest's cells and role entries pin (`engine`), distinct and sorted; [] for none or junk. */
+export function manifestEngines(manifest) {
+  const out = new Set();
+  for (const n of Array.isArray(manifest?.graph?.nodes) ? manifest.graph.nodes : []) {
+    if (!n || typeof n !== 'object') continue;
+    if (typeof n.engine === 'string' && n.engine) out.add(n.engine);
+    for (const r of Object.values(n.roles && typeof n.roles === 'object' ? n.roles : {})) {
+      if (r && typeof r.engine === 'string' && r.engine) out.add(r.engine);
+    }
+  }
+  return [...out].sort();
+}
+
+/** A copy of a manifest with every cell's and role entry's `engine` removed (a resume that moved every step to one
+ *  harness keeps it so: a later plain resume does not bring the pins back). The input is not changed. */
+export function manifestWithoutEngines(manifest) {
+  const copy = structuredClone(manifest);
+  for (const n of Array.isArray(copy?.graph?.nodes) ? copy.graph.nodes : []) {
+    if (!n || typeof n !== 'object') continue;
+    delete n.engine;
+    for (const r of Object.values(n.roles && typeof n.roles === 'object' ? n.roles : {})) if (r && typeof r === 'object') delete r.engine;
+  }
+  return copy;
 }

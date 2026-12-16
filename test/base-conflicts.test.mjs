@@ -3,8 +3,7 @@
 // a still-active resolve run) and the harness post-run step on a resolve run. Real repositories, temp DB.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { writeStoreMeta, findPipelineRowById } from '../src/core/artifacts.mjs';
@@ -14,10 +13,11 @@ import { checkRunBase, updateRunBranch, settleResolutions, afterRunBaseCheck, re
 import { _testing as gitInfo } from '../src/core/git-info.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
 import { g, GITCONFIG, world as makeWorld, teammatePush, commitOnFeat, mergeBaseOnFeat } from './helpers/base-world.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let root; const saved = {};
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'base-conflicts-'));
+  root = tmpDir('base-conflicts-');
   for (const k of ['HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'WORCA_HOME']) saved[k] = process.env[k];
   process.env.HOME = root; process.env.GIT_CONFIG_GLOBAL = join(root, 'gitconfig'); process.env.GIT_CONFIG_NOSYSTEM = '1';
   process.env.WORCA_HOME = join(root, 'home');

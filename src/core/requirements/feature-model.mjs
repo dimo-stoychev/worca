@@ -2,7 +2,7 @@
 // helpers the default pick shares. Split out of model-choice.mjs so interview.mjs can use it without an import cycle.
 import { createAskModels } from '../ask/models.mjs';
 import { resolveRunEngine } from '../settings-cascade.mjs';
-import { roleModelFor, resolveRoleModel } from '../model-roles.mjs';
+import { modelForJob, resolveRoleModel } from '../model-roles.mjs';
 import { engineReadiness } from '../engines/readiness.mjs';
 import { requirementsEngines, notReadyWords, noRepoStartsOn, capabilities } from '../helper-call/profiles.mjs';
 import { runsOn, effortsOn } from '../../shared/connections.mjs';
@@ -16,7 +16,7 @@ export const DEFAULTS = Object.freeze({
   resolveEngine: (scope) => resolveRunEngine(scope),
   engines: () => requirementsEngines(),
   readiness: () => engineReadiness(),
-  roleModel: (engine, slot) => roleModelFor(engine, slot),
+  roleModel: async (engine, scope) => (await modelForJob('requirementsInterview', { engine, ...(scope ? { scope } : {}) })).model,
   resolveRole: (engine, role) => resolveRoleModel(engine, role),
   catalog: () => real.askCatalog({ withSecrets: false }),
   validate: (model, effort, o) => real.validateModelEffort(model, effort, o),
@@ -26,6 +26,8 @@ export const DEFAULTS = Object.freeze({
   runsSignedOut: (id) => claudeModelRunsSignedOut(id),
 });
 export const dd = (d) => ({ ...DEFAULTS, ...d });
+/** dd with the scope the interview's job pick reads (a project's team roles, AC-3): the caller's `d.scope` wins. */
+const withScope = (scope, d) => dd(scope ? { scope, ...d } : d);
 
 export const claudePair = async (x) => {
   const m = await x.interviewModel(x);
@@ -37,7 +39,7 @@ export async function engineDefault(engine, x) {
   if (engine === 'claude') return claudePair(x);
   let cat = null;
   try { cat = await x.catalog(); } catch { cat = null; }
-  const role = x.roleModel(engine, 'requirementsInterview')?.model;
+  const role = await x.roleModel(engine, x.scope);
   const hit = role && cat && (cat.models || []).find((m) => m.id.toLowerCase() === String(role).toLowerCase() && runsOn(m, engine));
   const model = hit ? hit.id : cat?.defaults?.[engine]?.model ?? null;
   return { engine, model, effort: null };
@@ -46,7 +48,7 @@ export async function engineDefault(engine, x) {
 /** D2/D13: a feature's choice as it runs today. NULL = from before 9c (Claude, the A1.1 pair); a model that left the
  *  catalog = the engine's default + a notice; an effort the model no longer takes = no effort, no notice. */
 export async function featureModel(f, d = {}) {
-  const x = dd(d);
+  const x = withScope(f.scopeType && f.scopeKey ? scopeOf(f) : null, d);
   if (!f.model) return { ...(await claudePair(x)), notice: null };
   const { engine, model, effort = null } = f.model;
   const r = await x.validate(model, effort ?? 'medium', { engine });
@@ -100,7 +102,7 @@ export function scopeOf(f) {
 /** Why the default engine cannot start a feature (null when it can), as the D4 sentence. */
 async function unreadyReason(engine, x, list) {
   if (!x.engines().includes(engine)) {
-    return engine === 'cursor' ? notReadyWords('cursor', '').startsOn : `${engineLabel(engine)} can't run Requirements, so this starts on Claude.`;
+    return (engine === 'cursor' || engine === 'gemini') ? notReadyWords(engine, '').startsOn : `${engineLabel(engine)} can't run Requirements, so this starts on Claude.`;
   }
   if (engine === 'claude') return null;
   const r = (await list()).find((e) => e.name === engine);
@@ -123,7 +125,7 @@ const lazyReadiness = (x) => { let p = null; return () => (p ||= readinessOf(x))
 
 /** D4: the New feature form's pick: the project's/workspace's Default engine, or Claude with the reason why. */
 export async function defaultChoice(scope, d = {}) {
-  const x = dd(d);
+  const x = withScope(scope, d);
   const { engine } = x.resolveEngine(scope);
   const list = lazyReadiness(x);
   const reason = await unreadyReason(engine, x, list);
@@ -133,7 +135,7 @@ export async function defaultChoice(scope, d = {}) {
 
 /** D18: like defaultChoice, but only a harness that reads the repo makes a Product brief. */
 export async function briefDefault(scope, d = {}) {
-  const x = dd(d);
+  const x = withScope(scope, d);
   const { engine } = x.resolveEngine(scope);
   const list = lazyReadiness(x);
   const reason = await unreadyReason(engine, x, list);

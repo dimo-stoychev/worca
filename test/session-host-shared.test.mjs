@@ -2,7 +2,7 @@
 import { test, after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, writeFile, chmod } from 'node:fs/promises';
+import { writeFile, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -22,6 +22,7 @@ import { priceUsage } from '../src/core/session-cost.mjs';
 import { listCostRates } from '../src/core/config.mjs';
 import { spec, decisions, fakePort, member } from './helpers/session-host-fakes.mjs';
 import { runOnce } from './helpers/session-parity.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const SID = 's_aaaaaaaa';
@@ -425,7 +426,7 @@ test('the real transport: a shared turn is the member\'s own spawn, its events n
     delete process.env.WORCA_MOCK;
     delete process.env.ORCH_MOCK;
     try {
-      const dir = await mkdtemp(join(tmpdir(), 'worca-shared-real-'));
+      const dir = tmpDir('worca-shared-real-');
       const bin = join(dir, 'fake-claude.sh');
       const frames = [{ type: 'system', subtype: 'init', session_id: 'S1', model: M },
         { type: 'assistant', message: { id: 'a1', role: 'assistant', model: M, content: [{ type: 'text', text: 'hi' }], usage: { ...U } } },

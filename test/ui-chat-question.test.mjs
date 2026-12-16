@@ -16,9 +16,9 @@ function spec(doc, over = {}) {
   return {
     id: 'chat-q-card_00000009',
     heading: 'Your turn: pick a project',
-    questions: [{ id: 'project', text: 'Which project is this for?', why: 'Both Havn apps have a booking screen.', options: [
-      { value: 'havn-and-00000001', label: 'Havn Android', chip, sub: '/Users/me/Develop/havn-android' },
-      { value: 'havn-ios-00000002', label: 'Havn IOS', sub: 'C:\\Users\\me\\Develop\\Havn' },
+    questions: [{ id: 'project', text: 'Which project is this for?', why: 'Both Shop apps have a booking screen.', options: [
+      { value: 'shop-and-00000001', label: 'Shop Android', chip, sub: '/Users/me/Develop/shop-android' },
+      { value: 'shop-ios-00000002', label: 'Shop IOS', sub: 'C:\\Users\\me\\Develop\\Shop' },
       { value: 'none', label: 'Continue without project' },
     ] }],
     submitLabel: (picks) => (picks.get('project') ? `Go ${picks.get('project')}` : 'Go'),
@@ -38,13 +38,13 @@ test('markup: the heading outside the card, one white clarify card with keyed ti
   assert.equal(panel.dataset.kind, 'clarify', 'the white per-question grammar, never the base amber .qpanel');
   const qb = panel.querySelector(':scope > .qblock');
   assert.equal(qb.dataset.q, 'project');
-  assert.deepEqual(['.qn', '.qtext-t', '.qwhy'].map((s) => qb.querySelector(`.qtext > ${s}`).textContent), ['1', 'Which project is this for?', 'Both Havn apps have a booking screen.']);
+  assert.deepEqual(['.qn', '.qtext-t', '.qwhy'].map((s) => qb.querySelector(`.qtext > ${s}`).textContent), ['1', 'Which project is this for?', 'Both Shop apps have a booking screen.']);
   const group = qb.querySelector(':scope > .qopts');
   assert.deepEqual([group.getAttribute('role'), group.getAttribute('aria-label')], ['group', 'Which project is this for?']);
   const opts = [...group.querySelectorAll(':scope > button.qopt')];
   assert.deepEqual(opts.map((o) => [o.type, o.dataset.key, o.dataset.value, o.getAttribute('aria-pressed'), o.querySelector('.chat-q-opt-label').textContent, o.querySelector('.kind-chip')?.textContent ?? null, o.querySelector('.chat-q-opt-sub')?.textContent ?? null]), [
-    ['button', 'A', 'havn-and-00000001', 'false', 'Havn Android', 'Git', '/Users/me/Develop/havn-android'],
-    ['button', 'B', 'havn-ios-00000002', 'false', 'Havn IOS', null, 'C:\\Users\\me\\Develop\\Havn'],
+    ['button', 'A', 'shop-and-00000001', 'false', 'Shop Android', 'Git', '/Users/me/Develop/shop-android'],
+    ['button', 'B', 'shop-ios-00000002', 'false', 'Shop IOS', null, 'C:\\Users\\me\\Develop\\Shop'],
     ['button', 'C', 'none', 'false', 'Continue without project', null, null],
   ]);
   const foot = panel.querySelector(':scope > .qpanel-foot');
@@ -63,7 +63,7 @@ test('a pick: one option pressed, the count and the submit label follow it; anot
   opts[1].click();
   assert.deepEqual(opts.map((o) => [o.classList.contains('sel'), o.getAttribute('aria-pressed')]), [[false, 'false'], [true, 'true'], [false, 'false']]);
   assert.equal(el.querySelector('.qanswered').textContent, '1 of 1 answered');
-  assert.deepEqual([go.textContent, go.disabled], ['Go havn-ios-00000002', false]);
+  assert.deepEqual([go.textContent, go.disabled], ['Go shop-ios-00000002', false]);
   opts[2].click();
   assert.deepEqual(opts.map((o) => o.classList.contains('sel')), [false, false, true]);
   assert.equal(go.textContent, 'Go none');
@@ -95,7 +95,7 @@ test('keyboard: arrows move and pick (wrapping), a letter picks its option from 
   opts[1].focus();
   assert.equal(keyOn(win, opts[1], 'Enter').defaultPrevented, true);
   await tick();
-  assert.deepEqual(sent, [{ project: 'havn-ios-00000002' }], 'Enter picks the focused option and submits');
+  assert.deepEqual(sent, [{ project: 'shop-ios-00000002' }], 'Enter picks the focused option and submits');
 });
 
 test('a letter picks in the question that holds the focus, else in the first', () => {
@@ -145,7 +145,7 @@ test('submit: everything waits while it is sent; a refusal shows its words in th
 test('answered (canvas SwitchAsk, B9): the card stays a card — the pick marked (the Answered pill), every tile disabled, no footer', () => {
   const { doc, win } = rig();
   const sent = [];
-  const { el } = buildChatQuestion(doc, spec(doc, { answered: new Map([['project', 'havn-ios-00000002']]), onSubmit: async () => { sent.push(1); } }));
+  const { el } = buildChatQuestion(doc, spec(doc, { answered: new Map([['project', 'shop-ios-00000002']]), onSubmit: async () => { sent.push(1); } }));
   doc.body.appendChild(el);
   assert.deepEqual([...el.classList], ['chat-rc-q', 'chat-q', 'is-answered']);
   assert.equal(el.querySelector('.chat-rc-q-head').textContent, 'Your turn: pick a project');

@@ -20,7 +20,7 @@ test('list and detail pages', () => {
   assert.deepEqual(whereOf({ view: 'projects' }), { label: 'Projects', icon: 'project' });
   assert.deepEqual(whereOf({ view: 'project-detail', pageProjectKey: 'worca-cc-551183d0' }), { label: 'Project', icon: 'project' });
   assert.deepEqual(whereOf({ view: 'workspaces' }), { label: 'Workspaces', icon: 'workspace' });
-  assert.deepEqual(whereOf({ view: 'workspaces', pageWorkspaceId: 'wks-havn-649ebfe7' }), { label: 'Workspace', icon: 'workspace' });
+  assert.deepEqual(whereOf({ view: 'workspaces', pageWorkspaceId: 'wks-shop-649ebfe7' }), { label: 'Workspace', icon: 'workspace' });
   assert.deepEqual(whereOf({ view: 'schedules' }), { label: 'Schedules', icon: 'schedule' });
   assert.deepEqual(whereOf({ view: 'runs' }), { label: 'Runs', icon: 'run' });
   assert.deepEqual(whereOf({ view: 'requirements' }), { label: 'Requirements', icon: 'shape' }, 'a page of its own (app.js VIEW_NAMES)');

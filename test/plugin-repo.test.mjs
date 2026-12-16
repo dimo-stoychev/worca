@@ -8,7 +8,6 @@ import { promisify } from 'node:util';
 import {
   mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, symlinkSync, lstatSync, readFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { delimiter, join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -20,12 +19,13 @@ import { ADO_GIT_CREDENTIAL_HELPER } from '../src/core/azure-credentials.mjs';
 import { BB_GIT_CREDENTIAL_HELPER } from '../src/core/bitbucket-credentials.mjs';
 import { withEnv } from './helpers/with-env.mjs';
 import { writePluginsLock, pluginsRoot } from '../src/core/plugins-lock.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WIN_SYMLINK = { skip: process.platform === 'win32' ? 'creating symlinks needs a privilege (Developer Mode / admin) on Windows' : false };
 
 useTempHome(after);
 const execFileP = promisify(execFile);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-repo-'));
+const scratch = tmpDir('worca-cc-repo-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 async function git(cwd, ...args) {
@@ -84,7 +84,7 @@ test('addPluginRepo: no marketplace manifest -> depth 0-1 scan finds both subdir
 });
 
 test('plugin repo git runs in the C locale, so a failed sync reads the same on every host (G12)', { skip: process.platform === 'win32' && 'a POSIX shell script stands in for git' }, async () => {
-  const bin = mkdtempSync(join(tmpdir(), 'worca-cc-fakegit-'));
+  const bin = tmpDir('worca-cc-fakegit-');
   writeFileSync(join(bin, 'git'), '#!/bin/sh\necho "fatal: LC_ALL=$LC_ALL" >&2\nexit 128\n', { mode: 0o755 });
   const saved = { PATH: process.env.PATH, LC_ALL: process.env.LC_ALL };
   process.env.PATH = `${bin}${delimiter}${saved.PATH}`;
@@ -109,9 +109,9 @@ test('addPluginRepo: reserved model-env key -> plugin still discovered, warning 
   assert.deepEqual(r.discovered.map((d) => d.name), ['ds-models'], 'not bricked by the reserved key');
   assert.equal(r.discovered[0].manifest.models[0].env.CLAUDE_CODE_SUBAGENT_MODEL, undefined, 'key stripped');
   assert.equal(r.discovered[0].manifest.models[0].env.ANTHROPIC_MODEL, 'ds-stable', 'legal key kept');
-  assert.match(r.warnings.join('\n'), /env key "CLAUDE_CODE_SUBAGENT_MODEL" is reserved — ignored/);
+  assert.match(r.warnings.join('\n'), /env key "CLAUDE_CODE_SUBAGENT_MODEL" is reserved; ignored/);
   assert.deepEqual(r.discovered[0].warnings,
-    ['ds/worca-cc-plugin.json: models[0] ("ds-stable"): env key "CLAUDE_CODE_SUBAGENT_MODEL" is reserved — ignored'],
+    ['ds/worca-cc-plugin.json: models[0] ("ds-stable"): env key "CLAUDE_CODE_SUBAGENT_MODEL" is reserved; ignored'],
     'G14: the plugin carries its own notes');
 });
 

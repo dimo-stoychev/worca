@@ -4,10 +4,10 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { mkdtemp, writeFile, readFile, chmod, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, readFile, chmod, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { generateTitle } from '../src/core/title.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 
@@ -35,7 +35,7 @@ function splitArgv(dump) { const parts = dump.split('\0'); parts.pop(); return p
 // One generateTitle spawn per call shape: the hardened ask call carries every option at
 // once; the pipeline call only the no-tools pair (--tools "" + --strict-mcp-config).
 test('ask title call: --tools "" + strict-mcp/setting-sources/slash flags, --mcp-config and permissionMode dontAsk reach the spawned argv; the title still comes back', POSIX_SHIM, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-ask-title-'));
+  const dir = tmpDir('worca-ask-title-');
   const out = join(dir, 'argv.txt');
   const bin = await fakeBin(dir, out);
   const title = await generateTitle('fix login bug in auth module', {
@@ -66,7 +66,7 @@ test('ask title call: --tools "" + strict-mcp/setting-sources/slash flags, --mcp
 });
 
 test('pipeline title call: no tools at all (--tools "" + --strict-mcp-config), none of the Ask flags, acceptEdits', POSIX_SHIM, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-ask-title-'));
+  const dir = tmpDir('worca-ask-title-');
   const out = join(dir, 'argv.txt');
   const bin = await fakeBin(dir, out);
   await generateTitle('fix login bug', { cwd: dir, bin });

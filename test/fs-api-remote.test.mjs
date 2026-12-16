@@ -6,15 +6,15 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, mkdir, rm, symlink, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, rm, symlink, realpath, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { _testing as dialogTesting } from '../src/core/folder-dialog.mjs';
 import { TEAM, AUD, CERTS_URL, makeAccessKey, signAccessJwt, certsFetch } from './helpers/access-jwt.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PUBLIC = 'worca-01.example.com';
 const accessKey = makeAccessKey();
@@ -51,7 +51,7 @@ const refused = (r) => {
 };
 
 before(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-fsremote-')));
+  base = await realpath(tmpDir('worca-cc-fsremote-'));
   homeDir = join(base, 'worca');
   projects = join(base, 'projects');
   outside = join(base, 'outside');
@@ -268,7 +268,7 @@ test('remote mode: registered projects, broad roots and hidden folders do not wi
 
 test('remote mode, no projects root configured: the OS home stays browsable and addable (S50: today\'s rule); outside it is refused', async () => {
   const prevRoot = process.env.WORCA_PROJECTS_ROOT;
-  const elsewhere = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-fsremote-else-')));   // outside HOME (= base)
+  const elsewhere = await realpath(tmpDir('worca-cc-fsremote-else-'));   // outside HOME (= base)
   const mine = join(base, 'mine');
   const def = join(homeDir, '.worca-cc', 'projects');
   delete process.env.WORCA_PROJECTS_ROOT;                 // the default root, <worcaHome>/projects (U6)

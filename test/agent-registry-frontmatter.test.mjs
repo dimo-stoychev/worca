@@ -2,11 +2,11 @@
 // read from the file HEAD — the body never reaches the registry (auto-workflow P1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { loadAgentFile } from '../src/core/workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REG = loadAgentRegistry(undefined, { userAgentsDir: null, includePlugins: false });
 
@@ -26,7 +26,7 @@ test('all 11 builtins carry frontmatter: name = worca-cc-<role>, tools list, mod
 });
 
 test('a temp layer: CRLF + BOM parse, no-frontmatter and missing .md give null, the body never leaks, derived blurb still flagged', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-reg-fm-'));
+  const dir = tmpDir('worca-reg-fm-');
   const sidecar = (key, extra = {}) => JSON.stringify({ key, displayName: key, color: 'blue', runnerType: 'producer', order: 1, agentFile: `${key}.md`, ...extra });
   writeFileSync(join(dir, 'crlf.meta.json'), sidecar('crlf'));
   writeFileSync(join(dir, 'crlf.md'), '---\r\nname: crlf\r\ndescription: CRLF role\r\ntools: Read, Bash\r\nmodel: inherit\r\n---\r\nBODY-MUST-NOT-LEAK\r\n');

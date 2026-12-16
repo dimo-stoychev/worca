@@ -17,7 +17,7 @@ extracts facts and does all the matching; agents fill the gaps code leaves and c
 
 | Stage | Runs as | What it does |
 |---|---|---|
-| extract | script | Lists each member's files (`git ls-files`, or a walk of the folder for a Folder member or when git is not installed; `graphify-out/`, build folders and vendored code skipped — `vendor/`, `node_modules/`, `bower_components/`, `jspm_packages/` and `Pods/` anywhere, third-party folders such as `third_party/` or `external/` at the member root, whose `.proto` files, most gRPC code generated from them and a Pants, Bazel or Buck dependency list — a requirements file, a `pyproject.toml` or a `Cargo.toml` — are still read) and runs the detectors — package manifests (outside sample apps under folders such as `docs/` and `examples/`), deploy files, configuration, API specs, and code (HTTP routes and clients, messaging, databases). Each fact records its file, line and the literal text found there. |
+| extract | script | Lists each member's files (`git ls-files`, or a walk of the folder for a Folder member or when git is not installed; `graphify-out/`, build folders and vendored code skipped (`vendor/`, `node_modules/`, `bower_components/`, `jspm_packages/` and `Pods/` anywhere, third-party folders such as `third_party/` or `external/` at the member root, whose `.proto` files, most gRPC code generated from them and a Pants, Bazel or Buck dependency list) a requirements file, a `pyproject.toml` or a `Cargo.toml`, are still read) and runs the detectors, package manifests (outside sample apps under folders such as `docs/` and `examples/`), deploy files, configuration, API specs, and code (HTTP routes and clients, messaging, databases). Each fact records its file, line and the literal text found there. |
 | survey | agent `workspaceScanner` | One investigator per member whose coverage is `partial` or `none` reports what code could not find: role, aliases, what the member provides and consumes. |
 | catalog | script | Checks every reported fact against its file, builds a catalog of everything the members provide, and searches every member for literal mentions of it (candidates), skipping test files and the files Normal protects (`.env*`, key and certificate files). |
 | usage | agent `workspaceUsageMapper` | One investigator per member confirms or rejects its candidates and reports further uses: dynamic URLs, generated clients, configuration. |
@@ -46,6 +46,21 @@ extracts facts and does all the matching; agents fill the gaps code leaves and c
 - With nothing chosen, the scan agent runs on your **Everyday tasks** role (else Sonnet 5 ·
   medium) and the project agents on `sonnet` · medium. Settings › Runs › Workspaces overrides that
   for every workspace.
+- **Engine.** A scan runs on the engine the request names, else the engine in the workspace's saved
+  pick (re-scans), else the one in the Settings pick, else your run-engine default. The engine is
+  stored inside the pick, so automatic re-scans reuse it; a pick with no engine is a Claude pick.
+  The scan model, its effort and the engine must agree: a model the engine does not run is
+  refused (400). Only Claude can give project agents their own model; on every other engine
+  project agents run on the scan model.
+- With no usable pick, a non-Claude engine falls back to its **Workspace scan** helper setting,
+  then the Everyday tasks role on that engine, then Worca's default for it; if none exists the
+  scan asks for a model (428 `SCAN_MODEL_REQUIRED`). A saved pick for another engine is skipped,
+  and the finished scan saves the new pick over it.
+- A non-Claude engine that cannot hold the Normal guardrail set is refused up front (409
+  `engine-refused`, no run). Resend with `allowUnguardedEngine: true` to scan anyway; that consent
+  is saved on the workspace pick only, so automatic re-scans can start. A missing or signed-out
+  CLI is refused the same way, with no consent offered. The Claude sign-in check applies to
+  Claude scans only.
 - A workspace can also have its own **saved scan model**: chosen when you change the Models pick
   while creating it, or set any time (and cleared) with the **Scan model** control on the
   workspace header. A re-scan uses that saved pick silently. Create workspace saves a pick only
@@ -55,7 +70,7 @@ extracts facts and does all the matching; agents fill the gaps code leaves and c
   pick whose model left the catalog) re-scans silently when your Everyday tasks role covers the
   scan: on Settings › Runs › Workspaces when that is set, else on the role. Without a role it does
   not fall back to a default: the re-scan opens the pick-a-model window, pre-filled from Settings ›
-  Runs › Workspaces — save your choice and the scan runs on it and keeps it for later; close the
+  Runs › Workspaces; save your choice and the scan runs on it and keeps it for later; close the
   window and the re-scan is skipped. A pick you never chose is never stored on the workspace.
 - A scan changes no member: it never creates a repository and never commits. A Git member must be
   the top folder of its own git repository and have a commit; a scan or re-scan with any other
@@ -73,14 +88,14 @@ Coverage, per member:
 |---|---|
 | rich | stack recognised, at least 3 facts outside tests, at most 2 unresolved facts (a route, call or topic whose name is not a literal, a manifest that does not parse or is too large), no detector error, not truncated |
 | partial | everything between |
-| none | nothing scanned, extraction failed, or an unrecognised stack with no facts outside tests — the survey investigates the member in full |
+| none | nothing scanned, extraction failed, or an unrecognised stack with no facts outside tests; the survey investigates the member in full |
 
 Confidence, per edge:
 
 | Confidence | Meaning |
 |---|---|
 | exact | code found the use and the definition under the same key (for example `http:GET /invoices/{}`), or a use whose literal host is one of the member's aliases |
-| verified | an agent reported one end — a use of a catalog entry, or a fact the survey found — and its cited line checks out |
+| verified | an agent reported one end (a use of a catalog entry, or a fact the survey found) and its cited line checks out |
 | heuristic | code matched loosely (path suffix, topic pattern), or a fact on either end is a detector's guess (such as a consumer's host that came only from a configuration key or variable), or a literal candidate stands in for a usage pass that failed |
 | inferred | an agent named the relation with evidence on the consumer side only |
 
@@ -101,7 +116,7 @@ pass): they are counted instead. The literal search skips test files.
 
 The description is rendered from the map and never exceeds the line budget for the member
 count: 300 lines up to 5 members, 500 up to 20, 800 above. When the edges do not fit, lines
-collapse — fewer names per line, then one line per member pair, then one per consumer — but no
+collapse (fewer names per line, then one line per member pair, then one per consumer) but no
 related pair is dropped. Members the scan could not map, or mapped only partly because their
 survey or usage pass failed, are listed under `## Coverage`.
 
@@ -143,19 +158,19 @@ The same actions over HTTP:
 
 | Request | Body |
 |---|---|
-| `GET /api/workspaces/:id/map` | — (answers `map`, `synthesis`, `overrides`, `edges`, `descriptionOrigin`) |
-| `PUT /api/workspaces/:id/map/edges/:edgeId` | `{ "state": "confirmed" \| "rejected" \| null }` — scanned edges (`x_…`) only |
-| `POST /api/workspaces/:id/map/edges` | `{ "from", "to", "kind", "display", "detail"? }` — member project keys; 201 (200 and the existing edge when one with the same from, to, kind and display exists; 400 while the workspace has no map) |
-| `DELETE /api/workspaces/:id/map/edges/:edgeId` | — manual edges (`m_…`) only |
-| `POST /api/workspaces/:id/map/render` | — Regenerate description |
+| `GET /api/workspaces/:id/map` | (answers `map`, `synthesis`, `overrides`, `edges`, `descriptionOrigin`) |
+| `PUT /api/workspaces/:id/map/edges/:edgeId` | `{ "state": "confirmed" \| "rejected" \| null }`; scanned edges (`x_…`) only |
+| `POST /api/workspaces/:id/map/edges` | `{ "from", "to", "kind", "display", "detail"? }`; member project keys; 201 (200 and the existing edge when one with the same from, to, kind and display exists; 400 while the workspace has no map) |
+| `DELETE /api/workspaces/:id/map/edges/:edgeId` | Manual edges (`m_…`) only |
+| `POST /api/workspaces/:id/map/render` | Regenerate description |
 
 ## Creating a workspace
 
-**How workspaces work.** The Workspaces page has a *How workspaces work* button that opens a four-screen walkthrough (what a workspace is, how links are found, checking the Map, how the change order guides a run) with a sample map. Its last screen has a **Show me in the product** button that closes the walkthrough and starts the Getting started tour for grouping projects into a workspace. Until it has been opened, the button carries a **new** mark (**Show again** in Settings › General › Getting started brings the mark back). The walkthrough also opens by itself the first time someone with no workspace presses Create workspace, and again after the last workspace is deleted. Opening it never changes a workspace.
+**How workspaces work.** The Workspaces page has a small **?** button after Create workspace; its name and tooltip are *How workspaces work*. It opens a four-screen walkthrough (what a workspace is, how links are found, checking the Map, how the change order guides a run) with a sample map. Its last screen has a **Show me in the product** button that closes the walkthrough and starts the Getting started tour for grouping projects into a workspace. Until it has been opened, the button carries a **new** mark (**Show again** in Settings › General › Getting started brings the mark back). The walkthrough also opens by itself the first time someone with no workspace presses Create workspace, and again after the last workspace is deleted. Opening it never changes a workspace.
 
 **Workspaces › Create workspace** opens the wizard: a name, the member projects (2–40) and the
 scan's models. The project list shows every registered project. Repositories that are not projects
-yet come in through **Add…** or the box under it — paste paths, one per line, then press
+yet come in through **Add…** or the box under it; paste paths, one per line, then press
 **Add paths** (or Ctrl/Cmd+Enter). Worca works out what each path is:
 
 | You give it | It adds |
@@ -165,18 +180,18 @@ yet come in through **Add…** or the box under it — paste paths, one per line
 | a VS Code `.code-workspace` file | every folder it lists (`path` relative to the file or absolute; comments and trailing commas are fine). Its file name becomes the workspace name while the name is still empty. |
 
 - **Add…** opens the system dialog. On macOS it takes folders and `.code-workspace` files in one go;
-  on Windows and Linux it takes folders — paste a `.code-workspace` file's path into the box. Where
+  on Windows and Linux it takes folders; paste a `.code-workspace` file's path into the box. Where
   no system dialog can open (remote access), Worca's own folder browser opens instead.
 - In the box, a path starting with `~/` is in your home folder. Quotes, `file://` and the
   backslash escapes Terminal adds when you drag a folder in are undone, and blank lines and lines
   starting with `#` are skipped. Use full paths.
 - What it finds lands in a review list: **new** (registered as a project when you scan),
-  **already a project** (that project is used), or why it cannot join — it does not exist, is not
+  **already a project** (that project is used), or why it cannot join; it does not exist, is not
   in a git repository, has no commit yet, or is a git submodule (not supported yet). New and
   existing rows start ticked, up to the 40-project limit; untick what you do not want.
-- **Scan interconnections** registers the ticked new rows as projects first — named after the
+- **Scan interconnections** registers the ticked new rows as projects first, named after the
   `.code-workspace` entry or the folder; a name already taken gets its parent folder's name in
-  front — then starts the scan. The workspace is saved when that scan ends.
+  front; then starts the scan. The workspace is saved when that scan ends.
 - Importing only reads: it lists folders, reads the `.code-workspace` file and runs
   `git rev-parse`. It never writes into a repository. The projects Scan registers are ordinary
   projects from then on, with the same background fetches as a project added under **Projects**.
@@ -202,14 +217,14 @@ started with.
 - An added member has no edges until the next scan.
 - A removed member also leaves the merged cross-project graph (`workspace-graph.json` in the
   workspace's store): its nodes, its links and every bridge that names it. A graph worca cannot
-  rewrite — or one a scan replaced while the member was being removed — is dropped, and with it
+  rewrite (or one a scan replaced while the member was being removed) is dropped, and with it
   the description's "Cross-project graph" line, until the next scan.
 - **Adding** members starts a full Workspace scan run of the new set (graphs, map and description,
   saved when it ends done). **Removing** one re-scans as you choose (below). The Projects card
-  follows the run — a paused one you resume included — and shows how it ended until you next leave
+  follows the run, a paused one you resume included, and shows how it ended until you next leave
   the page. A newer member change stops the automatic re-scan an earlier one started. A scan you
-  started yourself (paused ones included) — or any other active run of the workspace, including one
-  the CLI or another UI runs — blocks a member change until it ends (409); a crashed run's record
+  started yourself (paused ones included); or any other active run of the workspace, including one
+  the CLI or another UI runs; blocks a member change until it ends (409); a crashed run's record
   blocks nothing. The scan launch guard follows each workspace's current members, not its id: a
   first scan of the set a workspace once spanned is not refused as "already running". A scan that
   finishes after the members changed saves nothing (`SET_CHANGED`). A member the scan cannot read
@@ -233,10 +248,10 @@ two. With no `rescan`, the server applies its recommendation. The rules, in orde
 1. An automatic re-scan for an earlier member change is still running: at least that one (this change replaces it).
 2. No stored map: full. Partial is not available.
 3. The map does not describe exactly the members left (an add whose scan never finished): full.
-   Partial is not available — it re-writes notes for the map as stored.
+   Partial is not available; it re-writes notes for the map as stored.
 4. The member joined after the last scan: none.
 5. Full when the member shared a name with a member left (members tied at the strongest claim share
-   the name and it names none of them — without it, those uses can now resolve to the other one),
+   the name and it names none of them; without it, those uses can now resolve to the other one),
    was in a dependency cycle (a use that matched more than one member was left out or tie-broken;
    without it, it can match differently), was a hub (8 or more live edges, or edges with 3 or more
    members), or provided something to 2 or more members (their uses may now match another member's
@@ -256,7 +271,7 @@ failed (never paused), so Re-scan stays available.
 
 ## Workspace runs
 
-In **New pipeline**, set **Target** to **Workspace**. The planner writes one plan whose every
+In **New run**, set **Target** to **Workspace**. The planner writes one plan whose every
 task is tagged with the projects it touches (`Projects: <projectKey>[, ...]`), and each
 implementer edits only those. Every Git member gets its own branch and worktree; every Folder
 member gets its own copy, which you apply to its folder (or discard) on its own. **Workspace
@@ -290,11 +305,11 @@ labelled truth. It is offline and makes no model calls.
 node tools/workspace-map-eval.mjs --map <file|runFolder|runId> (--labels <file> | --overrides <workspaceId> | --init <out>) [--json]
 ```
 
-- `--map` — a `workspace-map.json` (or a stored `{ map, synthesis }` document), a scan's run
+- `--map`: a `workspace-map.json` (or a stored `{ map, synthesis }` document), a scan's run
   folder, or the id of a scan run (the file in its run folder).
-- `--init <out>` — writes a labels template: one entry per edge with `"truth": null`. Set each
+- `--init <out>`: writes a labels template: one entry per edge with `"truth": null`. Set each
   to `true` or `false` and add the relations the scan missed. Never overwrites a file.
-- `--labels <file>` — `{ "version": 1, "workspace": "…", "edges": [{ "from", "to", "kind",
+- `--labels <file>`: `{ "version": 1, "workspace": "…", "edges": [{ "from", "to", "kind",
   "key"?, "truth" }] }`. `from` and `to` are member project keys, as on the map; `from` uses
   `to`. An entry with `key` (a normalised key such as `http:GET /users/{}`, or a raw one such
   as `GET /users/:id` or `npm:@acme/auth`) is scored per key; one without, per member pair and
@@ -303,7 +318,7 @@ node tools/workspace-map-eval.mjs --map <file|runFolder|runId> (--labels <file> 
   listed under label errors and not scored; labels that look wrong for the map (another
   workspace, a member the map does not have, a self edge, contradicting truths) are listed
   there too, and still scored.
-- `--overrides <workspaceId>` — the workspace's review as labels: confirmed = true, rejected =
+- `--overrides <workspaceId>`: the workspace's review as labels: confirmed = true, rejected =
   false, manual = true (a relation the scan missed).
 
 The report gives tp / fp / fn, precision and recall per pair and kind and per key, broken down
@@ -316,18 +331,18 @@ workspaces are read from worca's database, `<worcaHome>/worca-cc.db` (see
 
 The scan runs under the Normal set. Its script stages are worca's own programs, not `claude`
 processes: no deny rule reaches them. Extract reads the files its detectors claim in each
-member's checkout — `.env` and `.env.*` files such as `.env.example` included, which Normal
+member's checkout; `.env` and `.env.*` files such as `.env.example` included, which Normal
 protects from agents. Checking a line an agent cites (a survey fact in the catalog, a reported
 use in the join) reads that file whatever its name, inside the member's checkout. The
 catalog's search for literal mentions skips the files Normal protects (`.env*`, `*.pem`,
 `*.key`, `.npmrc`, `.netrc`, `id_*`, `*.p12`, `*.pfx`). What the stages record (a URL, a topic, a
 table name, with its file and line) is stored in the map, shown on the Map tab, and given to
-the scan's agents in their briefs. Credentials in what they read — URL passwords, password,
+the scan's agents in their briefs. Credentials in what they read, URL passwords, password,
 token and API-key values, a token used as a URL's user name (`https://<token>@github.com/…`,
 a Sentry DSN key, any `nats://<token>@…`), `Authorization` header values, JWTs, the query
 parameters `sig`, `code`, `key`, `jwt`, `session`, `sid`, `ticket` and `subscription-key`,
 well-known API token formats (GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, npm),
 webhook URL tokens (Slack, Discord, Teams, Telegram), AWS access key ids (`AKIA…`, `ASIA…`) and
-PEM blocks — are replaced by `***` before anything is recorded (a token keeps its prefix, such
+PEM blocks; are replaced by `***` before anything is recorded (a token keeps its prefix, such
 as `ghp_***`). A literal mention, an HTTP call's URL and route (found in code or reported by an
 agent), and a dynamic URL's text are recorded without their query string. See [guardrails](guardrails.md).

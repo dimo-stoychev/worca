@@ -9,11 +9,12 @@
 .btn:hover:not(:disabled){background-color:var(--btn-hover);}
 .btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 .btn:disabled{opacity:.45;cursor:not-allowed;}
-/* A step that stays in the tab order and explains itself: only the Shaper requirements surfaces (Shape requirements,
-   Agree and plan). Other .btn[aria-disabled] elsewhere in the app keep their own look. */
-.btn[aria-disabled="true"][data-ask-card-shape],.shape-reqs .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed;}
-.btn-primary[aria-disabled="true"][data-ask-card-shape]:hover,.shape-reqs .btn-primary[aria-disabled="true"]:hover{background-color:var(--ink);}
 .btn svg{flex:none;}
+/* The run icon (icons.mjs runIcon): sized inline by icon(); a .btn's gap spaces it. */
+.run-ic{display:inline-flex;flex:none;}
+.run-ic > svg{display:block;}
+/* Run controls that are not a .btn have no gap of their own. */
+:is(.chat-home-preset,.ask-card-open-np,.rd-prs-link) > .run-ic{margin-inline-end:6px;vertical-align:middle;}
 .btn-sm{height:28px;padding:0 10px;gap:5px;font-size:var(--fs-meta);}
 .btn-lg{height:40px;padding:0 18px;gap:8px;font-size:var(--fs-body);}
 .btn-icon{width:32px;padding:0;}
@@ -68,7 +69,7 @@
 /* One menu (docs/design-system.md › Menu): openMenu's .wfv-menu, the sidebar flyouts (.nav-fly), the composer pickers
    (.ask-pop) and the split-button menus (.btn-split-menu) all wear .menu for the box and
    .menu-item for a row. Each family keeps its own position, width and z-index only. */
-.menu{padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-menu);font-size:var(--fs-body);}
+.menu{padding:4px;background:var(--menu);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-menu);font-size:var(--fs-body);}
 .menu-item{display:flex;align-items:center;gap:10px;width:100%;min-height:30px;padding:4px 9px;border:0;border-radius:var(--r-sm);
   background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer;}
 .menu-item:hover,.menu-item:focus-visible{background:var(--hover);outline:none;}

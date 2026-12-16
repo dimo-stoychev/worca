@@ -6,11 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../src/cli/worca-cc.mjs', import.meta.url));
 
@@ -30,7 +29,7 @@ async function health(port) {
 }
 
 test('SIGTERM to `worca ui` reaches the server: it shuts down gracefully and the CLI exits 143', { skip: process.platform === 'win32', timeout: 60000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-uisig-'));
+  const home = tmpDir('worca-cc-uisig-');
   const port = await freePort();
   const child = spawn(process.execPath, [CLI, 'ui', '--port', String(port), '--mock'], {
     env: { ...process.env, WORCA_HOME: home, WORCA_DRAIN_TIMEOUT_MS: '2000' },

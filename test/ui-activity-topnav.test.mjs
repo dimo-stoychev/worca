@@ -42,14 +42,15 @@ test('Activity sits last in the bar\'s right slot: a quiet button with its icon,
   for (const d of ['height:', 'border-radius:', 'box-shadow:']) assert.ok(!own.includes(d), `.topnav-act leaves ${d} to .btn`);
   assert.match(ruleBody('.topnav-act[aria-expanded="true"]'), /background:var\(--hover\);/, 'open: the hover tint, no ring');
   assert.match(ruleBody('.topnav-badge[data-tone="need"]'), /background:var\(--amber-bg\);color:var\(--amber-ink-strong\);/, 'the Runs badge\'s amber');
-  assert.match(ruleBody('.topnav-badge[data-tone="run"]'), /background:var\(--blue-bg\);color:var\(--blue-ink-strong\);/);
+  assert.equal(ruleBody('.topnav-badge[data-tone="run"]'), null, 'the blue running tone is gone: the neutral default shows new activity');
+  assert.match(ruleBody('.topnav-badge'), /background:var\(--field\);color:var\(--ink-2\);/, 'the neutral badge');
   for (const d of ['position:fixed;', 'z-index:43;', 'width:440px;', 'max-height:min(560px,calc(100vh - 72px));', 'border-radius:var(--r-card);', 'box-shadow:var(--shadow-pop);']) {
     assert.ok(ruleBody('.activity-pop').includes(d), `.activity-pop has ${d}`);
   }
   assert.equal(ruleBody('.activity-row button'), null, 'rows carry no actions');
   // The time, the line under the title and an empty tab's text carry information: --ink-2 (4.5:1 and up on --panel
   // and --hover in both themes), not the --ink-3 of labels (2.8:1 on white).
-  for (const sel of ['.activity-row-time', '.activity-row-sub', '.activity-empty']) assert.match(ruleBody(sel), /color:var\(--ink-2\);/, sel);
+  for (const sel of ['.activity-recent-time', '.activity-row-sub', '.activity-empty', '.activity-recent-row']) assert.match(ruleBody(sel), /color:var\(--ink-2\);/, sel);
   const last = css.indexOf('.side-toggle[aria-expanded=\"false\"] .side-toggle-fill{display:inline;}');
   assert.ok(last > 0 && css.indexOf('\n.topnav-act{') > last && css.indexOf('\n.topnav-act{') < css.indexOf('\n.topbar{'),
     'the Activity rules follow the top bar\'s');

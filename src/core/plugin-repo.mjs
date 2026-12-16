@@ -103,7 +103,7 @@ export function parseMarketplaceManifest(raw) {
     if (typeof d !== 'string' || !d.trim() || d.includes('\\') || d.startsWith('/')
         || d.split('/').some((seg) =>
           !/^[A-Za-z0-9._-]+$/.test(seg) || seg === '.' || seg === '..' || seg.startsWith('-'))) {
-      warnings.push(`invalid plugin path ${JSON.stringify(d)} — skipped`);
+      warnings.push(`invalid plugin path ${JSON.stringify(d)}; skipped`);
       continue;
     }
     plugins.push(d.replace(/\/+$/, ''));
@@ -182,13 +182,13 @@ export async function discoverPlugins(allPaths, readText) {
       for (const dir of mp.plugins) {
         const p = `${dir}/worca-cc-plugin.json`;
         if (!allPaths.includes(p)) {
-          warnings.push(`worca-cc-marketplace.json: ${dir}/worca-cc-plugin.json not found in repo — skipped`);
+          warnings.push(`worca-cc-marketplace.json: ${dir}/worca-cc-plugin.json not found in repo; skipped`);
           continue;
         }
         manifestPaths.push(p);
       }
     } else {
-      warnings.push(`worca-cc-marketplace.json: ${mp.errors.join('; ')} — falling back to depth 0-1 scan`);
+      warnings.push(`worca-cc-marketplace.json: ${mp.errors.join('; ')}; falling back to depth 0-1 scan`);
     }
   }
   if (manifestPaths === null) {
@@ -203,7 +203,7 @@ export async function discoverPlugins(allPaths, readText) {
     try {
       raw = JSON.parse(await readText(p));
     } catch {
-      warnings.push(`${p}: invalid JSON — skipped`);
+      warnings.push(`${p}: invalid JSON; skipped`);
       continue;
     }
     const res = normalizeManifest(raw, { dir: subdir || '.' });
@@ -212,7 +212,7 @@ export async function discoverPlugins(allPaths, readText) {
     // stay discoverable; the notice still reaches the marketplace panel.
     warnings.push(...res.warnings);
     if (seenNames.has(res.manifest.name)) {
-      warnings.push(`${p}: duplicate plugin name "${res.manifest.name}" — first entry wins, skipped`);
+      warnings.push(`${p}: duplicate plugin name "${res.manifest.name}"; first entry wins, skipped`);
       continue;
     }
     seenNames.add(res.manifest.name);

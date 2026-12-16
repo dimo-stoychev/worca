@@ -1,8 +1,8 @@
 // test/orchestrator-recovery.test.mjs — recoverable-error retry gate.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, existsSync } from 'node:fs';
-import { tmpdir, hostname } from 'node:os';
+import { mkdirSync, existsSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -13,6 +13,7 @@ import { getDb } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { NETWORK_ACTOR } from '../src/core/network-wait.mjs';
 import { limitResetAt } from '../src/core/recoverable-error.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 process.env.WORCA_RECOVERY_BACKOFF_MS = '0'; // no real waiting in tests
@@ -23,7 +24,7 @@ process.env.WORCA_RECOVERY_BACKOFF_MS = '0'; // no real waiting in tests
 process.env.WORCA_MAX_PARALLEL = '4';
 
 function gitDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-recovery-'));
+  const dir = tmpDir('worca-cc-recovery-');
   execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: dir });
   return dir;
 }
@@ -179,7 +180,7 @@ test('auto: auth and quota errors pause immediately (one call, reason recoverabl
       assert.match(res.detail || '', /^auth: .*401/);
       assert.equal(calls, 1, 'auth is NOT retried — it pauses on the first hit');
       // The class survives into the run log (a warn, not the error-level failure line).
-      assert.ok(logs.some((l) => l.level === 'warn' && /recoverable auth error — pausing/.test(l.text)), JSON.stringify(logs.map((l) => [l.level, l.text])));
+      assert.ok(logs.some((l) => l.level === 'warn' && /recoverable auth error; pausing/.test(l.text)), JSON.stringify(logs.map((l) => [l.level, l.text])));
       assert.ok(!logs.some((l) => l.level === 'error'), 'a recoverable pause is not logged as a failure');
     } },
     { name: 'auto: quota error pauses immediately — retrying cannot top up the balance', run: async () => {
@@ -653,7 +654,7 @@ test('auto + network down: waits for the endpoint, then retries and finishes —
   assert.equal(Math.max(...byNode.values()), 2, 'one failure, one retry after the network came back');
   assert.ok(probes.every((o) => o === 'https://api.anthropic.com'), 'the default route probes the Anthropic API origin');
   assert.ok(logs.some((t) => /waiting for network… api\.anthropic\.com is unreachable/.test(t)));
-  assert.ok(logs.some((t) => /network back — retrying/.test(t)));
+  assert.ok(logs.some((t) => /network back; retrying/.test(t)));
   assert.equal(orch.getState().networkWait, null, 'the banner is gone');
 }));
 
@@ -680,7 +681,7 @@ test('auto + network never back: past the max wait the run pauses as today (reco
   const res = await orch.run();
   assert.equal(res.status, 'paused'); assert.equal(res.reason, 'recoverable');
   assert.equal(calls, 1, 'no retry while the endpoint never answered');
-  assert.ok(logs.some((t) => /network still down after 1h 0m — pausing/.test(t)));
+  assert.ok(logs.some((t) => /network still down after 1h 0m; pausing/.test(t)));
   const rp = readPipelineForResume(orch.getState().id).resumePoint;
   assert.equal(rp.network.reachable, false);
   assert.equal(typeof rp.network.since, 'string');

@@ -2,15 +2,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, prevHome, srv, base, routes;
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftcoff-'));
+  homeDir = tmpDir('worca-cc-wftcoff-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   delete process.env.WORCA_FLAGS;

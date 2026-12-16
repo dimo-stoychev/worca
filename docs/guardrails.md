@@ -1,8 +1,8 @@
 # Guardrails
 
 Guardrails are **named policy sets**, selected **per pipeline run**. The
-**Guardrails** tab in Settings (Advanced level) lists the built-ins — **Permissive**,
-**Normal**, **Strict** — alongside your own sets with their details ("Create guardrails",
+**Guardrails** tab in Settings (Advanced level) lists the built-ins (**Permissive**,
+**Normal**, **Strict**) alongside your own sets with their details ("Create guardrails",
 Expert level, starts from any of them, or blank), with an editor for the five policy fields:
 
 1. honor project settings
@@ -14,7 +14,7 @@ Expert level, starts from any of them, or blank), with an editor for the five po
 The New Pipeline form has a **Guardrails** picker next to the workflow picker
 (under **Advanced**):
 the selected set is the run's entire policy, applied uniformly to every agent
-the run spawns — and, for a workspace run, uniformly to every member project.
+the run spawns, and, for a workspace run, uniformly to every member project.
 A [team policy](team-policy.md) can preset the picker (`guardrails.default`) and
 warn when a run's set ranks below its minimum tier (`guardrails.minimum`); the
 run still starts and the deviation is recorded.
@@ -34,7 +34,7 @@ the gap with `--allow-unguarded-engine`.
 A run started from a Chat card never gets Permissive from that default: a run proposal card sends the set its
 picker shows (Permissive only if you pick it there); a Changes round, a follow-up and a Route card's Own run now take
 the set of the run or feature they change. When that would still be Permissive, the run starts on Normal and its log
-says so (`Guardrails: Normal, not Permissive — …`).
+says so (`Guardrails: Normal, not Permissive: …`).
 Such a start on an engine other than Claude is refused before the run starts (409 `GUARDRAILS_CARD_ENGINE`): the
 card has no set picker, so start it from New run and pick a set there.
 A team policy's default set preselects the picker over it. Protection stays a
@@ -49,7 +49,7 @@ Strict restrict which *tools* an agent may call (Claude Code permission
 rules), not what the filesystem lets it reach: an agent with Bash can still
 read or write anything your user can, through an interpreter or a shell
 wrapper (see [Honest limitations](#honest-limitations)). For work you do not
-trust — a task built from an outside issue, a repository you did not write —
+trust (a task built from an outside issue, a repository you did not write)
 run Worca in a container ([docker.md](docker.md)): the box holds no host
 credentials, mounts only the projects you name, can run agents as their own
 user apart from Worca's settings and database, and the egress overlay limits
@@ -58,9 +58,9 @@ the network. [Choose a setup](choose-a-setup.md) compares the setups that do thi
 
 ## The built-in tiers
 
-- **Permissive** — no restrictions; the default on installs from before
+- **Permissive**: no restrictions; the default on installs from before
   Normal became the default.
-- **Normal** (the default on a new install) — protects credential files (`.env*`, `*.pem`, `*.key`, `.npmrc`, `.netrc`,
+- **Normal** (the default on a new install): protects credential files (`.env*`, `*.pem`, `*.key`, `.npmrc`, `.netrc`,
   SSH keys (`id_*`), cert stores, container secrets under `/run/secrets/`) from agent Read/Edit
   and blocks publication commands
   (`git push`, `npm/yarn/pnpm publish`). It also protects Worca's own state
@@ -84,10 +84,10 @@ the network. [Choose a setup](choose-a-setup.md) compares the setups that do thi
   ask for `--allow-unguarded-engine`.
   Never breaks a pipeline: commits, installs, tests, and `curl localhost` all
   still work.
-- **Strict** (wire id `secure`) — Normal plus: environment scrub on agent
+- **Strict** (wire id `secure`) is Normal plus: environment scrub on agent
   spawn (the spawned `claude` gets a minimal env: base vars, the proxy/CA
   connectivity vars, every `ANTHROPIC_*`/`CLAUDE_*` var, and the set's
-  allowlist — nothing else), network egress binaries denied (`curl`, `wget`,
+  allowlist; nothing else), network egress binaries denied (`curl`, `wget`,
   `nc`, `ssh`, `scp`, `rsync`, ...), git network subcommands (`clone`,
   `fetch`, `pull`, `ls-remote`, `remote add|set-url`), DNS tools (`dig`,
   `nslookup`), `socat`, `openssl s_client` and download CLIs (`aria2c`,
@@ -101,12 +101,12 @@ the network. [Choose a setup](choose-a-setup.md) compares the setups that do thi
 
 Built-ins resolve from Worca's code at read time (never snapshotted), so
 preset improvements ship with upgrades; your named sets resolve by reference
-at read time too — editing a set applies to every future run that picks it,
+at read time too; editing a set applies to every future run that picks it,
 and to paused runs on resume. Built-ins are undeletable; editing one offers
 "Save as new set". A set pinned by a paused run cannot be deleted (the API
 answers 409 with the pinning runs); finished runs record the set id in
 History and `run.json` (`guardrails.guardrailsId` beside the compact
-envScrub/deny/protected counts — an id, not a content snapshot, since sets
+envScrub/deny/protected counts; an id, not a content snapshot, since sets
 stay editable). Resume re-reads the set by id and enforces its latest
 definition; a set missing at resume is a LOUD warn in the run log and the
 run proceeds Permissive (fail-open).
@@ -115,7 +115,7 @@ run proceeds Permissive (fail-open).
 
 Protected paths and deny rules become Claude Code `permissions.deny` rules in
 a single `--settings` payload on every pipeline spawn (deny rules merge across
-scopes and cannot be removed by lower scopes — repo settings can't undo Worca
+scopes and cannot be removed by lower scopes; repo settings can't undo Worca
 policy, plugin-granted tools remain subject to it). Protected paths expand to
 `Read(p)` + `Edit(p)` denies (Edit covers Write/NotebookEdit; a `Write(p)`
 rule is never consulted and only produces CLI warnings, so it is not emitted).
@@ -128,8 +128,8 @@ or declared name gains one rule per copy of that server in the run
 follows its `_w` rename. The original rule stays, and the run's `denyCount`
 counts the added ones.
 
-A workspace run enforces the run's ONE selected set uniformly on every member
-— nothing is unioned across member projects — and a workspace scan runs as a pipeline under the Normal set, like a memory
+A workspace run enforces the run's ONE selected set uniformly on every member:
+nothing is unioned across member projects, and a workspace scan runs as a pipeline under the Normal set, like a memory
 defragment run. The scan's script stages (extract, catalog, join, render) are
 worca's own programs, not `claude` spawns: no deny rule reaches them. Extract
 reads the files its detectors claim in each member's checkout, `.env` and
@@ -138,16 +138,36 @@ agents; checking a line an agent cites reads that file whatever its name; the
 catalog's literal search skips every file Normal protects
 (see [workspace-map.md](workspace-map.md#guardrails)).
 Repo `.claude/settings.json` `permissions` are honored:
-natively on single-project runs (cwd is the project worktree — the toggle can
+natively on single-project runs (cwd is the project worktree; the toggle can
 only decide whether they're *lifted*, it cannot un-load what the worktree
 loads itself); on **detached workspace runs (the default)** each member's own
 `deny` rules are lifted per-member into the merged `--settings` when the
-run's set honors project settings (that honor flag is uniform across members —
+run's set honors project settings (that honor flag is uniform across members;
 it comes from the selected set, not from each project; `allow`/`ask` rules
-are never lifted — that would widen capability and bypass Claude Code's
+are never lifted; that would widen capability and bypass Claude Code's
 workspace-trust gate; hooks and statusline still don't apply off-worktree and
 stay warned). A paused run re-reads its selected set by id on resume, so it
 enforces the set's latest definition.
+
+Agents are told that the process Worca runs in is off limits, whichever set the
+run uses. On Claude Code runs a Bash hook also refuses the commands that would
+take it down; agents on the other engines get the instruction only. Setting
+`WORCA_HOST_GUARD=0` turns both off for runs; Chat's command tool checks every
+kill regardless. The hook refuses, among others: pattern kills (`pkill`,
+`killall`, `taskkill /IM`, `Stop-Process -Name`, `xargs kill`,
+`wmic process … delete`), a `kill` fed from a pipe or a variable, and a `kill`
+that names Worca's own process. An agent can still stop a process it started: it
+looks the number up with `ps` and runs `kill` on that literal number.
+
+The run guardrail sets' rules for files protected wherever they sit (`.env*`,
+`secrets.json`, Worca's database and settings) match a Windows path on any
+drive, a network share and a long path such as `\\?\C:\…` on Gemini and
+Cursor runs. They leave Worca's `store/` and `runs/` alone.
+
+Chat's deny rules, and the ones for Requirements reads, also cover Worca's
+store and logs and match the same forms. The rules for your home folder (`.ssh`,
+`.claude`, `AppData` and the rest) match them too. Worca's own file tools apply
+these rules, and Claude Code is handed them.
 
 ## Worca's own git calls
 
@@ -205,24 +225,24 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   include a server is the guard; the chat's prompt rules only reinforce it.
 - `Read` denial is the load-bearing secret guard; Claude Code does not consult
   `Write(path)` rules (so Worca emits `Read`+`Edit` only), and Bash denies are
-  prefix matches — `sh -c "curl …"`, `/usr/bin/curl`, and `git -c k=v push`
+  prefix matches, `sh -c "curl …"`, `/usr/bin/curl`, and `git -c k=v push`
   evade them (a leading `VAR=val` or a `timeout`/`nice` wrapper does *not*).
   Env scrub is the real exfil control, but it is **not containment**: with
   `HOME` retained, credential *files* stay readable to any subprocess an agent
-  spawns (`node -e` + `fetch`), so deny rules alone don't stop indirect reads —
+  spawns (`node -e` + `fetch`), so deny rules alone don't stop indirect reads;
   for OS-level enforcement run Worca in a container ([docker.md](docker.md)):
   the box holds no host credentials, mounts only the projects you name, and
   the egress overlay makes non-allowlisted hosts unreachable at the packet
   level. The Normal and Strict sets also deny `Read` on `/run/secrets/**`,
   where a compose secret (an API key via `apiKeyHelper`) lands.
 - Env scrub failing a pipeline that needed an unlisted var fails visibly
-  (tool errors in the transcript) — add the var to the allowlist; there is no
+  (tool errors in the transcript); add the var to the allowlist; there is no
   silent fallback. Common cases: a corporate TLS-intercepting proxy already
   survives (proxy/CA vars are kept), but **Bedrock/Vertex/Foundry auth needs
   you to allowlist the cloud credential vars** (`AWS_*`,
   `GOOGLE_APPLICATION_CREDENTIALS`, `AZURE_*`), and a run that needs
   git-over-SSH or takes its git identity from the environment must allowlist
-  `SSH_AUTH_SOCK` / the relevant `GIT_*` names — neither is in the base
+  `SSH_AUTH_SOCK` / the relevant `GIT_*` names; neither is in the base
   keep-list. Worca deliberately does **not** set the CLI's own
   `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` marker: on current CLIs setting it forces
   the child's permission mode back to `default`, overriding Worca's
@@ -230,15 +250,15 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
 - Not setting that marker is not the same as blocking it: if **your own shell**
   exports `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, it survives the scrub (the
   `CLAUDE_*` keep-rule passes it through) and inflicts exactly the breakage
-  above on every spawned `claude` — unset it before launching Worca, or expect
+  above on every spawned `claude`; unset it before launching Worca, or expect
   degraded runs.
 - Strict denies `curl`, which the manual web-UI-testing agent uses to poll a
-  dev server — it falls back to the `browser_*` MCP tools (not denied), so that
+  dev server; it falls back to the `browser_*` MCP tools (not denied), so that
   flow degrades rather than breaks. `.env*` also matches `.env.example` /
   `.env.sample`, which agents may legitimately edit; a deny list can't carve
   per-file exceptions, so those become read-only under Normal/Strict too.
 - Strict's deny list cannot stop egress from interpreters (`node -e` /
-  `python -c` with a fetch — tests need them) or from the browser MCP tools
+  `python -c` with a fetch; tests need them) or from the browser MCP tools
   (`browser_navigate` accepts any URL, and the manual web-UI-testing agent
   needs them). The real egress control is the container egress overlay
   ([`docs/docker.md`](docker.md), `docker/compose.egress.yml`). A hosting
@@ -257,7 +277,7 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
 - **Chat sandbox.** The in-app assistant (`Chat`) is a headless
   `claude` spawned by Worca itself, never inside a project folder: its cwd is
   `<worcaHome>/tmp/ask`, its built-in tools are reduced to `Task` (`--tools
-  Task` — no Bash/Read/Write/Edit exist in the process), only Worca's own MCP
+  Task`; no Bash/Read/Write/Edit exist in the process), only Worca's own MCP
   server and the chat's [MCP registry](mcp-servers.md) copies are loaded
   (`--strict-mcp-config`, `--allowedTools Task,Read,Grep,Glob,mcp__worca`, plus
   `ToolSearch` and one `mcp__<copy>` grant per copy when the chat has any, under
@@ -275,16 +295,16 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   `ASK_DENY_RULES`. **Anchoring matters:** a permission
   path that starts with `//` is absolute from the filesystem root; a bare
   `**/x` pattern is relative to the *current directory* and, from
-  `<worcaHome>/tmp/ask`, protects nothing — verified both ways on claude
+  `<worcaHome>/tmp/ask`, protects nothing; verified both ways on claude
   2.1.239 (an absolute rule denied `<worcaHome>/settings.json`; the relative
   form read it). The MCP tools themselves are read-only by contract (a test
   scans the module for write statements) and the assistant can only *propose*
-  a run — the user starts it from the card.
+  a run; the user starts it from the card.
   **What `get_run_diff` can and cannot filter.** It drops a diff section when
   EITHER side names a protected path, and `diffPatch` pins every git setting
-  that decides the shape it reads — `-M -l0`, `--no-ext-diff`,
+  that decides the shape it reads, `-M -l0`, `--no-ext-diff`,
   `--submodule=short`, `--no-color`, the `a/`…`b/` prefixes and
-  `core.quotePath=false` — so the header shape is Worca's, not the user's
+  `core.quotePath=false`: so the header shape is Worca's, not the user's
   `~/.gitconfig`'s. The filter is still path-based: a file git cannot PAIR with
   its source has no protected side to check, so a rename below git's 50%
   similarity threshold, a plain copy, or credential lines an agent pasted into
@@ -293,19 +313,19 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   `--max-budget-usd` caps are configurable in Settings → Chat.
   **Chat worktrees.** The assistant can open read-only **detached** git checkouts of
   any registered project ref (or a run's feature branch) under
-  `<worcaHome>/ask/<threadId>/wt/<worktreeId>` — `open_worktree` /
+  `<worcaHome>/ask/<threadId>/wt/<worktreeId>`: `open_worktree` /
   `list_worktrees` / `remove_worktree`, capped at 5 per chat and 15 machine-wide,
   registered in `ask_worktrees`, removed with the thread and reconciled by the boot
   and `worca doctor` sweeps. No branch is ever created, locked or deleted, so a
   chat checkout can never block a pipeline run. They are the assistant's only view
   into a repository: the native `Read`/`Grep`/`Glob` tools see the checkout as
   files, and the `git` tool serves history, diffs and search.
-  **Freeing idle chat checkouts.** The 15-checkout cap is shared by every chat, and a row
-  is never freed on its own while its chat lives, so full slots used to block new
-  checkouts for good. Worca now frees **idle** ones in two places, both in the server
-  process (the only one that can see a live turn, command, followed run or terminal),
-  and never anywhere else: **at boot**, and **by hand** in Settings › Chat › Chat
-  checkouts (a "Free idle checkouts" button, and Remove per row). A checkout is idle
+  **Freeing idle chat checkouts.** The 15-checkout cap is shared by every chat, so
+  full slots used to block new checkouts for good. Worca frees **idle** ones in three
+  places. Two are in the server process, the only one that can see a live turn, command,
+  followed run or terminal: **at boot**, and **by hand** in Settings › Chat › Chat
+  checkouts (a "Free idle checkouts" button, and Remove per row). The third is **at the
+  cap**, when a chat opens a checkout (below). At boot and by hand, a checkout is idle
   (`safe`) only when all of this holds: no live turn, command, followed run or open
   terminal is using it; `git status --porcelain --untracked-files=all` is empty; no
   commit is reachable from its HEAD that no branch, remote branch or tag holds; and
@@ -315,10 +335,15 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   keeps the row: a git probe that fails, times out or returns too much output counts as
   "could not check". Each removal is re-classified right before it runs, and the live-use
   check is repeated immediately before the remove, and the chat is held (a new turn in it is
-  refused with `CHECKOUT_REMOVING`) until git has finished deleting the folder. The MCP child that runs
-  `open_worktree` **never removes anything**: at the cap it only names the chats that
-  hold slots and points to Settings (it cannot see the server's live turns, so freeing
-  there could delete a checkout a turn is using). `worca doctor`
+  refused with `CHECKOUT_REMOVING`) until git has finished deleting the folder. **At the
+  cap**, `open_worktree` frees one checkout, the oldest that qualifies, and only when all
+  15 slots are used. It must belong to another chat, that chat and the checkout must be
+  unchanged for an hour (`ASK_LIMITS.worktreeCapIdleMs`), `git status` must be empty, and
+  no commit may be on it that no branch, remote branch or tag holds; a git check that
+  fails keeps it. This runs in the chat's MCP child, which cannot see the server's live
+  turns or terminals: a turn that runs for over an hour without moving its checkout can
+  lose it, and then opens a new one. When nothing qualifies, the error names the chats
+  that hold slots, by id, and points to Settings. `worca doctor`
   (`sweepAskWorktrees`) still only reconciles rows against folders; it does no idle
   removal. Known limits: a chat that only *reads* a checkout (no message for 7 days) is
   protected by the live-use check while it runs but not afterwards; a chat driven by
@@ -335,12 +360,12 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   checkout never deletes its chat. No feature flag: this is housekeeping over an existing
   feature (docs/feature-flags.md reserves flags for experimental surfaces and staged
   rollouts) and removes only what a person could already remove by hand.
-  **What the native file tools can reach — an accepted trade-off.** The chat runs
+  **What the native file tools can reach; an accepted trade-off.** The chat runs
   `--tools Task,Read,Grep,Glob` under `dontAsk` (never Bash/Write/Edit, so nothing
   it reads can be turned into a write). Granting `Read` scoped to the worktree
   subtree was probed on claude 2.1.241 (gate E1) and found NOT to scope: a path
-  matched by no rule is *read* — `unmatched ⇒ allow`, verified outside the process
-  cwd — so the grant is effectively read access to the whole disk minus the deny
+  matched by no rule is *read*; `unmatched ⇒ allow`, verified outside the process
+  cwd; so the grant is effectively read access to the whole disk minus the deny
   list; and `Grep` returned the contents of a file under a denied path, ignoring
   both a `Read(<path>)` and a `Grep(<path>)` deny (the CLI reports that only
   `Read(path)` rules are matched by file permission checks). Symlink and `..`
@@ -355,7 +380,7 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   `store/`, `runs/`, `plugins/`, `tmp/`, every `secrets.json` and `.env*`) plus the
   common credential stores (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`,
   `~/.claude`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`). `askWorktreeAllowRules()`
-  names the thread's own `ask/<threadId>/wt/**` subtree — explicit intent that
+  names the thread's own `ask/<threadId>/wt/**` subtree, explicit intent that
   also keeps the worktrees readable should the engine ever gain `unmatched ⇒
   deny`. Rule 7 of the system prompt confines the model to the worktree path;
   that is guidance, not enforcement.
@@ -364,7 +389,7 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   fixed read set (`diff`, `log`, `show`, `status`, `blame`, `rev-parse`,
   `merge-base`, `grep`, `shortlog`, `describe`, `ls-files`, `ls-tree`), list-only
   `branch`/`tag`, always-`--detach` `checkout`/`switch`, and `fetch` against a
-  configured remote NAME only — `push`/`pull`/`commit`/`config`/`cat-file` and
+  configured remote NAME only: `push`/`pull`/`commit`/`config`/`cat-file` and
   every unknown subcommand are refused, as are the arbitrary-read/exec options
   (`-c`, `--git-dir`, `--work-tree`, `-C`, `--exec-path`, `--ext-diff`,
   `--textconv`, `--output`/`-o`, `--upload-pack`/`--receive-pack`, `--no-index`,
@@ -385,7 +410,7 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   passes the same protected-path SECTION filter as `get_run_diff`, path lists
   (`grep`/`ls-files`/`ls-tree`) pass a LINE filter, a command that NAMES a
   protected file (`blame .env`, `show HEAD:.env`, `log -p -- .env`) is refused at
-  input, and a `show` that produced no patch (a raw blob or tree) is refused —
+  input, and a `show` that produced no patch (a raw blob or tree) is refused,
   which also closes `ls-tree → blob-sha → show <sha>`. Everything that survives is
   redacted. `SSH_AUTH_SOCK` is the one env var allowlisted into the child, for
   ssh-remote `fetch`.
@@ -420,8 +445,8 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   and `py` scripts take their whole program as one) or the script is not one the
   user saved (a built-in or a plugin's); and every `save_script` (it only ever
   replaces a script that exists, scheduled ones included). None acts in the tool:
-  the tool checks the request — `save_script` runs the store's full validation as
-  a dry run — and answers "pending", and the chat shows an approval card with
+  the tool checks the request; `save_script` runs the store's full validation as
+  a dry run; and answers "pending", and the chat shows an approval card with
   every value that decides what runs (the program, each `command`/`code` param
   as the run resolves it from the meta's default and the call, and the meta's
   `command`), the folder and the time limit. A run by key re-reads the script at
@@ -445,17 +470,17 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
   save (`ui`). `save_script` refuses a key no script holds and needs an explicit
   `overwrite: true`; built-in and plugin scripts are never written over, and
   there is no delete tool. A bench run uses a scratch folder unless the user
-  pinned a project for the chat, and never another project's checkout — a saved
+  pinned a project for the chat, and never another project's checkout, a saved
   case runs as saved, and one whose folder is another project is refused. Every
   call is a line in the thread. Sub-agents are told never to call either writer.
   A workflow the chat proposes as a graph (`build_workflow`) can place the
   built-in `shell`, `js` or `py` script with a command or code the model wrote:
   its card lists every such value under the Import dialog's sentence, and **Save
-  as workflow** confirms exactly that list — the server re-derives the list and
+  as workflow** confirms exactly that list; the server re-derives the list and
   refuses a save that did not confirm every value in it (`SCRIPTS_UNCONFIRMED`,
   as Import does; the card then shows the server's list). Turn the
   switch off and `save_script` / `test_script` are not registered for the
-  session at all — the two readers and `draft_script` stay (a draft writes
+  session at all; the two readers and `draft_script` stay (a draft writes
   nothing until the user saves its card), and the prompt keeps the script
   contract without its save/test line.
   **Web access (off by default).** Settings → Chat → Web access gives the
@@ -484,7 +509,7 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
     credentials, no IP-literal hosts, a query of at most 256 characters, a path of
     at most 512, and no long token that looks like encoded data (base64, hex,
     keys). Short runs of data still pass, so a site sees every URL Ask requests
-    from it — only allowlist hosts you trust with that.
+    from it; only allowlist hosts you trust with that.
   - **SSRF:** a host that resolves to any loopback, private, link-local
     (cloud metadata), CGNAT, ULA or other reserved address is refused; the check
     runs on the address actually dialled (direct connections; see the proxy
@@ -513,7 +538,7 @@ not seen; the fixed keys and hooks have no such window. `http.sslCAInfo` is left
     code (the log entry keeps the code).
   - **Search** is any GET JSON API: an https URL template with `{query}` (and
     optionally `{key}`), plus an optional key header and prefix. The key is always
-    a `${VAR}` reference read from worca's environment — never stored in
+    a `${VAR}` reference read from worca's environment, never stored in
     `settings.json`, and never a `WORCA_*`, `ANTHROPIC_*` or `CLAUDE_*` variable.
     Its value is never written to disk either: the named variable is passed
     through the chat's process environment to worca's MCP server, so no file the

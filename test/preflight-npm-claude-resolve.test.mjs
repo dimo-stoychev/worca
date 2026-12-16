@@ -5,13 +5,13 @@
 // an actionable explanation.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, chmodSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   resolveClaudeBin, explainUnspawnableClaude, isNativeExe, NPM_CLAUDE_EXE_SEGMENTS, _testing,
 } from '../src/core/preflight.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 
@@ -76,7 +76,7 @@ test('nothing on PATH at all: unchanged and no explanation (a plain ENOENT)', ()
 });
 
 test('isNativeExe: MZ header and real size; the 500-byte text placeholder and a missing file are not', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-pe-'));
+  const dir = tmpDir('worca-cc-pe-');
   try {
     const real = join(dir, 'real.exe');
     writeFileSync(real, Buffer.concat([Buffer.from('MZ'), Buffer.alloc(8192)]));
@@ -97,7 +97,7 @@ beforeEach(() => {
   prevMock = process.env.WORCA_MOCK; prevOrch = process.env.ORCH_MOCK; prevPath = process.env.PATH;
   delete process.env.WORCA_MOCK; delete process.env.ORCH_MOCK;
   platformDesc = Object.getOwnPropertyDescriptor(process, 'platform');
-  dir = mkdtempSync(join(tmpdir(), 'worca-cc-npmshim-'));
+  dir = tmpDir('worca-cc-npmshim-');
 });
 afterEach(() => {
   if (prevMock !== undefined) process.env.WORCA_MOCK = prevMock;

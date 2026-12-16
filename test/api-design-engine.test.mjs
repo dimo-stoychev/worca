@@ -50,7 +50,7 @@ test('the picked project: a note for an engine that cannot read it, found by the
   mkdirSync(dir, { recursive: true });
   const key = (await addProject({ name: 'shop', path: dir })).find((p) => p.name === 'shop').key;
   const gemini = await post({ kind: 'web', engine: 'gemini', projectKey: ` ${key} ` });
-  assert.deepEqual([gemini.status, gemini.body.label, gemini.body.notes], [409, 'Gemini CLI', ['Gemini CLI cannot read the picked project.']]);
+  assert.deepEqual([gemini.status, gemini.body.label, gemini.body.notes], [409, 'Antigravity (AGY)', ['Antigravity (AGY) cannot read the picked project.']]);
   assert.deepEqual((await post({ kind: 'web', engine: 'gemini' })).body.notes, [], 'no project, no note');
   assert.deepEqual((await post({ kind: 'web', engine: 'codex', projectKey: key })).body.notes, []);
   const made = await post({ kind: 'web', engine: 'gemini', projectKey: key, allowUnguarded: true });
@@ -85,11 +85,11 @@ test('the model cannot consent', async () => {
   const { createAskTools } = await import('../src/core/ask/tools.mjs');
   const { ASK_LIMITS } = await import('../src/core/ask/limits.mjs');
   const { defaultDesignDeps } = await import('../src/core/ask/design-deps.mjs');
-  const { threadId } = (await post({ kind: 'web' })).body;
+  const { threadId, design } = (await post({ kind: 'web' })).body;
   const tools = createAskTools({ limits: ASK_LIMITS, redact: (s) => s, ...defaultDesignDeps({ threadId }) });
   assert.equal(tools.list().find((t) => t.name === 'start_design_build').inputSchema.additionalProperties, false);
   const r = await tools.call('start_design_build', { brief: 'x', allowUnguarded: true, engine: 'codex' });
-  assert.deepEqual(r.requested, { kind: 'design-start', brief: 'x' });
+  assert.deepEqual(r.requested, { kind: 'design-start', brief: 'x', designId: design.id });
 });
 
 test('M3 (L8.31): a bridged role model whose provider lost its key stops a new design and a Continue, before any rehydrate', async () => {
@@ -126,4 +126,40 @@ test('M3 (L8.31): a bridged role model whose provider lost its key stops a new d
     await settings.removeGlobalModel('gw-bridged').catch(() => {});
     if (prev === undefined) delete process.env.WORCA_TEST_ALLOW_HOME_FALLBACK; else process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = prev;
   }
+});
+
+test('signed out + empty roles: the start route answers 409 model-role-unset and creates no design', async () => {
+  const { _setRoleAuthForTests, _resetRoleAuthForTests } = await import('../src/core/config.mjs');
+  const { designModelPick } = await import('../src/core/design/spawn-options.mjs');
+  const before = await count();
+  _setRoleAuthForTests('signed-out');
+  try {
+    const pick = designModelPick('lead', { engine: 'claude', settings: () => ({}) });
+    assert.deepEqual([pick.model, pick.refusal?.code], [null, 'model-role-unset'], 'designModelPick returns the refusal, no throw');
+    const r = await post({ kind: 'web' });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.code, 'model-role-unset');
+    assert.match(r.body.error, /Set the Deep thinking role in Models › Jobs: Design lead has no model/);
+    assert.equal(await count(), before, 'no design');
+  } finally { _resetRoleAuthForTests(); }
+});
+
+test('signed out + empty roles: Continue of a paused build refuses 409 model-role-unset before any rehydrate', async () => {
+  const { _setRoleAuthForTests, _resetRoleAuthForTests } = await import('../src/core/config.mjs');
+  const { DesignBuild } = await import('../src/core/design/build.mjs');
+  const { getBuild } = await import('../src/core/design/store.mjs');
+  const rehydrate = DesignBuild.rehydrate;
+  try {
+    // A paused build, made while Claude Code was signed in.
+    const made = (await post({ kind: 'web' })).body.design;
+    const { buildId } = await mod.designBuilds.start({ designId: made.id, brief: 'MOCK_SECTIONS=2 MOCK_FAIL_SECTION=hero', by: 'local' });
+    await mod.designBuilds.settled();
+    assert.equal(getBuild(buildId).status, 'paused');
+    _setRoleAuthForTests('signed-out');
+    let rehydrated = 0;
+    DesignBuild.rehydrate = (...a) => { rehydrated += 1; return rehydrate.apply(DesignBuild, a); };
+    assert.throws(() => mod.designBuilds.continueBuild({ designId: made.id, buildId, by: 'local' }),
+      (e) => e.status === 409 && e.code === 'model-role-unset' && /Design lead has no model/.test(e.message));
+    assert.deepEqual([rehydrated, mod.designBuilds.get(buildId), getBuild(buildId).status], [0, null, 'paused'], 'refused before any rehydrate');
+  } finally { DesignBuild.rehydrate = rehydrate; _resetRoleAuthForTests(); }
 });

@@ -2,7 +2,7 @@
 // the body of register() was moved verbatim from ui/server.mjs. Edit it here from now on.
 import { appendAuditById, findPipelineRowById, folderFacts, listPipelines, listWorkspacePipelines, readPipeline, runDirForRow } from '../../../src/core/artifacts.mjs';
 import { runLinkTarget } from '../../../src/core/ask/store.mjs';
-import { withRunLock } from '../../../src/core/checkout.mjs';
+import { releaseCheckoutForArchive, withRunLock } from '../../../src/core/checkout.mjs';
 import { getDb } from '../../../src/core/db.mjs';
 import { hasGh, prHostsAvailable } from '../../../src/core/git-info.mjs';
 import { actorOf, byActor } from '../../../src/core/identity.mjs';
@@ -11,16 +11,16 @@ import { workModeOfRow } from '../../../src/core/project-kind.mjs';
 import { runOnboarded } from '../../../src/core/projects.mjs';
 import { runBulk } from '../../../src/core/run-bulk.mjs';
 import { groupMembers } from '../../../src/core/run-groups.mjs';
+import { SEQUENCE_TICKET_REFUSAL, sequenceOfTicket } from '../../../src/core/run-sequences.mjs';
 import { runModelFor } from '../../../src/core/run-status.mjs';
 import { cancelTicket, getTicket, listTickets } from '../../../src/core/scheduler.mjs';
 import { openTraceFile, sessionsReport } from '../../../src/core/session-trace.mjs';
-import { cancelRest } from '../../../src/core/shape/features.mjs';
 import { WORKSPACE_KEY_RE, readWorkspace } from '../../../src/core/workspaces.mjs';
 import { SESSION_ID_RE } from '../../../src/shared/graph/constants.mjs';
 import { BULK_ACTIONS } from '../../../src/shared/run-bulk.mjs';
 import { runModel } from '../../../src/shared/run-model.mjs';
 import { pipeline } from 'node:stream';
-import { SETTLED_RUN, STOPS_IN_FLIGHT, badRequest, broadcast, broadcastFeature, emitChanged, isFinishingRun, liveRunEntry, resolveProjectDir, resolveRunScope, runs, stopMemberServices, stopPausedPipeline, stopRun, terminals } from '../../server.mjs';
+import { SETTLED_RUN, STOPS_IN_FLIGHT, badRequest, broadcast, emitChanged, isFinishingRun, liveRunEntry, resolveProjectDir, resolveRunScope, runs, stopCheckoutServices, stopMemberServices, stopPausedPipeline, stopRun, terminals } from '../../server.mjs';
 
 /**
  * Wait, at most `ms`, for the work still finishing a run: its launch promise (orch.run()/resume(), whose .finally
@@ -209,6 +209,8 @@ app.post('/api/runs/bulk', async (req, res) => {
       if (action !== 'restore' && t.pipelineId && !(await untilRunSettled(t.pipelineId, Math.max(0, waitUntil - Date.now())))) {
         throw new Error(liveInProcess(t.pipelineId) ? 'it is running' : 'it is still finishing. Try again in a moment');
       }
+      // A clean checkout goes with the run (one click); one with uncommitted edits refuses with its folder named.
+      if (action === 'archive' && t.pipelineId) await releaseCheckoutForArchive({ id: t.pipelineId, stopServices: stopCheckoutServices, by });
       const r = await fn(rowScope(t));
       if (!r) throw new Error('run not found');
       if (action !== 'restore') removedRunIds.push(...dropParkedEntries(t.pipelineId));
@@ -230,8 +232,8 @@ app.post('/api/runs/bulk', async (req, res) => {
       archive: audited(archivePipeline),
       restore: audited(restorePipeline),
       delete: audited(purgePipeline),
-      cancel: (t) => !!cancelTicket(t.ticketId, { by }),
-      afterGroupStop: (g) => { cancelRest(g.id, { by }); broadcastFeature(g.id); },   // a non-active feature returns {status:409}: nothing to do
+      // A run sequence's member ticket is changed only from its sequence (plan 04 D17): reported as skipped.
+      cancel: (t) => { if (sequenceOfTicket(t.ticketId)) throw new Error(SEQUENCE_TICKET_REFUSAL); return !!cancelTicket(t.ticketId, { by }); },
     });
     broadcast({ type: 'pipelines-changed', action: `bulk-${action}`, removedRunIds });
     if (out.cancelled.length || action === 'stop') emitChanged('schedules-changed', 'bulk');
@@ -244,8 +246,10 @@ app.post('/api/runs/bulk', async (req, res) => {
 // Runs redesign §5a.1: an old `#running/<runId>` link from chat history → the saved run it became.
 app.get('/api/run-links/:runId', (req, res) => {
   const t = runLinkTarget(String(req.params.runId || ''));
-  if (!t) return res.status(404).json({ error: 'No saved run for that link' });
-  res.json(t);
+  if (t) return res.json(t);
+  // A run the server knows (live, or settled until a restart) but that has no link row: an empty answer, not a 404.
+  if (liveRunEntry(String(req.params.runId || ''))) return res.json({ pipelineId: null, historyKey: null });
+  res.status(404).json({ error: 'No saved run for that link' });
 });
 
 app.delete('/api/runs/:id', async (req, res) => {
@@ -275,6 +279,8 @@ app.delete('/api/runs/:id', async (req, res) => {
 
   try {
     const archBy = actorOf(req);
+    // Outside the run lock (discardCheckout takes it): a clean checkout is released here rather than refused.
+    await releaseCheckoutForArchive({ id, stopServices: stopCheckoutServices, by: archBy });
     let closedFirst = false;   // a pending Folder run's terminals were closed before its copy went
     // P1: under the run lock, so an Archive never removes a copy an Apply holding the same lock is reading.
     const report = await withRunLock(id, async () => {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { sheetSections, openKeysSheet, RESERVED } from '../ui/public/keys-sheet.mjs';
 import { listKeyAction, chatPageKeyAction } from '../ui/public/list-keys.mjs';
+import { momentKeyAction } from '../ui/public/chat/moments.mjs';
 
 const dom = (platform = 'MacIntel') => {
   const { window } = new JSDOM('<!doctype html><body><button id="opener">View</button></body>', { pretendToBeVisual: true });
@@ -98,10 +99,16 @@ test('Chat page sheet: 4 sections in order, and every row is a key its own funct
     for (const k of chord.filter((t) => t !== 'shift' && t !== 'mod' && t !== 'alt')) {
       const key = tok[k] || (mods.shiftKey ? k.toUpperCase() : k.toLowerCase());
       const e = { key, code: code(k), ctrlKey: false, targetIsRow: true, inField: false, ...mods };
-      const a = s.list === 'chat-page' ? chatPageKeyAction(e, { mac: true }) : listKeyAction(e, { size: 1, list: s.list, level: 'expert' });
+      const a = s.list === 'chat-page' ? chatPageKeyAction(e, { mac: true }) || momentKeyAction(e) : listKeyAction(e, { size: 1, list: s.list, level: 'expert' });
       assert.ok(a, `${s.title} › ${r.label}: ${chord.join('+')}`);
     }
   }
+});
+
+test('Chat page sheet: the Chat page lists "Previous or next moment" on [ and ]', () => {
+  const rows = sheetSections({ page: 'chat' }).find((s) => s.title === 'Chat page').rows;
+  assert.deepEqual(rows.find((r) => r.label === 'Previous or next moment'), { label: 'Previous or next moment', keys: [['['], [']']] });
+  assert.equal(sheetSections().some((s) => s.rows.some((r) => r.label === 'Previous or next moment')), false, 'not on the Runs sheet');
 });
 
 test('Chat page sheet: no combo the browser keeps; it opens with "New chat" and Esc hands the focus back', () => {

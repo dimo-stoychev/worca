@@ -27,7 +27,7 @@ import { cleanText } from '../../shared/graph/assemble.mjs';
 import { MCP_TOOL_NAME_400_RE, MCP_TOOL_NAME_TOO_LONG } from '../../shared/mcp-tool-name.mjs';
 import { createRedactor } from '../redact.mjs';
 import { redactAskText } from './redact.mjs';
-import { createTurnReducer } from './events.mjs';
+import { createTurnReducer, sessionCostDelta, sessionCostSeen } from './events.mjs';
 import { buildAskSpawnOptions, buildMcpConfig, ASK_MCP_SERVER_PATH } from './spawn.mjs';
 import { refreshAskMemoryMount } from './memory-deps.mjs';
 import { createUsageTally, noteOfReadMemory, recordMemoryUsage } from '../memory-usage.mjs';
@@ -35,6 +35,8 @@ import { materializeSkillMount } from '../skills-registry/mount.mjs';
 import { SIDELOAD_REFUSAL_RE as SIDELOAD_REFUSED_RE } from '../skills-registry/host.mjs';
 import { renderSkillsSection, renderCodexSkillsSection, codexSkillNames } from './prompt.mjs';
 import { validateProposal, proposalClaudeAuth } from './proposal.mjs';
+import { createProposalChecker, replacesRefused, PROPOSAL_TOOLS } from './proposal-check.mjs';
+import { validateRunSequence } from './sequence-proposal.mjs';
 import { validateQuestion } from './question-card.mjs';
 import { validateMetricsChange } from './metrics-deps.mjs';
 import { validateAwayChange } from './away-deps.mjs';
@@ -52,6 +54,7 @@ import { validateEnvProposal } from './env-proposal.mjs';
 import { scriptApprovalCard } from './script-approval.mjs';
 import { defaultScriptDeps } from './script-deps.mjs';
 import { claimFileForAgent } from '../agent-user.mjs';
+import { DESIGN_ID_RE } from '../design/ids.mjs';
 import { agentIdentityFor } from '../agent-pool.mjs';
 import { currentOwner } from '../billing.mjs';
 import { createWebValidator } from './web-proposal.mjs';
@@ -69,15 +72,18 @@ import { askLimits, ASK_LIMITS } from './limits.mjs';
 import { chatDescriptor, chatEngineGate } from '../engines/chat.mjs';
 import { chatModelRates } from './chat-price.mjs';
 import { codexMemoryLine } from './prompt.mjs';
-import { resolveSetting } from '../settings-cascade.mjs';
-import { withRole } from '../model-roles.mjs';
+import { RUN_EVENT_NOT_APPLIED, RUN_EVENT_PARENT_REFUSED, capTurnLimits } from './run-events.mjs';
+import { resolveJobModel } from '../model-roles.mjs';
 import { mentionedRefs } from './contexts.mjs';
+import { toolReadsOutside, runReaderIds } from '../../shared/chat-run-start.mjs';
+import { runFromOutside } from './outside-runs.mjs';
 import {
-  newAskId, finishMessage, setMessageBlocks, addThreadTotals, addThreadContexts, updateThread, setThreadTitle, listAttachments, getAttachment, listMessages, ASK_ID_RE, claimThreadDir,
+  newAskId, finishMessage, setMessageBlocks, addThreadTotals, addThreadContexts, getThread, updateThread, setThreadTitle, listAttachments, getAttachment, listMessages, ASK_ID_RE, claimThreadDir,
+  findCard, updateCardBlock, markReadOutside,
 } from './store.mjs';
 import { budgetStatus, recordAskCostDelta } from '../cost-budget.mjs';
 import { generateSuggestion, suggestionModel, claimSuggestion, releaseSuggestion, cancelSuggestion, SUGGESTION_TIMEOUT_MS } from './suggest.mjs';
-import { setPendingCardComments } from '../diff-comments.mjs';
+import { setPendingCardComments, clearPendingCardComments } from '../diff-comments.mjs';
 import { recordClaudeLimit } from '../usage-limits.mjs';
 
 export function createAskTurn(opts) { return new AskTurn(opts); }
@@ -86,8 +92,7 @@ const TERMINAL = new Set(['done', 'stopped', 'error']);
 // worca Chat P2 (review P2-1): what a sub-agent's chat-action call asked for, in the "Not applied: …" notice.
 const SUB_ACTION_WORDS = Object.freeze({ change_setting: 'change a setting', pause_run: 'pause a run', resume_run: 'resume a run',
   propose_stop_run: 'stop a run', send_direction: 'send a direction to a run', propose_pull_request: 'create a PR',
-  propose_changes: 'propose changes', route_message: 'route a message',
-  change_requirement: 'change a requirement' });
+  propose_changes: 'propose changes' });
 
 // The classified notice's raw-detail cap — the runner's own reject is already
 // tail-capped tighter than this; the slice(-N) here only bounds the unusual
@@ -101,7 +106,7 @@ export const CODEX_NO_LOCKDOWN_MESSAGE = chatDescriptor('codex').noLockdownMessa
 export const CODEX_MCP_NOTE = 'Your MCP servers are available in Claude chats';
 export const CODEX_SHELL_TRIPPED_MESSAGE = chatDescriptor('codex').shellTrippedMessage;
 /** D13 fail-closed beyond the shell: a locked-down chat may call worca's own tools (mcp__…) only. */
-export const codexToolTrippedMessage = (what, engine = 'codex') => `${engineLabel(engine)} used ${what}, which a chat must not have — worca stopped the turn.`;
+export const codexToolTrippedMessage = (what, engine = 'codex') => `${engineLabel(engine)} used ${what}, which a chat must not have; worca stopped the turn.`;
 export const COPILOT_NOT_READY_CODE = chatDescriptor('copilot').notReady.code;
 export const COPILOT_SETUP_DOCS_URL = chatDescriptor('copilot').notReady.docsUrl;
 export const COPILOT_SHELL_TRIPPED_MESSAGE = chatDescriptor('copilot').shellTrippedMessage;
@@ -109,8 +114,8 @@ export const COPILOT_SHELL_TRIPPED_MESSAGE = chatDescriptor('copilot').shellTrip
  *  own function of that name. */
 const ENGINE_DEP_RE = /^[a-z]+(?:Preflight|AskSupport|Lockdown|ModelPriced|SelfTest)$/;
 const engineDeps = (deps) => Object.fromEntries(Object.entries(deps).filter(([k, v]) => ENGINE_DEP_RE.test(k) && typeof v === 'function'));
-// Model roles (D3): an unset Chat slot takes the everyday role.
-const askSlotOf = (engine) => { try { return withRole(resolveSetting(`models.${engine}.ask`).value, engine, 'askModels'); } catch { return undefined; } };
+// The Chat job's pick on `engine` (model-jobs.mjs `chat`): the Ask slot, else the Everyday role, else Worca's default.
+const askSlotOf = (engine) => resolveJobModel('chat', { engine });
 
 // MCP registry §10 (Ask column): what a registry copy's `system/init` status reads as (connected/pending: nothing).
 const MCP_UNAVAILABLE = Object.freeze({
@@ -132,12 +137,12 @@ const MESSAGE_FOLDER_RE = /^askm_[0-9a-f]{8}$/;
  *  one. Pure, exported for tests. */
 export function humanErrorText(errorClass) {
   switch (errorClass) {
-    case 'model': return "This model isn't available in your environment — Claude Code couldn't use it. Try another model, or add your custom model under Models › Catalogue (Expert mode).";
-    case 'auth': return 'Authentication failed — check the credentials behind this model.';
-    case 'usage_limit': return 'A usage limit was reached — wait for it to reset.';
-    case 'rate_limit': return 'The endpoint is rate-limiting — try again shortly.';
-    case 'quota': return 'A quota/billing problem was reported — check the account behind this model.';
-    case 'network': return 'The endpoint was unreachable — check your connection and retry.';
+    case 'model': return "This model isn't available in your environment. Claude Code couldn't use it. Try another model, or add your custom model under Models › Catalogue (Expert mode).";
+    case 'auth': return 'Authentication failed; check the credentials behind this model.';
+    case 'usage_limit': return 'A usage limit was reached; wait for it to reset.';
+    case 'rate_limit': return 'The endpoint is rate-limiting; try again shortly.';
+    case 'quota': return 'A quota/billing problem was reported; check the account behind this model.';
+    case 'network': return 'The endpoint was unreachable; check your connection and retry.';
     default: return null;
   }
 }
@@ -162,6 +167,9 @@ class AskTurn extends EventEmitter {
     design = false,
     designRoots = null,
     suggest = false,
+    widgets = false,
+    turnOrigin = null,
+    limitsCap = null,
     deps = {},
   } = {}) {
     super();
@@ -214,6 +222,13 @@ class AskTurn extends EventEmitter {
     // Design P8 (L8.10): a locked-down Design chat's {workDir, projectDir?}, extra read roots of read_file / grep / glob.
     this.designRoots = designRoots && typeof designRoots === 'object' && !Array.isArray(designRoots) ? designRoots : null;
     this.surfaceLocked = !!this.composer;
+    // Chat widgets (plan 01 C9): the server decided whether this turn has them (D3; every chat but the workflow
+    // editor's), and who started it (D4: 'person', 'event', 'run-event'). Both reach the tool server: the per-turn
+    // config, or the relay under isolation.
+    this.widgets = widgets === true;
+    this.turnOrigin = typeof turnOrigin === 'string' && turnOrigin ? turnOrigin : null;
+    // Plan 06 C13: a woken turn's cap on the chat's limits (RUN_EVENT_LIMITS: toolCalls, budgetUsd); null = the chat's own.
+    this.limitsCap = limitsCap && typeof limitsCap === 'object' ? limitsCap : null;
     this.suggestionPromise = Promise.resolve();   // stored for test determinism, never awaited by run()
     this._replyText = '';                         // the finished reply's text (set in _complete), the suggestion's input
     this.commands = null;
@@ -255,13 +270,23 @@ class AskTurn extends EventEmitter {
       materializeSkillMount: deps.materializeSkillMount ?? materializeSkillMount,
       removeSkillMount: deps.removeSkillMount ?? ((base) => rm(base, { recursive: true, force: true })),
       store: {
-        finishMessage, setMessageBlocks, addThreadTotals, addThreadContexts, updateThread, setThreadTitle, listAttachments, getAttachment,
+        finishMessage, setMessageBlocks, addThreadTotals, addThreadContexts, getThread, updateThread, setThreadTitle, listAttachments, getAttachment,
+        findCard, updateCardBlock,
         ...(deps.store || {}),
       },
       // Claude Code's sign-in for propose_run's per-agent picks, asked once per turn (proposal.mjs proposalClaudeAuth: a
       // probe only when the catalog holds a Claude-run routed model).
       claudeAuthState: deps.claudeAuthState ?? proposalClaudeAuth,
       validateProposal: deps.validateProposal ?? validateProposal,
+      validateRunSequence: deps.validateRunSequence ?? validateRunSequence,   // 05-5 (C15): propose_run_sequence's check
+      // Chat flow C5 (ui/server.mjs turnStartDeps): ({ card, input, readOutside, tries }) → C2's verdict, and
+      // ({ threadId, cardId, tool, card, signal }) → the start (never awaited). null = every card waits for the person.
+      startVerdict: deps.startVerdict ?? null,
+      autoStart: deps.autoStart ?? null,
+      // C4: the chat's mark once this reply read outside text (a later reply then asks first too).
+      markReadOutside: deps.markReadOutside ?? markReadOutside,
+      // C2: (runId) → whether that run's task came from outside (outside-runs.mjs)
+      runFromOutside: deps.runFromOutside ?? runFromOutside,
       // P4: the member projects of a workspace scope (the _onProposal gate); its caller catches a throw.
       workspaceMemberKeys: deps.workspaceMemberKeys ?? (async (id) => [...((await readWorkspace(id))?.projectKeys || [])]),
       revalidateWorkflow: deps.revalidateWorkflow ?? revalidateWorkflowProposal,
@@ -332,6 +357,8 @@ class AskTurn extends EventEmitter {
       serverPath: deps.serverPath ?? ASK_MCP_SERVER_PATH,
       newAskId: deps.newAskId ?? newAskId,
       setPendingCardComments: deps.setPendingCardComments ?? setPendingCardComments,
+      // C3: a superseded card's parked comment ids go (diff-comments.mjs).
+      clearPendingCardComments: deps.clearPendingCardComments ?? clearPendingCardComments,
       recordAskCost: deps.recordAskCost ?? recordAskCostDelta,
       now: deps.now ?? Date.now,
       // Default timers unref so a 30-minute clock never holds the process open
@@ -350,6 +377,7 @@ class AskTurn extends EventEmitter {
       onMemoryMutation: deps.onMemoryMutation ?? (() => {}),
       recordMemoryUsage: deps.recordMemoryUsage ?? recordMemoryUsage,
       onScriptMutation: deps.onScriptMutation ?? (() => {}),
+      onWidgetMutation: deps.onWidgetMutation ?? (() => {}),   // set_widgets changed the column: the server's ask-widgets frame
       onScheduleMutation: deps.onScheduleMutation ?? (() => {}),
       // DISPLAY-ONLY rates for the footer's live "≈" estimate (config.mjs
       // liveCostRates: override → list price → null). Injectable so tests pin
@@ -366,6 +394,9 @@ class AskTurn extends EventEmitter {
     this.titlePromise = Promise.resolve();
     this._titleKicked = false;
     this._completed = false;
+    this._sealed = false;
+    this._readOutside = false;        // C5: this reply (or one of its helpers) read outside text
+    this._startTries = 0;             // C5: the cards this reply started by itself (RUN_START_LIMITS.perTurn)
   }
 
   stop() {
@@ -395,57 +426,106 @@ class AskTurn extends EventEmitter {
     catch { /* thread may be gone — the terminal write is equally guarded */ }
   }
 
-  async _onProposal(input, childOk = null) {
+  async _onProposal(input, childOk = null, tool = 'propose_run') {
     const d = this.deps;
+    const name = PROPOSAL_TOOLS.includes(tool) ? tool : 'propose_run';
     const cardId = d.newAskId('card');
     const raw = input && typeof input === 'object' ? input : {};
-    // P4 (CONTRACT §4): the MCP child's gate, replayed for this authoritative re-validation. A named target outside
-    // the chat scope is refused before validation (a notice only when the child did not refuse: then the model was
-    // already told). A proposal that names NO target takes the chat scope; No project proposes noProject.
-    // noProject: true is never gated (noProject plus a key is validateProposal's tooManyTargets).
-    const scope = this.pinnedScope;
-    const key = typeof raw.projectKey === 'string' ? raw.projectKey.trim() : '';
-    const ws = typeof raw.workspaceId === 'string' ? raw.workspaceId.trim() : '';
-    const named = raw.noProject === true ? null : key ? { projectKey: key } : ws ? { workspaceId: ws } : null;
-    if (this.scopeGated && named) {
-      let members = [];
-      if (scope && scope.workspaceId && named.projectKey) {
-        try { members = await d.workspaceMemberKeys(scope.workspaceId); } catch { members = []; }
-      }
-      if (!targetInScope(scope, named, members)) {
-        if (childOk !== false) this.reducer.addBlock({ kind: 'notice', text: `Proposal rejected: ${scopeRefusalText(scope, named)}` });
-        this._persistBlocks();
-        return;
-      }
-    }
-    const inp = named || raw.noProject === true ? raw : scope ? { ...raw, ...scope } : this.scopeGated ? { ...raw, noProject: true } : raw;
+    // 05-1 (C1): the one check (proposal-check.mjs), with this turn's own values. P4 (CONTRACT §4): a named target outside
+    // the chat scope is refused before validation; a proposal that names NO target takes the chat scope (No project
+    // proposes noProject). A scope or replaces refusal gets a notice only when the MCP child did not refuse: then the
+    // model was already told.
+    const checker = createProposalChecker({
+      validate: { propose_run: d.validateProposal, propose_run_sequence: d.validateRunSequence }, workspaceMemberKeys: d.workspaceMemberKeys,
+      listAttachments: d.store.listAttachments, scheduleDefaults: d.scheduleDefaults, lookupTask: d.lookupTask, now: d.now,
+      getThread: d.store.getThread, findCard: d.store.findCard,
+    });
+    let r;
     try {
-      // The thread's attachment ledger, so attachmentIds the model cites resolve
-      // to real rows (spec §6.4). A ledger failure never blocks the card.
-      let attachments = [];
-      try { attachments = (typeof d.store.listAttachments === 'function' && d.store.listAttachments(this.threadId)) || []; } catch { attachments = []; }
-      let defaults = {};
-      try { defaults = d.scheduleDefaults() || {}; } catch { defaults = {}; }
       // The sign-in answer this turn handed its MCP child (run()): the card is checked as the model's own call was.
-      const r = await d.validateProposal(inp, { cardId, attachments, timeZone: this.timeZone, nowMs: d.now(), scheduleDefaults: defaults, lookupTask: d.lookupTask, ...(this.claudeAuth ? { claudeAuth: this.claudeAuth } : {}), ...(this.reader ? { owner: this.reader } : {}) });
-      if (r && r.ok) {
-        // P4: the card is in the chat scope by construction — nothing to flag
-        this.reducer.addBlock({ kind: 'card', id: cardId, state: 'proposed', card: r.card });
-        // commentIds are propose_run INPUT only: they never enter the card block (its
-        // key set is pinned in test/ask-proposal.test.mjs) nor CARD_PATCH_KEYS. Parked
-        // against the card id until the user starts the run; unknown ids are dropped,
-        // because the model may cite a comment the user has since deleted and that
-        // must not sink an otherwise valid proposal.
-        try { d.setPendingCardComments(cardId, input?.commentIds); }
-        catch { /* comment metadata is never worth failing a proposal for */ }
-      } else {
-        const errors = (r && Array.isArray(r.errors) && r.errors.length) ? r.errors : ['invalid proposal'];
-        this.reducer.addBlock({ kind: 'notice', text: `Proposal rejected: ${errors.join('; ')}` });
-      }
+      r = await checker.checkThreadProposal({ threadId: this.threadId, tool: name, input: raw, cardId, viewer: this.reader || null,
+        turn: { scope: this.pinnedScope, gated: this.scopeGated, timeZone: this.timeZone, claudeAuth: this.claudeAuth } });
     } catch (err) {
-      this.reducer.addBlock({ kind: 'notice', text: `Proposal rejected: ${err?.message || err}` });
+      r = { ok: false, errors: [String(err?.message || err)] };
+    }
+    // A Stop or the turn's timeout sealed the reply while the check ran: the card can no longer be stored, so nothing
+    // else may act on it (no supersede pointing at a card that never lands, no parked comment ids).
+    if (this._sealed) return;
+    let startNow = false;
+    if (r && r.ok) {
+      // Chat flow C5: the parent's own verdict (never the child's `start`), only for a tool answer that said ok and a
+      // reply still going. A completed reply stores nothing more until its last write, so a start could not reach its
+      // card: it stays plain.
+      let start = {};
+      if (childOk === true && typeof d.startVerdict === 'function' && typeof d.autoStart === 'function'
+        && !this._completed && !this.abort.signal.aborted) {
+        let v = null;
+        try { v = d.startVerdict({ card: r.card, input: raw, readOutside: this._readOutside, tries: this._startTries }); } catch { v = null; }
+        if (v && v.start === 'now') { startNow = true; this._startTries += 1; start = { starting: true }; }
+        else if (v && v.start === 'card' && typeof v.why === 'string' && v.why) start = { held: { code: v.code, why: v.why } };
+      }
+      // P4: the card is in the chat scope by construction — nothing to flag
+      this.reducer.addBlock({ kind: 'card', id: cardId, state: 'proposed', card: r.card, ...start });
+      // commentIds are propose_run INPUT only: they never enter the card block (its
+      // key set is pinned in test/ask-proposal.test.mjs) nor CARD_PATCH_KEYS. Parked
+      // against the card id until the user starts the run; unknown ids are dropped,
+      // because the model may cite a comment the user has since deleted and that
+      // must not sink an otherwise valid proposal.
+      try { d.setPendingCardComments(cardId, input?.commentIds); }
+      catch { /* comment metadata is never worth failing a proposal for */ }
+      if (typeof raw.replaces === 'string') this._supersede(raw.replaces, cardId);
+    } else if (r && (r.outOfScope || replacesRefused(r))) {
+      if (childOk !== false) this.reducer.addBlock({ kind: 'notice', text: `Proposal rejected: ${r.errors.join('; ')}` });
+    } else {
+      const errors = (r && Array.isArray(r.errors) && r.errors.length) ? r.errors : ['invalid proposal'];
+      this.reducer.addBlock({ kind: 'notice', text: `Proposal rejected: ${errors.join('; ')}` });
     }
     this._persistBlocks();
+    // Stored `starting` first, then Worca presses Start. Not awaited: the reply's hooks are awaited before it ends, and
+    // a start may take up to RUN_START_LIMITS.startMs; the door's flip reaches the stored card and the live reply.
+    if (startNow) {
+      Promise.resolve()
+        .then(() => d.autoStart({ threadId: this.threadId, cardId, tool: name, card: r.card, signal: this.abort.signal }))
+        .catch(() => { /* the starter never throws; a broken dep leaves the card to the boot sweep */ });
+    }
+  }
+
+  /** C5: a tool call that answers with outside text holds this reply's proposals and marks the chat, once. */
+  _onToolSeen(name, input) {
+    if (this._readOutside) return;
+    if (!toolReadsOutside(name, input) && !this._runReadsOutside(name, input)) return;
+    this._readOutside = true;
+    try { this.deps.markReadOutside(this.threadId); } catch { /* the reply's own flag still holds its cards */ }
+  }
+
+  /** C2: a run reader (or show_files copying a run's files) counts when a run it names came from outside (a tracker
+   *  task, a Git event, Watch PR, or a rerun, round or conflict fix of one); a run the person started stays inside. */
+  _runReadsOutside(name, input) {
+    for (const id of runReaderIds(name, input)) {
+      try { if (this.deps.runFromOutside(id) === true) return true; } catch { return true; }
+    }
+    return false;
+  }
+
+  /** C3: the card a revised proposal replaces steps back, when it is still open (re-read: Start may have won meanwhile).
+   *  In this reply the reducer carries it; else an out-of-turn ask-message with the message re-read after the write
+   *  (flipCard's way). Its parked comment ids go: a superseded card never starts. */
+  _supersede(oldId, newId) {
+    const d = this.deps;
+    let found = null;
+    try { found = d.store.findCard(this.threadId, oldId); } catch { found = null; }
+    const state = found && found.block ? found.block.state : null;
+    if (state !== 'proposed' && state !== 'dismissed') return;
+    const patch = { state: 'superseded', supersededBy: newId };
+    let block = null;
+    try { block = d.store.updateCardBlock(this.threadId, oldId, patch); } catch { block = null; }
+    if (!block) return;
+    if (!this.reducer.updateBlock(oldId, patch)) {
+      let again = null;
+      try { again = d.store.findCard(this.threadId, oldId); } catch { again = null; }
+      if (again) { try { d.onOutOfTurn({ type: 'ask-message', message: again.message }); } catch { /* sink */ } }
+    }
+    try { d.clearPendingCardComments(oldId); } catch { /* comment metadata is never worth failing a proposal for */ }
   }
 
   /** run_command RESULT (#574): one command card per block (the live state comes from ask-command frames). */
@@ -532,7 +612,7 @@ class AskTurn extends EventEmitter {
     catch (err) { r = { ok: false, error: err?.message || String(err) }; }
     // One closing mark, never two: the paused line already ends "(Marked runs wait too.)".
     const line = String(r?.line ?? '').trim();
-    this.reducer.addBlock({ kind: 'notice', text: r?.ok ? `Done — ${/[.!?)]$/.test(line) ? line : `${line}.`}` : `Could not change Away mode${req.kind === 'run' ? ' on this run' : ''}: ${r?.error || 'unknown error'}` });
+    this.reducer.addBlock({ kind: 'notice', text: r?.ok ? `Done: ${/[.!?)]$/.test(line) ? line : `${line}.`}` : `Could not change Away mode${req.kind === 'run' ? ' on this run' : ''}: ${r?.error || 'unknown error'}` });
     // worca Chat P2 (U1): the switch changed something — a receipt with Revert follows the line.
     if (r?.ok && r.receipt && typeof r.receipt === 'object') this.reducer.addBlock({ kind: 'card', id: this.deps.newAskId('card'), state: 'applied', card: r.receipt });
     this._persistBlocks();
@@ -548,9 +628,15 @@ class AskTurn extends EventEmitter {
     let out = null;
     try { out = JSON.parse(text); } catch { out = null; }
     if (!out || out.ok !== true) return;
+    // Plan 06 C11: a turn a run event woke never acts, whatever the tool child answered.
+    if (this.turnOrigin === 'run-event' && RUN_EVENT_PARENT_REFUSED.includes(name)) {
+      const notice = this.reducer.addBlock({ kind: 'notice', text: RUN_EVENT_NOT_APPLIED });
+      if (notice) this._persistBlocks();
+      return;
+    }
     const scheduleVerb = name === 'pause_schedule' || name === 'resume_schedule';
     if (sub && !scheduleVerb) {
-      const notice = this.reducer.addBlock({ kind: 'notice', text: `Not applied: a sub-agent asked to ${SUB_ACTION_WORDS[name] || 'act'} — ask again in this chat` });
+      const notice = this.reducer.addBlock({ kind: 'notice', text: `Not applied: a sub-agent asked to ${SUB_ACTION_WORDS[name] || 'act'}; ask again in this chat` });
       if (notice) this._persistBlocks();
       return;
     }
@@ -580,11 +666,13 @@ class AskTurn extends EventEmitter {
     if (!out || out.ok !== true) return;
     const d = this.deps;
     if (name === 'design_questions') {
+      // The card names the design it asks about (several designs per chat): its answer makes that design active.
+      const about = typeof out.designId === 'string' && DESIGN_ID_RE.test(out.designId) ? { designId: out.designId } : {};
       const added = this.reducer.addBlock({ kind: 'card', id: d.newAskId('card'), state: 'asking',
         // `fields` asked: the card carries its compiled form (design-payload.mjs compileDesignFields) instead of questions.
         card: out.form && typeof out.form === 'object'
-          ? { type: 'design-questions', heading: out.heading, form: out.form, summary: out.heading }
-          : { type: 'design-questions', heading: out.heading, questions: out.questions, summary: out.heading } });
+          ? { type: 'design-questions', heading: out.heading, form: out.form, summary: out.heading, ...about }
+          : { type: 'design-questions', heading: out.heading, questions: out.questions, summary: out.heading, ...about } });
       if (added) this._persistBlocks();
       return;
     }
@@ -1076,6 +1164,30 @@ class AskTurn extends EventEmitter {
     this._persistBlocks();
   }
 
+  /** The session total the thread last booked (store.mjs addThreadTotals `sessionCost`), read once per turn: every
+   *  attempt's reducer subtracts it from a result of that session (#1479). null for a new thread or a deleted one — and
+   *  for a thread last used before #1479, whose first resumed turn therefore books the session's whole total once (the
+   *  CLI's earlier total was never stored, so it cannot be backfilled); every turn after it books its own share. */
+  _costBaseline() {
+    if (this._sessionCostBaseline === undefined) {
+      try { this._sessionCostBaseline = this.deps.store.getThread?.(this.threadId)?.totals?.sessionCost ?? null; }
+      catch { this._sessionCostBaseline = null; }
+    }
+    return this._sessionCostBaseline;
+  }
+
+  /** The limits an attempt's spawn gets. Claude's --max-budget-usd counts the whole session, earlier turns included
+   *  (session-host.mjs HOST_BUDGET_IS_CUMULATIVE), so an attempt that resumes the session the baseline belongs to gets
+   *  the per-turn cap plus that session's booked total, as session-host `_maxBudgetUsd` does (#1479). The
+   *  resume-fallback retry runs a fresh session and keeps the raw cap. Locked-down engines never read the flag. */
+  _spawnLimits(limitsNow, isRetry) {
+    const cap = limitsNow.maxBudgetUsd;
+    const base = this._costBaseline();
+    if (this.lockedDown || isRetry || cap == null || !this.resumeSessionId || base?.sessionId !== this.resumeSessionId) return limitsNow;
+    if (typeof base.usd !== 'number' || !Number.isFinite(base.usd) || base.usd <= 0) return limitsNow;
+    return { ...limitsNow, maxBudgetUsd: Math.round((cap + base.usd) * 1e6) / 1e6 };
+  }
+
   _makeReducer() {
     this._wfCards.clear();
     this._tracked.clear();
@@ -1085,6 +1197,7 @@ class AskTurn extends EventEmitter {
     // estimatedCostUsd:null and the footer keeps today's behaviour.
     let liveRates = null;
     try { liveRates = (this.lockedDown ? this._ratesFor() : d.liveCostRates(this.model)) ?? null; } catch { liveRates = null; }
+    this._watchSeen = sessionCostSeen(this._costBaseline());   // the watchdog's running totals start over with the attempt
     this.reducer = createTurnReducer({
       onFrame: (f) => this._frame(f),
       onLimit: (evt) => recordClaudeLimit(evt),
@@ -1102,12 +1215,15 @@ class AskTurn extends EventEmitter {
       // the orchestrator's result intake does. Trusts the CLI when the model
       // carries no override, which is the default.
       resolveCost: (cliCostUsd, usage) => d.resolveModelCost(this.model, cliCostUsd, usage),
+      // #1479: a resumed session's result carries the earlier turns' cost; the turn books only what it adds.
+      costBaseline: this._costBaseline(),
       limits: d.limits,
       // A composer turn (the Workflows chat) shows only its own cards. Its MCP child refuses Ask's tools, but the CLI
       // still reports a hallucinated propose_run as an is_error result — which onProposal re-validates into a
       // "Proposal rejected: …" notice — and a propose_workflow tool_use opens a building card before any result.
       // (onWorkflowResult needs the card onWorkflowStart made, so it stays inert there.)
-      onProposal: this.surfaceLocked ? null : ({ input, childOk }) => this._onProposal(input, childOk),
+      onProposal: this.surfaceLocked ? null : ({ input, childOk, tool }) => this._onProposal(input, childOk, tool),
+      onToolSeen: ({ name, input }) => this._onToolSeen(name, input),
       onWorkflowStart: this.surfaceLocked ? null : ({ toolUseId, input }) => this._onWorkflowStart(toolUseId, input),
       onWorkflowResult: ({ toolUseId, text, isError }) => this._onWorkflowResult(toolUseId, text, isError),   // the hook's `input` is not needed here: the card is rebuilt from `out`
       onComposerResult: ({ name, text, isError }) => this._onComposerResult(name, text, isError),
@@ -1147,6 +1263,8 @@ class AskTurn extends EventEmitter {
       onMemoryRead: (r) => { this._memoryReads.add(noteOfReadMemory(r), 'read'); },
       // ...and for scripts: a save_script in the child becomes the server's scripts-changed frame.
       onScriptMutation: (e) => { try { this.deps.onScriptMutation(e); } catch { /* a broken sink never breaks the turn */ } },
+      // ...and for widgets: a set_widgets that changed the column (the assistant's or a sub-agent's) becomes ask-widgets.
+      onWidgetMutation: (e) => { try { this.deps.onWidgetMutation(e); } catch { /* a broken sink never breaks the turn */ } },
       // DISPLAY ONLY — never a sink input: prices the running usage sum (main +
       // sub-agent tokens) at the TURN model's rates; the "≈" in the footer owns
       // that approximation. _complete() reads summary.costUsd, not this.
@@ -1219,7 +1337,7 @@ class AskTurn extends EventEmitter {
       this.skills = null;
       this.skillMount = null;
       this._skillsNotices.push(SKILLS_MOUNT_FAILED_NOTICE);
-      console.warn(`[worca-ask] thread ${this.threadId}: skills mount failed (${err?.message || err}) — this turn runs without skills from sets`);
+      console.warn(`[worca-ask] thread ${this.threadId}: skills mount failed (${err?.message || err}); this turn runs without skills from sets`);
       this.reducer.addBlock({ kind: 'notice', text: SKILLS_MOUNT_FAILED_NOTICE });
       this._persistBlocks();
     }
@@ -1248,7 +1366,7 @@ class AskTurn extends EventEmitter {
         const untested = this.mcp.copies.filter((c) => c.untested);
         const sets = [...new Set((untested.length ? untested : this.mcp.copies).map((c) => c.setName))].sort();
         const names = untested.length ? ` (${untested.map((c) => c.name).sort().join(', ')})` : '';
-        this.reducer.addBlock({ kind: 'notice', text: `${MCP_TOOL_NAME_TOO_LONG} — Test the servers in ${sets.join(', ')}${names}` });
+        this.reducer.addBlock({ kind: 'notice', text: `${MCP_TOOL_NAME_TOO_LONG}. Test the servers in ${sets.join(', ')}${names}` });
       }
     }
     if (!this._worktreeMutated || typeof this.deps.mcpJoinNotice !== 'function') return;   // §9.1: only a worktree change
@@ -1272,7 +1390,7 @@ class AskTurn extends EventEmitter {
    * per-frame ask-usage costUsd:null (:51); the R-C stop test in THIS file is
    * the end-to-end pin of the summary rule.
    */
-  async _complete({ kind, status, reason = null, message = null, errorClass = undefined, code = undefined }) {
+  async _complete({ kind, status, reason = null, message = null, errorClass = undefined, code = undefined, notInstalled = null }) {
     if (this._completed) return { status: this.status };
     this._completed = true;
     const d = this.deps;
@@ -1299,11 +1417,15 @@ class AskTurn extends EventEmitter {
       const detail = [message, extra].filter((s) => s && String(s).trim()).join('\n');
       this.reducer.addBlock({
         kind: 'notice',
-        text: humanErrorText(errorClass),
+        // A CLI that is not on this machine is stamped 'network' (runs pause on it); the chat names the real cause, and
+        // `claudeSetup` gives the notice a link to Connect Claude Code (only Claude's runner says notInstalled).
+        text: notInstalled || humanErrorText(errorClass),
+        ...(notInstalled ? { claudeSetup: true } : {}),
         errorClass,
         detail: detail ? String(detail).slice(-ERROR_DETAIL_MAX) : null,
       });
     }
+    this._sealed = true;                                          // the reducer refuses blocks from here on
     const summary = this.reducer.finish();
     this._replyText = typeof summary.text === 'string' ? summary.text : '';
     const finalStatus = kind === 'error' ? 'error' : status;
@@ -1326,7 +1448,7 @@ class AskTurn extends EventEmitter {
     let threadTotals = null;
     try {
       threadTotals = d.store.addThreadTotals(this.threadId, {
-        costUsd, usage: summary.usage, agents: summary.agents,
+        costUsd, usage: summary.usage, agents: summary.agents, sessionCost: summary.sessionCost,
       });
     } catch { /* deleted thread */ }
     // D10: the spend is a financial fact even when the thread was deleted
@@ -1424,7 +1546,9 @@ class AskTurn extends EventEmitter {
       return;
     }
     if (e.type === 'result' && Number.isFinite(e.costUsd)) {
-      this._spentUsd += e.costUsd;
+      // Defensive only: no locked-down engine flags cumulativeCost today (only Claude's normalizer does, and Claude's cap
+      // is the CLI's own flag, see _spawnLimits). Should one ever report a session's running total, it adds its share (#1479).
+      this._spentUsd += sessionCostDelta(this._watchSeen, e);
       this._lastUsage = e.usage ?? null;
       // An error result is the spend of a turn that already ended (stopped, failed — codex.mjs books it from codex's
       // session file): it is booked, never a reason to stop what has stopped.
@@ -1529,7 +1653,7 @@ class AskTurn extends EventEmitter {
       try { this.memoryDir = await d.memoryMount({ projectKey: this.memoryProject?.key ?? null, projectName: this.memoryProject?.name ?? null }); }
       catch (err) {
         this.memoryDir = null;
-        console.warn(`[worca-ask] thread ${this.threadId}: memory mount failed (${err?.message || err}) — this turn carries no memory`);
+        console.warn(`[worca-ask] thread ${this.threadId}: memory mount failed (${err?.message || err}); this turn carries no memory`);
       }
       // Skills registry §4.4: this turn's set skills, one generated plugin per set, under the thread's folder and per
       // message like the mcp json (a deferred event turn starts before this turn's finally runs). A turn stopped before
@@ -1542,7 +1666,7 @@ class AskTurn extends EventEmitter {
       // A Codex turn's set skills (#635): this message's mount folder only, read through read_file for this turn only.
       const skillRoot = this.lockedDown && this.skills && this.skillMount ? this._skillBase : null;
       const designRoots = this.lockedDown ? this.designRoots : null;
-      this.relay = d.agentRelay ? d.agentRelay({ threadId: this.threadId, reader: this.reader || null, web: this.web, ...(this.lockedDown ? { model: this.model } : {}), ...(skillRoot ? { skillRoot } : {}), ...(designRoots ? { designRoots } : {}) }) : null;
+      this.relay = d.agentRelay ? d.agentRelay({ threadId: this.threadId, reader: this.reader || null, web: this.web, widgets: this.widgets, turnOrigin: this.turnOrigin, ...(this.lockedDown ? { model: this.model } : {}), ...(skillRoot ? { skillRoot } : {}), ...(designRoots ? { designRoots } : {}) }) : null;
       // Agent mode never rides the relay: relay mode is agent isolation, where the terminal refuses agent callers.
       this.commands = !this.relay && this.agentMode && d.commandBridge ? d.commandBridge({ threadId: this.threadId }) : null;
       this.proxyBridge = !this.relay && d.proxyBridge ? d.proxyBridge({ threadId: this.threadId }) : null;
@@ -1555,7 +1679,7 @@ class AskTurn extends EventEmitter {
       await d.fs.writeFile(
         mcpConfigPath,
         // MCP registry §9.2: the copies ride after `worca` — refs only (`${MCPSECRET_…}`); the values go in spawnEnv.
-        JSON.stringify(d.buildMcpConfig({ homeBase, threadId: this.threadId, serverPath: d.serverPath, git: d.gitAvailable(), ...(claudeAuth ? { claudeAuth } : {}), ...(this.reader ? { reader: this.reader } : {}), ...(this.relay ? { relay: this.relay } : {}), ...(this.web ? { web: this.web } : {}), ...(this.mcp ? { extraServers: this.mcp.servers } : {}), ...(this.commands ? { commands: this.commands } : {}), ...(this.proxyBridge ? { proxy: this.proxyBridge } : {}), ...(this.tabsBridge ? { tabs: this.tabsBridge } : {}), ...(this.lockedDown ? { engine: this.engine, model: this.model } : {}), ...(skillRoot ? { skillRoot } : {}), ...(designRoots ? { designRoots } : {}) }), null, 2),
+        JSON.stringify(d.buildMcpConfig({ homeBase, threadId: this.threadId, serverPath: d.serverPath, git: d.gitAvailable(), ...(claudeAuth ? { claudeAuth } : {}), ...(this.reader ? { reader: this.reader } : {}), ...(this.relay ? { relay: this.relay } : {}), ...(this.web ? { web: this.web } : {}), ...(this.mcp ? { extraServers: this.mcp.servers } : {}), ...(this.commands ? { commands: this.commands } : {}), ...(this.proxyBridge ? { proxy: this.proxyBridge } : {}), ...(this.tabsBridge ? { tabs: this.tabsBridge } : {}), ...(this.lockedDown ? { engine: this.engine, model: this.model } : {}), ...(skillRoot ? { skillRoot } : {}), ...(designRoots ? { designRoots } : {}), ...(this.widgets ? { widgets: true } : {}), ...(this.turnOrigin ? { turnOrigin: this.turnOrigin } : {}) }), null, 2),
         // Never a key value (webKeyVar: the key rides the process env). A relayed turn runs as
         // the person's agent user (agent-pool.mjs), which reads this file through its group. It
         // carries this turn's relay token: with a pool the file goes to that user's own group (worca
@@ -1572,7 +1696,9 @@ class AskTurn extends EventEmitter {
       // flag-first is kept as defensive style (plugin-shim.mjs:164 precedent).
       timer = d.setTimeout(() => { this.timedOut = true; try { this.abort.abort(); } catch { /* ignore */ } }, d.limits.turnTimeoutMs);
       // D12: read fresh every turn. The pinned project's team policy may start the limits off (team-policy §5).
-      const limitsNow = d.askLimits({ projectKey: this.pinnedScope?.projectKey || null });
+      const limitsAsked = d.askLimits({ projectKey: this.pinnedScope?.projectKey || null });
+      // Plan 06 C13: a woken turn's cap; an engine worca has no price for keeps its own budget.
+      const limitsNow = this.limitsCap ? capTurnLimits(limitsAsked, this.limitsCap, { priced: !this.lockedDown || !!this._ratesFor(this.model) }) : limitsAsked;
       if (this.lockedDown) {
         out = await this._engineGate(limitsNow);
         // A refused turn never starts the engine — not even for the title, which falls back to the prompt's own words,
@@ -1656,7 +1782,7 @@ class AskTurn extends EventEmitter {
             }
           },
         },
-        limits: limitsNow,
+        limits: this._spawnLimits(limitsNow, isRetry),
         mcpConfigPath,
         scratchDir,
         memoryDir: this.memoryDir,
@@ -1737,6 +1863,7 @@ class AskTurn extends EventEmitter {
           kind: 'error',
           message: err?.message || String(err),
           errorClass: err?.errorClass ?? undefined,
+          notInstalled: (err && typeof err.notInstalled === 'string' && err.notInstalled) || null,
         });
       }
     }
@@ -1767,7 +1894,7 @@ class AskTurn extends EventEmitter {
         // (title.mjs auxTextCall askLockdown), with the Ask slot's model or the chat's own.
         ...(this.lockedDown ? { engine: this.engine, askLockdown: true, model: d.askSlot(this.engine)?.model || this.model } : {}),
         onError: ({ model, error }) => console.warn(
-          `[worca-ask] thread ${this.threadId}: title generation failed (${model ? `model ${model}` : 'the CLI default model'}): ${error?.message || error} — keeping the fallback title`),
+          `[worca-ask] thread ${this.threadId}: title generation failed (${model ? `model ${model}` : 'the CLI default model'}): ${error?.message || error}; keeping the fallback title`),
       })))
       .then((generated) => {
         // The route stamps NOTHING before the 202 (the header reads "Ask Worca"
@@ -1837,7 +1964,7 @@ class AskTurn extends EventEmitter {
             });
           } catch { /* ledger append is best-effort */ }
         },
-        onError: (err) => console.warn(`[worca-ask] thread ${this.threadId}: suggestion failed (model ${model}): ${err?.message || err} — the default placeholder stays`),
+        onError: (err) => console.warn(`[worca-ask] thread ${this.threadId}: suggestion failed (model ${model}): ${err?.message || err}; the default placeholder stays`),
       }))
       .then((text) => {
         if (!text || ctl.signal.aborted) return;

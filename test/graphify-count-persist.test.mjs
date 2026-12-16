@@ -2,17 +2,16 @@
 // suite, now rows of subagent-persist.test.mjs, for the sub_agents side and persist-roundtrip.test.mjs for the pipeline_steps side)
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { upsertSubAgent, listSubAgents, readPipeline } from '../src/core/artifacts.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-graphify-persist-'));
+  const dir = tmpDir('worca-cc-graphify-persist-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
 }
 beforeEach(freshHome);
@@ -24,7 +23,7 @@ after(async () => {
 test('sub_agents.graphify_count round-trips, absent -> null, and survives a count-less update', async () => {
   await checkRows([
     { name: 'sub_agents.graphify_count round-trips as an integer; absent -> null', run: async () => {
-      const proj = await mkdtemp(join(tmpdir(), 'worca-cc-graphify-proj-'));
+      const proj = tmpDir('worca-cc-graphify-proj-');
       const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
 
       upsertSubAgent(pid, { id: 'a1', label: 'AR sheet', nodeId: 'n1', stepIndex: 0, cycle: 1,
@@ -38,7 +37,7 @@ test('sub_agents.graphify_count round-trips, absent -> null, and survives a coun
     } },
     { name: 'a status-only update never nulls the COALESCE-guarded graphify_count', run: async () => {
       await freshHome(); // the beforeEach home each of these tests had
-      const proj = await mkdtemp(join(tmpdir(), 'worca-cc-graphify-proj-'));
+      const proj = tmpDir('worca-cc-graphify-proj-');
       const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
       upsertSubAgent(pid, { id: 'a1', status: 'running', startedAt: '2026-06-20T00:00:00Z', graphifyCount: 2 });
       upsertSubAgent(pid, { id: 'a1', status: 'finished', finishedAt: '2026-06-20T00:00:09Z' }); // count-less finish
@@ -48,7 +47,7 @@ test('sub_agents.graphify_count round-trips, absent -> null, and survives a coun
 });
 
 test("a step's graphify_count round-trips through writeState -> readPipeline; absent reads back as undefined", async () => {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-graphify-rt-proj-'));
+  const projectDir = tmpDir('worca-cc-graphify-rt-proj-');
   const { id } = await seedPipeline(projectDir, {
     title: 'Run', status: 'done',
     steps: [

@@ -2,25 +2,27 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, mkdir, rm, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, readdir, writeFile } from 'node:fs/promises';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { _testing as gitTesting } from '../src/core/git-available.mjs';
 import { displayPath } from '../src/core/projects.mjs';
+import { resolveSetting, chatSourceBranchMode } from '../src/core/settings-cascade.mjs';
+import { SOURCE_BRANCH_TEXT } from '../src/shared/chat-source-branch.mjs';
 import { createTicket, listTickets } from '../src/core/scheduler.mjs';
 import { gitDir as makeGitDir } from './helpers/git-dir.mjs';
 import { seedPipelineRow } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, srv, base, root, rootDisplay, runs;
 const made = [];                                                  // fixtures outside homeDir, removed in after()
 const gitDir = (tag) => { const d = makeGitDir(tag); made.push(d); return d; };
 const prev = {};
 const post = (p, body) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-const plainDir = async (t) => { const d = await mkdtemp(join(tmpdir(), `worca-cc-pcapi-${t}-`)); made.push(d); return d; };
+const plainDir = async (t) => { const d = tmpDir(`worca-cc-pcapi-${t}-`); made.push(d); return d; };
 const projectRow = async (dir) => (await (await fetch(`${base}/api/projects`)).json()).projects.find((p) => realpathSync(p.path) === realpathSync(dir));
 const gitInit = (key, body = {}) => post(`/api/projects/${encodeURIComponent(key)}/git-init`, body);
 async function noGit(fn) {
@@ -29,7 +31,7 @@ async function noGit(fn) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-pcapi-'));
+  homeDir = tmpDir('worca-cc-pcapi-');
   for (const k of ['WORCA_HOME', 'WORCA_PROJECTS_ROOT', 'WORCA_GIT']) prev[k] = process.env[k];
   process.env.WORCA_HOME = homeDir;
   delete process.env.WORCA_PROJECTS_ROOT;                    // the default: <worcaHome>/projects
@@ -342,4 +344,40 @@ test('POST /api/projects/:key/git-init: Folder → Git, link, refusals, and Remo
       assert.equal(existsSync(join(made.project.path, '.git')), true, 'the folder (now with git history) stays');
     } },
   ]);
+});
+
+const sourceBranchOf = (dir) => { const r = resolveSetting('chat.sourceBranch', { projectDir: dir }); return { value: r.value, source: r.source }; };
+
+test('create with chatSourceBranch "require" stores it on the new project; without it the project has no own value', async () => {
+  const picked = await post('/api/projects/create', { name: 'sb-require', chatSourceBranch: 'require' });
+  assert.equal(picked.status, 201, await picked.clone().text());
+  assert.deepEqual(sourceBranchOf((await picked.json()).project.path), { value: 'require', source: 'project' });
+  const plain = await post('/api/projects/create', { name: 'sb-none' });
+  assert.equal(plain.status, 201);
+  assert.deepEqual(sourceBranchOf((await plain.json()).project.path), { value: 'current', source: 'default' });
+});
+
+test('create with chatSourceBranch "fixed" stores both ids; without a branch it is 400 and creates nothing', async () => {
+  const bare = await post('/api/projects/create', { name: 'sb-fixed-bare', chatSourceBranch: 'fixed' });
+  assert.equal(bare.status, 400);
+  assert.equal((await bare.json()).code, 'INVALID_SETTING');
+  const made = await post('/api/projects/create', { name: 'sb-fixed', chatSourceBranch: 'fixed', chatSourceBranchFixed: 'release/x' });
+  assert.equal(made.status, 201, await made.clone().text());
+  const got = chatSourceBranchMode({ projectDir: (await made.json()).project.path });
+  assert.deepEqual({ mode: got.mode, branch: got.branch }, { mode: 'fixed', branch: 'release/x' });
+});
+
+test('create with a bad chatSourceBranch is 400 INVALID_SETTING and creates no folder or project row', async () => {
+  const r = await post('/api/projects/create', { name: 'sb-bad', useGit: true, chatSourceBranch: 'x' });
+  assert.equal(r.status, 400);
+  assert.deepEqual(await r.json(), { error: SOURCE_BRANCH_TEXT.invalid, code: 'INVALID_SETTING' });
+  assert.equal(existsSync(join(root, 'sb-bad')), false);
+  const list = (await (await fetch(`${base}/api/projects`)).json()).projects;
+  assert.equal(list.some((p) => p.name === 'sb-bad'), false);
+});
+
+test('a create dry run ignores chatSourceBranch', async () => {
+  const r = await post('/api/projects/create', { name: 'sb-dry', chatSourceBranch: 'x', dryRun: true });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(existsSync(join(root, 'sb-dry')), false);
 });

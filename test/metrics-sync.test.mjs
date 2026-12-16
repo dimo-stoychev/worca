@@ -2,8 +2,7 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, utimesSync, rmSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { utimesSync, rmSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -21,6 +20,7 @@ import {
 import { canonicalMetricsSlug, sameMetricsSlug } from '../src/shared/team-metrics/slug.mjs';
 import { readRunLedger } from '../src/core/metrics/ledger.mjs';
 import { withEnv } from './helpers/with-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const NO_ADO = { WORCA_ADO_TOKEN: undefined, WORCA_ADO_READ_TOKEN: undefined, WORCA_ADO_WRITE_TOKEN: undefined, AZURE_DEVOPS_EXT_PAT: undefined };
 /** Every ambient variable that opens a D6/D7/D20 host-lookup gate: Azure credentials, push-as-person, App mode. */
@@ -30,7 +30,7 @@ const CLOSED_GATES = { ...NO_ADO, WORCA_GH_AS_PERSON: undefined, WORCA_BROKER_UR
 const skip = process.platform === 'win32' ? 'pre-receive hooks / sh not portable to win32' : false;
 const CHILD = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/team-metrics/flush-child.mjs');
 let root; // the billing-api world (remotes/billing-api.git + machineA/billing-api), copied in before()
-const homeB = mkdtempSync(join(tmpdir(), 'worca-home-b-'));
+const homeB = tmpDir('worca-home-b-');
 useGitSandbox(before, after);   // FIRST: pins HOME / USERPROFILE / GIT_CONFIG_GLOBAL (§5.12)
 useTempHome(after);
 after(() => { if (root) rmSync(root, { recursive: true, force: true }); rmSync(homeB, { recursive: true, force: true }); });
@@ -450,8 +450,8 @@ test('the project-scope predicate keeps records stamped with an older spelling o
 });
 
 test('workspace metrics card: a member delegating to the home under its old Azure slug reads routed (cycle-3 M1)', async () => {
-  const h = mkdtempSync(join(tmpdir(), 'worca-mws-h-'));
-  const m = mkdtempSync(join(tmpdir(), 'worca-mws-m-'));
+  const h = tmpDir('worca-mws-h-');
+  const m = tmpDir('worca-mws-m-');
   git(h, 'init', '-q'); git(m, 'init', '-q');       // createWorkspace → checkNewMembers needs git work trees (n1)
   writeTeamMetricsPrefs(projectKey(h), { hasOrigin: true, enabled: true, configKnown: true, slug: 'dev.azure.com/acme/shop/shop', config: { delegateTo: null } });
   writeTeamMetricsPrefs(projectKey(m), { hasOrigin: true, enabled: true, configKnown: true, slug: 'dev.azure.com/acme/web/web', config: { delegateTo: 'dev.azure.com/acme/shop' } });
@@ -463,7 +463,7 @@ test('workspace metrics card: a member delegating to the home under its old Azur
 });
 
 test('metrics network git: an Azure origin gets the ADO helper, never a GitHub mint (App mode)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-mgit-'));
+  const dir = tmpDir('worca-mgit-');
   spawnSync('git', ['init', '-q', dir]);
   spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://dev.azure.com/acme/Shop/_git/api']);
   const cred = await withEnv({ WORCA_GH_APP_ID: '123', WORCA_GH_APP_KEY_B64: Buffer.from('not-a-key').toString('base64'),

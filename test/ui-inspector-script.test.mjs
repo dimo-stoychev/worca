@@ -109,7 +109,7 @@ test('a script card\'s Command opens a large window titled "<step> · <node id> 
   const el = renderNodeInspector(node, { template: tpl, portsFn, meta: SHELL, doc, editorFor: paramEditorHook({ doc, highlight: async (t) => t, editors }) });
   doc.body.appendChild(el);
   el.querySelector('.code-editor-expand').click();
-  assert.equal(doc.querySelector('body > .code-editor-modal h2').textContent, 'Shell · n_sh — Command');
+  assert.equal(doc.querySelector('body > .code-editor-modal h2').textContent, 'Shell · n_sh: Command');
   editors.forEach((e) => e.destroy());
   el.remove();
   assert.equal(doc.querySelectorAll('.code-editor-modal').length, 0);

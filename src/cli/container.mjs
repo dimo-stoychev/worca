@@ -46,7 +46,7 @@ const PROXY_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY'];
 const DEFAULT_NO_PROXY = '127.0.0.1,localhost';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0']);
 
-export const CONTAINER_HELP = `worca container — run Worca in a container (docs/docker.md)
+export const CONTAINER_HELP = `worca container: run Worca in a container (docs/docker.md)
 
   worca container init [--projects <dir>]        Write the compose files and a .env into the container dir
   worca container up [--with <overlays>] [--tag <t>] [--project <dir> | --no-project]
@@ -461,7 +461,7 @@ export async function cmdContainer(argv, { out, c, fail, exec = defaultExec, dir
 
   if (a.verb === 'init' || a.verb === 'up') {
     const r = await initDir(dir, { projects: a.projects, exec });
-    out(`${c('bold', 'container dir')}  ${dir}${r.envCreated ? `   (${c('green', '.env created')} — edit it: WORCA_PROJECTS, tokens)` : ''}`);
+    out(`${c('bold', 'container dir')}  ${dir}${r.envCreated ? `   (${c('green', '.env created')}; edit it: WORCA_PROJECTS, tokens)` : ''}`);
     if (box === 'hardened') {
       if (a.project !== null || a.noProject) {
         fail('--project and --no-project are for the plain container: the hardened box mounts no host folder (its projects are cloned into its volume)');

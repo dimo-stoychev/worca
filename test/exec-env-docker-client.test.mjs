@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dockerClient, dockerBackend, dockerPreflight, dockerNetwork, sandboxResources, buildProxyArgs, hardeningArgs, assertHardened,
   KEPT_CAPS, SANDBOX_USER, HELPER_USER, ROOT_USER, WATCHDOG_SCRIPT, DEADLINE_SCRIPT, DEADLINE_FILE, cliEnv, dockerProbe,
@@ -19,12 +18,13 @@ import { getExecBackend } from '../src/core/exec-env/registry.mjs';
 import { assertBackend } from '../src/core/exec-env/backend.mjs';
 import { mkdirsScript } from '../src/core/exec-env/shell.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-docker-client-home-');
 
 const POSIX = { skip: process.platform === 'win32' ? 'the sandbox scripts are POSIX shell' : false };
 const scratch = []; after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));
-const tmp = (p = 'worca-docker-client-') => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p = 'worca-docker-client-') => { const d = tmpDir(p); scratch.push(d); return d; };
 
 /** A runner whose every call answers `reply(args, { env, input })` -> { code, stdout, stderr } (default: exit 0). */
 function stubRunner(reply = () => ({ code: 0 })) {

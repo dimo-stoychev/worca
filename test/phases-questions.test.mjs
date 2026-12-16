@@ -1,16 +1,16 @@
 // test/phases-questions.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { questionsPromptBlock } from '../src/core/phases.mjs';
 import { readQuestionsFile } from '../src/core/protocol.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
-async function tmp() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-qph-')); dirs.push(d); return d; }
+async function tmp() { const d = tmpDir('worca-cc-qph-'); dirs.push(d); return d; }
 after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 
 test('questionsPromptBlock: disabled -> empty; later rounds inject answers and drop MOCK_ASK; exhausted rounds -> closing note', async () => {

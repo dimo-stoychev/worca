@@ -3,9 +3,9 @@
 // side carries the same check (sameAs).
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 
 process.env.WORCA_FLAGS = 'workflowTests';
 const { writeGraphWorkflow } = await import('../src/core/workflows.mjs');
@@ -16,7 +16,7 @@ const service = await import('../src/core/workflow-tests/service.mjs');
 const homes = [];
 let deps;
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wftsame-'));
+  const dir = tmpDir('worca-cc-wftsame-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
   const md = join(dir, 'planner.md');
   await writeFile(md, 'Plan it.');

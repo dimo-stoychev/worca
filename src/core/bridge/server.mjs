@@ -74,7 +74,7 @@ export function ensureBridgeSync({ log, fetch: f } = {}) {
           tryListen();
           return;
         }
-        (state.log || console.warn)(`[worca] bridge: failed to listen — ${err && err.message}`);
+        (state.log || console.warn)(`[worca] bridge: failed to listen: ${err && err.message}`);
         state.server = null;
         resolve(0);
       });

@@ -88,14 +88,15 @@ export function formatExecLine(ev, manifest, { color = (n, s) => s, engine = nul
   if (ev.status === 'start') return `${color('cyan', '▶')} ${label}${ord}${loopSource(ev, node, m)}`;
   if (ev.status === 'paused') return `${color('yellow', '⏸')} ${label}${ord}  paused`;
   const dur = ev.durationMs != null ? `  ${fmtDur(ev.durationMs)}` : '';
-  if (ev.status === 'error') return `${color('red', '✗')} ${label}${ord}${dur} — ${ev.error || 'failed'}`;
+  if (ev.status === 'error') return `${color('red', '✗')} ${label}${ord}${dur}: ${ev.error || 'failed'}`;
   if (ev.status !== 'done') return '';   // `skipped` (and anything unknown) renders nothing
   const cost = node && node.kind === 'script'
     ? (ev.exitCode != null ? ` · exit ${ev.exitCode}` : '')
     // An engine that reports no cost shows none rather than $0.00 (engine-switch.mjs runCostLabel); a cost worca
     // knows anyway (a priced model) still shows.
-    : (ev.costUsd != null && (engineReportsCost(engine) || ev.costUsd > 0) ? ` · ${usd(ev.costUsd)}` : '');
-  const verdict = ev.verdict ? (ev.verdict.missing ? ' — no verdict written (treated as clean)' : ev.verdict.hasBlocking ? ' — blocking' : ' — clean') : '';
+    // Judged by the step's own harness (a step pinned to another one), else the run's.
+    : (ev.costUsd != null && (engineReportsCost(node?.engine || engine) || ev.costUsd > 0) ? ` · ${usd(ev.costUsd)}` : '');
+  const verdict = ev.verdict ? (ev.verdict.missing ? '; no verdict written (treated as clean)' : ev.verdict.hasBlocking ? '; blocking' : '; clean') : '';
   return `${color('green', '✓')} ${label}${ord}${dur}${cost}${verdict}`;
 }
 
@@ -138,9 +139,10 @@ export function formatResumeHints(result, pipelineId, { color = (n, s) => s } = 
   return lines;
 }
 
-/** `9 executions · 12m00s active · $1.23` (`cost unknown` on an engine that reports no cost, never $0.00). */
-export function formatTotals({ executions = 0, activeMs = 0, costUsd = 0, engine = 'claude' } = {}) {
-  return `${executions} execution${executions === 1 ? '' : 's'} · ${fmtDur(activeMs)} active · ${runCostLabel(engine, costUsd, usd)}`;
+/** `9 executions · 12m00s active · $1.23` (`cost unknown` on an engine that reports no cost, never $0.00; `engines`: every
+ *  harness a mixed run used, for "cost partly unknown"). */
+export function formatTotals({ executions = 0, activeMs = 0, costUsd = 0, engine = 'claude', engines = null } = {}) {
+  return `${executions} execution${executions === 1 ? '' : 's'} · ${fmtDur(activeMs)} active · ${runCostLabel(engine, costUsd, usd, engines)}`;
 }
 
 /** `(id) => label` over a run manifest (pipelines.stepper): the node's label, else its id. */
@@ -171,7 +173,7 @@ function historyText(h) {
   const reason = h.reason && h.reason !== h.kind ? reasonText(h.reason) : null;
   const word = HISTORY_WORDS[h.kind] ?? h.kind;
   if (!reason) return word;
-  return h.kind === 'resume' ? `${word} after ${reason}` : h.kind === 'degrade' ? `${word} — ${reason}` : `${word} (${reason})`;
+  return h.kind === 'resume' ? `${word} after ${reason}` : h.kind === 'degrade' ? `${word}: ${reason}` : `${word} (${reason})`;
 }
 
 /** A separate session that never had a host (a runtime degrade keeps its host id): every restore writes resume or
@@ -187,12 +189,12 @@ export function formatSessionHostLine(ev, { labelOf: nameOf = (id) => id, color 
   const head = `${color('magenta', '◇')} session ${ev.sid} · `;
   switch (ev.transition) {
     case 'open': return ev.mode === 'separate' ? null : `${head}opened (${SESSION_MODE_WORDS[ev.mode] ?? ev.mode} on ${engineLabel(ev.engine)})`;
-    case 'degrade': return `${head}runs as separate sessions${ev.reason ? ` — ${reasonText(ev.reason)}` : ''}`;
+    case 'degrade': return `${head}runs as separate sessions${ev.reason ? `: ${reasonText(ev.reason)}` : ''}`;
     case 'dispatch': return `${head}dispatch ${nameOf(ev.nodeId) ?? ev.nodeId} (attempt ${ev.attempt}, turn ${turnNo(ev.turnId)})`;
     case 'rotate': return `${head}rotated to a fresh host (${ev.reason})`;
     case 'restart': return neverHosted(ev) ? null : `${head}restarted fresh (${ev.reason})`;
     case 'resume': return neverHosted(ev) ? null : `${head}resumed${ev.reason ? ` after ${ev.reason}` : ''}`;
-    case 'watchdog': return ev.level && ev.level !== 'error' ? null : `${head}${color('yellow', `dispatch ${ev.dispatchId} failed — ${ev.reason}`)}`;
+    case 'watchdog': return ev.level && ev.level !== 'error' ? null : `${head}${color('yellow', `dispatch ${ev.dispatchId} failed: ${ev.reason}`)}`;
     case 'close': {
       const turns = finite(ev.turns) ? ev.turns : 0;
       if (turns === 0 && ev.mode === 'separate') return null;
@@ -209,7 +211,7 @@ export function formatSessionsReport(report, { color = (n, s) => s, labelOf: nam
   for (const s of (report && Array.isArray(report.sessions) ? report.sessions : [])) {
     const e = s.engine;
     const lines = [];
-    const how = s.mode === 'separate' ? `separate sessions${s.modeReason ? ` — ${reasonText(s.modeReason)}` : ''}` : (SESSION_MODE_WORDS[s.mode] ?? s.mode ?? 'mode unknown');
+    const how = s.mode === 'separate' ? `separate sessions${s.modeReason ? `: ${reasonText(s.modeReason)}` : ''}` : (SESSION_MODE_WORDS[s.mode] ?? s.mode ?? 'mode unknown');
     // No open read: no host to name; one conversation has no main agent (Task 66).
     const host2 = s.mode === 'separate' || s.mode == null || s.mode === 'shared' ? '' : ` · main agent ${s.hostModel || 'default model'}`;
     lines.push(color('bold', `Session ${s.sid} · ${s.label || 'One session'} · ${how}${e ? ` · ${engineLabel(e)}` : ''}${host2}`));
@@ -300,13 +302,14 @@ export function formatRunSummary(state) {
   const lines = [];
   // Quiescence is the reducer's rule: the run reached `done` WITHOUT the End node
   // firing. A stopped/errored run also has endReached false and must NOT claim it.
-  if (st.endReached === false && String(st.status || '').toLowerCase() === 'done') lines.push('Finished at quiescence — End not reached');
+  if (st.endReached === false && String(st.status || '').toLowerCase() === 'done') lines.push('Finished at quiescence; End not reached');
   else lines.push(formatResultLine(st.result));
   lines.push(formatTotals({
     executions: rows.length,
     activeMs: rows.reduce((a, s) => a + (Number(s.activeMs) || 0), 0),
     costUsd: st.totalCostUsd,
     engine: st.runEngine,
+    engines: st.runEngines,
   }));
   if (Array.isArray(st.directions?.pending) && st.directions.pending.length) {
     lines.push(`${st.directions.pending.length} direction(s) never applied: ${st.directions.pending.map((d) => `${d.id} "${d.text}"`).join('; ')}`);
@@ -328,8 +331,8 @@ export function formatRunSummary(state) {
 export function formatWorkflowProposal(w) {
   const p = w && typeof w === 'object' ? w : {};
   const where = p.match
-    ? `(same shape as your saved workflow "${p.match.name}" — Accept reuses it)`
-    : `(no saved workflow has this shape — Accept saves it as "${p.name ?? ''}")`;
+    ? `(same shape as your saved workflow "${p.match.name}"; Accept reuses it)`
+    : `(no saved workflow has this shape; Accept saves it as "${p.name ?? ''}")`;
   const lines = [`? Auto proposes a workflow · round ${p.round || 1}  ${where}`];
   if (p.reasoning) lines.push(`  ${p.reasoning}`);
   // buildProposal defaults `size` to 'medium', so every REAL proposal prints this line;

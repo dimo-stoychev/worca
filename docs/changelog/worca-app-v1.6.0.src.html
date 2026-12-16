@@ -1,4 +1,4 @@
-<title>Worca — What's new in 1.6.0</title>
+<title>Worca: What's new in 1.6.0</title>
 <style>
   :root{
     --bg:#ECEAE4; --card:#FFFFFF; --card-2:#F6F4EF;
@@ -252,7 +252,7 @@
         </div>
       </div>
       <div class="rv d1 in" style="position:relative;z-index:2">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:440px"><img src="docs/changelog/shots/1.6.0/s0.jpg" alt="Ask Worca chat — a card asking to read nodejs.org, with the exact URL and Deny, Always allow and Allow for this chat" style="width:175%;max-width:none;margin:-25% 0 0 -56%"></div></div>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:440px"><img src="docs/changelog/shots/1.6.0/s0.jpg" alt="Ask Worca chat: a card asking to read nodejs.org, with the exact URL and Deny, Always allow and Allow for this chat" style="width:175%;max-width:none;margin:-25% 0 0 -56%"></div></div>
         <div class="float-chip" style="right:-8px;top:-16px"><small>New</small><span>Web access</span></div>
         <div class="float-chip" style="right:24px;bottom:-18px"><small>New</small><span>Approve in the chat</span></div>
       </div>
@@ -282,7 +282,7 @@
         <p class="env-note">No site on the list yet means Ask asks every time.</p>
       </div>
       <div class="rv d1">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:300px"><img src="docs/changelog/shots/1.6.0/s1.jpg" alt="Settings, Ask Worca tab — Web access switched on, with two allowed sites and an optional search endpoint" style="width:190%;max-width:none;margin:-8.6% 0 0 -63%"></div></div>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:300px"><img src="docs/changelog/shots/1.6.0/s1.jpg" alt="Settings, Ask Worca tab: Web access switched on, with two allowed sites and an optional search endpoint" style="width:190%;max-width:none;margin:-8.6% 0 0 -63%"></div></div>
         <p class="shot-cap">Settings › Ask Worca: switch it on and list the sites it may read without asking.</p>
       </div>
     </div>
@@ -310,9 +310,9 @@
       </div>
       <div class="demo rv d1 con-demo">
         <div class="dlabel">What agents can no longer reach</div>
-        <div class="crow"><span>Your model key</span><span class="red-chip">NOT IN WORCA — kept by the key service</span></div>
+        <div class="crow"><span>Your model key</span><span class="red-chip">NOT IN WORCA: kept by the key service</span></div>
         <div class="crow"><span>Your Claude subscription</span><span class="red-chip">ONLY FOR YOUR OWN RUNS</span></div>
-        <div class="crow"><span>Someone else's key</span><span class="red-chip">NEVER — each run bills its starter</span></div>
+        <div class="crow"><span>Someone else's key</span><span class="red-chip">NEVER: each run bills its starter</span></div>
         <div class="con-note"><span>Worca refuses to start if a key is in an agent's reach</span><span class="mono">checked at boot · ✓</span></div>
       </div>
     </div>
@@ -337,7 +337,7 @@
           <div class="meter-amt"><span id="costTok">941 / 1000 left</span><span id="costUsd">resets 00:00 UTC</span></div>
         </div>
         <div class="cost-banner" id="costBanner">
-          <span class="msg">Free requests for today are used up — they reset at 00:00 UTC, in 3h 12m.</span>
+          <span class="msg">Free requests for today are used up; they reset at 00:00 UTC, in 3h 12m.</span>
         </div>
         <ol class="cap-steps" id="costSteps">
           <li><span class="n">1</span>Each call on a free model counts down</li>
@@ -346,7 +346,7 @@
         </ol>
       </div>
       <div class="rv d1">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:330px"><img src="docs/changelog/shots/1.6.0/s3.jpg" alt="Sidebar — spend this month and OpenRouter free today, 941 of 1000 left" style="width:200%;max-width:none;margin:-65% 0 0 0"></div></div>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:330px"><img src="docs/changelog/shots/1.6.0/s3.jpg" alt="Sidebar: spend this month and OpenRouter free today, 941 of 1000 left" style="width:200%;max-width:none;margin:-65% 0 0 0"></div></div>
         <p class="shot-cap">The sidebar, under this month's spend: today's free requests left.</p>
       </div>
     </div>
@@ -357,21 +357,21 @@
     <div class="sec-head rv">
       <span class="kicker"><span class="dot" style="background:var(--warn)"></span>Errors</span>
       <h2>Errors that tell you what to do.</h2>
-      <p class="sub"><b>“claude exited with code 1” — and now what?</b><br>Now Worca checks that Claude Code is signed in before it starts a scan or a new agent, and says so in plain words with a link to fix it. A model your setup can't use gets a clear note that stays in the chat.</p>
+      <p class="sub"><b>“claude exited with code 1”, and now what?</b><br>Now Worca checks that Claude Code is signed in before it starts a scan or a new agent, and says so in plain words with a link to fix it. A model your setup can't use gets a clear note that stays in the chat.</p>
       <div class="chips">
         <span class="chip">checks sign-in before starting</span><span class="chip">one link to fix it</span><span class="chip">the note survives a reload</span><span class="chip">failed pushes retried once</span>
       </div>
     </div>
     <div class="grid2 flip">
       <div class="rv">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:330px"><img src="docs/changelog/shots/1.6.0/s4.jpg" alt="Connect Claude Code dialog — a new Then sign it in step, and a red line: installed but not signed in yet" style="width:167%;max-width:none;margin:-25.5% 0 0 -33.7%"></div></div>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:330px"><img src="docs/changelog/shots/1.6.0/s4.jpg" alt="Connect Claude Code dialog, a new Then sign it in step, and a red line: installed but not signed in yet" style="width:167%;max-width:none;margin:-25.5% 0 0 -33.7%"></div></div>
         <p class="shot-cap">Connect Claude Code: a new sign-in step, and a status that tells the two apart.</p>
       </div>
       <div class="demo rv d1 con-demo">
         <div class="dlabel">What used to go wrong quietly</div>
-        <div class="crow"><span>Workspace scan</span><span class="red-chip">BEFORE — failed 30 s in</span></div>
-        <div class="crow"><span>Ask Worca</span><span class="red-chip">BEFORE — the raw error as the answer</span></div>
-        <div class="crow"><span>Getting started</span><span class="red-chip">BEFORE — ticked while signed out</span></div>
+        <div class="crow"><span>Workspace scan</span><span class="red-chip">BEFORE: failed 30 s in</span></div>
+        <div class="crow"><span>Ask Worca</span><span class="red-chip">BEFORE: the raw error as the answer</span></div>
+        <div class="crow"><span>Getting started</span><span class="red-chip">BEFORE: ticked while signed out</span></div>
         <div class="con-note"><span>Now: stopped before it starts, with a way to fix it</span><span class="mono">Sign in… ✓</span></div>
       </div>
     </div>
@@ -399,7 +399,7 @@
         <div class="dlabel">One run, in detail</div>
 <div class="term" id="termShow"><span class="pr">$</span> worca runs c88a
 <b>Rate-limit the contact form</b>
-<span class="row">  status   <span class="w">paused (usage limit)</span></span><span class="row h">           <span class="dim">free requests used up — reset 00:00 UTC</span></span><span class="row">  phase    implement</span><span class="row">  started  40m ago (Sun Sep 27, 19:28)</span><span class="row">  cost     $0.00 · across 12 steps</span><span class="row">  branch   main → worca-cc/rate-limit-the-…</span><span class="row">  changes  +14 -0</span></div>
+<span class="row">  status   <span class="w">paused (usage limit)</span></span><span class="row h">           <span class="dim">free requests used up, reset 00:00 UTC</span></span><span class="row">  phase    implement</span><span class="row">  started  40m ago (Sun Sep 27, 19:28)</span><span class="row">  cost     $0.00 · across 12 steps</span><span class="row">  branch   main → worca-cc/rate-limit-the-…</span><span class="row">  changes  +14 -0</span></div>
         <p class="env-note">Any unique start of the id finds the run.</p>
       </div>
     </div>
@@ -417,7 +417,7 @@
     </div>
     <div class="grid2 flip">
       <div class="rv">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:440px"><img src="docs/changelog/shots/1.6.0/s6.jpg" alt="Settings, Runs tab — Budget and cost limits, under a tab strip from General to Providers" style="width:150%;max-width:none;margin:0 0 0 -31%"></div></div>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:440px"><img src="docs/changelog/shots/1.6.0/s6.jpg" alt="Settings, Runs tab: Budget and cost limits, under a tab strip from General to Providers" style="width:150%;max-width:none;margin:0 0 0 -31%"></div></div>
         <p class="shot-cap">The new Runs tab: cost limits, scheduled runs and chat notifications.</p>
       </div>
       <div class="demo rv d1 dd-demo" id="ddDemo">

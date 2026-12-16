@@ -4,19 +4,19 @@
 // HOME, so HOME is sandboxed and the test runner's HOME guard lifted.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm, readFile } from 'node:fs/promises';
 
 import { WORKSPACE_SCAN_DEFAULT_MODELS } from '../src/core/graph/builtin-workflows.mjs';
 import {
   workspaceScanModels, assertWorkspaceScanInput, setWorkspaceScanModels, settingsFile, SETTINGS_POST_KEYS,
 } from '../src/core/settings.mjs';
 import { resolveScanModels, describeScanModels } from '../src/core/workspace-scan-run.mjs';
+import { jobScanModels, resolveJobModel } from '../src/core/model-roles.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-wsscan-models-'));
+  home = tmpDir('worca-wsscan-models-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home;
   delete process.env.WORCA_HOME;
@@ -51,7 +51,7 @@ test('assertWorkspaceScanInput: null clears; a pick comes back in catalog casing
   assert.deepEqual(assertWorkspaceScanInput(PICK, CATALOG), { ...PICK, scanModel: 'claude-opus-5-5' });
   assert.deepEqual(assertWorkspaceScanInput({ ...PICK, scanModel: 'local-llm', scanEffort: '' }, CATALOG),
     { ...PICK, scanModel: 'local-llm', scanEffort: null }, 'no effort = the model default');
-  assert.throws(() => assertWorkspaceScanInput([]), /must be \{ scanModel/);
+  assert.throws(() => assertWorkspaceScanInput([]), /must be \{ engine\?, scanModel/);
   assert.throws(() => assertWorkspaceScanInput({ ...PICK, agentModel: 'haiku' }), /agentModel must be one of sonnet \| opus \| fable/);
   assert.throws(() => assertWorkspaceScanInput({ ...PICK, agentEffort: 'low' }), /agentEffort must be one of/);
   assert.throws(() => assertWorkspaceScanInput({ ...PICK, scanEffort: 'turbo' }), /scanEffort must be one of/);
@@ -127,4 +127,42 @@ test('resolveScanModels: the Everyday tasks role standing in for Settings report
   const gone = resolveScanModels({ stored: { ...role, scanModel: 'claude-gone-1' }, storedSource: 'role', models: CATALOG });
   assert.equal(gone.source, 'default');
   assert.match(gone.warning, /\(your Everyday tasks role\) no longer fit/);
+});
+
+// Step 7 (plan v2): the scan job's models when nothing is stored. resolveJobModel is fed the roles directly
+// (owners: null skips the catalog check), so these rows read no settings file.
+const scanPick = (roles, claudeAuth = 'signed-in') => resolveJobModel('workspaceScan', { engine: 'claude', own: null, roles, owners: null, claudeAuth });
+
+test('jobScanModels: no stored pick: the Everyday role, else Worca\'s default; the agent alias stays sonnet', () => {
+  const D = WORKSPACE_SCAN_DEFAULT_MODELS;
+  const role = jobScanModels(null, D, scanPick({ claude: { everyday: { model: 'claude-opus-5-5', effort: 'high' } } }));
+  assert.deepEqual(role, { scanModel: 'claude-opus-5-5', scanEffort: 'high', agentModel: 'sonnet', agentEffort: 'medium' });
+  const noEffort = jobScanModels(null, D, scanPick({ claude: { everyday: { model: 'claude-opus-5-5' } } }));
+  assert.deepEqual(noEffort, { scanModel: 'claude-opus-5-5', scanEffort: 'medium', agentModel: 'sonnet', agentEffort: 'medium' },
+    'a role with no effort keeps the scan default effort');
+  const dflt = scanPick({});
+  assert.equal(dflt.source, 'worca-default');
+  assert.deepEqual(jobScanModels(null, D, dflt), { scanModel: 'claude-sonnet-5-5', scanEffort: 'medium', agentModel: 'sonnet', agentEffort: 'medium' },
+    'Worca\'s Everyday tasks default, not the old scan default');
+  assert.equal(jobScanModels(WS_SETTINGS, D, dflt), WS_SETTINGS, 'a stored pick is used whole');
+});
+
+test('\'Let Claude Code decide\' gives scanModel null; only the resolved defaults may name no scan model, never a stored body', () => {
+  const decide = jobScanModels(null, WORKSPACE_SCAN_DEFAULT_MODELS, scanPick({ claude: { everyday: { cliDecides: true } } }));
+  assert.deepEqual([decide.scanModel, decide.agentModel, decide.agentEffort], [null, 'sonnet', 'medium']);
+  // A stored body (Settings › Runs › Workspaces, a workspace's pick, a request) always names a scan model.
+  assert.throws(() => assertWorkspaceScanInput({ ...PICK, scanModel: null }, CATALOG), /scanModel must be a catalog model id/);
+  assert.throws(() => assertWorkspaceScanInput({ ...PICK, scanModel: undefined }), /scanModel must be a catalog model id/);
+  assert.equal(assertWorkspaceScanInput(decide, CATALOG, { allowNullScan: true }).scanModel, null, 'the resolved defaults may');
+  // resolveScanModels: the role source keeps the null scan model (no warning); the same body as a Settings or
+  // workspace pick does not fit and degrades to the default.
+  const role = resolveScanModels({ stored: decide, storedSource: 'role', models: CATALOG });
+  assert.deepEqual([role.source, role.scanModel, role.agentModel, role.warning], ['role', null, 'sonnet', null]);
+  assert.equal(describeScanModels(role), 'scan agent the CLI default · medium, project agents Sonnet (everyday tasks) · medium');
+  const settings = resolveScanModels({ stored: decide, storedSource: 'settings', models: CATALOG });
+  assert.deepEqual([settings.source, settings.scanModel], ['default', 'claude-sonnet-5']);
+  assert.match(settings.warning, /scanModel must be a catalog model id/);
+  const ws = resolveScanModels({ workspacePick: decide, models: CATALOG });
+  assert.equal(ws.source, 'default');
+  assert.match(ws.warning, /^The workspace's scan pick/);
 });

@@ -77,7 +77,7 @@ const STRAY_AUDIT = (sel) => `(${auditStray})(document.querySelector(${JSON.stri
 const strayReport = [];   // { state, theme, sig, rule, text }
 // Beside STRAY_ROOTS: the same action selector as test/ui-catalogue-rulebook.test.mjs (keep both in step).
 const FOOT = ['.confirm-actions', '.stop-actions', '.add-project-actions', '.mode-foot', '.report-head-actions', '.publish-actions',
-  '.shipit-actions', '.mv-editor-btns', '.viewer-actions', '[data-card-actions]'].map((s) => `${s} .btn`).concat('#plugin-modal-close', '#claude-setup-close').join(', ');
+  '.shipit-actions', '.mv-editor-btns', '.viewer-actions', '[data-card-actions]'].map((s) => `${s} .btn`).concat('#plugin-modal-close', '#engine-setup-close').join(', ');
 const DEBT = JSON.parse(readFileSync(new URL('../test/fixtures/design-debt.json', import.meta.url), 'utf8'));
 const SIZE_AUDIT = `(${auditSizes})(document.body, ${JSON.stringify({ ...SIZE_SPEC, debt: DEBT.fieldSizeOverrides })}, null)`;
 const SIZE_STATES = new Set(['settings-general', 'settings-runs', 'settings-tags', 'settings-ask', 'settings-guardrails', 'settings-memory', 'settings-presets',
@@ -89,7 +89,7 @@ const TYPE_STATES = new Set(['new', 'running-list', 'running-detail', 'running-d
 const FIXTURE_FILE = new URL('test/fixtures/theme-kitchen-sink.html', ROOT);
 
 /** The i-th run page tab button in RD_TABS / HD_TABS order, whatever order the row draws them in (a page expression). */
-const TAB_ORDER = ['overview', 'task', 'diff', 'changes', 'artifacts', 'actions', 'workflow', 'qa', 'clarify', 'logs', 'sessions', 'agents'];
+const TAB_ORDER = ['overview', 'task', 'diff', 'changes', 'artifacts', 'memory', 'actions', 'workflow', 'qa', 'clarify', 'logs', 'sessions', 'agents'];
 function tabAt(sel, i) {
   return `[...document.querySelectorAll(${JSON.stringify(sel)})].sort((a, b) => ${JSON.stringify(TAB_ORDER)}.indexOf(a.dataset.sec) - ${JSON.stringify(TAB_ORDER)}.indexOf(b.dataset.sec))[${i}]`;
 }
@@ -156,8 +156,6 @@ const api = async (p, opt) => {
 // Marking it seen is the only onboarding flag the proof touches; the sidebar pill stays and
 // is sampled with the rail like any other row.
 await api('/api/onboarding', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ welcomeSeen: true }) });
-// The worca-level welcome is a second boot-time dialog (it would take focus from the page under test).
-await api('/api/worca-level/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what: 'welcome' }) });
 
 // ---- chrome + cdp ------------------------------------------------------------
 profile = await mkdtemp(path.join(tmpdir(), 'worca-theme-profile-'));
@@ -210,8 +208,8 @@ const waitEvent = (name, ms = 20000) => new Promise((res, rej) => {
 const TM_NOW = new Date().toISOString();
 const TM_SCOPES = {
   projects: [{ key: 'billing-api-0123abcd', name: 'billing-api', slug: 'acme/billing-api', enabled: true, recordsLocally: true, hasOrigin: true, runs: 12, pending: 0, record: true }],
-  workspaces: [{ id: 'wks-iot-sp-platform-0123abcd', name: 'IoT SP Platform', projectPaths: ['/a', '/b'], home: { state: 'ok', slug: 'acme/gateway', runs: 1 }, members: [], counts: { recordsHere: 1, routed: 0, notRecording: 1 } }],
-  scopes: { projects: [{ id: 'project:billing-api-0123abcd', label: 'acme/billing-api', name: 'billing-api' }], workspaces: [{ id: 'workspace:wks-iot-sp-platform-0123abcd', label: 'IoT SP Platform', home: 'acme/gateway' }] },
+  workspaces: [{ id: 'wks-iot-platform-0123abcd', name: 'IoT Platform', projectPaths: ['/a', '/b'], home: { state: 'ok', slug: 'acme/gateway', runs: 1 }, members: [], counts: { recordsHere: 1, routed: 0, notRecording: 1 } }],
+  scopes: { projects: [{ id: 'project:billing-api-0123abcd', label: 'acme/billing-api', name: 'billing-api' }], workspaces: [{ id: 'workspace:wks-iot-platform-0123abcd', label: 'IoT Platform', home: 'acme/gateway' }] },
   anyEnabled: true,
 };
 const TM_BODY = {
@@ -477,48 +475,41 @@ const states = [
   ['history-list', async () => { await ev(`localStorage.removeItem('worca-cc.lingerRuns');0`); await go('runs'); await until(`document.querySelector('#runs-list .runs-row[data-kind="hist"]')`, 'a finished run row'); }],
   // History opens on the glance (like the Running detail); Details is its own state.
   ['history-detail', async () => { await go(`history/${projectKey}/${pipelineId}`); await until(`document.querySelector('.hd-glance:not([hidden]) .hd-result .rd-sgroup')`, 'the history glance'); }],
-  // D15/D16: the Cost tags row under the three tiles; one wrapping row, the control last, no sideways scroll.
   // The run header's ⋯ menu, open (measured by CONTROL_CHECKS; the page behind it is audited as history-detail-details). (the shared .menu: 8px corner, the menu shadow, rows of 30px or more).
   // The ⋯ lives in the Details pane. Its trigger and rows stay hidden for a run that can be neither archived nor reported (app.js setupHdActions): the
   // proof un-hides them to measure the menu's CSS.
   ['history-menu', async () => { await go(`history/${projectKey}/${pipelineId}/details`); await until(`document.querySelector('.hd-details:not([hidden]) .hd-tabs .hd-tab')`, 'history tabs'); await clickSel('#hist-detail .hd-bar-more'); await until(`document.querySelector('body > .wfv-menu')`, 'the ⋯ menu'); },
     async () => { await ev(`document.querySelector('#hist-detail .hd-bar-more').click()`); }],
+  // The tag line under the run's state line: key-cap chips and the icon button, the picker open; no sideways scroll, the popover inside the screen.
   ['history-detail-cost-tags', async () => {
     const json = { 'content-type': 'application/json' };
     await api(`/api/runs/${encodeURIComponent(pipelineId)}/tags`, { method: 'PUT', headers: json, body: JSON.stringify({ tags: ['client:northwind', 'team:docs'] }) });
     await go(`history/${projectKey}/${pipelineId}`);
-    await until(`document.querySelector('#hist-detail .rd-kv [data-fact="tags"] .rd-cost-row .hd-tags-edit')`, 'the Cost tags row');
-    // prepare() runs before auditCurrent's theme loop, so the row is measured in light and dark here (R-ux-5). Run 3 (D8):
-    // the row is the facts block's Cost tags row, above the tiles, inside the card.
+    await until(`document.querySelector('#hist-detail .tag-line .tag-kv')`, 'the tag line');
+    // prepare() runs before auditCurrent's theme loop, so the line is measured in light and dark here (R-ux-5).
     for (const theme of THEMES.slice(0, 2)) for (const width of [1440, 375, 290]) {
       await setTheme(theme);
       await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
       await freeze(`cost-tags-${theme[0]}-${width}`);
-      const m = await ev(`(() => { const f = document.querySelector('#hist-detail .rd-facts');
-        const stats = f.querySelector('.rd-stats'); const row = document.querySelector('#hist-detail .rd-kv [data-fact="tags"] .rd-cost-row'); const cs = getComputedStyle(row);
-        const sheet = row.closest('.rd-sheet').getBoundingClientRect(); const r = row.getBoundingClientRect();
-        const tops = [...row.querySelectorAll(':scope > .tag-chip')].map((c) => Math.round(c.getBoundingClientRect().top));
-        return { tiles: [...stats.children].map((d) => d.querySelector('span').textContent), label: row.closest('.rd-kv-row').querySelector('.rd-kv-k').textContent,
-          above: r.bottom <= stats.getBoundingClientRect().top && !!(row.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING),
-          inCard: r.left >= sheet.left - 0.5 && r.right <= sheet.right + 0.5, oneLine: new Set(tops).size === 1,
-          wraps: cs.display === 'flex' && cs.flexWrap === 'wrap', last: !!row.lastElementChild.querySelector('.hd-tags-edit'),
+      const m = await ev(`(() => { const line = document.querySelector('#hist-detail .tag-line'); const btn = line.querySelector('.tag-line-btn');
+        const chips = [...line.querySelectorAll('.tag-kv')]; const r = line.getBoundingClientRect(); const host = line.parentElement.getBoundingClientRect();
+        return { chips: chips.length, btn: btn.getAttribute('aria-label'), inHost: r.left >= host.left - 0.5 && r.right <= host.right + 0.5,
           scroll: document.scrollingElement.scrollWidth, client: document.scrollingElement.clientWidth }; })()`);
-      designChecks.push({ what: `cost tags row (${theme[0]}) at ${width}px: three tiles, the facts block's Cost tags row above them inside the card, the control last, no sideways scroll`,
-        ok: m.tiles.length === 3 && !m.tiles.includes('cost tags') && m.label === 'Cost tags' && m.above && m.inCard && m.wraps && m.last
-          && (width === 290 || m.oneLine) && m.scroll === m.client, got: m });
+      designChecks.push({ what: `tag line (${theme[0]}) at ${width}px: the key-cap chips and the Edit tags button inside the page, no sideways scroll`,
+        ok: m.chips === 2 && m.btn === 'Edit tags' && m.inHost && m.scroll === m.client, got: m });
     }
     await setTheme(THEMES[0]);
-    // The inline editor opens inside the row: at 290px (still emulated) it must not push the page sideways either.
-    await ev(`document.querySelector('#hist-detail .rd-kv [data-fact="tags"] .rd-cost-row .hd-tags-edit').click();0`);
-    await until(`document.querySelector('#hist-detail .rd-kv [data-fact="tags"] .rd-cost-row .hd-tags .tag-input-text')`, 'the cost tags editor');
+    // The picker opens from the button: at 290px (still emulated) it stays inside the screen and the page does not scroll sideways.
+    await ev(`document.querySelector('#hist-detail .tag-line .tag-line-btn').click();0`);
+    await until(`document.querySelector('.tag-picker')`, 'the tag picker');
     await freeze('cost-tags-editor-290');
-    const ed = await ev(`({ scroll: document.scrollingElement.scrollWidth, client: document.scrollingElement.clientWidth,
-      inRow: !!document.querySelector('#hist-detail .rd-kv [data-fact="tags"] .rd-cost-row .tag-input-text') })`);
-    designChecks.push({ what: 'cost tags row at 290px: the open editor stays in the row, no sideways scroll',
-      ok: ed.inRow && ed.scroll === ed.client, got: ed });
-    // Close it without saving (a reload drops the unsaved editor), so the audits below see the resting row.
+    const ed = await ev(`(() => { const r = document.querySelector('.tag-picker').getBoundingClientRect();
+      return { left: r.left, right: r.right, vw: window.innerWidth, scroll: document.scrollingElement.scrollWidth, client: document.scrollingElement.clientWidth }; })()`);
+    designChecks.push({ what: 'tag picker at 290px: the open picker stays inside the screen, no sideways scroll',
+      ok: ed.left >= -0.5 && ed.right <= ed.vw + 0.5 && ed.scroll === ed.client, got: ed });
+    // Close it (a reload drops the open picker), so the audits below see the resting line.
     await go(`history/${projectKey}/${pipelineId}`);
-    await until(`document.querySelector('#hist-detail .rd-kv [data-fact="tags"] .rd-cost-row .hd-tags-edit')`, 'the Cost tags row');
+    await until(`document.querySelector('#hist-detail .tag-line .tag-kv')`, 'the tag line');
     await cdp('Emulation.clearDeviceMetricsOverride');
     await freeze('cost-tags');
   }, async () => {
@@ -581,6 +572,9 @@ const states = [
     await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/team-metrics/scopes*', requestStage: 'Request' }, { urlPattern: '*/api/team-metrics?*', requestStage: 'Request' }] });
     await go('team-metrics');
     await until(`document.querySelector('#tm-body table.tm-tbl')`, 'the team metrics tables');
+    // By person too: the By actor card is on screen (and remembered, so layout-widths reloads onto it).
+    await ev(`document.querySelector('#tm-view [data-tm-view="person"]').click();0`);
+    await until(`document.querySelector('#tm-body .tm-breakdown')`, 'the By actor card');
   }],
   // The five slice-2 pages and the seven slice-3 pages at 290 / 375 / 1440 (R-qa-2), and the fresh loads (R-qa-3).
   ['layout-widths', async () => {
@@ -594,6 +588,10 @@ const states = [
         await waitEvent('Page.loadEventFired');
         await until('window.__np && window.__np.getRun', 'app boot');
         await until(`document.querySelector('[data-view=${JSON.stringify(view)}]:not(.hidden)')`, `view ${page}`);
+        if (page === 'team-metrics') {   // By person is the remembered view
+          await until(`document.querySelector('#tm-view [data-tm-view="person"][aria-pressed="true"]')`, 'By person');
+          await until(`document.querySelector('#tm-body .tm-breakdown')`, 'the By actor card');
+        }
         await sleep(400); await ev(READY); await freeze(page);
         const m = await ev(`(() => { const d = document.scrollingElement; const main = document.querySelector('.main');
           return { doc: [d.scrollWidth, d.clientWidth], main: [main.scrollWidth, main.clientWidth] }; })()`);
@@ -648,12 +646,12 @@ const states = [
     }
   }],
   // Spec §5.2's walk: the views the matrix did not visit yet (schedules, connectors, team policy, two settings tabs).
-  // One Once ticket (a scheduled POST /api/run), so the size audit has a divided row to measure.
+  // One one-off ticket (a scheduled POST /api/run), so the size audit has a row to measure.
   ['schedules', async () => {
     const t = await api('/api/run', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ projectDir: proj, prompt: 'theme proof schedule', workflowId: 'wf_default', mock: true, scheduledFor: new Date(Date.now() + 3600_000).toISOString() }) });
     if (t.status !== 202) throw new Error(`could not seed a scheduled run: ${t.status} ${JSON.stringify(t.body)}`);
-    await go('schedules/once'); await until(`document.querySelector('#schedules-once .sched-item')`, 'a Once row');
+    await go('schedules'); await until(`document.querySelector('#schedules-page .sx-row')`, 'a schedule row');
   }],
   ['connectors', async () => { await go('connectors'); }],
   ['team-policy', async () => { await go('team-policy'); }],
@@ -906,6 +904,15 @@ const CONTROL_CHECKS = {
     }
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   },
+  // Run page restyle 11 (C9, Q14): the run is held at its question, so Q&A's count waits in amber, on screen: the audit
+  // that follows samples the amber pair (--amber-ink-strong on --amber-bg).
+  'running-detail-details': async () => {
+    const qa = await ev(`(() => { const b = document.querySelector('#run-detail .rd-tab[data-sec="qa"] .rd-tab-badge'); if (!b) return null;
+      const cs = getComputedStyle(b); return { attn: b.classList.contains('is-attn'), text: b.textContent, display: cs.display, shown: b.getClientRects().length > 0,
+        open: b.closest('.rd-tab').classList.contains('active') }; })()`);
+    designChecks.push({ what: 'Q&A count: while the question waits, Q&A\'s count is shown and amber (is-attn)',
+      ok: !!qa && qa.attn && qa.display !== 'none' && qa.shown && !qa.open && Number(qa.text) > 0, got: qa });
+  },
   kitchen: async () => {
     await ev(`document.getElementById('kit-indeterminate').indeterminate = true; 0`);
     await switchCheck('kitchen sink, all five states', '[data-kit="controls"]', 5)();
@@ -919,6 +926,7 @@ const CONTROL_CHECKS = {
     });
     await menuCheck('the kitchen-sink menu', '[data-kit="controls"] .menu')();
     await menuCheck('the kitchen-sink split menu (two-line items)', '[data-kit="controls"] .btn-split-menu')();
+    await menuCheck('the kitchen-sink model picker columns', '[data-kit="controls"] .mdl-cols-pop')();
     const why = await ev(`(() => { const w = document.querySelector('[data-kit="controls"] .switch-why:not([hidden])'); return w && { fs: getComputedStyle(w).fontSize, shown: !!w.offsetParent, text: w.textContent }; })()`);
     designChecks.push({ what: 'switch reason: the locked kitchen-sink switch shows its reason as 12px text', ok: !!why && why.shown && why.fs === '12px' && why.text.length > 0, got: why });
     const chips = await ev(`[...document.querySelectorAll('[data-kit="controls"] :is(.tag-chip,.ps-pill,.ask-cmd-pill,.tp-tab-badge)')].map((e) => { const cs = getComputedStyle(e);
@@ -931,7 +939,7 @@ const CONTROL_CHECKS = {
   'settings-tags': async () => {
     // The proof's home has no cost tags: add two rows to the (unsaved) editor so the table has rows to measure.
     await ev(`(() => { const b = document.querySelector('#tagDimsEditor .tag-dim-add'); if (b) { b.click(); b.click(); } return 1; })()`);
-    await switchCheck('Settings › Labels & cost tags', '#tag-dims-settings-card')();
+    await switchCheck('Settings › Tags', '#tag-dims-settings-card')();
     const t = await ev(`(() => { const rows = [...document.querySelectorAll('#tagDimsEditor tr.tag-dim-row')];
       return rows.map((r) => { const d = r.querySelector('.tag-dim-default'); const k = r.querySelector('.tag-dim-key-small'); const kc = k && getComputedStyle(k);
         return { def: d.tagName === 'SELECT' ? d.options[0].textContent : d.placeholder, sw: !!r.querySelector('td[data-label="Mandatory"] .switch'), mono: kc && /mono/i.test(kc.fontFamily), size: kc && kc.fontSize }; }); })()`);
@@ -991,7 +999,10 @@ const key = (v) => `${v.state}|${v.kind}|${v.sig}|${v.hover || ''}|${v.fg}|${v.b
 // Spec §4.3's intended light drift + the logo/chevron rewrites: excluded from the identity compare
 // AND from the light gates (their colours change on purpose, so their baseline keys change too).
 const ALLOW_DRIFT = [/(^|[\s.])logo($|[\s.])|logo-mark|ask-pill-logo|ask-header-logo/, /hist-pr-link|hd-pr-link/, /pal-head|pal-chip|pl-domain|mv-cost-rate-unit/,
-  /results-chip|results-narrative|origin-review|pl-setup-cmd|pl-diffstat|sp-row|sp-label|src-badge|grv-source-row/, /fanout-toggle/, /ins-select/];
+  /results-chip|results-narrative|origin-review|pl-setup-cmd|pl-diffstat|sp-row|sp-label|src-badge|grv-source-row/, /fanout-toggle/, /ins-select/,
+  // 2026-12-12, the one Schedules page: the `schedules` state (same id and name) no longer draws the tabbed panes, so
+  // their rows (.sched-tabs, .sched-feed*, .sched-list, .sched-item and what they hold) vanish from it.
+  /sched-(tabs|feed|list|item)/];
 const isDrift = (v) => ALLOW_DRIFT.some((re) => re.test(` ${v.sig} ${v.chain} `));
 
 try {
@@ -1090,8 +1101,8 @@ try {
     console.log(`${c.ok ? 'PASS' : 'FAIL'} ${c.what}`);
     if (!c.ok) { failed += 1; console.log(JSON.stringify(c.got)); }
   }
-  const missing = ['project Back', 'filter chip', 'table', 'divided row', 'cost tags row', 'no sideways scroll', 'fresh load', 'stats range at 290px', 'settings field at',
-    'divided rows', 'quiet chip', 'grey badge', 'team policy type', 'page intro', 'dialog'].filter((w) => !designChecks.some((c) => c.what.startsWith(w)))
+  const missing = ['project Back', 'filter chip', 'table', 'divided row', 'tag line', 'no sideways scroll', 'fresh load', 'stats range at 290px', 'settings field at',
+    'divided rows', 'quiet chip', 'grey badge', 'team policy type', 'page intro', 'dialog', 'Q&A count'].filter((w) => !designChecks.some((c) => c.what.startsWith(w)))
     // Run 1 (shared controls): matched as `name:` prefixes, so `chip` cannot be satisfied by an unrelated line starting with chip.
     .concat(['switch', 'checkbox ink', 'menu', 'badge slate', 'no ring on load', 'labels table', 'chip', 'card padding', 'scope label'].filter((w) => !designChecks.some((c) => c.what.startsWith(`${w}:`))));
   if (missing.length && !ONLY.length) { failed += 1; console.log(`FAIL design checks never ran: ${missing.join(', ')}`); }

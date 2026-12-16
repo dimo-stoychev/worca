@@ -7,8 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createSandbox } from '../lib/sandbox.mjs';
 import { SUBTRACT_TASK, checkCalcRun, checkRunBookkeeping, checkRunDone } from '../lib/checks.mjs';
 import { flagOf, implementOnly, nodeTaps, rawEvents, settingsOf } from '../lib/scenario-kit.mjs';
-
-const BASELINE_REPO = process.env.LIVE_BASELINE_REPO || '/Users/sdjukic/dev/worca-cc-baseline';
+import { BASELINE_REPO } from '../lib/lifecycle.mjs';
 
 // What a user of the previous build had saved: one value per settings family.
 const SAVED = {

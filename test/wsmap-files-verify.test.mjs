@@ -2,12 +2,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 
 import { SKIP_DIRS, isTestPath, listMemberFiles, resolveInside, readText, gitOutput } from '../src/core/workspace-map/files.mjs';
 import { createFileCache, verifyFact } from '../src/core/workspace-map/verify.mjs';
 import { makeRepos } from './helpers/wsmap-p1-repos.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ws = await makeRepos({
   web: {
@@ -146,7 +146,7 @@ test('verifyFact: exact line, window, whole-file re-anchor, case-insensitive (ki
 });
 
 test('verifyFact: the window hit nearest the cited line wins; a case-exact hit beats a case-folded one (killer: re-anchor order)', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-'));
+  const dir = tmpDir('worca-cc-wsmap-');
   try {
     await writeFile(join(dir, 'dup.ts'), 'Emit(x)\nemit(x)\na\nb\nc\nd\nemit(x)\n');
     const cache = createFileCache();
@@ -175,7 +175,7 @@ test('verifyFact: every failure has its reason', async () => {
 
 test('one shared cache verifies the same file per member: nested members never borrow each other\'s answer', async () => {
   if (process.platform === 'win32') return; // symlinks need elevation there
-  const root = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-'));
+  const root = tmpDir('worca-cc-wsmap-');
   try {
     const mono = join(root, 'mono');
     const b = join(mono, 'packages', 'b');

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { checkRows } from './helpers/rows.mjs';
-import { createTagInput, suggestionsFor, tagChip, createDimensionSlots, createDimensionEditor } from '../ui/public/tag-input.mjs';
+import { createTagInput, suggestionsFor, tagChip, createDimensionSlots, createDimensionEditor, missingSlot } from '../ui/public/tag-input.mjs';
 
 const VOCAB = {
   keys: [{ key: 'client', count: 3, plain: false, valued: true }, { key: 'spike', count: 1, plain: true, valued: false }],
@@ -86,7 +86,7 @@ test('the 21st tag is refused', () => {
   const f = field({ value: Array.from({ length: 20 }, (_, i) => `k${i}`) });
   f.type('k20:x');
   assert.equal(f.t.get().length, 20);
-  assert.equal(f.hint(), 'At most 20 cost tags per run');
+  assert.equal(f.hint(), 'At most 20 tags with a key per run');
   assert.equal(f.input.value, 'k20:x');
 });
 
@@ -216,7 +216,7 @@ test('cost-tag editor: Mandatory is a switch, Default reads "No default" in ever
 
 test('dimension editor (Settings › Tags): a table; empty has no rows; add, key from label, values, Default, Mandatory, remove', () => {
   const { ed, window } = editor();
-  assert.deepEqual([...ed.el.querySelectorAll('thead th')].map((th) => th.textContent), ['Cost tag', 'Values', 'Default', 'Mandatory', '']);
+  assert.deepEqual([...ed.el.querySelectorAll('thead th')].map((th) => th.textContent), ['Key', 'Values', 'Default', 'Mandatory', '']);
   assert.equal(ed.el.querySelectorAll('.tag-dim-row').length, 0);
   ed.el.querySelector('.tag-dim-add').click();
   const row = ed.el.querySelector('.tag-dim-row');
@@ -281,4 +281,16 @@ test('a filter field (strict: false) still takes a bare key', () => {
   f.type('client');
   assert.deepEqual(f.t.get(), ['client']);
   assert.equal(f.hint(), '');
+});
+
+test('createTagInput: the caller names the field (default Tags); a missingSlot with onClick is a button', () => {
+  const doc = new JSDOM('<!doctype html><body></body>').window.document;
+  assert.equal(createTagInput(doc).el.querySelector('input').getAttribute('aria-label'), 'Tags');
+  assert.equal(createTagInput(doc, { label: 'Filter by tags (key:value)' }).el.querySelector('input').getAttribute('aria-label'), 'Filter by tags (key:value)');
+  let hit = 0;
+  const b = missingSlot(doc, 'team', { onClick: () => { hit++; } });
+  assert.equal(b.tagName, 'BUTTON');
+  b.click();
+  assert.equal(hit, 1);
+  assert.equal(missingSlot(doc, 'team').tagName, 'SPAN');
 });

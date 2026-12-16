@@ -5,12 +5,12 @@
 // push, after any running `git gc` in the repository finished, as a self-contained pack.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pushBranch, isRemotePackFailure, _testing } from '../src/core/git-info.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { withEnv } from './helpers/with-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WORCA01 = 'remote: error: inflate: data stream error (invalid block type)\nremote: fatal: pack has bad object at offset 7126: inflate returned -3\nerror: remote unpack failed: index-pack failed\nTo https://github.com/worca-org/worca.git\n ! [remote rejected] worca-cc/show-mock-mode-in-the-ui-4fae3c66 -> worca-cc/show-mock-mode-in-the-ui-4fae3c66 (failed)\nerror: failed to push some refs to \'https://github.com/worca-org/worca.git\'';
 
@@ -51,7 +51,7 @@ test('only the unreadable-pack signature is retried: classifier table + a non-fa
 test('an unreadable pack is pushed once more with --no-thin; twice unreadable reports what was tried and what to check', async () => {
   await checkRows([
     { name: 'a pack the remote could not read is pushed once more, self-contained', run: async () => {
-      const dir = await mkdtemp(join(tmpdir(), 'worca-push-'));
+      const dir = tmpDir('worca-push-');
       try {
         const calls = [];
         _testing.setRunner(runner([{ ok: false, stdout: '', stderr: WORCA01 }, { ok: true, stdout: '', stderr: 'To github.com:o/r\n * [new branch] feat -> feat' }], calls, dir));
@@ -63,7 +63,7 @@ test('an unreadable pack is pushed once more with --no-thin; twice unreadable re
       } finally { await rm(dir, { recursive: true, force: true }); }
     } },
     { name: 'twice unreadable: the error says what was tried and what to check', run: async () => {
-      const dir = await mkdtemp(join(tmpdir(), 'worca-push-'));
+      const dir = tmpDir('worca-push-');
       try {
         _testing.setRunner(runner([{ ok: false, stdout: '', stderr: WORCA01 }, { ok: false, stdout: '', stderr: WORCA01 }], [], dir));
         const r = await pushBranch(dir, 'feat', 'origin');
@@ -78,7 +78,7 @@ test('an unreadable pack is pushed once more with --no-thin; twice unreadable re
 });
 
 test('the retry waits while a git gc runs in the repository, and not past the limit', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-push-'));
+  const dir = tmpDir('worca-push-');
   try {
     // A live gc: this test process's own pid in gc.pid.
     await writeFile(join(dir, 'gc.pid'), `${process.pid} localhost\n`);

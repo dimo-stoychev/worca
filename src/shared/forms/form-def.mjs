@@ -193,7 +193,7 @@ export function validateFormDef(def, { id } = {}) {
           if (s[k] !== undefined) errors.push(err(at, 'bad-secret', `"${eff.field}" is secret and cannot declare "${k}"`));
         }
         if (Array.isArray(def.answer.required) && def.answer.required.includes(eff.field)) {
-          errors.push(err(at, 'bad-secret', `"${eff.field}" is secret and cannot be required — empty means "use the environment"`));
+          errors.push(err(at, 'bad-secret', `"${eff.field}" is secret and cannot be required; empty means "use the environment"`));
         }
       }
       if (typeof eff.field === 'string') {

@@ -110,7 +110,15 @@ test('adapter: comments in markdown, approvals read from the waiting work items,
   assert.deepEqual(threads[1].body.threadContext, { filePath: '/src/a.js', rightFileStart: { line: 3, offset: 1 }, rightFileEnd: { line: 3, offset: 1 } });
   assert.ok(threads.every((t) => !('vote' in t.body)));
   assert.deepEqual((await host.prFiles({ repo: REPO, number: 7 })).files, ['src/a.js']);
-  assert.deepEqual(await host.ownLogins(REPO), ['bot@acme.com', 'Worca Bot']);
+  assert.deepEqual(await host.ownLogins(REPO), { logins: ['bot@acme.com', 'Worca Bot'], complete: true });   // the Code and the Boards token's accounts
+  // Cached per organization and credentials: no second lookup within the hour, a fresh one for another token.
+  const looked = () => calls.filter((c) => /connectionData/.test(c.url)).length;
+  const before = looked();
+  await host.ownLogins(REPO);
+  assert.equal(looked(), before);
+  const other = createAzureAutomationHost({ env: { ...ENV, WORCA_ADO_BOARDS_TOKEN: 'another-pat' } });
+  await other.ownLogins(REPO);
+  assert.equal(looked(), before + 2);
 });
 
 test('adapter: a PR head is fetched from its source branch; a fork\'s PR is refused', async () => {

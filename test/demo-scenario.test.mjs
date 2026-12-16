@@ -1,12 +1,12 @@
 // test/demo-scenario.test.mjs — the demo-video scenario: inert without WORCA_DEMO_SCENARIO, first-match, titles, chunks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { demoAskReply, demoPinpointReply, demoChunks, loadDemoScenario, TITLE_PROMPT_PREFIX } from '../src/core/demo-scenario.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const dir = mkdtempSync(join(tmpdir(), 'demo-sc-'));
+const dir = tmpDir('demo-sc-');
 const file = join(dir, 's.json');
 writeFileSync(file, JSON.stringify({ chunkMs: 40,
   ask: [{ match: 'fix first', title: 'Pricing page review', answer: 'Three things stand out.', costUsd: 0.04 }, { match: 'fix', answer: 'later' }],

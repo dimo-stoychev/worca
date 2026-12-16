@@ -4,8 +4,7 @@
 // (commit + push, unchanged, rejected verbatim), statuses, workspace home + routing.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { git, makeOrigin, cloneAs, branchFiles, rejectAllPushes, useGitSandbox } from './helpers/metrics-git.mjs';
@@ -19,9 +18,10 @@ import {
   POLICY_BRANCH, POLICY_FILE, PROTECTION_HINT, _testing,
 } from '../src/core/policy/sync.mjs';
 import { _testing as metricsTesting } from '../src/core/metrics/sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32' ? 'pre-receive hooks / sh not portable to win32' : false;
-const root = mkdtempSync(join(tmpdir(), 'worca-policy-sync-'));
+const root = tmpDir('worca-policy-sync-');
 useGitSandbox(before, after);   // FIRST: pins HOME / USERPROFILE / GIT_CONFIG_GLOBAL
 useTempHome(after);
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -221,7 +221,7 @@ test('discovery: a head cached by a build that did not know a field is read agai
 });
 
 test('an old-spelling self-reference is DELEGATE_SELF (red today: DELEGATE_UNKNOWN) (cycle-3 M1)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-policy-self-'));
+  const dir = tmpDir('worca-policy-self-');
   writeTeamPolicyPrefs(projectKey(dir), { present: true, hasOrigin: true, docKnown: true, slug: 'dev.azure.com/acme/shop/shop',
     delegateTo: 'dev.azure.com/acme/shop', doc: { schema: 1, delegateTo: 'dev.azure.com/acme/shop' }, checkedAt: new Date().toISOString() });
   const r = await resolveProjectPolicy(dir, { discover: false });
@@ -230,8 +230,8 @@ test('an old-spelling self-reference is DELEGATE_SELF (red today: DELEGATE_UNKNO
 });
 
 test('workspace card: a member following the home under its old Azure slug reads follows-home (cycle-3 M1)', async () => {
-  const h = mkdtempSync(join(tmpdir(), 'worca-policy-wsh-'));
-  const m = mkdtempSync(join(tmpdir(), 'worca-policy-wsm-'));
+  const h = tmpDir('worca-policy-wsh-');
+  const m = tmpDir('worca-policy-wsm-');
   git(h, 'init', '-q'); git(m, 'init', '-q');       // checkNewMembers (workspaces.mjs) needs git work trees
   const now = new Date().toISOString();
   writeTeamPolicyPrefs(projectKey(h), { present: true, hasOrigin: true, docKnown: true, slug: 'dev.azure.com/acme/shop/shop', delegateTo: null,

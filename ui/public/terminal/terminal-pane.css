@@ -2,19 +2,31 @@
    left of it; --term-w is set by the pane's resize handle (default 460px). It sits beside the page, never over it:
    one hairline on its left, as the chats list has on its right, and no shadow. ── */
 .term-pane{position:fixed;top:0;right:0;bottom:0;width:var(--term-w,460px);z-index:39;display:flex;flex-direction:column;
-  background:var(--panel);border-left:1px solid var(--line);
-  /* xterm's 16 ANSI colours (terminal-pane.mjs reads them through probes). Each theme takes its own tone of a
-     token: the -ink tones are the ones written to be read on a light --field, the plain tones on a dark one.
-     "black" and "white" are ink greys, so neither disappears into the background in either theme. */
-  --term-ansi-black:light-dark(var(--ink),var(--ink-3));        --term-ansi-bright-black:var(--ink-3);
-  --term-ansi-red:light-dark(var(--red-ink),var(--red));        --term-ansi-bright-red:var(--red-ink);
-  --term-ansi-green:light-dark(var(--green-ink),var(--green));  --term-ansi-bright-green:var(--green-ink);
-  --term-ansi-yellow:light-dark(var(--amber-ink),var(--amber)); --term-ansi-bright-yellow:var(--amber-ink);
-  --term-ansi-blue:light-dark(var(--blue-ink),var(--blue));     --term-ansi-bright-blue:var(--blue-ink);
-  --term-ansi-magenta:light-dark(var(--pink-ink),var(--pink)); --term-ansi-bright-magenta:var(--pink-ink);
-  --term-ansi-cyan:light-dark(var(--teal-ink),var(--teal));     --term-ansi-bright-cyan:var(--teal-ink);
-  --term-ansi-white:var(--ink-2);                               --term-ansi-bright-white:var(--ink);}
+  background:var(--panel);border-left:1px solid var(--line);}
 .term-pane[hidden]{display:none;}
+/* The terminal's own colours (terminal-pane.mjs themeNow reads each through a probe). Every one is a light-dark() pair, like
+   the theme block's tokens. The surface is --field, one step off the panel: sunken in light, deeper in dark. Where no theme
+   token has the value, the arm is a --term-tone-* token (shell/self-hosted.css): no colour literal lives here. "black" and "white" are ink greys, so neither disappears in either theme. */
+.term-pane{
+  --term-bg:var(--field);
+  --term-edge:light-dark(var(--line-2),var(--line));
+  --term-fg:var(--ink);
+  --term-dim:light-dark(var(--term-tone-dim),var(--ink-3));                       /* SGR 2 and the "[shell exited…]" line */
+  --term-focus:var(--ink-2);                                         /* a 2px ring while the shell has the keyboard */
+  --term-cursor:var(--ink);
+  --term-cursor-text:var(--field);                                   /* the character under the block */
+  --term-selection:var(--term-tone-selection);
+  --term-scroll:light-dark(var(--term-tone-scroll),var(--line-2));
+  --term-scroll-hover:var(--term-tone-scroll-hover);
+  --term-ansi-black:light-dark(var(--ink),var(--term-tone-grey));                  --term-ansi-bright-black:var(--term-dim);
+  --term-ansi-red:light-dark(var(--red-ink-strong),var(--red));      --term-ansi-bright-red:light-dark(var(--term-tone-red),var(--red-ink));
+  --term-ansi-green:light-dark(var(--green-ink-strong),var(--green)); --term-ansi-bright-green:var(--green-ink);
+  --term-ansi-yellow:light-dark(var(--amber-ink-strong),var(--amber)); --term-ansi-bright-yellow:light-dark(var(--term-tone-yellow),var(--amber-ink));
+  --term-ansi-blue:light-dark(var(--blue-ink-strong),var(--blue));   --term-ansi-bright-blue:light-dark(var(--term-tone-blue),var(--blue-ink));
+  --term-ansi-magenta:light-dark(var(--pink-ink-strong),var(--pink)); --term-ansi-bright-magenta:light-dark(var(--term-tone-magenta),var(--pink-ink));
+  --term-ansi-cyan:light-dark(var(--teal-ink-strong),var(--teal));   --term-ansi-bright-cyan:light-dark(var(--term-tone-cyan),var(--teal-ink));
+  --term-ansi-white:var(--ink-2);                                    --term-ansi-bright-white:light-dark(var(--term-tone-white),var(--ink));
+}
 body.term-open .app{margin-right:var(--term-w,460px);}
 body.term-open .toasts{right:calc(var(--term-w,460px) + 20px);}
 /* The opener: an icon button in the run bar and the project page's title row, at their controls' height. */
@@ -37,19 +49,20 @@ body.term-open .toasts{right:calc(var(--term-w,460px) + 20px);}
 .term-banners:empty{display:none;}
 .term-banners{display:grid;gap:6px;padding:8px 12px 0;}
 .term-banner{margin:0;padding:6px 10px;border-radius:var(--r-ctrl);background:var(--field);color:var(--ink-2);border:1px solid var(--line);font-size:12px;}
-.term-screen{flex:1;min-height:0;margin:8px 12px 12px;padding:6px 8px;background:var(--field);color:var(--ink);
-  border:1px solid var(--line);border-radius:var(--r-ctrl);font-family:var(--mono);overflow:hidden;display:flex;flex-direction:column;}
+.term-screen{flex:1;min-height:0;margin:8px 12px 12px;padding:6px 8px;background:var(--term-bg);color:var(--term-fg);
+  border:1px solid var(--term-edge);border-radius:var(--r-ctrl);font-family:var(--mono);overflow:hidden;display:flex;flex-direction:column;}
+/* While the shell has the keyboard the 1px edge becomes a 2px ring (the extra pixel is inset: nothing moves). */
+.term-screen:focus-within{border-color:var(--term-focus);box-shadow:inset 0 0 0 1px var(--term-focus);}
 /* xterm opens in the host, never in .term-screen itself: FitAddon fits rows and columns to its parent's computed
    height and width, which under border-box would count the frame's padding and border (one row clipped). */
 .term-host{flex:1;min-height:0;min-width:0;padding:0;border:0;}
-.term-sel-probe{display:none;background:var(--blue-bg);}
 .term-ansi-probe{display:none;}
 /* issue 1064: below the slide breakpoint (RUNS_SPLIT_MIN 880) the tool panel is a full-screen sheet; the page does not shift */
 @media (max-width:879px){ body.term-open .app{margin-right:0;} .term-pane{width:100vw;} body.term-open .toasts{right:12px;} .tool-max,.term-pane .term-resize{display:none;} }
 /* The tool panel (issue 1064): tabs of tools in the terminal pane's column. Project tabs, a thin divider, then the run's or chat's. */
 .term-body{flex:1;min-height:0;display:flex;flex-direction:column;}
-.tool-head{display:flex;align-items:flex-end;gap:4px;min-height:40px;padding:6px 8px 0 12px;border-bottom:1px solid var(--line);}
-.tool-head > .btn{flex:none;margin-bottom:5px;}
+.tool-head{display:flex;align-items:flex-end;gap:4px;height:var(--topnav-h);padding:0 8px 0 12px;border-bottom:1px solid var(--line);}
+.tool-head > .btn{flex:none;margin-bottom:-1px;background-clip:padding-box;}
 .tool-head-spacer{flex:1;}
 .tool-tabs{display:flex;align-items:flex-end;gap:2px;flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;}
 .tool-tab-item{position:relative;display:flex;flex:0 1 auto;min-width:72px;max-width:180px;}
@@ -74,7 +87,7 @@ body.term-open .toasts{right:calc(var(--term-w,460px) + 20px);}
 .tool-note.tool-error{color:var(--red-ink);}
 body.tool-maxed .term-pane{width:100vw;}
 body.tool-maxed .term-resize{display:none;}
-.tool-max[aria-pressed="true"]{color:var(--ink);background:var(--hover);}
+.tool-max[aria-pressed="true"]{color:var(--ink);background-color:var(--hover);}
 /* the + page */
 .tool-newtab{display:flex;flex-direction:column;gap:12px;padding:20px 16px;overflow-y:auto;}
 .tool-newtab-title{margin:0;font-size:var(--fs-section);font-weight:600;}
@@ -92,8 +105,7 @@ body.tool-maxed .term-resize{display:none;}
 /* the header icon strip (chat and run pages) */
 .tool-icons{display:inline-flex;align-items:center;gap:2px;flex:none;}
 .tool-icon[aria-pressed="true"]{color:var(--ink);background:var(--hover);}
-.crp .tool-icons,.chat-page[data-host="dock"] .chat-tool-icons{display:none;}
-@media (max-width:760px){ .rd-bar-end > .tool-icons{display:none;} }
+.chat-page[data-host="dock"] .chat-tool-icons{display:none;}
 /* An assistant's tab arrived while the panel was closed: a dot on its kind's icon (and the project page's opener) until the person opens the panel. */
 .tool-icon.has-dot,.term-opener.has-dot{position:relative;}
 .tool-icon.has-dot::after,.term-opener.has-dot::after{content:"";position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--blue-ink-strong);pointer-events:none;}
@@ -139,6 +151,10 @@ body.tool-maxed .term-resize{display:none;}
 /* Browser (tool-browser.mjs): a bar of icon buttons and the address, over one frame or a note */
 .tool-browser{display:flex;flex-direction:column;flex:1;min-height:0;}
 .tool-browser-bar{display:flex;align-items:center;gap:2px;padding:6px 8px;border-bottom:1px solid var(--line);}
+/* Beside a chat each kind's first bar is the chat head's height, so its line meets the chat head's. Other pages (run pages,
+   the project page) keep them content-sized: their bars do not line up with the chat head. */
+body.view-chat :is(.term-context,.tool-crumbs){min-height:var(--chat-head-h);align-content:center;}
+body.view-chat :is(.tool-browser-bar,.tool-changes-bar){height:var(--chat-head-h);}
 .tool-browser-url{flex:1;min-width:0;display:flex;margin:0 4px;}
 .tool-browser-url input{flex:1;min-width:0;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-ctrl);
   background:var(--field);color:var(--ink);font:12px/1.3 var(--mono);}
@@ -220,7 +236,3 @@ code .ask-file-link{font-family:inherit;}
 .tov-note,.tov-empty{margin:4px 6px 0;color:var(--ink-2);font-size:var(--fs-meta);}
 .tov-empty{margin:8px 6px;}
 .tov-body{padding:4px 6px 0;font-size:var(--fs-body);}
-/* The Run tab (tool-run.mjs): the Chat run panel's frame fills the tab, without the card it wears beside a new chat. */
-.tool-body[data-kind="run"] > .chat-panel{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;}
-.tool-body[data-kind="run"] > .chat-panel:focus{outline:none;}
-.tool-body[data-kind="run"] .crp-close{display:none;}   /* the tab's own × closes it; Open full page stays */

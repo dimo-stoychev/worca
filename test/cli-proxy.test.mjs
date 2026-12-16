@@ -5,8 +5,7 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import { PassThrough, Writable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cmdProxy } from '../src/cli/proxy.mjs';
@@ -14,6 +13,7 @@ import { readProxyLogin, markLoginRejected, proxyLoginReads, PROXY_LOGIN_FILE } 
 import { startEgressPolicy } from '../src/core/egress-policy.mjs';
 import { ntHash } from '../src/core/ntlm.mjs';
 import { startFakeUpstream } from './helpers/fake-upstream-proxy.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../src/cli/worca-cc.mjs', import.meta.url));
 const SECRETS = ['S3cret!', 'wrong', ntHash('S3cret!').toString('hex'), ntHash('wrong').toString('hex')];
@@ -46,7 +46,7 @@ function connectStatus(url) {
 /** A temp home, a fake NTLM upstream for ACME\jdoe / S3cret! and the cmdProxy seams; every line any
  *  stream receives is kept in `seen` for the secret check. */
 async function rig(t) {
-  const home = mkdtempSync(join(tmpdir(), 'worca-cli-proxy-'));
+  const home = tmpDir('worca-cli-proxy-');
   const origin = await echoOrigin();
   const fake = await startFakeUpstream({ scheme: 'ntlm', domain: 'ACME', user: 'jdoe', password: 'S3cret!', originPort: origin.port });
   t.after(async () => { await fake.close(); origin.server.close(); rmSync(home, { recursive: true, force: true }); });
@@ -178,17 +178,14 @@ test('a TTY login prompts for the user, then reads the password hidden', async (
   assert.equal(input.isRaw, false, 'raw mode restored');
   const saved = JSON.parse(readFileSync(join(r.home, PROXY_LOGIN_FILE), 'utf8'));
   assert.equal(saved.user, 'jdoe');
-  // With the secretVault flag on (a WORCA_FLAGS run), the file holds a vault reference instead of the hex hash.
-  const { secretVaultEnabled } = await import('../src/core/secrets/flag.mjs');
-  const { isVaultRef } = await import('../src/core/secrets/refs.mjs');
-  if (secretVaultEnabled()) assert.ok(isVaultRef(saved.ntHash), saved.ntHash);
-  else assert.equal(saved.ntHash, ntHash('S3cret!').toString('hex'));
+  // The real key store is blocked under the test runner and nothing is vaulted: the hash lands in the file.
+  assert.equal(saved.ntHash, ntHash('S3cret!').toString('hex'));
   assert.ok(!prompted.includes('S3cret!'));
   assertNoSecrets(prompted + r.seen());
 });
 
 test('spawned: `worca proxy help` is wired, and `worca proxy status` starts no local proxy', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-cli-proxy-spawn-'));
+  const home = tmpDir('worca-cli-proxy-spawn-');
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const env = { ...process.env, WORCA_HOME: home, HOME: home, USERPROFILE: home };
   delete env.WORCA_HOST_PID;

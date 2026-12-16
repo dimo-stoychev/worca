@@ -1,6 +1,5 @@
 // test/helpers/session-host-fakes.mjs — what every SessionHost test shares (session groups, Tasks 39–41): one session,
 // its run-start decision, a recording harness port, member runOpts and memberInfo, and a transport the test releases.
-import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { splitCarried } from '../../src/core/session-cost.mjs';
@@ -10,6 +9,7 @@ import { readPipelineForResume } from '../../src/core/artifacts.mjs';
 import { getDb } from '../../src/core/db.mjs';
 import { _testing as mockT } from '../../src/core/engines/mock-session.mjs';
 import { gitDir } from './git-dir.mjs';
+import { tmpDir } from './tmp.mjs';
 
 export const SID = 's_aaaaaaaa';
 
@@ -32,7 +32,7 @@ const NO_CHECKS = () => ({ ok: true, checks: [] });
 export function fakePort(over = {}) {
   const totals = new Map();
   const port = {
-    runId: 'p_test', pipelineDir: mkdtempSync(join(tmpdir(), 'sess-host-')), engine: 'claude', mock: true,
+    runId: 'p_test', pipelineDir: tmpDir('sess-host-'), engine: 'claude', mock: true,
     records: [], booked: [], stamped: [], logs: [], audits: [], queued: [], seeded: [], summary: null,
     bookTurn(b) {
       port.booked.push(b);
@@ -83,7 +83,7 @@ export function memberOpts({ signal = new AbortController().signal, events = [] 
  *  Opus at high effort. `executionId` only names the call; the host reads the execution from `member()`. */
 export function mockMember(executionId, events = [], over = {}) {
   void executionId;
-  const dir = mkdtempSync(join(tmpdir(), 'turn-'));
+  const dir = tmpDir('turn-');
   return { cwd: dir, systemPrompt: 'SYS\nMOCK_ROLE: generic-producer', prompt: `TASK\nMOCK_OUT: ${join(dir, 'out.md')}`, allowedTools: ['Read'],
     signal: new AbortController().signal, onEvent: (e) => events.push(e), mock: true, engine: 'claude', model: 'claude-opus-5-5', effort: 'high', ...over };
 }

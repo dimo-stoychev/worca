@@ -1,11 +1,11 @@
 ============================= test session starts ==============================
 platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
-rootdir: /home/tomica/tool-formats/x/pyc
+rootdir: /home/me/tool-formats/x/pyc
 collected 0 items / 1 error
 
 ==================================== ERRORS ====================================
 _______________________ ERROR collecting test_collect.py _______________________
-ImportError while importing test module '/home/tomica/tool-formats/x/pyc/test_collect.py'.
+ImportError while importing test module '/home/me/tool-formats/x/pyc/test_collect.py'.
 Hint: make sure your test modules/packages have valid Python names.
 Traceback:
 /usr/lib/python3.12/importlib/__init__.py:90: in import_module

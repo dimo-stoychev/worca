@@ -2,7 +2,7 @@
 // Claude Code spends through it). Every engine picker greys them out with the reason, instead of refusing at Start.
 
 const locks = new Map();   // engine -> reason
-const PICKERS = '#engineSelect, .ask-card-engine, .inherit-field[data-setting="run.engine"] select, .inherit-field[data-setting="askEngine"] select';
+const PICKERS = '#engineSelect, .ask-card-engine, .inherit-field[data-setting="run.engine"] select, .inherit-field[data-setting="askEngine"] select, #wiz-scan-engine, #sm-scan-engine, #wsScanEngine';
 const SUFFIX = ': off while the credential broker is on';
 
 /** Take GET /api/engines' list; a missing list keeps no locks (offer every engine, the server still decides). */

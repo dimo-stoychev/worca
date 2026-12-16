@@ -46,8 +46,8 @@ test('the model comes from deps.pickModel (resolveNamingModel), never a leftover
   const rows = [row('claude-opus-5-5'), row('claude-haiku-5-5', { efforts: ['minimal', 'low'] })];
   await suggestNames(base, deps(run, { settings, pickModel: () => resolveNamingModel({ model: 'claude-opus-5-5', effort: 'high' }, rows, () => null) }));
   assert.deepEqual([seen.model, seen.effort], ['claude-opus-5-5', 'high'], 'the Run naming setting wins');
-  await suggestNames(base, deps(run, { settings, pickModel: () => resolveNamingModel({ model: null, effort: null }, rows, () => null) }));
-  assert.deepEqual([seen.model, seen.effort], ['claude-haiku-5-5', 'minimal'], 'unset: the cheapest ready Claude model at its lowest effort');
+  await suggestNames(base, deps(run, { settings, pickModel: () => resolveNamingModel({ model: 'claude-haiku-5-5', effort: 'low', source: 'worca-default' }, rows, () => null) }));
+  assert.deepEqual([seen.model, seen.effort], ['claude-haiku-5-5', 'low'], 'unset: the Quick role\'s Worca default at the job\'s low effort');
 });
 
 test('groupNamePrompt: titles and first messages only, 300 characters, at most 20 chats', () => {
@@ -69,6 +69,17 @@ test('suggestGroupName: one call on the picked model; a usable name, else a fall
   assert.equal((await suggestGroupName({ chats: [{ title: 'a' }] }, { run: async () => ({ text: 'no json' }) })).source, 'fallback');
   assert.equal((await suggestGroupName({ chats: [] }, { run })).source, 'fallback');
   assert.equal(parseGroupName('{"name":"Release prep."}'), 'Release prep');
+});
+
+test('a suggested title and a group name keep at most five words; the model is asked for 2-5', async () => {
+  let seen = null;
+  const run = async (o) => { seen = o; return { text: JSON.stringify({ title: 'Fix the Safari SSO redirect loop on login', type: 'fix', slug: 'safari-sso-redirect-loop' }) }; };
+  const r = await suggestNames(base, deps(run));
+  assert.equal(r.title, 'Fix the Safari SSO redirect');
+  assert.equal(r.branch, 'fix/safari-sso-redirect-loop', 'the slug is the model\'s own, not the cut title');
+  assert.match(seen.systemPrompt, /"title": 2-5 words/);
+  assert.equal(parseGroupName('{"name":"Login and SSO and billing and exports"}'), 'Login and SSO and billing');
+  assert.equal(parseGroupName('{"name":"Login, SSO, billing, exports and the rest"}'), 'Login, SSO, billing, exports');
 });
 
 test('groupNamePrompt for runs: "Runs:" and each run\'s prompt as "Prompt"', () => {

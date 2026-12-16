@@ -245,7 +245,7 @@ export function shellReport({ displayName, ordinal, command, exitCode, signal = 
   const status = timedOut ? 'timed out' : signal ? `killed by ${signal}` : `Exit code: ${exitCode}`;
   const body = String(capture || '').replace(/\r\n/g, '\n');
   const fenced = body && !body.endsWith('\n') ? `${body}\n` : body;
-  return `# ${displayName} — cycle ${ordinal}\n\nCommand: \`${command}\`\n${status} · ${secs(durationMs)} s · ${platform}\n\n\`\`\`text\n${fenced}\`\`\`\n`;
+  return `# ${displayName}: cycle ${ordinal}\n\nCommand: \`${command}\`\n${status} · ${secs(durationMs)} s · ${platform}\n\n\`\`\`text\n${fenced}\`\`\`\n`;
 }
 
 /** Head + tail capture with an omitted-bytes marker (§5.2: 1 MiB cap). Character counts. */
@@ -392,7 +392,7 @@ export function spawnScript({ file, args, cwd, env, stdin = null, timeoutMs, sig
       streamed += text.length;
       if (streamed > STREAM_MAX) {
         streamCut = true;
-        onLine(`… live output cut after ${STREAM_MAX / (1024 * 1024)} MiB — the head and the tail are still captured`);
+        onLine(`… live output cut after ${STREAM_MAX / (1024 * 1024)} MiB; the head and the tail are still captured`);
         return;
       }
       onLine(text);
@@ -508,7 +508,7 @@ export async function resolveWiredParams(ctx) {
   const base = script.params || {};
   if (script.paramsPort !== true) return { params: base, wired: [] };
   const key = ctx.node?.key || script.meta?.key || ctx.node?.id;
-  const refuse = (why) => scriptError(`script "${key}": wired params — ${why}`);
+  const refuse = (why) => scriptError(`script "${key}": wired params: ${why}`);
   const token = ctx.bindings?.[PARAMS_PORT.id];
   let value = token ? token.value : {};
   if (token && value == null) {
@@ -570,7 +570,7 @@ export async function runScriptExecution(ctx) {
     wiredParams = await resolveWiredParams(ctx);
   } catch (err) {
     if (!mockEnabled(ctx.claudeOpts) || err?.errorClass !== null) throw err;
-    warnings.push(`${err.message} — ignored on a mock run; the card's own params apply`);
+    warnings.push(`${err.message}; ignored on a mock run; the card's own params apply`);
     wiredParams = { params: script.params || {}, wired: [] };
   }
   script = { ...script, params: wiredParams.params };
@@ -605,7 +605,7 @@ export async function runScriptExecution(ctx) {
     if (run.timedOut) throw scriptError(`script "${key}" timed out after ${Math.round(timeoutMs / 1000)} s`);
   };
   const spawnOrThrow = async (o) => {
-    try { return await spawnScript(o); } catch (err) { throw scriptError(`script "${key}": spawn failed — ${err?.message || err}`); }
+    try { return await spawnScript(o); } catch (err) { throw scriptError(`script "${key}": spawn failed: ${err?.message || err}`); }
   };
 
   // The two HARNESSED runtimes differ only in what is spawned: same envelope on
@@ -617,9 +617,9 @@ export async function runScriptExecution(ctx) {
     return file;
   };
   const readFrame = (r, logHint) => {
-    if (r.frameOverflow) throw scriptError(`script "${key}": stdout exceeded ${FRAME_MAX / (1024 * 1024)} MiB — stdout is reserved for the result frame; log through ${logHint}${tail(r)}`);
+    if (r.frameOverflow) throw scriptError(`script "${key}": stdout exceeded ${FRAME_MAX / (1024 * 1024)} MiB; stdout is reserved for the result frame; log through ${logHint}${tail(r)}`);
     const parsed = parseFrame(r.stdout);
-    if (!parsed.ok) throw scriptError(`script "${key}": no result frame (exit ${r.exitCode ?? r.signal}) — ${parsed.reason}${tail(r)}`);
+    if (!parsed.ok) throw scriptError(`script "${key}": no result frame (exit ${r.exitCode ?? r.signal}): ${parsed.reason}${tail(r)}`);
     if (parsed.frame.ok !== true) throw scriptError(`script "${key}": ${parsed.frame.error?.message || 'failed'}`);
     return parsed.frame;
   };
@@ -699,7 +699,7 @@ export async function runScriptExecution(ctx) {
       if (review.missing) warnings.push(missingVerdictWarning(ctx, verdict.path));
     }
   } else if (frame.verdict !== undefined) {
-    warnings.push(`script "${key}" returned a verdict but declares none — ignored`);
+    warnings.push(`script "${key}" returned a verdict but declares none; ignored`);
   }
   const summary = typeof frame.summary === 'string' && frame.summary.trim()
     ? frame.summary.trim().slice(0, SUMMARY_MAX)

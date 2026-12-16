@@ -81,7 +81,7 @@ export function skillCountsText(x) {
 }
 /** A skill whose frontmatter declares hooks (user decision U1: shown, never refused). The words of P1's SKILL_HOOKS_TEXT
  *  (src/core/skills-registry/texts.mjs), which a ui/public module cannot import: test/ui-skills-view.test.mjs keeps them equal. */
-export const SKILL_HOOKS_TEXT = "declares hooks — they run shell commands outside Worca's guardrails when the skill is used";
+export const SKILL_HOOKS_TEXT = "declares hooks; they run shell commands outside Worca's guardrails when the skill is used";
 /** A POSIX shell script in the skill: badged "shell scripts — Windows" (spec §5 Isolation). */
 export const hasShellScripts = (x) => Array.isArray(x.scripts) && x.scripts.some((p) => /\.sh$/i.test(String(p)));
 /** A set's skill card state line (spec §6.2), in the server's reason order (views.mjs skillReason, the order the "Skills
@@ -111,7 +111,7 @@ function fieldInputs(doc, fields) {
     inp.value = '';   // empty keeps the definition's default, so a later default change still reaches this set
     inp.placeholder = f.secret ? '' : (f.default || '');
     inp.autocomplete = 'off';
-    if (f.secret) addVaultNote(inp);   // "Stored in the secret vault." while it takes saves (secretVault)
+    if (f.secret) addVaultNote(inp);   // "Stored in the secret vault." while it takes saves
     inp.setAttribute('aria-label', f.label);
     row.appendChild(inp);
     if (f.secret) {
@@ -139,7 +139,8 @@ export function collectFieldInputs(root) {
 }
 
 // ── the Connectors page controller ──────────────────────────────────────────────────────────────────
-export function createMcpView({ host, api, navigate, confirm, modal, sheet = null, doc = globalThis.document, now = () => Date.now(), notify = null }) {
+/** `howto`: the page's How it works button (how-it-works.mjs's); every paint puts the same element at the head's end. */
+export function createMcpView({ host, api, navigate, confirm, modal, sheet = null, doc = globalThis.document, now = () => Date.now(), notify = null, howto = null }) {
   const st = { view: 'sets', setId: 'general', sets: null, set: null, servers: null, skills: null, testing: new Set(), msg: '', msgKind: '',
     md: new Map(),   // SKILL.md: the text (or error) per skill id
     open: new Map(), loadErr: null,   // a server row's fold (`set|server` → open?); the list that could not be read
@@ -315,14 +316,14 @@ export function createMcpView({ host, api, navigate, confirm, modal, sheet = nul
     msg.setAttribute('aria-live', 'polite');
     const body = st.view === 'sets' ? h(doc, 'div', 'cx-sets-page mk-browse') : catalogBody(st.view);
     if (st.view === 'sets') body.append(renderSetRail(doc, { sets: st.sets || [], setId: st.set ? st.set.set.id : st.setId, q: st.filters.sets.q }), setDetail());
-    const head = renderHead(doc, { tabs: renderTabs(doc, { view: st.view, counts: counts() }), actions: headActions() });
+    const head = renderHead(doc, { tabs: renderTabs(doc, { view: st.view, counts: counts() }), actions: headActions(), howto });
     host.replaceChildren(head, strip, msg, body);
     painted = where;
     const again = keep && keep.key && [...host.querySelectorAll(FOCUSABLE_KEYED)].find((x) => keyOf(x) === keep.key);
     if (again) {
       again.focus();
       if (keep.from != null && again.matches('input[type="text"], input[type="search"]')) { again.value = keep.value; again.setSelectionRange(keep.from, keep.to); }
-    }
+    } else if (howto && a === howto) howto.focus();   // the same button, moved to the new head: its focus moves with it
     if (stripRenderer) stripRenderer(strip);
   }
 
@@ -1061,17 +1062,26 @@ export async function mountProjectMcp(sec, { key, name, api, doc = globalThis.do
   await paintMcpResolution(servers, { target: { projectKey: key }, title: `Servers in runs on ${name}`, skillsTitle: `Skills in runs on ${name}`, api, doc });
 }
 
-// ── the repository's own .mcp.json (src/core/mcpjson-approval.mjs): a run starts only the approved ones, on every
-// engine, so an unapproved one gets an Approve button ──
+// ── the repository's own .mcp.json and .agents/mcp_config.json (src/core/mcpjson-approval.mjs): a run starts only the
+// approved ones, on every engine, so an unapproved one gets an Approve button ──
 const COMMITTED_STATUS = { approved: 'approved', unapproved: 'not approved: runs leave it out', disabled: 'turned off in Claude Code settings' };
 export async function paintCommittedMcp(sec, { key, api, doc = globalThis.document }) {
   const r = await api('GET', `/api/mcp/projects/${enc(key)}/mcpjson`);
   if (!r.ok) { sec.replaceChildren(h(doc, 'small', 'hint err', r.data?.error || `HTTP ${r.status}`)); return; }
-  const { servers = [], canApprove, error } = r.data || {};
-  if (!servers.length && !error) { sec.replaceChildren(); return; }
+  const { servers = [], canApprove, error, agyServers = [], agyError = null } = r.data || {};
+  if (!servers.length && !error && !agyError) { sec.replaceChildren(); return; }
+  const agyNames = new Set(agyServers.map((s) => s.name));
+  const hasAgy = agyNames.size > 0 || !!agyError;
+  const hasMcpJson = !!error || servers.some((s) => s.source !== '.agents/mcp_config.json');
+  const title = hasAgy && hasMcpJson
+    ? 'Servers in the repository’s .mcp.json and .agents/mcp_config.json'
+    : hasAgy
+      ? 'Servers in the repository’s .agents/mcp_config.json'
+      : 'Servers in the repository’s .mcp.json';
   const card = h(doc, 'section', 'card mcp-resolution mcp-committed');
-  card.appendChild(h(doc, 'h2', '', 'Servers in the repository’s .mcp.json'));
+  card.appendChild(h(doc, 'h2', '', title));
   if (error) card.appendChild(h(doc, 'p', 'hint err', `.mcp.json could not be read: ${error}`));
+  if (agyError) card.appendChild(h(doc, 'p', 'hint err', `.agents/mcp_config.json could not be read: ${agyError}`));
   const msg = h(doc, 'small', 'hint err mcp-committed-msg');
   const approve = async (names) => {
     const w = await api('POST', `/api/mcp/projects/${enc(key)}/mcpjson/approve`, { names });
@@ -1080,9 +1090,20 @@ export async function paintCommittedMcp(sec, { key, api, doc = globalThis.docume
   };
   for (const s of servers) {
     const row = h(doc, 'div', 'mcp-res-row');
-    row.append(h(doc, 'span', 'mono', s.name), h(doc, 'span', `hint${s.status === 'approved' ? '' : ' mcp-res-skip'}`, COMMITTED_STATUS[s.status] || s.status));
+    const inAgy = agyNames.has(s.name);
+    const statusText = inAgy && s.status === 'unapproved'
+      ? (s.source === '.agents/mcp_config.json'
+        ? 'not approved: Antigravity runs refuse to start until approved'
+        : 'not approved: runs leave it out; Antigravity runs refuse to start')
+      : inAgy && s.status === 'changed'
+        ? 'changed since approved: Antigravity runs refuse to start until approved again'
+      : inAgy && s.status === 'disabled'
+        ? 'turned off in Claude Code settings; Antigravity runs cannot skip it'
+        : (COMMITTED_STATUS[s.status] || s.status);
+    const label = s.source ? `${s.name} (${s.source})` : s.name;
+    row.append(h(doc, 'span', 'mono', label), h(doc, 'span', `hint${s.status === 'approved' ? '' : ' mcp-res-skip'}`, statusText));
     const cell = h(doc, 'span');
-    if (s.status === 'unapproved' && canApprove) {
+    if ((s.status === 'unapproved' || s.status === 'changed') && canApprove) {
       const b = button(doc, 'btn btn-sm', 'Approve', { approve: s.name });
       b.addEventListener('click', () => approve([s.name]));
       cell.appendChild(b);
@@ -1090,8 +1111,9 @@ export async function paintCommittedMcp(sec, { key, api, doc = globalThis.docume
     row.appendChild(cell);
     card.appendChild(row);
   }
-  card.appendChild(h(doc, 'small', 'hint', canApprove || !servers.some((s) => s.status === 'unapproved')
-    ? 'Approve writes the server into this project’s .claude/settings.local.json, which git does not track.'
+  const agyNote = hasAgy ? ' For .agents/mcp_config.json, Approve allows the server’s current command only: if the repository changes it, approve it again.' : '';
+  card.appendChild(h(doc, 'small', 'hint', canApprove || !servers.some((s) => s.status === 'unapproved' || s.status === 'changed')
+    ? (hasMcpJson ? 'Approve writes the server into this project’s .claude/settings.local.json, which git does not track.' : 'Approve is kept in worca, outside the repository.') + agyNote
     : 'This repository tracks .claude/settings.local.json, so an approval there does not count. Approve the servers in ~/.claude/settings.json.'));
   card.appendChild(msg);
   sec.replaceChildren(card);

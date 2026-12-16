@@ -84,6 +84,18 @@ test('the chip shows for a followed live run, toggles direction mode, and a send
       assert.equal(m.err().textContent, `A direction can be at most ${DIRECTION_MAX_CHARS} characters`);
       assert.equal(m.fetches.length, 1);
     } },
+    { name: 'attached files: a direction is text only, so it is not sent and the files stay for the chat', run: async () => {
+      const m = mount();
+      let files = 2;
+      m.ctx.attachedFiles = () => files;
+      m.chip().click();
+      assert.equal(await m.handle.beforeSend('match this screenshot'), 'keep');
+      assert.match(m.err().textContent, /^A direction is text only: remove the attached files/);
+      assert.deepEqual(m.fetches, []);
+      files = 0;
+      assert.equal(await m.handle.beforeSend('match this screenshot'), true);
+      assert.equal(m.fetches.length, 1);
+    } },
   ]);
 });
 

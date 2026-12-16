@@ -3,7 +3,7 @@
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseGithubPrUrl } from '../src/core/forge.mjs';
-import { ghPrWatchSnapshot, ghFailedJobLog, ghRerunFailedJobs, ghReplyToThread, ghPrComment, commitSubjects, _testing as gitInfo } from '../src/core/git-info.mjs';
+import { ghPrWatchSnapshot, ghFailedJobLog, ghReplyToThread, ghPrComment, commitSubjects, _testing as gitInfo } from '../src/core/git-info.mjs';
 import { collectTriggers } from '../src/core/pr-watch.mjs';
 
 const PR = 'https://github.com/acme/app/pull/7';
@@ -264,28 +264,19 @@ test('the snapshot names the checks failing on the base branch head, on the firs
   assert.equal(snap.pr.baseSha, 'tip');
 });
 
-test('the snapshot asks how far the PR is behind its base and which workflow run each check belongs to', async () => {
+test('the snapshot asks how far the PR is behind its base', async () => {
   runner(async (cmd, args) => {
     const { query } = graphqlArgs(args);
     assert.match(query, /baseRef @include\(if:\$withBase\)\{compare\(headRef:\$headRef\)\{behindBy\}/);
-    assert.match(query, /CheckRun\{[^}]*checkSuite\{workflowRun\{databaseId\}\}/);
-    return ok(prNode({ contexts: page([check(1, { checkSuite: { workflowRun: { databaseId: 555 } } }), check(2, { checkSuite: null })]) }));
+    assert.match(query, /CheckRun\{[^}]*checkSuite\{workflowRun\{event workflow\{name\}\}\}/);
+    assert.doesNotMatch(query, /workflowRun\{databaseId/, 'no workflow run id: Watch never re-runs a check');
+    return ok(prNode({ contexts: page([check(1, { checkSuite: { workflowRun: { event: 'pull_request_target' } } }), check(2, { checkSuite: null })]) }));
   });
   const snap = await ghPrWatchSnapshot({ projectDir: '/p', prUrl: PR });
   assert.equal(snap.ok, true, snap.error);
-  assert.deepEqual(snap.pr.contexts.map((c) => [c.name, c.runId, Object.hasOwn(c, 'checkSuite')]), [['c1', 555, false], ['c2', null, false]]);
+  assert.deepEqual(snap.pr.contexts.map((c) => [c.name, c.type, c.runEvent, Object.hasOwn(c, 'checkSuite')]), [['c1', 'check', 'pull_request_target', false], ['c2', 'check', null, false]]);
   // No base ref or comparison: not behind, base settled, nothing failing.
   assert.deepEqual([snap.pr.behindBy, snap.pr.baseFailing, snap.pr.baseSettled], [0, [], true]);
-});
-
-test('ghRerunFailedJobs re-runs a workflow run\'s failed jobs with the write credential', async () => {
-  const calls = runner(async () => ({ ok: true, stdout: '', stderr: '', code: 0 }));
-  assert.deepEqual(await ghRerunFailedJobs({ projectDir: '/p', prUrl: PR, runId: 555 }), { ok: true });
-  assert.deepEqual(calls[0].args, ['run', 'rerun', '555', '--failed', '--repo', 'acme/app']);
-  assert.equal(calls[0].opts.env.GH_TOKEN, 'write-token');
-  runner(async () => fail('HTTP 403: API rate limit exceeded'));
-  assert.equal((await ghRerunFailedJobs({ projectDir: '/p', prUrl: PR, runId: 555 })).class, 'rate-limit');
-  assert.equal((await ghRerunFailedJobs({ projectDir: '/p', prUrl: PR })).ok, false);
 });
 
 test('commitSubjects lists subjects between two SHAs', async () => {

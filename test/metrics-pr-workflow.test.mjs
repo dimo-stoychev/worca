@@ -4,9 +4,8 @@
 // backfill), and `worca metrics pr-workflow` installs it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -14,13 +13,14 @@ import { personKey } from '../src/core/metrics/record.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { installPrWorkflow, prWorkflowText, PR_WORKFLOW_PATH, parsePrEvent } from '../src/core/metrics/prs.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 const CLI = join(ROOT, 'src', 'cli', 'worca-cc.mjs');
 const TEMPLATE = readFileSync(join(ROOT, 'src/core/metrics/pr-events-workflow.yml'), 'utf8');
-const scratch = mkdtempSync(join(tmpdir(), 'worca-pr-workflow-'));
+const scratch = tmpDir('worca-pr-workflow-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** The `script: |` block, de-indented — what actions/github-script runs. */

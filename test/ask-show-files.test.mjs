@@ -1,17 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, symlinkSync, realpathSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { showFiles, parseShownPath, credentialReason, showFileKindFor, shownKindOf, SHOW_FILE_KINDS, imageSize, kindOf, revealTargetOf, REVEAL_GONE } from '../src/core/ask/show-files.mjs';
 import { mimeForPath } from '../src/shared/artifact-kinds.mjs';
 import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.from([0, 0, 2, 128, 0, 0, 1, 224]), Buffer.alloc(16)]);
 const L = ASK_LIMITS.showFiles;
 
 function fixture({ withPinned = false, limits = L } = {}) {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), 'sf-')));
+  const top = realpathSync(tmpDir('sf-'));
   const [out, wt, proj, run, member, outside, attDir] = ['out', 'wt', 'proj', 'run', 'member', 'outside', 'att'].map((d) => join(top, d));
   for (const d of [out, wt, proj, run, member, outside, attDir]) mkdirSync(d, { recursive: true });
   const stored = [];

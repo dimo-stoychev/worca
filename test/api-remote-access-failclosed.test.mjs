@@ -9,13 +9,13 @@ import http from 'node:http';
 import { appServer } from './helpers/app-server.mjs';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { TEAM, AUD, CERTS_URL, makeAccessKey, signAccessJwt } from './helpers/access-jwt.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -26,7 +26,7 @@ const freePort = () => new Promise((r) => { const s = net.createServer().listen(
 
 async function boot(env, { until } = {}) {
   const port = String(await freePort());
-  const home = mkdtempSync(join(tmpdir(), 'worca-failclosed-'));
+  const home = tmpDir('worca-failclosed-');
   // Only the settings under test: before() below sets a full config on process.env.
   const base = Object.fromEntries(Object.entries(process.env)
     .filter(([k]) => !/^WORCA_(ALLOWED_HOSTS|CF_ACCESS_|INSECURE_NO_IDENTITY_CHECK)/.test(k)));

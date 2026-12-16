@@ -6,9 +6,7 @@
 // a regression guard and must pass from its very first run.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { listTaskSources } from '../src/core/sources.mjs';
@@ -16,6 +14,7 @@ import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { createPipeline } from '../src/core/artifacts.mjs';
 import { prepare } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -42,7 +41,7 @@ test('with zero plugins: prompt + markdown sources, no plugin agents, prompt pip
       ]);
     } },
     { name: "createPipeline({prompt}) stamps source_type='prompt', source_ref NULL", run: async () => {
-      const proj = await mkdtemp(join(tmpdir(), 'worca-cc-featoff-'));
+      const proj = tmpDir('worca-cc-featoff-');
       scratch.push(proj);
       const { id } = await createPipeline(proj, { prompt: 'plain prompt run' });
       const row = prepare('SELECT source_type, source_ref FROM pipelines WHERE id = ?').get(id);

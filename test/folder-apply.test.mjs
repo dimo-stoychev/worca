@@ -3,9 +3,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, renameSync, readdirSync, chmodSync, statSync, lstatSync, symlinkSync, readlinkSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, renameSync, readdirSync, chmodSync, statSync, lstatSync, symlinkSync, readlinkSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join, basename, sep } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { ENGINES } from './helpers/engines.mjs';
@@ -15,6 +14,7 @@ import { getDb } from '../src/core/db.mjs';
 import { readPipelineStateById } from '../src/core/artifacts.mjs';
 import { folderMemberTarget } from '../src/core/folder-apply.mjs';
 import { withFlipper } from './helpers/folder-flipper.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
@@ -38,7 +38,7 @@ const defaultEdit = (c) => {
   rmSync(join(c, 'old.txt'), { force: true }); rmSync(join(c, 'docs'), { recursive: true, force: true });
 };
 async function finished(edit = defaultEdit, seed = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-fapply-')); dirs.push(dir);
+  const dir = tmpDir('worca-fapply-'); dirs.push(dir);
   writeFileSync(join(dir, 'notes.txt'), 'hello\n'); writeFileSync(join(dir, 'old.txt'), 'old\n');
   mkdirSync(join(dir, 'docs')); writeFileSync(join(dir, 'docs', 'a.md'), '# A\n');
   for (const [p, body] of Object.entries(seed)) writeFileSync(join(dir, p), body);
@@ -120,7 +120,7 @@ test('Discard removes the copy and leaves the folder alone; Apply and Discard af
 });
 
 test('refusals: a git run, a paused folder run, a foreign memberKey; folderMemberTarget answers the one member', async () => {
-  const plain = mkdtempSync(join(tmpdir(), 'worca-fapply-seed-')); dirs.push(plain);
+  const plain = tmpDir('worca-fapply-seed-'); dirs.push(plain);
   const git = await seedPipeline(plain, { status: 'done', branch: { source: 'main', feature: 'worca-cc/x' } });
   assert.deepEqual((await api('GET', `/api/runs/${git.id}/changes`)).body, { error: 'This run does not work on a copy.', code: 'NOT_FOLDER_RUN' });
   const paused = await seedPipeline(plain, { status: 'paused', branch: { workMode: 'folder', runRootMode: 'detached' } });
@@ -133,7 +133,7 @@ test('refusals: a git run, a paused folder run, a foreign memberKey; folderMembe
 
 test('payloads: History rows, the detail state, the chat card and the terminal carry the folder facts; a git row carries none', async () => {
   const { id, copy } = await finished();
-  const plain = mkdtempSync(join(tmpdir(), 'worca-fapply-git-')); dirs.push(plain);
+  const plain = tmpDir('worca-fapply-git-'); dirs.push(plain);
   const git = await seedPipeline(plain, { status: 'done', branch: { source: 'main', feature: 'worca-cc/y' } });
   const rows = (await api('GET', '/api/history')).body.pipelines;        // as test/history-api.test.mjs reads it (j.pipelines)
   const mine = rows.find((r) => r.id === id); const theirs = rows.find((r) => r.id === git.id);
@@ -277,7 +277,7 @@ test('A-m6: right before its rename a target is re-hashed, and its folder re-che
   assert.deepEqual([readFileSync(join(a.dir, 'notes.txt'), 'utf8'), readFileSync(join(a.pdir, 'skipped', 'notes.txt'), 'utf8')], ['mine\n', 'hello world\n']);
   if (process.platform === 'win32') return;                       // a junction swap needs its own row
   const b = await finished((c) => { mkdirSync(join(c, 'sub'), { recursive: true }); writeFileSync(join(c, 'sub', 'n.txt'), 'n\n'); });
-  const outside = mkdtempSync(join(tmpdir(), 'worca-fapply-out-')); dirs.push(outside);
+  const outside = tmpDir('worca-fapply-out-'); dirs.push(outside);
   const s = await withTempCopyHook(async (tmp) => { if (tmp.includes('.n.txt.')) { rmSync(join(b.dir, 'sub'), { recursive: true }); symlinkSync(outside, join(b.dir, 'sub')); } },
     () => api('POST', `/api/runs/${b.id}/apply`));
   assert.deepEqual(s.body, { applied: 0, skipped: [{ path: 'sub/n.txt', reason: 'changed-in-folder' }] });
@@ -329,7 +329,7 @@ test('FOLDER_MISSING: a folder moved away after the run answers 409 on apply-pla
 
 test('a forged manifest key climbing out of the folder refuses the whole manifest: 409 COPY_MISSING on apply-plan and Apply; the outside file stays, its text never reaches changes.patch, nothing is written', async () => {
   const f = await finished();
-  const out = mkdtempSync(join(tmpdir(), 'worca-fapply-out-')); dirs.push(out);
+  const out = tmpDir('worca-fapply-out-'); dirs.push(out);
   writeFileSync(join(out, 'outside.txt'), 'precious\n');
   const key = `../${basename(out)}/outside.txt`;                  // listed `deleted`: the copy has no such file
   const st = statSync(join(out, 'outside.txt'));
@@ -351,7 +351,7 @@ const filesHolding = (dir, needle) => readdirSync(dir, { recursive: true }).map(
 test('POSIX: a link the agent plants at changes.patch is never read: Discard leaves it unread, the patch route and the context bundle answer no patch', { skip: process.platform === 'win32' }, async () => {
   const { readRunContextBundle } = await import('../src/core/results.mjs');
   const f = await finished();
-  const out = mkdtempSync(join(tmpdir(), 'worca-fapply-out-')); dirs.push(out);
+  const out = tmpDir('worca-fapply-out-'); dirs.push(out);
   writeFileSync(join(out, 'secret.txt'), 'CANARY-PATCH\n');
   rmSync(join(f.pdir, 'changes.patch')); symlinkSync(join(out, 'secret.txt'), join(f.pdir, 'changes.patch'));
   assert.deepEqual(await api('GET', `/api/runs/${f.id}/changes/patch`), { status: 404, body: { error: 'no changes' } });
@@ -364,7 +364,7 @@ test('POSIX: a link the agent plants at changes.patch is never read: Discard lea
 
 test('POSIX: a link the agent plants at changes.json is never read: Changes, apply-plan, Apply and Discard answer no changes, and its target never lands in the pipeline dir', { skip: process.platform === 'win32' }, async () => {
   const f = await finished();
-  const out = mkdtempSync(join(tmpdir(), 'worca-fapply-out-')); dirs.push(out);
+  const out = tmpDir('worca-fapply-out-'); dirs.push(out);
   const real = JSON.parse(readFileSync(join(f.pdir, 'changes.json'), 'utf8'));
   writeFileSync(join(out, 'secret.json'), JSON.stringify({ ...real, secret: 'CANARY-JSON' }));
   rmSync(join(f.pdir, 'changes.json')); symlinkSync(join(out, 'secret.json'), join(f.pdir, 'changes.json'));
@@ -380,7 +380,7 @@ test('POSIX: a link planted at or under skipped/ in the pipeline dir is never fo
   const addSub = (c) => { defaultEdit(c); mkdirSync(join(c, 'sub'), { recursive: true }); writeFileSync(join(c, 'sub', 'n.txt'), 'run\n'); };
   for (const at of ['skipped', 'skipped/sub']) {
     const a = await finished(addSub);
-    const out = mkdtempSync(join(tmpdir(), 'worca-fapply-out-')); dirs.push(out);
+    const out = tmpDir('worca-fapply-out-'); dirs.push(out);
     const victim = at === 'skipped' ? join(out, 'sub', 'n.txt') : join(out, 'n.txt');   // where the link leads the save
     mkdirSync(victim, { recursive: true }); writeFileSync(join(victim, 'precious.txt'), 'keep\n');
     if (at === 'skipped/sub') mkdirSync(join(a.pdir, 'skipped'));
@@ -398,9 +398,9 @@ test('POSIX: a link planted at or under skipped/ in the pipeline dir is never fo
 
 test('POSIX: links the agent plants at the changes files\' temp names in the pipeline dir are never written through (a run that changed nothing)', { skip: process.platform === 'win32' }, async () => {
   const names = ['changes.json.tmp', 'changes.patch.tmp'];
-  const out = mkdtempSync(join(tmpdir(), 'worca-fapply-out-')); dirs.push(out);
+  const out = tmpDir('worca-fapply-out-'); dirs.push(out);
   for (const n of names) writeFileSync(join(out, n), 'keep\n');
-  const dir = mkdtempSync(join(tmpdir(), 'worca-fapply-')); dirs.push(dir); writeFileSync(join(dir, 'a.txt'), 'a\n');
+  const dir = tmpDir('worca-fapply-'); dirs.push(dir); writeFileSync(join(dir, 'a.txt'), 'a\n');
   await addProject({ name: basename(dir), path: dir });
   let orch;
   const plant = () => { for (const n of names) if (!existsSync(join(orch.pipeline.dir, n))) symlinkSync(join(out, n), join(orch.pipeline.dir, n)); };
@@ -483,7 +483,7 @@ test('a folder the run turned into a file applies when the user already deleted 
 });
 
 test('POSIX: a link the run turned into a folder, whose delete fails, is never written through (step 5 re-checks the ancestors)', { skip: noChmod }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-fapply-')); dirs.push(dir);
+  const dir = tmpDir('worca-fapply-'); dirs.push(dir);
   mkdirSync(join(dir, 'inner')); mkdirSync(join(dir, 'sub')); symlinkSync('../inner', join(dir, 'sub', 'data'));
   await addProject({ name: basename(dir), path: dir });
   const toDir = (c) => {
@@ -624,7 +624,7 @@ test('POSIX: A-m6 in the link branch: a file the user made at an added link\'s p
 // v8: Archive closes nothing when archivePipeline refuses the row as active.
 test('Archive of a folder run still running (in another process) is refused and leaves its terminals open', async () => {
   const { _testing: T } = await import('../ui/server.mjs');
-  const dir = mkdtempSync(join(tmpdir(), 'worca-fapply-')); dirs.push(dir); writeFileSync(join(dir, 'a.txt'), 'a\n');
+  const dir = tmpDir('worca-fapply-'); dirs.push(dir); writeFileSync(join(dir, 'a.txt'), 'a\n');
   await addProject({ name: basename(dir), path: dir });
   let release; const gate = new Promise((r) => { release = r; });
   let entered; const inside = new Promise((r) => { entered = r; });
@@ -644,7 +644,7 @@ test('Archive of a folder run still running (in another process) is refused and 
 // Hosted isolation: `runs/` is group-writable, so an agent (or a process it left behind) can rename the copy, or the
 // `repos/` above it, and link a server-only folder in its place after the run.
 const canaryDir = (over = {}) => {
-  const d = mkdtempSync(join(tmpdir(), 'worca-fapply-canary-')); dirs.push(d);
+  const d = tmpDir('worca-fapply-canary-'); dirs.push(d);
   for (const n of ['notes.txt', 'new.txt', 'secret.txt']) writeFileSync(join(d, n), over[n] ?? 'CANARY\n');
   return d;
 };
@@ -784,7 +784,7 @@ test('POSIX, M3: a copy folder that is a link exactly while Apply lstats and ope
   writeFileSync(join(f.dir, 'notes.txt'), 'mine\n');                 // skipped: its save reads the copy as before
   mkdirSync(join(f.dir, 'sub')); writeFileSync(join(f.dir, 'sub', 'x.txt'), 'user x\n');   // skipped: its save meets the link
   writeFileSync(join(f.dir, 'sub', 'z.txt'), 'same\n');              // read through the link, z.txt would pass as already in place
-  const canary = mkdtempSync(join(tmpdir(), 'worca-fapply-canary-')); dirs.push(canary);
+  const canary = tmpDir('worca-fapply-canary-'); dirs.push(canary);
   for (const n of ['x.txt', 'y.txt']) writeFileSync(join(canary, n), 'CANARY\n');
   writeFileSync(join(canary, 'z.txt'), 'same\n');
   const before = snapDir(canary);
@@ -805,7 +805,7 @@ test('POSIX, M3: a copy folder that is a link exactly while Apply lstats and ope
 test('POSIX, M3: a folder of the user\'s folder that is a link exactly while Apply reads a file under it (to a file equal to the run\'s start) never passes as unchanged: the user\'s edit stays, the run\'s version is saved', { skip: process.platform === 'win32' }, async () => {
   const f = await finished((c) => { writeFileSync(join(c, 'docs', 'a.md'), '# A run\n'); });
   writeFileSync(join(f.dir, 'docs', 'a.md'), '# A user\n');          // the user's edit: changed in the folder since the run started
-  const canary = mkdtempSync(join(tmpdir(), 'worca-fapply-canary-')); dirs.push(canary);
+  const canary = tmpDir('worca-fapply-canary-'); dirs.push(canary);
   writeFileSync(join(canary, 'a.md'), '# A\n');                      // the run's start: read through the link, the edit is hidden
   const before = snapDir(canary);
   const { result: r, flips } = await withFlipper({ folder: join(f.dir, 'docs'), target: canary, paths: [join(f.dir, 'docs', 'a.md')] },

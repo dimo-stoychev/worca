@@ -3,6 +3,7 @@
 // shared by the server (read.mjs) and the browser (the page re-aggregates per range/group/filter).
 import { canonicalMetricsSlug } from './slug.mjs';
 import { csvCell } from '../csv.mjs';
+import { personOf, personLabelOf } from './people.mjs';
 import { hasTag, parseTag, parseTagGroupBy, MAX_TAGS, TAG_KEY_RE } from '../run-tags.mjs';
 
 export const SUPPORTED_RECORD_VERSION = 1;
@@ -103,7 +104,7 @@ export const DIMENSIONS = {
   // A hand-written or future record may carry no `result`: without the guard it became the stack
   // key "undefined" with an undefined label.
   result: (r) => [{ key: typeof r.result === 'string' && r.result ? r.result : NONE, label: typeof r.result === 'string' && r.result ? r.result : 'Unknown result' }],
-  actor: (r) => [{ key: r.actor || NONE, label: r.actor || 'No actor' }],
+  actor: (r) => [{ key: personOf(r) || NONE, label: personLabelOf(r) || 'No actor' }],
   source: (r) => (r.source
     ? [{ key: `${r.source.type}:${r.source.ref ?? r.source.url ?? ''}`, label: [r.source.ref, r.source.title].filter(Boolean).join(' ') || r.source.url || r.source.type, sub: r.source.type }]
     : [{ key: NONE, label: 'No ticket', sub: 'ad-hoc prompts' }]),
@@ -347,6 +348,7 @@ function toRunRow(r, humanRateUsd = 0) {
     reviewCycles: isNum(r.cycles?.review) ? r.cycles.review : null,
     pr: r.pr && (r.pr.url || r.pr.number != null) ? { number: Number.isInteger(r.pr.number) ? r.pr.number : null, url: safeHttpUrl(r.pr.url) } : null,
     actor: r.actor ?? null,
+    actorLabel: personLabelOf(r),
     source: r.source ? [r.source.ref, r.source.title].filter(Boolean).join(' ') : null,
     projects: r.target?.kind === 'workspace'
       ? [...new Set((Array.isArray(r.target.touched) ? r.target.touched.filter((p) => typeof p === 'string') : []).map(canonicalMetricsSlug))]
@@ -418,7 +420,7 @@ export function aggregate(records, { range = 'this-month', from = null, to = nul
   };
 }
 
-export const CSV_COLUMNS = Object.freeze(['startedAt', 'title', 'workflow', 'result', 'costUsd', 'humanHours', 'savedUsd', 'wallMs', 'activeMs', 'pausedMs', 'reviewCycles', 'prNumber', 'prUrl', 'actor', 'source', 'projects', 'id', 'tags']);
+export const CSV_COLUMNS = Object.freeze(['startedAt', 'title', 'workflow', 'result', 'costUsd', 'humanHours', 'savedUsd', 'wallMs', 'activeMs', 'pausedMs', 'reviewCycles', 'prNumber', 'prUrl', 'actor', 'source', 'projects', 'id', 'tags', 'person']);
 
 /** CSV of aggregate().runs rows (the filtered run table). */
 export function toCsv(runRows) {
@@ -426,7 +428,7 @@ export function toCsv(runRows) {
   for (const r of runRows) {
     lines.push([
       r.startedAt, r.title, r.workflow, r.result, r.usd, r.humanHours, r.savedUsd, r.wallMs, r.activeMs, r.pausedMs, r.reviewCycles,
-      r.pr?.number, r.pr?.url, r.actor, r.source, (r.projects || []).join(' '), r.id, (r.tags || []).join(' '),
+      r.pr?.number, r.pr?.url, r.actor, r.source, (r.projects || []).join(' '), r.id, (r.tags || []).join(' '), r.actorLabel ?? r.actor,
     ].map(csvCell).join(','));
   }
   // BOM: Excel otherwise reads the file as the local code page and mangles every non-ASCII

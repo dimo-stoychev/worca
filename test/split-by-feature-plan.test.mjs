@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync, symlinkSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, cpSync, symlinkSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { loadMap, featureForRoute } from '../tools/split-by-feature/plan.mjs';
 import { planSplit, main, nextCaps, spikeGate, serverCeiling, writeFiles, codeLineCounts, SPIKE_GATE, catchUpHint, withCatchUpHint } from '../tools/split-by-feature.mjs';
 import * as NAMES from '../tools/split-by-feature/file-names.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 // After the freeze-day migration this checkout is itself split: the tests that split the real tree then check the
@@ -44,7 +44,7 @@ test('feature names: docs basename, ui/public folder, shell or docless — nothi
 });
 
 test('--root: the map is read from that root, not from the tool\'s own copy', () => {
-  const d = mkdtempSync(join(tmpdir(), 'sbf-root-'));
+  const d = tmpDir('sbf-root-');
   for (const p of ['docs', 'ui/public', 'tools/split-by-feature']) mkdirSync(join(d, p), { recursive: true });
   writeFileSync(join(d, 'tools/split-by-feature/feature-map.json'), map([F('shell'), F('labs-x')]));
   assert.throws(() => loadMap(d), /bad feature name: labs-x .*feature-map\.json:\d+/);
@@ -60,7 +60,7 @@ test('an unmapped route fails the coverage check, with its file:line', () => {
 });
 
 test('every mode refuses an express other than 4 or 5 and names the version', async () => {
-  const stub = mkdtempSync(join(tmpdir(), 'sbf-x6-'));
+  const stub = tmpDir('sbf-x6-');
   mkdirSync(join(stub, 'node_modules/express'), { recursive: true });
   writeFileSync(join(stub, 'package.json'), '{"name":"stub"}');
   writeFileSync(join(stub, 'node_modules/express/package.json'), '{"name":"express","version":"6.0.0"}');
@@ -75,7 +75,7 @@ test('every mode refuses an express other than 4 or 5 and names the version', as
 });
 
 function plannerCopy(t) {
-  const d = mkdtempSync(join(tmpdir(), 'sbf-apply-')); t.after(() => rmSync(d, { recursive: true, force: true }));
+  const d = tmpDir('sbf-apply-'); t.after(() => rmSync(d, { recursive: true, force: true }));
   // docs/ whole: loadMap checks every feature name against a docs/*.md basename (plan.mjs, slice 1 D1)
   for (const p of ['ui/server.mjs', 'ui/public', 'tools/split-by-feature', 'package.json', 'docs'])
     cpSync(join(ROOT, p), join(d, p), { recursive: true });
@@ -222,7 +222,7 @@ const HINT = /^if this branch started before the #919 split: run npm run split:c
 
 test('catchUpHint names the current branch, or the placeholder outside a branch', () => {
   assert.match(catchUpHint(ROOT), HINT);
-  const d = mkdtempSync(join(tmpdir(), 'sbf-hint-'));
+  const d = tmpDir('sbf-hint-');
   assert.equal(catchUpHint(d), 'if this branch started before the #919 split: run npm run split:catch-up -- <branch>');
   assert.equal(withCatchUpHint('unclassified routes: GET /api/x', d),
     'unclassified routes: GET /api/x; if this branch started before the #919 split: run npm run split:catch-up -- <branch>');

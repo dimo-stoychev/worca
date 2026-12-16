@@ -2,20 +2,19 @@
 // the usage-limit pause override read from the DB (listUsageLimitPauses) and the `usage-limits-changed` push.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { WebSocket } from 'ws';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { seedPipelineRow } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const H = 3_600_000;
 let srv, base, wsBase, home, sandboxHome, mod, store, listUsageLimitPauses;
 const prevEnv = {};
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-usage-api-'));
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-usage-api-home-'));
+  home = tmpDir('worca-usage-api-');
+  sandboxHome = tmpDir('worca-usage-api-home-');
   for (const k of ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.WORCA_HOME = home;
   process.env.HOME = sandboxHome;
@@ -81,7 +80,7 @@ test('GET /api/usage-limits returns the shape; a write broadcasts once, a repeat
   assert.equal(presence, 2, 'a page socket opening and closing each tell the poller');
 });
 
-test('a paused usage_limit row shows Session 100% (Day for gemini) until its reset', async () => {
+test('a paused usage_limit row shows Session 100% until its reset', async () => {
   clearPauses();
   const p = seedPause({ engine: 'claude' });
   const a = await getAnswer();
@@ -90,7 +89,7 @@ test('a paused usage_limit row shows Session 100% (Day for gemini) until its res
   clearPauses();
   const g = seedPause({ engine: 'gemini' });
   const gem = (await getAnswer()).harnesses.find((h) => h.engine === 'gemini');
-  assert.deepEqual(gem.windows, [{ kind: 'day', pct: 100, resetsAt: Date.parse(g.resetAt) }]);
+  assert.deepEqual(gem.windows, [{ kind: 'session', pct: 100, resetsAt: Date.parse(g.resetAt) }]);
   clearPauses();
 });
 

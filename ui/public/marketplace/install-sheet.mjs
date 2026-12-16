@@ -6,7 +6,7 @@ import { withButton, fieldError, clearFieldErrors } from '../feedback.mjs';
 import { setupSections, renderSetupFields, collectSetupFields, flagMissing } from './setup-fields.mjs';
 import { renderSheetHead, renderReview, renderSetupStep, renderDone, errorWash } from './install-view.mjs';
 
-export const STALE_SNAPSHOT = 'This plugin snapshot is stale — Refresh the marketplace and try again.';
+export const STALE_SNAPSHOT = 'This plugin snapshot is stale; Refresh the marketplace and try again.';
 const STALE_RE = /not a valid object name|not a tree object|does not exist/;
 const list = (v) => (Array.isArray(v) ? v : []);
 
@@ -297,7 +297,7 @@ export function createInstallSheet({ doc, win, page, deps }) {
       const name = target?.name;
       if (name && list(page.state.plugins).some((p) => p?.name === name)) { page.act('openManage', name); return false; }   // installed; no marketplace lists it now
       const hint = target?.marketplace || '';
-      if (name) deps.notify({ tone: 'err', title: name, detail: `not found in a synced marketplace — refresh marketplaces${hint ? ` (the policy names ${hint})` : ''}.` });
+      if (name) deps.notify({ tone: 'err', title: name, detail: `not found in a synced marketplace; refresh marketplaces${hint ? ` (the policy names ${hint})` : ''}.` });
       return false;
     }
     if (live() && item?.key === found.key) return true;   // already on screen for it: keep its step and what was typed (LC-P4-31)

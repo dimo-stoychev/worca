@@ -117,6 +117,11 @@ export function createDirectionAddon() {
           const tid = typeof ctx.threadId === 'function' ? ctx.threadId() : null;
           if (!tid) return false;
           if (body.length > DIRECTION_MAX_CHARS) { showErr(`A direction can be at most ${DIRECTION_MAX_CHARS} characters`); return 'keep'; }
+          // A direction is text only: attached files would stay behind and go out with the next chat message instead.
+          if (typeof ctx.attachedFiles === 'function' && ctx.attachedFiles() > 0) {
+            showErr('A direction is text only: remove the attached files, or turn the direction off to send them to the chat');
+            return 'keep';
+          }
           if (sending) return 'keep';
           sending = true;
           chip.disabled = true;

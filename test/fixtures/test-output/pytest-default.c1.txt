@@ -1,6 +1,6 @@
 [1m============================= test session starts ==============================[0m
 platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
-rootdir: /home/tomica/tool-formats/py
+rootdir: /home/me/tool-formats/py
 collected 8 items
 
 test_a.py [32m.[0m[31mF[0m[33ms[0m[32m.[0m[32m.[0m[32m.[0m[31m                                                         [ 75%][0m

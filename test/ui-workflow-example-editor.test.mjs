@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
 import { renderExampleEditor, BLANK_EXAMPLE } from '../ui/public/workflows/example-editor.mjs';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -179,9 +180,12 @@ test('save, try once, the error line, files', async () => {
   await tick();
   assert.equal(calls[0][0], 'save');
   assert.equal(root.querySelector('.wft-error').textContent, 'The name must be 1 to 120 characters.');
+  assertRunIcon(byText(root, '.wft-acts button', 'Try your draft once now'), 'Try your draft once now');
+  assertNoRunIcon(byText(root, '.wft-acts button', 'Save example'));
   click(byText(root, '.wft-acts button', 'Try your draft once now'));
   await tick();
   assert.equal(calls[1][0], 'tryOnce');
+  assertRunIcon(byText(root, '.wft-acts button', 'Try your draft once now'), 'Try your draft once now');   // after the try settled
   const x = root.querySelector('.wft-file-x');
   assert.deepEqual([x.getAttribute('aria-label'), x.textContent, !!x.querySelector('svg')], ['Remove interviews-q3.md', '', true], 'an icon, not a glyph');
   click(x);

@@ -12,7 +12,7 @@ import { handoffBudgetChars as askHandoffBudgetChars, validateClientContext } fr
 import { chatScopeOf, sameScope, scopeBody, scopeCardKeys, scopeNoticeText, withChatScope } from '../../../src/core/ask/scope.mjs';
 import { autoScopeKeys, matchScopeFromLinks, messageLinkTargets } from '../../../src/core/ask/scope-links.mjs';
 import { isSurfaceMode } from '../../../src/core/ask/thread-modes.mjs';
-import { appendMessage as askAppendMessage, getThread as askGetThread, listAttachments as askListAttachments, listMessages as askListMessages, listRunLinks as askListRunLinks, newAskId, setArchived as askSetArchived, switchThreadEngine as askSwitchThreadEngine, updateThread as askUpdateThread } from '../../../src/core/ask/store.mjs';
+import { appendMessage as askAppendMessage, browserThread, getThread as askGetThread, listAttachments as askListAttachments, listMessages as askListMessages, listRunLinks as askListRunLinks, newAskId, setActiveDesign as askSetActiveDesign, setArchived as askSetArchived, switchThreadEngine as askSwitchThreadEngine, updateThread as askUpdateThread } from '../../../src/core/ask/store.mjs';
 import { validateAttachmentUploads } from '../../../src/core/attachment-upload.mjs';
 import { resolveAttachments, unavailableRefusal } from '../../../src/core/requirements/attach.mjs';
 import { STATUS as REQUIREMENTS_STATUS } from '../../../src/core/requirements/routes.mjs';
@@ -21,7 +21,7 @@ import { brokerEngineRefusal } from '../../../src/core/broker-client.mjs';
 import { claudeChatSignedOut } from '../../../src/core/claude-auth.mjs';
 import { mockEnabled } from '../../../src/core/claude-runner.mjs';
 import { budgetStatus } from '../../../src/core/cost-budget.mjs';
-import { designBuildModels, designIdForThread } from '../../../src/core/design/chat-thread.mjs';
+import { designBuildModels, designIdForThread, designIdsForThread } from '../../../src/core/design/chat-thread.mjs';
 import { getDesign } from '../../../src/core/design/store.mjs';
 import { DIRECTION_MAX_CHARS } from '../../../src/core/directions.mjs';
 import { chatDescriptor, chatEngineGate } from '../../../src/core/engines/chat.mjs';
@@ -30,10 +30,10 @@ import { readOriginUrl } from '../../../src/core/git-free/team-repo.mjs';
 import { ASK_ENGINES } from '../../../src/core/model-env.mjs';
 import { CLAUDE_SIGNED_OUT_CODE, CLAUDE_SIGNED_OUT_MESSAGE } from '../../../src/core/preflight.mjs';
 import { listProjects } from '../../../src/core/projects.mjs';
-import { changesCard, landingFacts, landingFactsOfFeature } from '../../../src/core/shape/changes.mjs';
+import { runChangesCard, runLandingFacts } from '../../../src/core/run-changes.mjs';
 import { isGenericBinary } from '../../../src/shared/artifact-kinds.mjs';
 import { chatAttachRefusal, chatSwitchChanges, engineLabel } from '../../../src/shared/engine-switch.mjs';
-import { askChatEngine, askChatEngineGate, askContextTokens, askCredentialGate, askCheckoutRemoving, askDeleting, CHECKOUT_REMOVING, askEngineSwitchText, askIdParam, askInFlight, askRunningCount, askSignedIn, askSupersedePrecheck, askSwitchTranscript, askTurnEngine, askViewer, badRequest, broadcast, brokerStartRefusal, factDeps, flipCard, liveRunEntry, postDirection, startAskTurn, switchThreadScope } from '../../server.mjs';
+import { CHECKOUT_REMOVING, askChatEngine, askChatEngineGate, askCheckoutRemoving, askContextTokens, askCredentialGate, askDeleting, askEngineSwitchText, askIdParam, askInFlight, askRunningCount, askSignedIn, askSupersedePrecheck, askSwitchTranscript, askTurnEngine, askViewer, badRequest, broadcast, broadcastDesignAttached, brokerStartRefusal, factDeps, flipCard, liveRunEntry, postDirection, startAskTurn, switchThreadScope } from '../../server.mjs';
 
 /** A message typed in a design chat closes the chat's open clarifying cards (L5.9): every `design-questions` card still
  *  `asking` reads `closed` (Not answered), so a late answer gets 409 instead of starting an event turn on stale context.
@@ -209,7 +209,7 @@ app.post('/api/ask/threads/:id/engine', async (req, res) => {
       return res.status(409).json({ error: `${engineLabel(to)} will not see the ${dropped} oldest turns of this chat: confirm that first`, code: 'confirm-dropped-turns', droppedTurns: dropped });
     }
     const done = commitAskEngineSwitch(id, { from, to, model: mv.model, effort: mv.effort, droppedTurns: dropped });
-    res.json({ ok: true, thread: done.thread, message: done.message, engineSwitch: { engine: to, model: mv.model, effort: mv.effort } });
+    res.json({ ok: true, thread: browserThread(done.thread), message: done.message, engineSwitch: { engine: to, model: mv.model, effort: mv.effort } });
   } catch (err) {
     res.status(500).json({ error: err && err.message ? err.message : String(err) });
   }
@@ -242,7 +242,12 @@ app.post('/api/ask/threads/:id/messages', async (req, res) => {
     if (!thread) return res.status(404).json({ error: 'thread not found' });
     if (req.worcaExtension && isSurfaceMode(thread.mode)) return res.status(403).json({ error: 'the browser extension uses Ask threads only', code: 'extension-route' });
     // Design P5: a chat with a design (designs.thread_id) is a plain chat that also works on its design while Design is on.
+    // The chat's ACTIVE design. A chat can hold several, and the payload may name another of them (the design the
+    // sending tab shows, switched meanwhile elsewhere): the turn then acts on that one (turnDesignId).
     const designId = flagEnabled('design') ? designIdForThread(id) : null;
+    const designIds = designId ? designIdsForThread(id) : [];
+    const payloadDesignId = typeof req.body?.design?.designId === 'string' && designIds.includes(req.body.design.designId) ? req.body.design.designId : null;
+    const turnDesignId = payloadDesignId || designId;
     const early = askTurnRefusal(id);
     if (early) return res.status(early.status).json(early.body);
     const body = req.body || {};
@@ -259,7 +264,7 @@ app.post('/api/ask/threads/:id/messages', async (req, res) => {
     // Design P5 (L5.12): the chat model is checked above; a build this chat starts spawns the design's lead and builder
     // models too, so a person missing their key is told before the chat spends anything.
     if (designId && !mockEnabled({})) {
-      const refusal = await brokerStartRefusal(req, designBuildModels(getDesign(designId)));
+      const refusal = await brokerStartRefusal(req, designBuildModels(getDesign(turnDesignId)));
       if (refusal) return res.status(409).json({ error: refusal, code: 'credential-missing' });
     }
     const cv = validateClientContext(body.context);
@@ -294,7 +299,7 @@ app.post('/api/ask/threads/:id/messages', async (req, res) => {
     // without them (the Chat page before the design's studio is up, an API caller) keeps the stored ones.
     let designState = null;
     if (designId && body.design !== undefined) {
-      const pd = validateDesignPayload(body.design, { designId });
+      const pd = validateDesignPayload(body.design, { designIds });
       if (!pd.ok) return badRequest(res, pd.error);
       designState = pd.value;
     }
@@ -373,6 +378,13 @@ app.post('/api/ask/threads/:id/messages', async (req, res) => {
     if (composerState) askUpdateThread(id, { composer: composerState });
     if (designId) closeOpenDesignQuestions(id);
     if (designState) askUpdateThread(id, { composer: designState });
+    // After the last refusal, with no await before startAskTurn: the turn reads the design the person was looking at.
+    // Read again: another tab may have switched (or deleted) a design during the awaits above. A message naming no
+    // design runs on the one active now.
+    if (payloadDesignId && payloadDesignId !== designIdForThread(id) && designIdsForThread(id).includes(payloadDesignId)) {
+      askSetActiveDesign(id, payloadDesignId);
+      broadcastDesignAttached(id);
+    }
     if (thread.archivedAt) askSetArchived(id, false);   // #948 s2: a message brings an archived chat back
     const r = await startAskTurn({ threadId: id, thread, ctx, model: mv.model, effort: mv.effort, text, files, signedIn: askSignedIn(req), reader: askViewer(req), mcpOff: mo.value, agentMode: body.agentMode, handsFree: body.handsFree === true, supersedes: body.supersedes ?? null, sendId: body.sendId ?? null, client: req.worcaExtension ? 'browser-extension' : null, scopeNote }, { features: attached.features });
     if (!r.ok) return res.status(r.status).json({ error: r.error, ...(r.code ? { code: r.code } : {}), ...(r.budget ? { budget: r.budget } : {}) });
@@ -419,22 +431,20 @@ function postThreadExchange(threadId, text, card) {
   return message;
 }
 
-// Shaper s5 (D5): Ask for changes from a finished card. body { pipelineId? | featureId?, text } → 201 { message }
+// Ask for changes from a finished card (plan 08, D18). body { pipelineId, text } → 201 { message }
 app.post('/api/ask/threads/:id/changes', async (req, res) => {
   try {
     const id = askIdParam(res, req.params.id, 'thread');
     if (!id) return;
-    const { pipelineId, featureId, text } = req.body || {};
+    const { pipelineId, text } = req.body || {};
     if (typeof text !== 'string' || !text.trim()) return badRequest(res, 'text is required');
     if (text.length > 4000) return badRequest(res, 'text must be at most 4000 characters');
     if (!askGetThread(id)) return res.status(404).json({ error: 'thread not found' });
     if (threadTurnBusy(id)) return res.status(409).json({ error: 'a reply is still being written' });
-    const facts = typeof featureId === 'string' && featureId ? landingFactsOfFeature(featureId, factDeps)
-      : landingFacts(String(pipelineId || ''), factDeps);
+    // Plan 08, D18: every run lands as a plain run (old features are closed); a body with no pipelineId finds none.
+    const facts = runLandingFacts(String(pipelineId || ''), factDeps);
     if (facts && facts.run && facts.run.finished === false) return res.status(409).json({ error: 'the run is still going' });
-    const halted = facts && facts.feature && facts.feature.slices.find((s) => ['stopped', 'error', 'failed', 'paused'].includes(s.state));
-    if (halted) return res.status(409).json({ error: `Run ${halted.index} stopped: resume or re-plan it first` });
-    const card = facts && changesCard({ text, facts });
+    const card = facts && runChangesCard({ text, run: facts.run });
     if (!card) return res.status(409).json({ error: 'this run has no single branch to change' });
     const message = postThreadExchange(id, text.trim(), card);
     res.status(201).json({ message });

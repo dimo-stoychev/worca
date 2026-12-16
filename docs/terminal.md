@@ -9,9 +9,9 @@ duration, who ran it and when.
 
 ## Where it opens
 
-Open a terminal with the Terminal icon in a run's or a chat's header, the terminal button next to a project's
-name, or Ctrl+\` on any page. It focuses the newest terminal tab of the page, or opens one: that reattaches the
-page's running shell, or starts one.
+Open a terminal with the Terminal icon in a run's or a chat's header (on a narrow run screen, from the header's ⋯),
+the terminal button next to a project's name, or Ctrl+\` on any page. It focuses the newest terminal tab of the
+page, or opens one: that reattaches the page's running shell, or starts one.
 
 | Page | Folder |
 | --- | --- |
@@ -31,17 +31,16 @@ switch each tab remembers, highlighted code, tables, images, PDF, audio and vide
 Office documents as PDF when LibreOffice is installed, else as a simplified in-browser preview with Download) and **Changes** (the uncommitted changes of a project or chat folder, `git diff HEAD` plus
 new files; a run shows its own diff). Several tabs of one kind can be open. Each shell is its own tab.
 
-Two more kinds open only from a chat: **Design** (a design chat's stage, see docs/design.md) and **Run**: a run opened
-from a chat (its card's Open, a link) shows in a Run tab beside the chat, the run page's own screen with its tabs and
-**Open full page**, instead of a panel of its own. A chat has one Run tab, which follows the run its address names
-(`#chat/<thread>/run/<id>/<tab>`): another run reuses it under its own title. Picking another tab (or the Overview)
-steps the address back to the chat and keeps the Run tab in the strip; picking it again reopens its run. Escape, Back
-or the tab's × close it. A new chat with no thread yet keeps the run beside the conversation until its first send.
+One more kind opens only from a chat: **Design** (a design chat's stage, see docs/design.md). A run opened from a chat
+(its card's View run, a link) opens on the Runs page; an old `#chat/<thread>/run/<id>` address goes there too.
 
-- **Header icons.** Run and chat pages show the Overview icon, then four tool icons: Terminal, Browser, Files and
-  Changes. A tool icon focuses the newest tab of that kind on the page, or opens one; Shift-click always opens another.
-  Shortcuts: Ctrl+\` Terminal, Ctrl+Shift+F Browser, Ctrl+Shift+E Files, Ctrl+Shift+G Changes. Ctrl+\` on a
-  terminal tab hides the panel again.
+- **Header icons.** A run page's header row starts with Terminal, Browser and Files as one joined group; under 760px
+  of the run screen (beside the Runs list that can be a wide window) the group hides and the header's ⋯ lists the
+  three. Chat pages show the Overview icon, then the tool icons, as one joined group too; the chat's Widgets button
+  stays on its own before it. Changes is
+  off. A tool icon focuses the newest tab of that kind on the page, or opens one; Shift-click always opens another.
+  Shortcuts: Ctrl+\` Terminal, Ctrl+Shift+F Browser, Ctrl+Shift+E Files. Ctrl+\` on a terminal tab hides the
+  panel again.
 - **Suggested.** The **+** page also lists the page's running Actions services, recent addresses and the
   project's repository on GitHub (that one opens in a window of its own: GitHub refuses to be framed).
 - **Tabs belong to what was in view.** A tab opened on a run belongs to that run, on a chat to that chat, on a
@@ -124,7 +123,7 @@ address loads directly.
   browser tab.
 - **Dev server.** An empty Browser tab lists the running services of its run or project and, while the project
   has no service Action, offers its dev server from `package.json` (`dev`, else `start`): "Dev server:
-  `npm run dev`, on a free Actions port — **Use this**". Use this saves it as a project Action (`PORT` auto, opened at
+  `npm run dev`, on a free Actions port; **Use this**". Use this saves it as a project Action (`PORT` auto, opened at
   `http://localhost:{PORT}`, ready when the port answers), adds the tool's port flag when it ignores `PORT` (Vite,
   Astro, Angular, webpack, Parcel, Gatsby, Storybook, Wrangler, Eleventy, React Router, VitePress:
   `npm run dev -- --port {PORT}`). A
@@ -435,7 +434,7 @@ state and prints the `chmod +x` fix.
 Terminals run **Git Bash** (from Git for Windows), with the same command blocks, Stop and Ask
 commands as bash elsewhere. Worca looks for `bash.exe` in this order:
 
-1. `WORCA_TERMINAL_SHELL` — the full path of a shell (read when a terminal opens; set it before starting Worca)
+1. `WORCA_TERMINAL_SHELL`: the full path of a shell (read when a terminal opens; set it before starting Worca)
 2. `CLAUDE_CODE_GIT_BASH_PATH` (the variable Claude Code reads)
 3. `%ProgramFiles%\Git\bin\bash.exe`, `%ProgramFiles(x86)%\Git\bin\bash.exe`, `%LOCALAPPDATA%\Programs\Git\bin\bash.exe`
 4. `bin\bash.exe` of the Git install whose `git.exe` is first on `PATH`

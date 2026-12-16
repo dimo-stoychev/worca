@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; let srv; let base; let prev; let projKey; let projDir; let mod;
 let store; let createRunEventHook;
@@ -25,7 +26,7 @@ function gitInit(dir) {
 }
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-req-link-'));
+  home = tmpDir('worca-req-link-');
   prev = {};
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_FLAGS', 'WORCA_MOCK', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = join(home, 'worca-home');

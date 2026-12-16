@@ -1,14 +1,14 @@
 // test/extension-build.test.mjs — production builds succeed and carry no E2E hooks; the test build keeps them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { buildOne, defaultBaseUrlFromEnv, parseArgs, releaseBuildRefusal } from '../tools/build-extension.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('production builds (chrome, edge, firefox) contain no test hooks', async () => {
-  const dist = mkdtempSync(join(tmpdir(), 'wx-build-'));
+  const dist = tmpDir('wx-build-');
   try {
     for (const b of ['chrome', 'edge', 'firefox']) {
       const { out } = await buildOne(b, { dist });   // buildOne itself throws on a leaked hook
@@ -22,7 +22,7 @@ test('production builds (chrome, edge, firefox) contain no test hooks', async ()
 });
 
 test('the --test build keeps the hooks (so the check above is not vacuous)', async () => {
-  const dist = mkdtempSync(join(tmpdir(), 'wx-build-'));
+  const dist = tmpDir('wx-build-');
   try {
     const { out } = await buildOne('chrome', { test: true, dist });
     assert.match(readFileSync(join(out, 'background.js'), 'utf8'), /__worcaTest/);
@@ -35,7 +35,7 @@ test('the --test build keeps the hooks (so the check above is not vacuous)', asy
 // regex source as is: a source must spell it as an escape (\uffff), never the character itself.
 const NONCHAR = /[\uFDD0-\uFDEF\uFFFE\uFFFF]/;
 test('every bundle loads in Chrome: no Unicode noncharacters (the content script would not inject)', async () => {
-  const dist = mkdtempSync(join(tmpdir(), 'wx-build-'));
+  const dist = tmpDir('wx-build-');
   try {
     for (const [b, opts] of [['chrome', {}], ['firefox', {}], ['chrome', { test: true }]]) {
       const { out } = await buildOne(b, { ...opts, dist });
@@ -63,7 +63,7 @@ test('defaultBaseUrlFromEnv: unset → null; a port → 127.0.0.1; a URL wins an
 });
 
 test('the bundled default: http://127.0.0.1:4317 without the variables, the given address with them', async () => {
-  const dist = mkdtempSync(join(tmpdir(), 'wx-build-'));
+  const dist = tmpDir('wx-build-');
   try {
     const plain = await buildOne('chrome', { dist, env: {} });
     for (const f of ['background.js', 'sidebar.js']) {
@@ -119,7 +119,7 @@ test('CLI: --pack refuses before building when a test address is set', () => {
 });
 
 test('demo build: keeps the E2E hooks and the demo manifest; production carries none of it', async () => {
-  const dist = mkdtempSync(join(tmpdir(), 'wx-build-'));
+  const dist = tmpDir('wx-build-');
   try {
     const { out } = await buildOne('chrome', { demo: true, dist, env: { WORCA_EXT_PORT: '4999' } });
     assert.match(out, /chrome-demo$/);

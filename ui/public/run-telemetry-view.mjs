@@ -177,7 +177,7 @@ function fill(sec, data) {
     if (c) head.prepend(c);                 // the chip leads, so a long line wraps under it, not around it
     sec.insertBefore(head, sec.firstChild);
   }
-  head.querySelector('.tel-harness-tx').textContent = `Worca: ${figs.join(' — ')}`;
+  head.querySelector('.tel-harness-tx').textContent = `Worca: ${figs.join(' · ')}`;
 }
 
 /**

@@ -121,5 +121,5 @@ test('refusals: a pasted skill has no origin; unknown and malformed names; a van
   await rejects(updatePreview(name), 404, /folder not found/);
   await rejects(updatePreview({ toString: 0 }), 400, /^name must be text, not object$/);
   writeFileSync(join(skillsDir(), 'library.json'), 'not json{');
-  await rejects(updatePreview(name), 409, /^the skill library file skills\/library.json is damaged — fix it or remove it$/);
+  await rejects(updatePreview(name), 409, /^the skill library file skills\/library.json is damaged; fix it or remove it$/);
 });

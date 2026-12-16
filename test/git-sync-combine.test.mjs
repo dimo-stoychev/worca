@@ -2,16 +2,16 @@
 // member branch) and the combined branch One ships from, against real repositories. No checkout ever moves.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkCombine, writeCombinedBranch, _testing } from '../src/core/git-sync.mjs';
 import { g, GITCONFIG, world as makeWorld, commitOnFeat } from './helpers/base-world.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let root; const saved = {};
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'combine-'));
+  root = tmpDir('combine-');
   for (const k of ['HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) saved[k] = process.env[k];
   process.env.HOME = root; process.env.GIT_CONFIG_GLOBAL = join(root, 'gitconfig'); process.env.GIT_CONFIG_NOSYSTEM = '1';
   await writeFile(process.env.GIT_CONFIG_GLOBAL, GITCONFIG);

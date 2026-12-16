@@ -1,5 +1,5 @@
 
- RUN  v5.1.0 /home/tomica/tool-formats/x/vt
+ RUN  v5.1.0 /home/me/tool-formats/x/vt
 
  ✓ s.test.js > slow one 1203ms
  □ s.test.js > todo item

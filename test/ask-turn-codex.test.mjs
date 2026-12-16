@@ -1,17 +1,16 @@
 // test/ask-turn-codex.test.mjs — an Ask turn on Codex (cascading-settings-design.md §4.6, D13, D15, §8 tests 16–17).
 import { test, after } from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createAskTurn, CODEX_NOT_READY_CODE, CODEX_SETUP_DOCS_URL } from '../src/core/ask/turn.mjs';
 import { createThread, appendMessage, getMessage, getThread } from '../src/core/ask/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // settings.json lives under $HOME/.worca-cc (the Ask slot, the Ask caps): HOME is a scratch dir too.
 const prevHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const scratchHome = mkdtempSync(join(tmpdir(), 'worca-2b-home-'));
+const scratchHome = tmpDir('worca-2b-home-');
 process.env.HOME = scratchHome; process.env.USERPROFILE = scratchHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {
   for (const [k, v] of [['HOME', prevHome.HOME], ['USERPROFILE', prevHome.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prevHome.ALLOW]]) {
@@ -72,14 +71,14 @@ test('a Codex turn spawns codex read-only with the worca MCP server; the whole m
 
 test('codexPreflight refusal: ask-error code codex-not-ready, a notice with the setup link, no spawn', async () => {
   const s = seed();
-  const { turn, frames, calls } = makeTurn(s, {}, { codexPreflight: async () => ({ refusal: 'codex is not signed in — run `codex login`' }), runClaudeImpl: async (o) => reply(o) });
+  const { turn, frames, calls } = makeTurn(s, {}, { codexPreflight: async () => ({ refusal: 'codex is not signed in; run `codex login`' }), runClaudeImpl: async (o) => reply(o) });
   await turn.run();
   assert.equal(calls.length, 0);
   const err = frames.find((f) => f.type === 'ask-error');
   assert.equal(err.code, CODEX_NOT_READY_CODE);
-  assert.equal(err.message, 'codex is not signed in — run `codex login`');
+  assert.equal(err.message, 'codex is not signed in; run `codex login`');
   const notice = getMessage(s.asst.id).blocks.find((b) => b.kind === 'notice');
-  assert.equal(notice.text, "OpenAI Codex isn't ready: codex is not signed in — run `codex login`");
+  assert.equal(notice.text, "OpenAI Codex isn't ready: codex is not signed in; run `codex login`");
   assert.equal(notice.href, CODEX_SETUP_DOCS_URL);
   assert.equal(notice.hrefLabel, 'OpenAI Codex setup');
 });

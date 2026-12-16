@@ -95,7 +95,7 @@ test('askValuesText: order and labels, arrays/rank/review-list as text, unanswer
 test('askProgress: a persisted form round is { projection, values }; a legacy round is null', () => {
   const out = askProgress(persistedAsk());
   assert.match(out.projection, /^Review mockups$/m, 'a persisted row has no agent half — the executor adds `agent` on the wire only');
-  assert.match(askProgress({ ...persistedAsk(), agent: 'Designer' }).projection, /^Review mockups — Designer$/m, 'the wire shape still projects it');
+  assert.match(askProgress({ ...persistedAsk(), agent: 'Designer' }).projection, /^Review mockups \(Designer\)$/m, 'the wire shape still projects it');
   assert.match(out.projection, /Two directions\./);
   assert.match(out.projection, /^1\. Verdict \{verdict\}$/m);
   assert.equal(out.projection.includes('/answer'), false, 'no ref, so no reply line (X9)');

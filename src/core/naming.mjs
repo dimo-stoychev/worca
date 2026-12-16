@@ -2,10 +2,12 @@
 // entry point for starts that got no explicit name, and the single cheap model call behind the New run form.
 import { flagEnabled } from './flags.mjs';
 import { smartNaming } from './settings.mjs';
-import { auxTextCall, sanitizeTitle, isRefusalTitle, resolveTitleModel } from './title.mjs';
+import { auxTextCall, sanitizeTitle, isRefusalTitle, capTitleWords } from './title.mjs';
 import { sanitizeBranchName, suggestBranchName, deriveBranchSlug, listLocalBranches } from './worktree.mjs';
 import { renderBranch, normalizeType } from '../shared/naming/pattern.mjs';
 import { modelFacts } from './model-tiers.mjs';
+import { modelForJob } from './model-roles.mjs';
+import { listModels } from './config.mjs';
 
 const shortOf = (id) => String(id || '').slice(0, 8) || 'run';
 
@@ -24,42 +26,43 @@ export async function uniqueBranch(projectDir, name, pipelineId, list = listLoca
   return have.has(name) ? sanitizeBranchName(`${name}-${shortOf(pipelineId)}`) : name;
 }
 
-/** Cheapest ready Claude model at its lowest listed effort; null when the catalog offers none. Pure. */
-export function pickNamingModel(rows, costOf) {
-  const facts = modelFacts(rows, { costOf }).filter((f) => f.ready && (f.engines || []).includes('claude') && !f.free);
-  facts.sort((a, b) => (a.price?.output ?? Infinity) - (b.price?.output ?? Infinity) || (b.tierRank ?? 0) - (a.tierRank ?? 0));
-  const best = facts[0];
-  return best ? { model: best.id, effort: best.efforts?.[0] || null } : null;
+/** The Run naming job's pick over the project-less catalog: what a suggestion runs on when the caller passes none. */
+async function defaultNamingPick() {
+  try { return resolveNamingModel(await modelForJob('naming', { engine: 'claude' }), await listModels('')); } catch { return null; }
 }
 
 /**
- * Which model (and effort) Smart run naming runs on: the stored Models-page pair (settings.mjs#namingModel)
- * while the catalog still carries it, else pickNamingModel's cheapest ready Claude model at its lowest effort,
- * else nothing (suggestNames then falls back to resolveTitleModel). Mirrors agent-gen.mjs#resolveAgentGenModel:
- * an effort the model does not offer is dropped, and `stale` names a stored id the catalog no longer carries.
- * @param {{model:string|null, effort:string|null}} stored
+ * Which model (and effort) a naming-class helper (Smart run naming, command summaries, automation triage) runs on,
+ * from its job pick (model-roles.mjs modelForJob: the Models-page pair, else the Quick jobs role, else Worca's Quick
+ * default): the pick while the catalog carries it, its effort dropped when the model does not offer it. "Let Claude
+ * Code decide" (source 'cli-decides'): no model, and the helper still runs, with no model flag (namingRuns). A refusal
+ * (Claude Code signed out, nothing set) or a model the catalog lacks: no model (`refusal` says why; the caller spawns
+ * nothing). `stale` names a stored id the catalog no longer carries.
+ * @param {{model?:string|null, effort?:string|null, source?:string, stale?:string|null, refusal?:object|null}|null} pick
  * @param {Array<object>} rows the effective catalog (listModels)
- * @param {Function} [costOf] the cost config pickNamingModel prices with
- * @returns {{model:string|null, effort:string|null, source:'settings'|'auto'|'default', stale:string|null}}
+ * @param {Function} [_costOf] unused (kept for callers)
+ * @returns {{model:string|null, effort:string|null, source:'settings'|'role'|'default'|'cli-decides', stale:string|null, refusal:object|null}}
  */
-export function resolveNamingModel(stored, rows, costOf) {
+export function resolveNamingModel(pick, rows, _costOf) {
+  if (pick?.source === 'cli-decides') return { model: null, effort: pick.effort || null, source: 'cli-decides', stale: pick.stale ?? null, refusal: null };
   const list = Array.isArray(rows) ? rows : [];
-  const want = stored && typeof stored.model === 'string' ? stored.model.trim() : '';
-  if (want) {
-    const hit = list.find((m) => m && typeof m.id === 'string' && m.id.toLowerCase() === want.toLowerCase());
-    if (hit) {
-      const effort = stored.effort && Array.isArray(hit.efforts) && hit.efforts.includes(stored.effort) ? stored.effort : null;
-      return { model: hit.id, effort, source: 'settings', stale: null };
-    }
+  const want = pick && typeof pick.model === 'string' ? pick.model.trim() : '';
+  const fromSlot = pick?.source === 'slot' || pick?.source === 'explicit';
+  const hit = want ? list.find((m) => m && typeof m.id === 'string' && m.id.toLowerCase() === want.toLowerCase()) : null;
+  if (hit) {
+    const effort = pick.effort && Array.isArray(hit.efforts) && hit.efforts.includes(pick.effort) ? pick.effort : null;
+    return { model: hit.id, effort, source: fromSlot ? 'settings' : pick.source === 'worca-default' ? 'default' : 'role', stale: pick.stale ?? null, refusal: null };
   }
-  const auto = pickNamingModel(list, costOf);
-  const stale = want || null;
-  return auto ? { ...auto, source: 'auto', stale } : { model: null, effort: null, source: 'default', stale };
+  return { model: null, effort: null, source: 'default', stale: (fromSlot && want) || pick?.stale || null, refusal: pick?.refusal ?? null };
 }
+
+/** Whether a naming-class helper runs on `chosen` (resolveNamingModel's answer): a model, or "Let Claude Code decide"
+ *  (no model flag). A refusal, a stale stored id and no pick at all never run. */
+export const namingRuns = (chosen) => !!chosen && (!!chosen.model || chosen.source === 'cli-decides');
 
 const SYSTEM = (types) => [
   'You name a software task. Reply with ONE JSON object and nothing else:',
-  '{"title": 3-8 words, no trailing period, "type": exactly one of ' + JSON.stringify(types) + ',',
+  '{"title": 2-5 words, no trailing period, "type": exactly one of ' + JSON.stringify(types) + ',',
   '"slug": 2-5 lowercase words joined by hyphens, "reason": under 15 words saying why that type}.',
   'If you are unsure of the type use ' + JSON.stringify(types[0]) + '. Never ask questions or add commentary.',
 ].join(' ');
@@ -70,8 +73,9 @@ export function parseSuggestion(raw, types) {
   if (!m) return null;
   let o; try { o = JSON.parse(m[0]); } catch { return null; }
   if (!o || typeof o !== 'object') return null;
-  const title = sanitizeTitle(String(o.title || ''));
-  if (title && isRefusalTitle(title)) return null;
+  const whole = sanitizeTitle(String(o.title || ''));
+  if (whole && isRefusalTitle(whole)) return null;
+  const title = capTitleWords(whole);
   const slug = sanitizeBranchName(String(o.slug || '')).replace(/\//g, '-');
   if (!title && !slug) return null;
   return {
@@ -91,10 +95,11 @@ export async function suggestNames({ prompt, title = '', projectDir, signal, moc
   const cfg = (deps.settings || smartNaming)(projectDir ? { projectDir } : undefined);
   const text = String(prompt || '').trim();
   if (!text) return { source: 'fallback', error: 'empty task' };
-  // The server resolves the pair per suggestion (resolveNamingModel: the Models page's Run naming, else the
-  // cheapest ready Claude model); with neither, the title model, as before the setting existed.
-  const chosen = deps.pickModel?.() || null;
-  const model = chosen?.model || resolveTitleModel({}).model || undefined;
+  // The server resolves the pair per suggestion (resolveNamingModel over the Run naming job). Nothing that runs (a
+  // refusal, a stale id): the fallback name, nothing spawned. "Let Claude Code decide" runs with no model flag.
+  const chosen = (await deps.pickModel?.()) ?? (await defaultNamingPick());   // the caller's pick, else the Run naming job's
+  if (!namingRuns(chosen)) return { source: 'fallback', error: chosen?.refusal?.message || 'no model for run naming' };
+  const model = chosen.model || undefined;
   try {
     const out = await auxTextCall({
       systemPrompt: SYSTEM(cfg.types),
@@ -139,14 +144,15 @@ export function parseGroupName(raw) {
   if (!m) return '';
   let o; try { o = JSON.parse(m[0]); } catch { return ''; }
   const name = sanitizeTitle(String((o && o.name) || '')).slice(0, 60).trim();
-  return name && !isRefusalTitle(name) ? name : '';
+  return name && !isRefusalTitle(name) ? capTitleWords(name) : '';
 }
 
 /** One model call -> { source: 'model', name, model } or { source: 'fallback', error }. Never throws. */
 export async function suggestGroupName({ chats, of = 'chats', signal }, deps = {}) {
   if (!Array.isArray(chats) || !chats.length) return { source: 'fallback', error: 'no chats' };
-  const chosen = deps.pickModel?.() || null;
-  const model = chosen?.model || resolveTitleModel({}).model || undefined;
+  const chosen = (await deps.pickModel?.()) ?? (await defaultNamingPick());   // the caller's pick, else the Run naming job's
+  if (!namingRuns(chosen)) return { source: 'fallback', error: chosen?.refusal?.message || 'no model for naming' };
+  const model = chosen.model || undefined;
   try {
     const out = await auxTextCall({ systemPrompt: groupSystem(of), prompt: groupNamePrompt(chats, { of }), model },
       { signal, run: deps.run, onCost: deps.onCost, effortOverride: chosen?.effort || undefined });

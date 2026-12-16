@@ -105,6 +105,9 @@ export function createCostReport({ doc = globalThis.document, fmt = DEFAULT_FMT,
   const rowsByPath = new Map();
   const persist = () => writeJson(storage, stateKey, cleanState(st));
   const dimLabel = (dim) => options.find((o) => o.id === dim)?.label || (dim.startsWith('tag:') ? dim.slice(4) : dim);
+  // A person's value can be a key (`HASH@shared`): the loaded runs carry the name shown for it.
+  const filterLabel = (f) => (f.dim === 'person' && f.value !== null
+    && [...(st.data?.report?.runs || []), ...(st.data?.report?.prevRuns || [])].find((r) => r.person === f.value && r.personLabel)?.personLabel) || valueLabel(f.dim, f.value);
   const askOn = () => !st.filters.length && !!st.data?.report?.ask;
   // Requirements spend: like Chat's. With its flag off the server sends it only for money already spent, which
   // stays in Spent, so the row stays too and the report agrees with Statistics.
@@ -134,8 +137,8 @@ export function createCostReport({ doc = globalThis.document, fmt = DEFAULT_FMT,
 
   function paintBar() {
     const chips = st.filters.map((f, i) => {
-      const chip = h(doc, 'span', 'tag-chip cr-chip', `${dimLabel(f.dim)} = ${valueLabel(f.dim, f.value)}`);
-      const x = btn(doc, 'tag-x cr-chip-x', null, `Remove filter ${dimLabel(f.dim)} = ${valueLabel(f.dim, f.value)}`);
+      const chip = h(doc, 'span', 'tag-chip cr-chip', `${dimLabel(f.dim)} = ${filterLabel(f)}`);
+      const x = btn(doc, 'tag-x cr-chip-x', null, `Remove filter ${dimLabel(f.dim)} = ${filterLabel(f)}`);
       x.dataset.i = String(i);
       x.append(icon(doc, 'x', 12));
       chip.append(x);

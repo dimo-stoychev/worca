@@ -4,14 +4,14 @@
 // commit; one download shared by concurrent callers; nothing else fetched.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import crypto from 'node:crypto';
 import { createSpeechAssets, SPEECH_LIBS, SPEECH_MODELS } from '../src/core/speech-assets.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 async function withDir(fn) {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-speech-assets-'));
+  const dir = tmpDir('worca-speech-assets-');
   try { return await fn(dir); } finally { await rm(dir, { recursive: true, force: true }); }
 }
 const ok = (bytes) => new Response(bytes, { status: 200, headers: { 'content-length': String(bytes.length) } });

@@ -1,8 +1,7 @@
 // test/public-assets.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, existsSync, symlinkSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, mkdirSync, readFileSync, readdirSync, existsSync, symlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPartsManifest, isPublicPart, publicRelPath, assemble } from '../src/core/public-assets.mjs';
@@ -11,6 +10,7 @@ import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readServerSource } from '../src/core/read-server-source.mjs';
 import { catchUpHint } from '../tools/split-by-feature.mjs';
 import { keptMonolithProblems, catchUpCommand } from '../tools/split-by-feature/after-split.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../ui/public/', import.meta.url));
 
@@ -21,7 +21,7 @@ test('monolith tree: readStyleCss / readIndexHtml return the files byte for byte
 });
 
 function splitFixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'pa-'));
+  const dir = tmpDir('pa-');
   mkdirSync(join(dir, 'chat')); mkdirSync(join(dir, 'shell'));
   writeFileSync(join(dir, 'chat/panel.mjs'), '');                       // chat/ existed before the split
   writeFileSync(join(dir, 'shell/shell.css'), ':root{}\n');
@@ -69,7 +69,7 @@ test('publicRelPath resolves a request path the way express.static does', () => 
 });
 
 test('a bad manifest entry is refused, and a missing part is named', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pa-'));
+  const dir = tmpDir('pa-');
   for (const bad of ['../secret.css', '/abs.css', 'x/a.js', 'a\\..\\..\\b.css', 'C:/x.css', 'a\u0000.css', 'a//b.css', './a.css', '']) {
     writeFileSync(join(dir, 'parts.json'), JSON.stringify({ version: 1, css: [bad], html: [] }));
     assert.throws(() => readPartsManifest(dir), /parts\.json: bad css entry/, bad);
@@ -81,7 +81,7 @@ test('a bad manifest entry is refused, and a missing part is named', () => {
 });
 
 test('a part swapped for a symlink out of the public dir after the manifest was read is not served', () => {
-  const dir = splitFixture(); const outside = mkdtempSync(join(tmpdir(), 'pa-out-'));
+  const dir = splitFixture(); const outside = tmpDir('pa-out-');
   assert.equal(readStyleCss(dir), ':root{}\n.chat{}\n');                // the manifest is now cached
   writeFileSync(join(outside, 'secret.css'), 'secret');
   rmSync(join(dir, 'chat/chat.css')); symlinkSync(join(outside, 'secret.css'), join(dir, 'chat/chat.css'));
@@ -89,7 +89,7 @@ test('a part swapped for a symlink out of the public dir after the manifest was 
 });
 
 test('a part that is a symlink out of the public dir is refused', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pa-')); const outside = mkdtempSync(join(tmpdir(), 'pa-out-'));
+  const dir = tmpDir('pa-'); const outside = tmpDir('pa-out-');
   writeFileSync(join(outside, 'secret.css'), 'x');
   mkdirSync(join(dir, 'shell')); symlinkSync(join(outside, 'secret.css'), join(dir, 'shell/shell.css'));
   writeFileSync(join(dir, 'parts.json'), JSON.stringify({ version: 1, css: ['shell/shell.css'], html: [] }));
@@ -196,7 +196,7 @@ test('rollback B step 2: assemble is exported and gives the served bytes on both
 });
 
 test('readServerSource on a split tree: the server, then every area file in index order, feature indexes followed', () => {
-  const ui = mkdtempSync(join(tmpdir(), 'pa-src-'));
+  const ui = tmpDir('pa-src-');
   mkdirSync(join(ui, 'routes/chat'), { recursive: true });
   writeFileSync(join(ui, 'server.mjs'), '// server\n');
   writeFileSync(join(ui, 'routes/index.mjs'), "import * as m_chat from './chat/index.mjs';\nexport const ROUTE_SEGMENTS = [m_chat.SEGMENTS[0]];\n");
@@ -207,4 +207,8 @@ test('readServerSource on a split tree: the server, then every area file in inde
   assert.equal(readServerSource(ui, { routes: false }), '// server\n', 'routes:false is exactly the server file');
   assert.equal(readServerSource(ui, {}), readServerSource(ui), 'the default still appends the routes');
   rmSync(ui, { recursive: true, force: true });
+});
+
+test('the real parts.json loads: every css, html and dirs entry exists', () => {
+  assert.doesNotThrow(() => readPartsManifest(PUBLIC_DIR));
 });

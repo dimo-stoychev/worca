@@ -54,7 +54,7 @@ test('secrets: null clears, $env stored verbatim, $env only MCP_*, url secrets U
     { values: { org: 'org ghp_' + 'a'.repeat(36) } }, { values: { org: '{X}' } }, { values: 'x' }, { enabled: 'yes' }, { secrets: 5 }, { secrets: [] },
   ];
   for (const patch of refused) await assert.rejects(putMember('billing', S, patch, { def }), status(400), JSON.stringify(patch));
-  await assert.rejects(putMember('billing', S, { values: { org: 'https://x.dev/?token=abc' } }, { def }), { message: 'values.org: looks like a secret — make this field secret' });
+  await assert.rejects(putMember('billing', S, { values: { org: 'https://x.dev/?token=abc' } }, { def }), { message: 'values.org: looks like a secret; make this field secret' });
   await assert.rejects(putMember('billing', S, {}, {}), status(400));
   await assert.rejects(putMember('nope', S, {}, { def }), status(404));
   await putMember('billing', S, { values: { org: 'acme' } }, { def });
@@ -118,12 +118,12 @@ test('a member marked pending by an interrupted write stays pending until its ne
   assert.deepEqual(disk('sets').sets.billing.members[0], { server: S, enabled: true, values: { org: 'a' } });
 });
 
-// ── secretVault on (file-backed OS-store fake): secrets are vault references, bound to SERVERID/FIELDKEY ──────────
+// ── vault on (file-backed OS-store fake): secrets are vault references, bound to SERVERID/FIELDKEY ──────────
 const { readFileSync: vaultRead } = await import('node:fs');
 const { isVaultRef } = await import('../src/core/secrets/refs.mjs');
 const { file: storeFile, vaultOn, vaultOf } = await import('./helpers/mcp-store-fixtures.mjs');
 
-test('flag on: a secret is stored as a vault reference, $env verbatim, the echo keeps the reference, a re-save leaves one entry', () => vaultOn(async () => {
+test('vault on: a secret is stored as a vault reference, $env verbatim, the echo keeps the reference, a re-save leaves one entry', () => vaultOn(async () => {
   await createSet('Billing');
   await putMember('billing', S, { values: { org: 'acme' }, secrets: { token: 'tok-vault-0001', key: { $env: 'MCP_SENTRY_KEY' } } }, { def });
   const text = vaultRead(storeFile('secrets'), 'utf8');
@@ -147,7 +147,7 @@ test('flag on: a secret is stored as a vault reference, $env verbatim, the echo 
   assert.equal((await vaultOf().list()).length, 0, 'a cleared secret leaves no entry');
 }));
 
-test('flag on: an MCP write inside a vault transaction is refused lock-order before it waits', () => vaultOn(async () => {
+test('vault on: an MCP write inside a vault transaction is refused lock-order before it waits', () => vaultOn(async () => {
   await createSet('Billing');
   await vaultOf().transaction(async () => {
     await assert.rejects(putMember('billing', S, { secrets: { token: 'tok-x' } }, { def }), (err) => err.code === 'lock-order');

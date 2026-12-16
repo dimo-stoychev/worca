@@ -32,7 +32,7 @@
 7. **The command check keeps only the end of its output** (`shell-step.mjs:9-10`: 40 lines, 8 KB). Reading test names needs every line, so `runShellStep` gains a line tap and the parser reads the output as it streams (Task 9).
 8. **node:test prints two summaries.** `commandSummary` (`checks.mjs`, end of file) already reads `ℹ pass` (spec reporter) and `# pass` (TAP). Which one a piped `node --test` uses depends on the Node version, so 3b parses both reporters (Task 7).
 9. **The sign-in carry-over can be proved for free.** The `system/init` event carries `apiKeySource`, and a fake Anthropic API sees the `x-api-key` header. The brief listed "sign-in works with the sign-in carried over" as paid; it is in the free proof (Task 4).
-10. **The paid "user `PreToolUse` hook does not fire" needs a hook in the user settings the CLI reads.** On this laptop that is the person's real `C:\Users\BRT1BG\.claude\settings.json`. Adding a hook there means editing their own settings; pointing `CLAUDE_CONFIG_DIR` at a sandbox means copying their `.credentials.json`, and a token refresh in the sandbox can rotate the refresh token and sign their real Claude Code out. The real CLI with a fake model already calls a tool (Task 4), and whether a hook loads does not depend on the model. So that claim is proved free; the paid proof covers the real sign-in and a real model (Task 4 Step 6). The user accepted this on 2026-11-02 (D83).
+10. **The paid "user `PreToolUse` hook does not fire" needs a hook in the user settings the CLI reads.** On this laptop that is the person's real `C:\Users\me\.claude\settings.json`. Adding a hook there means editing their own settings; pointing `CLAUDE_CONFIG_DIR` at a sandbox means copying their `.credentials.json`, and a token refresh in the sandbox can rotate the refresh token and sign their real Claude Code out. The real CLI with a fake model already calls a tool (Task 4), and whether a hook loads does not depend on the model. So that claim is proved free; the paid proof covers the real sign-in and a real model (Task 4 Step 6). The user accepted this on 2026-11-02 (D83).
 11. **Two cases must carry nothing:** with the credential broker on (`brokerEnabled()`, `broker-client.mjs:19`), the broker token is the spawn's only model credential (`engines/claude.mjs:628-630`); and when a spawn runs as another OS user (`agentIdentityFor`, `agent-pool.mjs:54`), handing it the server user's sign-in would move one user's credentials to another. The brief does not name either.
 12. **The "Other engines" note** is `engineNoteLine` at `connectors.mjs:31` (and its browser twin at `test-dialogs.mjs:148`). `connectorNotes` (`connectors.mjs:145`) already lists the non-Claude engines a test's steps run on; 3b adds a sibling line and a `personalOff` flag there.
 13. **Board 36's "Failed: `<file>` · "<test name>"" line** was not built in 3a (P6: Worca did not parse test output). With the parser it can be built where names were read (P45).
@@ -83,8 +83,8 @@ D41–D69 hold. These continue them. The `(technical)` rows are for the reviewer
 
 ## Global Constraints
 
-- **Worktree and branch:** a new worktree `C:\Users\BRT1BG\worca-cc\worca-cc-tests3b`, branch `feat/workflow-tests-part3b`, made from `feat/workflow-tests-part3` **after** the `dev` merge on 3a is committed (Task 0). Its PR targets `dev` after 3a merges; until then, merge `feat/workflow-tests-part3` in when it moves.
-- **Commits:** one per task (Task 4 and Task 5 may have none). The message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Author email is `tomica.brkovic@yahoo.com` (checked in Task 0).
+- **Worktree and branch:** a new worktree `C:\Users\me\worca-cc\worca-cc-tests3b`, branch `feat/workflow-tests-part3b`, made from `feat/workflow-tests-part3` **after** the `dev` merge on 3a is committed (Task 0). Its PR targets `dev` after 3a merges; until then, merge `feat/workflow-tests-part3` in when it moves.
+- **Commits:** one per task (Task 4 and Task 5 may have none). The message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Author email is `user@example.com` (checked in Task 0).
 - **Upstream:**
   - Target `dev`.
   - Merge commits only. Merge `dev` in, never rebase or force-push.
@@ -98,7 +98,7 @@ D41–D69 hold. These continue them. The `(technical)` rows are for the reviewer
   - A mock run parks at its clarify gate; a test that waits for a run to settle answers its questions (`runSettled` with `_testing.answerRun`, as `test/api-workflow-test-project-try.test.mjs` does).
 - **TDD:** each task writes its failing test first, runs it to see it fail, then writes the code.
 - **The person's project is never touched.** Everything runs in Worca's copy or a clone of it. The 3a rule stands: the only git commands on a registered project's folder are `clone` and `fetch` (as the source), the read-only list in 3a's Global Constraints, and `uncommittedPatch(…, { scratchObjects: true })`. `test/helpers/repo-snapshot.mjs` is the test for it.
-- **The person's own Claude Code files are only read:** their user `settings.json` (for the sign-in, D71). No task, test or proof writes to `C:\Users\BRT1BG\.claude`, and nothing copies its `.credentials.json`.
+- **The person's own Claude Code files are only read:** their user `settings.json` (for the sign-in, D71). No task, test or proof writes to `C:\Users\me\.claude`, and nothing copies its `.credentials.json`.
 - **UI copy is plain words** (the evals copy standard): example, try, version, passed / met / not met, start point; no hashes or internal ids in the UI, except the boards' 7-character start commit (`abc1234`) and the person's own test names and file paths, which are their words.
 - **Flag and level:** everything is behind `workflowTests` (routes behind `requireFlag('workflowTests')`, UI behind `data-flag="workflowTests"`), UI level **Simple**.
 - **style.css:**
@@ -238,12 +238,12 @@ The user decided every open item on 2026-11-02; each is now a decision: O1 → D
 
 The controller confirms the `dev` merge on `feat/workflow-tests-part3` is committed and its agent is done. Then run (PowerShell):
 ```powershell
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3 status --short --branch
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3 log -1 --format=%H feat/workflow-tests-part3
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3 show feat/workflow-tests-part3:src/core/db.mjs | Select-String "export const SCHEMA_VERSION"
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3 worktree add C:\Users\BRT1BG\worca-cc\worca-cc-tests3b -b feat/workflow-tests-part3b feat/workflow-tests-part3
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3b config user.email tomica.brkovic@yahoo.com
-cmd /c mklink /J C:\Users\BRT1BG\worca-cc\worca-cc-tests3b\node_modules C:\Users\BRT1BG\worca-cc\worca-cc-dev\node_modules
+git -C C:\Users\me\worca-cc\worca-cc-tests3 status --short --branch
+git -C C:\Users\me\worca-cc\worca-cc-tests3 log -1 --format=%H feat/workflow-tests-part3
+git -C C:\Users\me\worca-cc\worca-cc-tests3 show feat/workflow-tests-part3:src/core/db.mjs | Select-String "export const SCHEMA_VERSION"
+git -C C:\Users\me\worca-cc\worca-cc-tests3 worktree add C:\Users\me\worca-cc\worca-cc-tests3b -b feat/workflow-tests-part3b feat/workflow-tests-part3
+git -C C:\Users\me\worca-cc\worca-cc-tests3b config user.email user@example.com
+cmd /c mklink /J C:\Users\me\worca-cc\worca-cc-tests3b\node_modules C:\Users\me\worca-cc\worca-cc-dev\node_modules
 git --version; node --version; claude --version
 ```
 Expected:
@@ -252,13 +252,13 @@ Expected:
 - the new worktree on `feat/workflow-tests-part3b`;
 - git ≥ 2.38, Node ≥ 22.13, Claude Code ≥ 2.1.304.
 
-Record the base commit: `git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests3b log -1 --format=%H` → write it to `C:\Users\BRT1BG\worca-cc\worca-cc-tests3b\.superpowers\sdd\base-3b.txt`. Every later "since the base" uses it.
+Record the base commit: `git -C C:\Users\me\worca-cc\worca-cc-tests3b log -1 --format=%H` → write it to `C:\Users\me\worca-cc\worca-cc-tests3b\.superpowers\sdd\base-3b.txt`. Every later "since the base" uses it.
 
 - [x] **Step 2: Re-find every cited place**
 
 This plan cites `758e9943b`. Run, from the new worktree:
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests3b
+cd C:\Users\me\worca-cc\worca-cc-tests3b
 git diff --stat 758e9943b HEAD -- src/core/engines src/core/phases.mjs src/core/orchestrator.mjs src/core/run-harness.mjs src/core/claude-runner.mjs src/core/requirements/interview.mjs src/core/workflow-tests src/shared/workflow-tests ui/public/workflows ui/public/icons.mjs src/core/graph/executor.mjs
 Select-String -Path src\core\engines\claude.mjs -Pattern "export function buildSettingsPayload|export function buildSettingsArgs|export function buildClaudeArgs|export function planClaudeInvocation|export function stageClaudeInvocation|export function runClaudeProcess|const redactor = "
 Select-String -Path src\core\phases.mjs -Pattern "mcpStrict === true \? \{ strictMcpConfig|const skillsHint|export function fanOutDirective|fanOutDirective\(ctxFanOut"
@@ -271,15 +271,15 @@ Expected: each pattern found once (the `fanOutDirective(ctxFanOut` pattern also 
 
 Run:
 ```powershell
-node C:\Users\BRT1BG\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\BRT1BG\worca-cc\worca-cc-tests3b C:\Users\BRT1BG\worca-cc\worca-cc-tests3b\.superpowers\sdd\baseline-3b 4 300
+node C:\Users\me\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\me\worca-cc\worca-cc-tests3b C:\Users\me\worca-cc\worca-cc-tests3b\.superpowers\sdd\baseline-3b 4 300
 ```
-Expected: about 170–190 failing tests in a few dozen files (the known Windows failures). Write the failing file names, one per line, to `C:\Users\BRT1BG\worca-cc\worca-cc-tests3b\.superpowers\sdd\baseline-3b-failing.txt`. A file that fails later and is not on it is checked with `node tools/test.mjs <file>` on the base and on the branch, back to back, under the same load.
+Expected: about 170–190 failing tests in a few dozen files (the known Windows failures). Write the failing file names, one per line, to `C:\Users\me\worca-cc\worca-cc-tests3b\.superpowers\sdd\baseline-3b-failing.txt`. A file that fails later and is not on it is checked with `node tools/test.mjs <file>` on the base and on the branch, back to back, under the same load.
 
 - [x] **Step 4: Record a quick baseline of the files this part touches**
 
 Run:
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests3b; node tools/test.mjs test/requirements-interview.test.mjs test/spawn-args.test.mjs test/agent-user.test.mjs test/claude-mcpjson-guard.test.mjs test/directions-prompt.test.mjs test/workflow-test-checks.test.mjs test/workflow-test-project-checks.test.mjs test/workflow-test-shell-step.test.mjs test/workflow-test-project-copy.test.mjs test/workflow-test-project-runner.test.mjs test/workflow-test-connectors.test.mjs test/api-workflow-test-project-try.test.mjs test/api-workflow-test-try.test.mjs test/workflow-test-isolation.test.mjs test/ui-workflow-example-editor.test.mjs test/ui-workflow-example-project.test.mjs test/workflow-test-result.test.mjs test/workflow-test-runner.test.mjs test/ui-workflow-test-compare.test.mjs test/ui-workflow-test-dialogs.test.mjs test/ui-workflow-test-project-compare.test.mjs test/ui-workflow-test-project-run.test.mjs test/ui-workflow-test-progress.test.mjs test/ui-design-language.test.mjs test/ui-shared-controls.test.mjs test/ui-theme-tokens.test.mjs test/css-rules.test.mjs
+cd C:\Users\me\worca-cc\worca-cc-tests3b; node tools/test.mjs test/requirements-interview.test.mjs test/spawn-args.test.mjs test/agent-user.test.mjs test/claude-mcpjson-guard.test.mjs test/directions-prompt.test.mjs test/workflow-test-checks.test.mjs test/workflow-test-project-checks.test.mjs test/workflow-test-shell-step.test.mjs test/workflow-test-project-copy.test.mjs test/workflow-test-project-runner.test.mjs test/workflow-test-connectors.test.mjs test/api-workflow-test-project-try.test.mjs test/api-workflow-test-try.test.mjs test/workflow-test-isolation.test.mjs test/ui-workflow-example-editor.test.mjs test/ui-workflow-example-project.test.mjs test/workflow-test-result.test.mjs test/workflow-test-runner.test.mjs test/ui-workflow-test-compare.test.mjs test/ui-workflow-test-dialogs.test.mjs test/ui-workflow-test-project-compare.test.mjs test/ui-workflow-test-project-run.test.mjs test/ui-workflow-test-progress.test.mjs test/ui-design-language.test.mjs test/ui-shared-controls.test.mjs test/ui-theme-tokens.test.mjs test/css-rules.test.mjs
 ```
 Expected: all pass, except the known `ui-design-language` failures and the `spawn-args` tests that skip on Windows ("fake claude shim is a POSIX shell script"). Note any other failure in `baseline-3b-failing.txt` with "(focused)".
 
@@ -1613,7 +1613,7 @@ process.exit(p.noMarker && p.toolCalled && p.carriedKeyReachedApi && p.noUserSki
 
 Run (PowerShell, from the worktree root):
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests3b; node .superpowers\sdd\proofs\plugins-off-real-cli.mjs (Get-Command claude).Source
+cd C:\Users\me\worca-cc\worca-cc-tests3b; node .superpowers\sdd\proofs\plugins-off-real-cli.mjs (Get-Command claude).Source
 ```
 Expected: exit 0, and in the summary:
 - `normal.marks` mostly `true` (the control: the hooks load in a normal run; a marker that is `false` here too, for example `user-prompt` if `-p` runs no UserPromptSubmit hook, proves nothing either way and is recorded as such);
@@ -1690,9 +1690,9 @@ Do not dispatch this step to an implementer. Do it in this order and stop at the
    - Check what a Pretend try would carry from the person's real user settings, printing key names only:
      `node -e "import('./src/core/engines/claude-sign-in.mjs').then((m)=>{const s=m.readUserSignIn();console.log(s.state, Object.keys(s.env), Object.keys(s.settings))})"`.
      If it lists any key that routes elsewhere or signs in another way (`CLAUDE_CODE_USE_*`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `AWS_*`, `CLOUD_ML_REGION`, `apiKeyHelper`), **stop** and tell the user which account would pay; go on only on their word.
-   - Check Worca's own routing without printing values (`node -e "const s=require(require('os').homedir()+'/.worca-cc/settings.json');console.log(Object.keys(s.models||{}).filter(k=>s.models[k]&&s.models[k].env))"`). The proof never reads that file: start the server with `HOME` and `USERPROFILE` pointed at a fresh empty folder (Worca's settings root), delete every `ANTHROPIC_*`, `CLAUDE_*`, `CLOUD_ML_*`, `VERTEX_*` and `WORCA_MOCK` variable from its env, and then set `CLAUDE_CONFIG_DIR` to the real `C:\Users\BRT1BG\.claude` (the CLI's sign-in; read only).
+   - Check Worca's own routing without printing values (`node -e "const s=require(require('os').homedir()+'/.worca-cc/settings.json');console.log(Object.keys(s.models||{}).filter(k=>s.models[k]&&s.models[k].env))"`). The proof never reads that file: start the server with `HOME` and `USERPROFILE` pointed at a fresh empty folder (Worca's settings root), delete every `ANTHROPIC_*`, `CLAUDE_*`, `CLOUD_ML_*`, `VERTEX_*` and `WORCA_MOCK` variable from its env, and then set `CLAUDE_CONFIG_DIR` to the real `C:\Users\me\.claude` (the CLI's sign-in; read only).
    - Tell the user, in one line, which account pays: the Claude sign-in's plan, not Vertex.
-2. **Money guards.** The sandbox Worca settings are `{"totalCostLimitUsd": 3, "pipelineCostLimitUsd": 1, "debugSpawnEnabled": true}`. Every test's cost cap is $1. The agent's model is `claude-haiku-5-5`. Reuse Part 2's logging shim (`…\scratchpad\proof\shim\claude.exe`, see `C:\Users\BRT1BG\worca-cc\worca-cc-tests2\.superpowers\sdd\real-call-proof.md` "Setup"): it refuses a non-Haiku model and honours a `STOP` file.
+2. **Money guards.** The sandbox Worca settings are `{"totalCostLimitUsd": 3, "pipelineCostLimitUsd": 1, "debugSpawnEnabled": true}`. Every test's cost cap is $1. The agent's model is `claude-haiku-5-5`. Reuse Part 2's logging shim (`…\scratchpad\proof\shim\claude.exe`, see `C:\Users\me\worca-cc\worca-cc-tests2\.superpowers\sdd\real-call-proof.md` "Setup"): it refuses a non-Haiku model and honours a `STOP` file.
 3. **The project.** In the scratchpad, make a git project `proof3b` with one commit holding:
    - `.claude/settings.json`: `{ "hooks": { "SessionStart": [<a marker hook writing <scratchpad>\proof3b-marks\project-session>], "PreToolUse": [{ "matcher": "*", "hooks": [<a marker hook writing …\project-pretool>] }] } }` (forward slashes in the command);
    - `CLAUDE.md`: "When you write proof.txt, its only line is PROOF-PROJECT-WORD-5521.";
@@ -1706,7 +1706,7 @@ Do not dispatch this step to an implementer. Do it in this order and stop at the
    - the init event's plugin list holds only Worca's set plugins, if any (none of the person's; record the count of the person's plugins from `claude plugin list` for comparison, not their names);
    - the cost.
 6. **The control, Real:** save the workflow as version 1, then **Test a version** v1 against the draft with **Real** connectors and 1 try per example (2 tries). Record: both markers present for each try (Real keeps the project's hooks), and the cost. The total of both steps must stay under $3.
-7. Record that `C:\Users\BRT1BG\.claude` was only read (its folder's newest file time before and after) and that `repoSnapshot(proof3b)` is unchanged.
+7. Record that `C:\Users\me\.claude` was only read (its folder's newest file time before and after) and that `repoSnapshot(proof3b)` is unchanged.
 8. **Stop rule.** If a non-Haiku call was attempted, a marker shows in the Pretend try, or the spending meter passes $3, stop. Write down what happened and tell the user before anything else. Do not retry.
 
 ---
@@ -4680,7 +4680,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 - [ ] **Step 4: The final verification**
   1. **Every test file this part touched.** Run `node tools/test.mjs <files>` with the list from `git diff --name-only <base> -- test` (the base in `.superpowers\sdd\base-3b.txt`), each file by name. All must pass; the POSIX-shim tests skip on Windows.
-  2. **The full suite against the Task 0 baseline.** Run `node C:\Users\BRT1BG\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\BRT1BG\worca-cc\worca-cc-tests3b C:\Users\BRT1BG\worca-cc\worca-cc-tests3b\.superpowers\sdd\final-3b 4 300` and compare its failing files with `baseline-3b-failing.txt`. A new one is this part's until `node tools/test.mjs <file>` on the base and on the branch, back to back, shows otherwise.
+  2. **The full suite against the Task 0 baseline.** Run `node C:\Users\me\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\me\worca-cc\worca-cc-tests3b C:\Users\me\worca-cc\worca-cc-tests3b\.superpowers\sdd\final-3b 4 300` and compare its failing files with `baseline-3b-failing.txt`. A new one is this part's until `node tools/test.mjs <file>` on the base and on the branch, back to back, shows otherwise.
   3. **Smoke:** `npm run smoke`.
   4. **A mock end-to-end run in the browser.** Start the UI with `WORCA_FLAGS=workflowTests` and `WORCA_MOCK=1`, a scratch git project registered with a `package.json` whose `test` script prints TAP (`node -e "console.log('TAP version 13\nok 1 - a\n1..1')"`) and a committed `.claude/settings.json` with a `hooks` key.
      - On a coding workflow: an example on the project with "The command `npm test` passes", "Changes only files under `src/`", "Leaves these files unchanged: `test/**`", "Changes at most 3 files".

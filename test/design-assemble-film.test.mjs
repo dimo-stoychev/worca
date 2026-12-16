@@ -4,9 +4,8 @@
 // what breaks a seek, on video only.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { _testing, assembleDesign, lintDesign } from '../src/core/design/assemble.mjs';
 import { FILM_BASE_CSS, filmPlanScript } from '../src/core/design/kinds.mjs';
@@ -14,6 +13,7 @@ import { stageDesignKit } from '../src/core/design/kit.mjs';
 import { clipKey, musicKey } from '../src/core/design/sound.mjs';
 import { silentWav } from '../src/core/sound.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SHELL = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--></head><body><!--worca:sections--><!--worca:foot--></body></html>';
 const BRIDGE = '<script data-worca-bridge>B</script>';
@@ -23,7 +23,7 @@ const DECK_FILES = { 'shell.html': SHELL, 'tokens.css': ':root{--a:1}', 'global.
   'sections/s1/index.html': '<section data-section="s1" data-label="One"><h1>One</h1></section>', 'sections/s1/style.css': '[data-section="s1"] h1{top:0}',
   'sections/s2/index.html': '<section data-section="s2" data-label="Two"><h1>Two</h1></section>', 'sections/s2/style.css': '[data-section="s2"] h1{top:0}' };
 const dirs = []; after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-function seed(files) { const d = mkdtempSync(join(tmpdir(), 'dfilm-')); dirs.push(d); const work = join(d, 'work'); mkdirSync(work); for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); } return work; }
+function seed(files) { const d = tmpDir('dfilm-'); dirs.push(d); const work = join(d, 'work'); mkdirSync(work); for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); } return work; }
 async function world(files = DECK_FILES, kind = 'pitch') { const work = seed(files); await stageDesignKit({ kind, workDir: work }); return work; }
 const ordered = (html, parts) => parts.reduce((at, p) => { const i = html.indexOf(p, at); assert.ok(i >= 0, `after ${at}: ${p}`); return i + p.length; }, 0);
 

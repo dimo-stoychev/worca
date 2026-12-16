@@ -3,18 +3,17 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { app } from '../ui/server.mjs';
+import { rm } from 'node:fs/promises';
+import { app, runs } from '../ui/server.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { createThread, linkRun } from '../src/core/ask/store.mjs';
 import { seedPipelineRow } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, home, prevHome;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-run-links-'));
+  home = tmpDir('worca-cc-run-links-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
   srv = appServer(app);
@@ -49,4 +48,15 @@ test('a workspace run resolves to its workspaces/ key', async () => {
   seedPipelineRow({ id: 'p-ws', target: 'workspace', workspaceKey: 'wk1', status: 'done' });
   linkRun(createThread({ title: 'w' }).id, { runId: 'run-ws', pipelineId: 'p-ws' });
   assert.equal((await (await fetch(`${base}/api/run-links/run-ws`)).json()).historyKey, 'workspaces/wk1');
+});
+
+test('a known run without a link answers 200 with an empty result', async () => {
+  const runId = '11111111-2222-4333-8444-555555555555';
+  runs.set(runId, { orch: {}, kind: 'run', status: 'done', runId });
+  try {
+    const r = await fetch(`${base}/api/run-links/${runId}`);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { pipelineId: null, historyKey: null });
+  } finally { runs.delete(runId); }
+  assert.equal((await fetch(`${base}/api/run-links/${runId}`)).status, 404);
 });

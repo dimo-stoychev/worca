@@ -1,8 +1,8 @@
 // test/helpers/metrics-git.mjs
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { tmpDir } from './tmp.mjs';
 
 const NO_SIGN = ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
 
@@ -11,7 +11,7 @@ export function useGitSandbox(before, after) {
   let home;
   const prev = {};
   before(() => {
-    home = mkdtempSync(join(tmpdir(), 'worca-git-sandbox-'));
+    home = tmpDir('worca-git-sandbox-');
     for (const k of ['HOME', 'USERPROFILE', 'GIT_CONFIG_GLOBAL']) prev[k] = process.env[k];
     process.env.HOME = home;
     process.env.USERPROFILE = home;

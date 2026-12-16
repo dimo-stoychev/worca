@@ -1,11 +1,11 @@
-// ui/public/automations-view.mjs — Git event automations (docs/git-automations.md, flag gitAutomations).
+// ui/public/automations-view.mjs — Git event automations (docs/git-automations.md).
 //   renderAutomations          a project's or a workspace's Automations tab: the Auto-handle switches, the rules, what
 //                              they did (a workspace's watches every member's repository)
 //   renderAutomationsOverview  Settings › Automations: which projects automate what, delivery, recent activity
 // app.js owns the fetches and the dialogs; this module only renders and calls back. Every string from GitHub or Azure
 // DevOps (titles, logins) goes through textContent.
 import { makeSwitch } from './switch.mjs';
-import { icon } from './icons.mjs';
+import { icon, setRunButton } from './icons.mjs';
 import { toggleMenu } from './workflows/menu.mjs';
 import { VIEW_PR_LABEL, VIEW_PRS_LABEL } from './ship-words.mjs';
 
@@ -23,10 +23,10 @@ const WORKSPACE_HELP = Object.freeze({
 const EVENT_NOUNS = Object.freeze({ 'issue.opened': 'new issues', 'pr.opened': 'new pull requests' });
 
 const EVENT_WORDS = Object.freeze({ 'issue.opened': 'Issue opened', 'pr.opened': 'PR created or ready' });
-const ACTION_WORDS = Object.freeze({ run: 'Run a workflow', propose: 'Triage and propose', fix: 'Full fix (draft PR)', review: 'Review the PR' });
+const ACTION_WORDS = Object.freeze({ run: 'Run a workflow', triage: 'Run a workflow → one comment and labels', propose: 'Triage and propose', fix: 'Full fix (draft PR)', review: 'Review the PR' });
 const TRIAGE_WORDS = Object.freeze({ bug: 'bug', feature: 'feature request', question: 'question', unclear: 'unclear' });
 const STATUS = Object.freeze({
-  skipped: ['Skipped', 'grey'], queued: ['Queued', 'grey'], starting: ['Starting', 'blue'], running: ['Running', 'blue'],
+  skipped: ['Skipped', 'grey'], debouncing: ['Waiting for quiet', 'grey'], queued: ['Queued', 'grey'], starting: ['Starting', 'blue'], running: ['Running', 'blue'],
   'awaiting-approval': ['Waiting for approval', 'amber'], done: ['Done', 'green'], failed: ['Failed', 'red'],
 });
 const REASONS = Object.freeze({
@@ -35,6 +35,7 @@ const REASONS = Object.freeze({
   concurrency: 'waiting for a free slot', 'rule-off': 'rule turned off', 'queue-full': 'too many waiting (100)', removed: 'removed from the queue',
   superseded: 'a newer push replaced it', 'label-stale': 'pushed after the trigger label (add it again to review the new push)',
   question: 'a question · commented, no run', 'needs-info': 'unclear · asked for details, no run',
+  comment: 'a comment asked for another round',
 });
 
 function h(doc, tag, cls, text) {
@@ -53,13 +54,23 @@ const isAzure = (repo) => /^dev\.azure\.com\//i.test(String(repo || ''));
 
 /** "Issue opened → Triage and propose", its filter in one line (`detail`) and its limits in another (`limits`). */
 export function ruleSummary(rule, workflowNames = {}) {
-  const what = rule.action === 'run' ? `Run ${workflowNames[rule.workflowId] || rule.workflowId}` : ACTION_WORDS[rule.action] || rule.action;
+  const what = rule.action === 'run' ? `Run ${workflowNames[rule.workflowId] || rule.workflowId}`
+    : rule.action === 'triage' ? `Run ${rule.workflowId ? workflowNames[rule.workflowId] || rule.workflowId : 'the triage workflow'} → one comment and labels`
+      : ACTION_WORDS[rule.action] || rule.action;
   const f = rule.filter || {};
   const bits = [];
   if (f.labels?.length) bits.push(`labels ${f.labels.join(', ')}`);
   if (f.excludeLabels?.length) bits.push(`not ${f.excludeLabels.join(', ')}`);
   if (f.triggerLabel) bits.push(`trigger label “${f.triggerLabel}”`);
   if (f.allowLogins?.length) bits.push(`also @${f.allowLogins.join(', @')}`);
+  if (f.untrustedLabels?.length) bits.push(`${f.untrustedLabels.join(', ')} only with the trigger label`);
+  const o = rule.options || {};
+  if (o.comments) bits.push('re-runs on comments');
+  const quiet = typeof o.debounceMinutes === 'number' ? o.debounceMinutes : o.comments ? 3 : 0;
+  if (quiet > 0) bits.push(`starts after ${quiet} min quiet`);
+  const mapped = Object.entries(o.labelMap || {});
+  if (mapped.length) bits.push(`labels ${mapped.slice(0, 4).map(([k, v]) => `${k} → “${v}”`).join(', ')}${mapped.length > 4 ? ` +${mapped.length - 4}` : ''}`);
+  if (o.labelGroups?.length) bits.push(`one label per group ${o.labelGroups.map((g) => `“${g.trim()}…”`).join(', ')}`);
   return { title: `${EVENT_WORDS[rule.event] || rule.event} → ${what}`, detail: bits.join(' · '), limits: limitsLine(rule.limits) };
 }
 
@@ -98,7 +109,7 @@ function eventRow(doc, e, cb, { projectName = null } = {}) {
   top.append(link, ' ', h(doc, 'span', '', e.title || ''), h(doc, 'span', `badge ${st.family}`, st.word));
   row.append(top);
   const triage = e.action === 'propose' && TRIAGE_WORDS[e.phase] ? `triaged as ${TRIAGE_WORDS[e.phase]}` : '';
-  const meta = [e.author ? `by @${e.author}` : '', ACTION_WORDS[e.phase === 'fix' ? 'fix' : e.action] || '', triage, st.reason,
+  const meta = [e.author ? `by @${e.author}` : '', ACTION_WORDS[e.phase === 'fix' ? 'fix' : e.action] || '', e.round ? `round ${e.round + 1}` : '', triage, st.reason,
     e.costUsd ? `$${Number(e.costUsd).toFixed(2)}` : '', e.via === 'webhook' ? 'webhook' : ''].filter(Boolean).join(' · ');
   row.append(h(doc, 'small', 'hint', meta));
   const acts = h(doc, 'div', 'pl-actions');
@@ -165,7 +176,7 @@ function waitingSection(doc, queue = [], cb = {}, { names = null } = {}) {
     if (e.reason === 'daily-cap') line.title = DAILY_WAIT_TIP;
     row.append(top, line);
     const acts = h(doc, 'div', 'pl-actions');
-    if (cb.onStartNow) acts.append(btn(doc, 'Start now', 'btn btn-sm', () => cb.onStartNow(e)));
+    if (cb.onStartNow) acts.append(setRunButton(btn(doc, '', 'btn btn-sm', () => cb.onStartNow(e)), 'Start now'));
     if (cb.onRemoveQueued) acts.append(btn(doc, 'Remove', 'btn btn-sm', () => cb.onRemoveQueued(e)));
     if (acts.childNodes.length) row.append(acts);
     sec.append(row);

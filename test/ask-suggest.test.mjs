@@ -19,11 +19,19 @@ test('sanitizeSuggestion: one short line; labels, quotes, trailing dots and refu
   assert.equal(sanitizeSuggestion(''), '');
 });
 
-test('suggestionModel: Haiku on Claude only while catalogued and ready; the small model on Codex', () => {
-  assert.equal(suggestionModel('claude', { inCatalog: () => true, ready: () => true }), 'claude-haiku-4-5');
-  assert.equal(suggestionModel('claude', { inCatalog: () => false, ready: () => true }), null);
-  assert.equal(suggestionModel('claude', { inCatalog: () => true, ready: () => false }), null);
-  assert.equal(suggestionModel('codex'), CODEX_SUGGESTION_MODEL);
+const owners = (id) => (/^claude-/.test(id) ? ['claude'] : /^gpt-/.test(id) ? ['codex'] : null);
+test('suggestionModel: Claude follows the Quick role, else Haiku 5.5, never the chat\'s model', () => {
+  const base = { owners, claudeAuth: 'signed-in', ready: () => true };
+  assert.equal(suggestionModel('claude', { ...base, roles: {}, chatModel: 'claude-opus-5-5' }), 'claude-haiku-5-5');
+  assert.equal(suggestionModel('claude', { ...base, roles: { claude: { quick: { model: 'claude-haiku-4-5' } } }, chatModel: 'claude-opus-5-5' }), 'claude-haiku-4-5');
+  assert.equal(suggestionModel('claude', { ...base, roles: {}, claudeAuth: 'signed-out', chatModel: 'claude-opus-5-5' }), null, 'a refusal: no suggestion, never the chat model');
+  assert.match(suggestionModel('codex', { ...base, roles: {}, chatModel: 'gpt-6.1-sol' }), /^gpt-/);
+  assert.notEqual(suggestionModel('codex', { ...base, roles: {}, chatModel: 'gpt-6.1-sol' }), 'gpt-6.1-sol', 'Codex never takes the chat model');
+  assert.equal(typeof CODEX_SUGGESTION_MODEL, 'string');
+});
+
+test('suggestionModel: a not-ready pick gives null', () => {
+  assert.equal(suggestionModel('claude', { owners, claudeAuth: 'signed-in', roles: {}, ready: () => false }), null);
 });
 
 test('generateSuggestion: hardened aux call, sanitized, never throws', async () => {

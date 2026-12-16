@@ -4,13 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   GITHUB_CREDENTIAL_KEYS, stripGithubCredentials, readGithubCredentials, credentialEnv,
 } from '../src/core/github-credentials.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'the helper is a POSIX shell function' : false };
 
@@ -57,7 +57,7 @@ test('credentialEnv: role token as GH_TOKEN + github.com helper appended to GIT_
 });
 
 test('git uses the role\'s token over a helper in the user\'s config (real git credential fill)', POSIX, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-ghcred-'));
+  const dir = tmpDir('worca-ghcred-');
   const userCfg = join(dir, 'gitconfig');
   // A user helper that would answer with another account: worca's env must win.
   writeFileSync(userCfg, '[credential "https://github.com"]\n\thelper = "!f() { echo username=someone; echo password=USER-TOKEN; }; f"\n');

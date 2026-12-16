@@ -108,7 +108,7 @@ test('the row under the bar fills it and makes no stacking context (the column a
 
 test('the Chat page hides the column-only controls; the column hides the page-only ones; a thread hides the empty state', () => {
   assert.equal(decl(rule('.chat-page:not([data-host="dock"]) :is(.ask-side-thread,.ask-side-btn,.chat-history-foot,.ask-side-empty)'), 'display'), 'none');
-  const hides = rule('.chat-page[data-host="dock"] :is(.chat-history-toggle,.chat-head > .ask-title,.chat-head-spacer,.chat-new-plus,.chat-head-meter,.chat-home,.chat-panel)');
+  const hides = rule('.chat-page[data-host="dock"] :is(.chat-history-toggle,.chat-head > .ask-title,.chat-head-spacer,.chat-new-plus,.chat-head-meter,.chat-home)');
   assert.equal(decl(hides, 'display'), 'none');
   assert.equal(decl(rule('.chat-page[data-host="dock"][data-view="thread"] .ask-side-empty'), 'display'), 'none');
 });

@@ -192,8 +192,8 @@ D1–D85 hold. These continue them. The `(technical)` rows are for the reviewer.
 
 ## Global Constraints
 
-- **Worktree and branch:** `C:\Users\BRT1BG\worca-cc\worca-cc-tests4`, branch `feat/workflow-tests-part4`, from `3b045d0a8` (Part 3b's head with `dev` merged). Its PR targets `dev` after Part 3 merges; until then, merge `feat/workflow-tests-part3b` in when it moves.
-- **Commits:** one per task (Task 0 and Task 26 have none). Author `TomicaB <tomica.brkovic@yahoo.com>` (`git -c user.name=TomicaB -c user.email=tomica.brkovic@yahoo.com commit …` unless the worktree's config already says so). The message ends with a blank line and `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never stash, rebase or amend.
+- **Worktree and branch:** `C:\Users\me\worca-cc\worca-cc-tests4`, branch `feat/workflow-tests-part4`, from `3b045d0a8` (Part 3b's head with `dev` merged). Its PR targets `dev` after Part 3 merges; until then, merge `feat/workflow-tests-part3b` in when it moves.
+- **Commits:** one per task (Task 0 and Task 26 have none). Author `Ada Lovelace <user@example.com>` (`git -c user.name="Ada Lovelace" -c user.email=user@example.com commit …` unless the worktree's config already says so). The message ends with a blank line and `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never stash, rebase or amend.
 - **Upstream:** target `dev`; merge commits only (merge `dev` in, never rebase or force-push); state `npm test` and a smoke run in the PR; name the UI level and update `docs/ui-levels.md`.
 - **Never push or open a pull request without the user's explicit go.**
 - **Run one test file:** `node tools/test.mjs test/<file>.test.mjs` (hermetic home and the no-real-claude guard). About 170 tests already fail on clean `dev` on Windows: compare with Task 0's baseline before blaming a task, and re-check a masked file on WSL Ubuntu before pushing.
@@ -285,15 +285,15 @@ D1–D85 hold. These continue them. The `(technical)` rows are for the reviewer.
 
 Run (PowerShell):
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests4
+cd C:\Users\me\worca-cc\worca-cc-tests4
 git status --short --branch
 git log -1 --format=%H
 Select-String -Path src\core\db.mjs -Pattern "export const SCHEMA_VERSION"
 node --version; claude --version
 ```
-Expected: `## feat/workflow-tests-part4`, clean (or only this plan); `3b045d0a8…` (or a later commit of this branch); `SCHEMA_VERSION = 98`; Node ≥ 22.13. If `node_modules` is missing, link it as 3b did: `cmd /c mklink /J C:\Users\BRT1BG\worca-cc\worca-cc-tests4\node_modules C:\Users\BRT1BG\worca-cc\worca-cc-dev\node_modules`.
+Expected: `## feat/workflow-tests-part4`, clean (or only this plan); `3b045d0a8…` (or a later commit of this branch); `SCHEMA_VERSION = 98`; Node ≥ 22.13. If `node_modules` is missing, link it as 3b did: `cmd /c mklink /J C:\Users\me\worca-cc\worca-cc-tests4\node_modules C:\Users\me\worca-cc\worca-cc-dev\node_modules`.
 
-Write the base commit to `C:\Users\BRT1BG\worca-cc\worca-cc-tests4\.superpowers\sdd\base-4.txt`.
+Write the base commit to `C:\Users\me\worca-cc\worca-cc-tests4\.superpowers\sdd\base-4.txt`.
 
 - [ ] **Step 2: Re-find every cited place**
 
@@ -314,7 +314,7 @@ Expected: each found once. Write the line numbers into `base-4.txt`. If a functi
 - [ ] **Step 3: Record the full-suite baseline** (about 45–60 minutes; run in the background)
 
 ```powershell
-node C:\Users\BRT1BG\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\BRT1BG\worca-cc\worca-cc-tests4 C:\Users\BRT1BG\worca-cc\worca-cc-tests4\.superpowers\sdd\baseline-4 4 300
+node C:\Users\me\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\me\worca-cc\worca-cc-tests4 C:\Users\me\worca-cc\worca-cc-tests4\.superpowers\sdd\baseline-4 4 300
 ```
 Expected: about 170–190 failing tests in a few dozen files. Write the failing file names to `.superpowers\sdd\baseline-4-failing.txt`.
 
@@ -6120,9 +6120,9 @@ If the user picked the recommendation: change "How testing works" step 2 back to
 - [ ] **Step 3: Final verification**
 
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests4
+cd C:\Users\me\worca-cc\worca-cc-tests4
 node tools/test.mjs test/db-migrate-v99.test.mjs test/workflow-test-criteria.test.mjs test/workflow-test-exact-checks.test.mjs test/workflow-test-link-check.test.mjs test/workflow-test-judge-spend.test.mjs test/workflow-test-judge.test.mjs test/workflow-test-criteria-runner.test.mjs test/workflow-test-trust.test.mjs test/workflow-test-criteria-verdicts.test.mjs test/workflow-test-judge-models.test.mjs test/workflow-test-criteria-report.test.mjs test/workflow-test-liked.test.mjs test/workflow-test-checker.test.mjs test/workflow-test-pair.test.mjs test/workflow-test-suggest.test.mjs test/api-workflow-test-criteria.test.mjs test/api-workflow-test-criteria-flag-off.test.mjs
-node C:\Users\BRT1BG\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\BRT1BG\worca-cc\worca-cc-tests4 C:\Users\BRT1BG\worca-cc\worca-cc-tests4\.superpowers\sdd\final-4 4 300
+node C:\Users\me\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs C:\Users\me\worca-cc\worca-cc-tests4 C:\Users\me\worca-cc\worca-cc-tests4\.superpowers\sdd\final-4 4 300
 (Get-Content src\core\db.mjs).Count; (Get-Content src\core\workflow-tests\service.mjs).Count; (Get-Content src\core\workflow-tests\runner.mjs).Count; (Get-Content ui\public\workflows\example-editor.mjs).Count; (Get-Content ui\public\workflows\test-compare.mjs).Count; (Get-Content ui\public\workflows\tests-app.mjs).Count
 git diff --stat 3b045d0a8 -- tools/split-by-feature/size-caps.json ui/server.mjs ui/public/app.js
 ```

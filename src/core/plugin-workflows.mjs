@@ -63,7 +63,7 @@ export function readPluginWorkflows(name, versionDir, { registry = null, scripts
   const warn = (msg) => { if (!quiet) console.warn(msg); };
   const skip = (f, errors) => {
     skipped.push({ file: f, errors });
-    warn(`[plugin-workflows] ${name}/${f}: invalid template — skipped (${errors.join('; ')})`);
+    warn(`[plugin-workflows] ${name}/${f}: invalid template; skipped (${errors.join('; ')})`);
   };
   for (const f of files) {
     let raw;
@@ -71,7 +71,7 @@ export function readPluginWorkflows(name, versionDir, { registry = null, scripts
       raw = JSON.parse(readFileSync(join(dir, f), 'utf8'));
     } catch (err) {
       skipped.push({ file: f, errors: [`unreadable JSON: ${err.message}`] });
-      warn(`[plugin-workflows] ${name}/${f}: unreadable JSON — skipped`);
+      warn(`[plugin-workflows] ${name}/${f}: unreadable JSON; skipped`);
       continue;
     }
     // A v1 `steps` template is called out by name rather than left to V1's
@@ -192,7 +192,7 @@ export async function removePluginWorkflows(name) {
   if (references.length) {
     const lines = references.map((r) => `  - ${r.workflowId} (referenced by ${r.referencedBy.join(', ')})`);
     throw new ReferencedError(
-      `cannot remove workflows of plugin "${name}" — still referenced:\n${lines.join('\n')}`,
+      `cannot remove workflows of plugin "${name}"; still referenced:\n${lines.join('\n')}`,
       references,
     );
   }

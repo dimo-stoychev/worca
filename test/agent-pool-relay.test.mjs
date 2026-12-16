@@ -6,17 +6,17 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assignPoolUser, agentPool, agentIdentityFor } from '../src/core/agent-pool.mjs';
 import { createAskToolServer } from '../src/core/ask/mcp-stdio.mjs';
 import { buildMcpConfig } from '../src/core/ask/spawn.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const dir = mkdtempSync(join(tmpdir(), 'worca-pool-'));
+const dir = tmpDir('worca-pool-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const ENV = {

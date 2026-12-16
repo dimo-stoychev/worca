@@ -4,9 +4,8 @@
 // because Claude Code sets a sub-agent's effort only from its definition.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -18,12 +17,13 @@ import { loadAgentRegistry, DEFAULT_AGENTS_DIR } from '../src/core/agent-registr
 import { createOrchestrator, resolvedFromManifest } from '../src/core/orchestrator.mjs';
 import { buildGraphManifest } from '../src/shared/graph/manifest.mjs';
 import { buildAgentPrompt, allocateOutputs, allocateVerdict } from '../src/core/graph/executor.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 process.env.WORCA_HOST_GUARD = '0';
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-invpin-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-invpin-'); dirs.push(d); return d; };
 
 const DEF = { [INVESTIGATOR_AGENT]: { description: 'd', prompt: 'p', tools: ['Read'], model: 'sonnet', effort: 'medium' } };
 const pinned = (extra = {}) => ({ node: { fanOut: true, subagentModel: 'opus', subagentEffort: 'high', ...extra } });
@@ -132,4 +132,29 @@ test('the executor prompt dispatches worca-investigator for a pinned node', asyn
   assert.match(p, /subagent_type: "worca-investigator"/);
   assert.doesNotMatch(p, /BEST-FIT/);
   assert.match(buildAgentPrompt({ ...base, node: { ...node, subagentEffort: '' } }), /BEST-FIT/);
+});
+
+test('investigator definition: a pinned model is used as it is', async () => {
+  const withParent = (model, extra = {}, engine = 'claude') => ({ ...pinned(extra), claudeOpts: { engine, model } });
+  await checkRows([
+    { name: 'the definition\'s pinned model is the pin under a lighter step', run: () => {
+      assert.equal(investigatorAgents(withParent('claude-sonnet-5-5'))[INVESTIGATOR_AGENT].model, 'opus');
+      assert.equal(investigatorAgents(withParent('haiku', { subagentModel: 'sonnet' }))[INVESTIGATOR_AGENT].model, 'sonnet');
+    } },
+    { name: 'an opus parent keeps the opus pin', run: () => {
+      assert.equal(investigatorAgents(withParent('claude-opus-5-5'))[INVESTIGATOR_AGENT].model, 'opus');
+    } },
+    { name: 'unknown or non-claude parent: definition unchanged', run: () => {
+      assert.deepEqual(investigatorAgents(withParent('gpt-5')), investigatorAgents(pinned()));
+      assert.deepEqual(investigatorAgents(withParent('sonnet', {}, 'codex')), investigatorAgents(pinned()));
+      assert.equal(INVESTIGATOR_AGENT in investigatorAgents(withParent('sonnet', { subagentModel: 'auto' })), true);
+      assert.equal('model' in investigatorAgents(withParent('sonnet', { subagentModel: 'auto' }))[INVESTIGATOR_AGENT], false);
+      assert.equal('model' in investigatorAgents(withParent('sonnet', { endpointRouted: true }))[INVESTIGATOR_AGENT], false);
+    } },
+    { name: 'prompt and definition agree on the pinned model', run: () => {
+      const ctx = withParent('claude-sonnet-5-5');
+      const m = investigatorAgents(ctx)[INVESTIGATOR_AGENT].model;
+      assert.match(fanOutDirective(true, { subagentModel: 'opus', parentModel: 'claude-sonnet-5-5' }), new RegExp('`model: "' + m + '"`'));
+    } },
+  ]);
 });

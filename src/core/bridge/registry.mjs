@@ -147,7 +147,7 @@ export function providerReadiness(upstream) {
     const cfg = providerConfig('copilot');
     if (!resolveProviderSecret(cfg.githubToken, process.env, 'providers.copilot.githubToken')) {
       if (isVaultRef(cfg.githubToken)) return { ok: false, reason: 'not_signed_in', message: lockedMessage(p) };
-      return { ok: false, reason: 'not_signed_in', message: 'provider copilot: not signed in — run `worca models login copilot` or open Models › Providers' };
+      return { ok: false, reason: 'not_signed_in', message: 'provider copilot: not signed in; run `worca models login copilot` or open Models › Providers' };
     }
     return { ok: true };
   }
@@ -168,8 +168,8 @@ export function providerReadiness(upstream) {
       message: has
         ? `provider ${p}: the API key's \${VAR} is not set in worca's environment`
         : providerKeyHere
-          ? `provider ${p}: no API key — open Models › Providers`
-          : `provider ${p}: no API key for ${originOf(upstream.baseUrl)} — the provider's key is for ${originOf(cfg.baseUrl)}, so give the model its own key (its Connection › Advanced)`,
+          ? `provider ${p}: no API key; open Models › Providers`
+          : `provider ${p}: no API key for ${originOf(upstream.baseUrl)}; the provider's key is for ${originOf(cfg.baseUrl)}, so give the model its own key (its Connection › Advanced)`,
     };
   }
   return { ok: true };
@@ -188,9 +188,9 @@ function openRouterReadiness(upstream, cfg) {
   if (lockedRef(upstream.apiKey, 'models.upstream.apiKey') || lockedRef(deciding, decidingField)) return no(lockedMessage('openai'));
   if (unsetRef(upstream.apiKey, 'models.upstream.apiKey') || unsetRef(deciding, decidingField)) return no('provider openai: the API key\'s ${VAR} is not set in worca\'s environment');
   if (hasText(cfg.openrouter.apiKey) && !isHttps(effectiveBase(upstream, cfg.openai))) {
-    return no('provider openai: the OpenRouter key goes only over https — use https://openrouter.ai/api/v1 as the model\'s base URL');
+    return no('provider openai: the OpenRouter key goes only over https; use https://openrouter.ai/api/v1 as the model\'s base URL');
   }
-  return no('provider openai: no API key — set the OpenRouter key under Models › Providers');
+  return no('provider openai: no API key; set the OpenRouter key under Models › Providers');
 }
 
 /**

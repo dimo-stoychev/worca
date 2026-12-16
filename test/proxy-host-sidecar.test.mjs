@@ -4,8 +4,7 @@
 // (its proxy-swap and proxy-login steps) lands in the sidecar. Real sidecar against the fake NTLM proxy; no Docker.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { startFakeUpstream } from './helpers/fake-upstream-proxy.mjs';
@@ -15,6 +14,7 @@ import { createSidecarProxyHost, sidecarPatch, sidecarView, SIDECAR_LOCAL_URL, M
 import { sidecarClient } from '../src/core/egress-sidecar-client.mjs';
 import { proxyLoginFile } from '../src/core/proxy-credentials.mjs';
 import { planSetupApply, commitSetupPlan, runSetupSteps } from '../src/core/setup/apply.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -114,7 +114,7 @@ test('the UNTESTED gate: a new proxy needs a passing Test first; the save then d
 });
 
 test('managed by the operator: status only, every write refused, and the reason named', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-op-'));
+  const dir = tmpDir('worca-op-');
   const file = join(dir, 'login.json');
   writeFileSync(file, JSON.stringify({ v: 1, domain: 'Domain', user: 'User', ntHash: HASH }), { mode: 0o600 });
   const r = await rig((fake) => ({ HTTPS_PROXY: fake.url(), WORCA_EGRESS_LOGIN_FILE: file }));

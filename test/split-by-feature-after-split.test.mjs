@@ -3,10 +3,10 @@
 // all fail, naming the catch-up command.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { residualRouteProblems, topZoneRouteProblems, keptMonolithProblems, catchUpCommand, express4SyntaxProblems } from '../tools/split-by-feature/after-split.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CMD = 'npm run split:catch-up -- feat/old';
 const MAP = { features: [{ name: 'settings', routes: ['/api/settings'] }, { name: 'runs', routes: ['/api/runs'] }] };
@@ -14,7 +14,7 @@ const MAP = { features: [{ name: 'settings', routes: ['/api/settings'] }, { name
 const server = (region, above = '') => "import express from 'express';\nconst app = express();\nlet hits = 0;\n" + above
   + 'app.use(function servePublic(req, res, next) { next(); });\n' + region
   + 'for (const mod of []) mod.register(app);\n// SPA fallback: x\napp.use((q, s, n) => n());\n';
-const tmp = (t) => { const d = mkdtempSync(join(tmpdir(), 'sbf-kept-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = (t) => { const d = tmpDir('sbf-kept-'); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
 
 test('a movable route left in the residual ui/server.mjs names its feature folder and the catch-up command', () => {
   const src = server("app.get('/api/settings/x', (q, r) => r.json({}));\n");

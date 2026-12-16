@@ -53,7 +53,8 @@ async function boot({ down = {}, flags = '', threads = [], arms = [], holds = {}
     if (path.startsWith('/api/ask/threads')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ threads: url.includes('q=') ? threads : [] }) });
     return Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [], pipelines: 0, projects: 0, workspaces: 0 }) });
   };
-  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator']) {
+  // DOMParser: a series row routes to #schedules/s:<id>, and the Schedules page parses its icons with the global.
+  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator', 'DOMParser']) {
     try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch { /* read-only */ }
   }
   globalThis.window = window;
@@ -231,14 +232,14 @@ test('each row routes; the Ask in Chat row hands what was typed to the chat', as
       await settle(window);
       assert.equal(window.location.hash, '#projects/proj-0000beef');
     } },
-    { name: 'a series → #schedules/repeating', run: async () => {
+    { name: 'a series → #schedules/s:<id>', run: async () => {
       const { window, doc, key, type, click } = await boot();
       key(doc.body, 'k', { metaKey: true });
       await settle(window, 8);
       type('smoke');
       click('Login smoke');
       await settle(window);
-      assert.equal(window.location.hash, '#schedules/repeating');
+      assert.equal(window.location.hash, '#schedules/s:sch_1');
     } },
     // Ask worca beside the page (L7): on another page the row is "Ask worca · with this page" and opens the side column.
     { name: 'Ask worca with text, from another page: the side column opens with it in the composer, the page stays', run: async () => {
@@ -397,7 +398,7 @@ test('a Labs-locked pick opens its row in Labs; turning it on takes the user on;
   await checkRows([
     { name: 'Labels → #settings/experimental/runLabels; runLabels on → the card, highlighted', run: async () => {
       const ctx = await boot();
-      await searchPick(ctx, 'labels', 'Labels');
+      await searchPick(ctx, 'labels', 'Free tags');
       assert.equal(ctx.window.location.hash, '#settings/experimental/runLabels');
       ctx.recv({ type: 'flags', flags: { runLabels: true } });
       await settle(ctx.window, 8);
@@ -406,13 +407,13 @@ test('a Labs-locked pick opens its row in Labs; turning it on takes the user on;
     } },
     { name: 'Cost tags left Labs: its pick goes straight to the card', run: async () => {
       const ctx = await boot();
-      await searchPick(ctx, 'cost tags', 'Cost tags');
+      await searchPick(ctx, 'cost tags', 'Keys');
       assert.equal(ctx.window.location.hash, '#settings/tags/tag-dims-settings-card');
       assert.ok(found(ctx.doc, 'tag-dims-settings-card'));
     } },
     { name: 'leaving Labs, then turning the flag on elsewhere: nothing moves', run: async () => {
       const ctx = await boot();
-      await searchPick(ctx, 'labels', 'Labels');
+      await searchPick(ctx, 'labels', 'Free tags');
       ctx.window.location.hash = '#runs';
       await settle(ctx.window, 8);
       ctx.recv({ type: 'flags', flags: { runLabels: true } });

@@ -1,0 +1,14 @@
+/* ---------- Chat: a stopped run sequence's card (ui/public/chat/sequence-stop-card.mjs; plan 04 C9) ----------
+   The raised chat card's shell is .rpc-card (run-proposal-card.css): no shadow, corner or width here. The layout is the
+   card's own: 12px padding, the head 13px/600, the lines 12px, the actions on the 4px grid, 8px apart. Under 360px the
+   actions wrap; Retry stays last. */
+.ask-seqstop{display:flex;flex-direction:column;gap:4px;padding:12px;min-width:0;}
+.ask-seqstop-head{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--fs-body);line-height:18px;font-weight:600;}
+.ask-seqstop-head .status-dot{flex:none;}
+.ask-seqstop-text{min-width:0;overflow-wrap:anywhere;}
+.ask-seqstop-line,.ask-seqstop-also{font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);overflow-wrap:anywhere;}
+.ask-seqstop .ask-card-err:empty{display:none;}
+.ask-seqstop-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;}
+.ask-seqstop-spacer{flex:1 1 0;min-width:0;}
+.ask-seqstop-stub{overflow-wrap:anywhere;}
+.ask-seqstop-word{font-weight:500;color:var(--ink-2);}

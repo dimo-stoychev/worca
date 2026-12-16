@@ -4,8 +4,8 @@
 // child as WORCA_ASK_DESIGN_ROOTS (or to the relay), and the "outside" message stops counting roots.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createAskTurn } from '../src/core/ask/turn.mjs';
@@ -14,11 +14,12 @@ import { worcaHome } from '../src/core/projects.mjs';
 import { askFileRoots, defaultFileDeps, createAskFileReader } from '../src/core/ask/file-deps.mjs';
 import { buildMcpConfig } from '../src/core/ask/spawn.mjs';
 import { buildSystemPrompt, DESIGN_CHAT_RULES, DESIGN_LOCKED_FILES } from '../src/core/ask/prompt.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // settings.json lives under $HOME/.worca-cc (the Ask slot, the Ask caps): HOME is a scratch dir too.
 const prevHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const scratchHome = mkdtempSync(join(tmpdir(), 'worca-design-roots-home-'));
+const scratchHome = tmpDir('worca-design-roots-home-');
 process.env.HOME = scratchHome; process.env.USERPROFILE = scratchHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {
   for (const [k, v] of [['HOME', prevHome.HOME], ['USERPROFILE', prevHome.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prevHome.ALLOW]]) {
@@ -99,7 +100,7 @@ test('a real read: work/ and the project open, .env stays protected, versions/ a
   const home = worcaHome();
   const work = join(home, 'design', ID, 'work');
   const versions = join(home, 'design', ID, 'versions');
-  const scratch = mkdtempSync(join(tmpdir(), 'worca-design-roots-'));
+  const scratch = tmpDir('worca-design-roots-');
   t.after(() => { rmSync(scratch, { recursive: true, force: true }); rmSync(join(home, 'design'), { recursive: true, force: true }); });
   mkdirSync(work, { recursive: true });
   mkdirSync(versions, { recursive: true });
@@ -137,7 +138,7 @@ test('C5: a root swapped for a link after the turn started is dropped: another d
   const home = worcaHome();
   const work = join(home, 'design', ID, 'work');
   const otherWork = join(home, 'design', 'd_ba9876543210', 'work');
-  const scratch = mkdtempSync(join(tmpdir(), 'worca-design-roots-swap-'));
+  const scratch = tmpDir('worca-design-roots-swap-');
   t.after(() => { rmSync(scratch, { recursive: true, force: true }); rmSync(join(home, 'design'), { recursive: true, force: true }); });
   for (const d of [work, otherWork]) mkdirSync(d, { recursive: true });
   writeFileSync(join(work, 'plan.json'), '{"title":"mine"}\n');
@@ -165,7 +166,7 @@ test('M-2: the root a grep or glob without a path searches (root 0) swapped for 
   // A plain locked-down chat: root 0 is ask/<thread>/wt, a folder in the person's own group that the relay reads as worca.
   const home = worcaHome();
   const wt = join(home, 'ask', T, 'wt');
-  const scratch = mkdtempSync(join(tmpdir(), 'worca-design-roots-wt-'));
+  const scratch = tmpDir('worca-design-roots-wt-');
   t.after(() => { rmSync(scratch, { recursive: true, force: true }); rmSync(join(home, 'ask', T), { recursive: true, force: true }); });
   mkdirSync(wt, { recursive: true });
   writeFileSync(join(wt, 'mine.txt'), 'MY-NOTES\n');
@@ -247,7 +248,7 @@ test('the design prompt: a locked-down chat with a design keeps its own prompt (
   const codex = buildSystemPrompt(catalog, { engine: 'codex', designChat: true });
   assert.match(codex, /the worca file tools read_file, grep and glob/, 'its file tools are worca\'s, as in any locked-down chat');
   assert.ok(codex.endsWith(`\n\n${DESIGN_CHAT_RULES}\n${DESIGN_LOCKED_FILES}`), 'the design rules come last, with where its file tools reach the design');
-  assert.match(DESIGN_LOCKED_FILES, /read_file, grep and glob at the absolute paths get_design returns: paths\.work/);
+  assert.match(DESIGN_LOCKED_FILES, /read_file, grep and glob at the absolute paths get_design returns for the active design: paths\.work/);
   assert.ok(buildSystemPrompt(catalog, { engine: 'claude', designChat: true }).endsWith(`\n\n${DESIGN_CHAT_RULES}`), 'Claude keeps Read, Grep and Glob');
   assert.doesNotMatch(buildSystemPrompt(catalog, { engine: 'codex' }), /## The design in this chat/, 'a chat with no design has no design rules');
 });

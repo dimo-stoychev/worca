@@ -5,14 +5,14 @@
 // compose call gets. Settings and the saved login are injected; nothing here needs Docker.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { cmdContainer, boxProxyEnv, boxCaCert, isLoopbackProxy, dotenvValue, initDir } from '../src/cli/container.mjs';
 import { SPAWN_ENV_BASE } from '../src/core/engines/spawn.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -35,7 +35,7 @@ function fakeExec() {
 }
 const io = () => { const lines = []; return { out: (s) => lines.push(s), c: (_n, s) => s, fail: (m) => lines.push(`FAIL ${m}`), lines }; };
 async function containerDir(envBody = '') {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-container-'));
+  const dir = tmpDir('worca-container-');
   await initDir(dir, { projects: '/Users/me/dev', exec: fakeExec().exec });
   if (envBody) writeFileSync(join(dir, '.env'), `${readFileSync(join(dir, '.env'), 'utf8')}\n${envBody}\n`);
   return dir;
@@ -130,7 +130,7 @@ test('boxCaCert: WORCA_CA_CERT in .env, then the shell, then NODE_EXTRA_CA_CERTS
 });
 
 test('up from a Worca terminal: the compose call gets the upstream, not the local proxy, and the CA overlay', async () => {
-  const scratch = mkdtempSync(join(tmpdir(), 'worca-ca-'));
+  const scratch = tmpDir('worca-ca-');
   const ca = join(scratch, 'corp.pem');
   writeFileSync(ca, '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n');
   const dir = await containerDir();

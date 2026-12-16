@@ -4,12 +4,12 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import {
-  resolveCliBin, resolveCliCommand, explainUnspawnableCli, parseShim, cliReady, GENERIC_CLI, _testing,
+  resolveCliBin, resolveCliCommand, explainUnspawnableCli, parseShim, cliReady, cliNotInstalled, GENERIC_CLI, _testing,
 } from '../src/core/cli-resolve.mjs';
-import { COPILOT_CLI, CODEX_CLI, GEMINI_CLI } from '../src/core/engines/cli-specs.mjs';
+import { COPILOT_CLI, CODEX_CLI, GEMINI_CLI, CLAUDE_CLI } from '../src/core/engines/cli-specs.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 afterEach(() => _testing.reset());
 
@@ -114,7 +114,7 @@ test('j/k. a placeholder candidate stays as-is with an explanation naming the pa
   assert.match(msg, /placeholder/);
   assert.ok(msg.includes(COPILOT_NESTED));
   assert.ok(msg.includes('WORCA_COPILOT_BIN'));
-  assert.ok(msg.startsWith(`"copilot" resolves to a script shim (${SHIM}) — the npm install of GitHub Copilot CLI. `));
+  assert.ok(msg.startsWith(`"copilot" resolves to a script shim (${SHIM}), the npm install of GitHub Copilot CLI. `));
 });
 
 test('l. a shim run by another interpreter stays as-is; the hint names the env var', () => {
@@ -124,13 +124,13 @@ test('l. a shim run by another interpreter stays as-is; the hint names the env v
   const o = { ...WIN, exists: has(shim, target), readFile: () => text };
   assert.equal(resolveCliBin('gemini', GEMINI_CLI, o).source, 'as-is');
   const msg = explainUnspawnableCli('gemini', GEMINI_CLI, o);
-  assert.match(msg, /WORCA_GEMINI_BIN/);
+  assert.match(msg, /WORCA_AGY_BIN/);
   assert.match(msg, /No native binary was found/);
 });
 
 test('m. memo: a second uninjected call does no probing; a PATH change re-probes; an unresolved bin is not remembered', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-memo-'));
-  const empty = mkdtempSync(join(tmpdir(), 'worca-cc-memo-empty-'));
+  const dir = tmpDir('worca-cc-memo-');
+  const empty = tmpDir('worca-cc-memo-empty-');
   mkdirSync(join(dir, 'x'));
   writeFileSync(join(dir, 'zzmemo.cmd'), '');
   writeFileSync(join(dir, 'x', 'z.js'), '');
@@ -189,7 +189,7 @@ test('cliReady: shim hint, resolvable shim, explicit path and PATH walk', () => 
 });
 
 test('p. memo: a resolution whose target vanished is dropped and probed again', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-stale-'));
+  const dir = tmpDir('worca-cc-stale-');
   mkdirSync(join(dir, 'x'));
   writeFileSync(join(dir, 'zzstale.cmd'), '');
   writeFileSync(join(dir, 'x', 'z.js'), '');
@@ -206,6 +206,21 @@ test('p. memo: a resolution whose target vanished is dropped and probed again', 
     assert.equal(reads, 2);
   } finally {
     Object.defineProperty(process, 'platform', savedPlatform); process.env.PATH = savedPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cliNotInstalled: a missing binary in words, naming its env var; null when it is there or none is named', () => {
+  const dir = tmpDir('cli-not-installed-');
+  try {
+    const missing = join(dir, 'claude');
+    assert.equal(cliNotInstalled(missing, CLAUDE_CLI, 'Claude Code'),
+      `Claude Code is not installed: ${missing} was not found. Install it, or set WORCA_CLAUDE_BIN to its path.`);
+    assert.equal(cliNotInstalled(missing, GENERIC_CLI, 'Some CLI'), `Some CLI is not installed: ${missing} was not found. Install it.`, 'no env var to name');
+    assert.equal(cliNotInstalled(process.execPath, CLAUDE_CLI, 'Claude Code'), null, 'a binary that exists');
+    assert.equal(cliNotInstalled('', CLAUDE_CLI, 'Claude Code'), null);
+    assert.equal(cliNotInstalled(null, CLAUDE_CLI, 'Claude Code'), null);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

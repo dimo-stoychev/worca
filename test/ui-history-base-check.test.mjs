@@ -1,11 +1,33 @@
-// Base conflicts (#620) in the History detail header: one line per branch with the stored check against its
+// Base conflicts (#620) on the saved run page: one line per branch with the stored check against its
 // base ("Conflicts in N files" + the files), and Re-check / Update branch / Resolve in a pipeline / Resolve in
 // a terminal. The status line shows at every UI level; the buttons are advanced-level, like Publish branch.
 // Results and refusals land in the member's own `.hd-base-msg` line (D19).
-import { test } from 'node:test';
+// Issue 1692: a single run's facts and buttons are the card's ("Where the work is": the route's lines, the head's
+// button group); the list here (`.hd-base-check`, in the card) is what a workspace run and a card with no route show.
+// The tests at the end of the file cover the card.
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { bootDetail, openDetail, settle, click, ok, fail, deliverRows, ROW, DETAIL, KEY } from './helpers/history-detail-boot.mjs';
+import { settle, go, click, ok, fail, deliverRows, ROW, DETAIL, KEY, detailOn, historyFetch } from './helpers/history-detail-boot.mjs';
 import { minLevelFor } from '../ui/public/ui-level.mjs';
+import { useSharedApp } from './helpers/shared-app-boot.mjs';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
+
+const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: historyFetch() });
+const openDetailPage = detailOn(app).detail;
+
+// Each boot opens a run of its own: app.js keeps a run's base-check result lines (hdBaseMsgs) until another run opens,
+// and the one shared app outlives the tests. The row and the detail of ROW are that run's.
+let runs = 0;
+const bootDetail = async ({ rows = [ROW], detail = DETAIL, arms = null } = {}) => {
+  const id = `fcec${String(++runs).padStart(4, '0')}`;
+  const own = (r) => (r.id === ROW.id ? { ...r, id } : r);
+  const ctx = await openDetailPage({ rows: rows.map(own), detail: { ...detail, state: { ...detail.state, id } },
+    arms: (url, opts, box) => (arms && arms(url, opts, box)) || (url.endsWith(`/api/history/${KEY}/${id}`) ? ok(box.detail) : null) });
+  return Object.assign(ctx, { id, own });
+};
+// openDetail and deliverRows of history-detail-boot, for the boot's own run
+const openDetail = async (ctx) => { go(ctx.window, `history/${KEY}/${ctx.id}`); await settle(ctx.window); };
+const deliver = (ctx, rows) => deliverRows(ctx, rows.map(ctx.own));
 
 const AT = new Date(Date.now() - 3 * 60_000).toISOString();
 const CONFLICTS = { status: 'conflicts', base: 'feat/log-ux', fileCount: 2, files: ['a.js', 'b.js'], at: AT };
@@ -14,7 +36,7 @@ const UP = { status: 'up-to-date', base: 'feat/log-ux', behind: 0, at: AT };
 const withCheck = (rec, over = {}) => ({ ...DETAIL, state: { ...DETAIL.state, ...over, branch: { ...DETAIL.state.branch, baseCheck: rec } } });
 
 /** Boot the detail with `rec` stored; `answer(action, body)` fakes the POST routes. Records each POST. */
-async function bootBase(rec, { answer = () => ok({ ok: true }), detail = withCheck(rec), rows = [ROW], more = () => null } = {}) {
+async function bootBase(rec, { answer = () => ok({ ok: true }), detail = withCheck(rec), rows = [ROW], more = () => null, prep = null } = {}) {
   const posts = [];
   const ctx = await bootDetail({ rows, detail, arms: (url, opts, box) => {
     const extra = more(url, opts, box); if (extra) return extra;
@@ -27,9 +49,10 @@ async function bootBase(rec, { answer = () => ok({ ok: true }), detail = withChe
     if (url.endsWith('/api/terminal')) return ok({ enabled: false, sessions: [] });
     return null;
   } });
-  await openDetail(ctx, null);
-  await settle(ctx.window, 6);
   ctx.posts = posts;
+  if (prep) await prep(ctx);
+  await openDetail(ctx);
+  await settle(ctx.window, 6);
   return ctx;
 }
 const doc = (ctx) => ctx.window.document;
@@ -51,6 +74,8 @@ test('conflicts: the pill, the files and both Resolve buttons; no Update branch'
   assert.equal(shown(btn(li, 'hd-base-terminal')), true);
   assert.equal(shown(btn(li, 'hd-base-recheck')), false, 'the check runs on open: no Re-check here');
   assert.ok(['btn', 'btn-sm'].every((c) => btn(li, 'hd-base-pipeline').classList.contains(c)), 'the house small button');
+  assertRunIcon(btn(li, 'hd-base-pipeline'), 'Resolve in a pipeline');
+  for (const other of ['hd-base-terminal', 'hd-base-update', 'hd-base-recheck']) assertNoRunIcon(btn(li, other));
 });
 
 test('an open PR: no Resolve in a pipeline here (its Overview row has Resolve); the terminal stays', async () => {
@@ -68,7 +93,7 @@ test('a PR the live lookup finds after the line is painted hides Resolve in a pi
   assert.equal(shown(btn(items(ctx)[0], 'hd-base-pipeline')), true);
   const token = ctx.calls.filter((c) => c.url.endsWith('/api/history/pr') && c.opts.body).map((c) => JSON.parse(c.opts.body).token).at(-1);
   const pr = { url: 'https://github.com/o/r/pull/1', number: 1, state: 'OPEN' };
-  ctx.wsBox.ws.dispatch('message', { data: JSON.stringify({ type: 'history-pr', token, done: true, items: [{ projectKey: KEY, id: ROW.id, pr }] }) });
+  ctx.wsBox.ws.dispatch('message', { data: JSON.stringify({ type: 'history-pr', token, done: true, items: [{ projectKey: KEY, id: ctx.id, pr }] }) });
   await settle(ctx.window, 4);
   assert.equal(shown(btn(items(ctx)[0], 'hd-base-pipeline')), false);
   assert.equal(shown(btn(items(ctx)[0], 'hd-base-terminal')), true);
@@ -111,7 +136,7 @@ test('clean: only Update branch + Re-check; Update branch posts once and repaint
   click(ctx.window, btn(li, 'hd-base-update'));
   await settle(ctx.window, 6);
   assert.equal(ctx.posts.length, 1);
-  assert.match(ctx.posts[0].url, new RegExp(`/api/runs/${ROW.id}/update-branch\\?projectKey=${KEY}$`));
+  assert.match(ctx.posts[0].url, new RegExp(`/api/runs/${ctx.id}/update-branch\\?projectKey=${KEY}$`));
   assert.deepEqual(ctx.posts[0].body, {});
   [li] = items(ctx);
   assert.equal(li.querySelector('.hd-base-pill').textContent, 'Up to date with feat/log-ux');
@@ -133,7 +158,7 @@ test('after Update branch the publish button repaints: a refused push offers Pus
     if (url.endsWith('/api/terminal')) return ok({ enabled: false, sessions: [] });
     return null;
   } });
-  await openDetail(ctx, null);
+  await openDetail(ctx);
   await settle(ctx.window, 6);
   const pub = doc(ctx).querySelector('#hist-detail .hd-publish');
   assert.equal(pub.hidden, true, 'published and current: no button');
@@ -168,14 +193,18 @@ test('a newer row summary refresh keeps the loaded conflicting-file list', async
   const ctx = await bootBase(CONFLICTS);
   ctx.box.detail = withCheck({ ...newer, files: ['c.js', 'd.js'] });
 
-  await deliverRows(ctx, [{ ...ROW, baseCheck: newer }]);
+  await deliver(ctx, [{ ...ROW, baseCheck: newer }]);
 
   assert.equal(items(ctx)[0].querySelector('.hd-base-pill').textContent, 'Conflicts in 2 files');
   assert.deepEqual([...items(ctx)[0].querySelectorAll('.hd-base-files li')].map((x) => x.textContent), ['c.js', 'd.js']);
 });
 
 test('Resolve in a pipeline goes to the new run', async () => {
-  const ctx = await bootBase(CONFLICTS, { answer: () => ok({ ok: true, runId: 'run-uuid-1' }) });
+  // the server announces the new run (run-created), as it does before it answers: every app here has had its hello
+  const ctx = await bootBase(CONFLICTS, { answer: () => {
+    app.recv({ type: 'run-created', runId: 'run-uuid-1', title: 'Resolve conflicts', projectDir: '/tmp/proj', kind: 'run', status: 'starting', startedAt: new Date().toISOString() });
+    return ok({ ok: true, runId: 'run-uuid-1' });
+  } });
   click(ctx.window, btn(items(ctx)[0], 'hd-base-pipeline'));
   await settle(ctx.window, 6);
   assert.equal(ctx.posts[0].action, 'resolve-pipeline');
@@ -221,8 +250,46 @@ test('auto check on open: a branch never checked is checked once, quietly, and r
   const [li] = items(ctx);
   assert.equal(li.querySelector('.hd-base-pill').textContent, 'Conflicts in 2 files');
   assert.equal(li.querySelector('.hd-base-msg'), null, 'no result line for an automatic check');
-  await deliverRows(ctx, [ROW]);                          // a repaint of the same open does not check again
+  await deliver(ctx, [ROW]);                          // a repaint of the same open does not check again
   assert.equal(ctx.posts.length, 1);
+});
+
+// 07-3 C14 reach: a single run that changed nothing keeps its feature name, but its branch was dropped at teardown
+// (as a workspace member's is): there is no branch to check.
+test('a run whose branch was dropped as unchanged: no line and no automatic check', async () => {
+  const detail = { ...DETAIL, state: { ...DETAIL.state, branch: { ...DETAIL.state.branch, baseCheck: null, branchKept: false,
+    branchDeleted: { reason: 'unchanged', at: AT } } } };
+  const ctx = await bootBase(null, { detail, answer: (action) => (action === 'base-check'
+    ? ok({ ok: true, members: [{ projectKey: KEY, baseCheck: CONFLICTS }], settled: {} }) : null) });
+  assert.deepEqual(ctx.posts, []);
+  assert.equal(items(ctx).length, 0);
+});
+
+// The run of the open pipeline is known to this tab: a live or still-finishing run is never asked about its base.
+const runFrames = (status, extra = {}) => (ctx) => {
+  app.recv({ type: 'run-created', runId: `run-${ctx.id}`, title: 'r', projectDir: '/tmp/proj', kind: 'run', status: 'starting', startedAt: new Date().toISOString() });
+  app.recv({ type: 'state', runId: `run-${ctx.id}`, id: ctx.id, status, ...extra });
+};
+const AUTO_OK = () => ok({ ok: true, members: [{ projectKey: KEY, baseCheck: CONFLICTS }], settled: {} });
+
+test('no auto check while the run is live or finishing; it runs after the settle frame, once', async () => {
+  const live = await bootBase(null, { answer: AUTO_OK, prep: runFrames('running') });
+  assert.deepEqual(live.posts, [], 'a live run is not asked');
+  const ctx = await bootBase(null, { answer: AUTO_OK, prep: runFrames('done') });
+  assert.deepEqual(ctx.posts, [], 'created by run-created, not settled yet: the finishing window');
+  app.recv({ type: 'pipelines-changed', action: 'updated', settledRunId: `run-${ctx.id}` });
+  await deliver(ctx, [ROW]);
+  assert.deepEqual(ctx.posts.map((x) => x.body), [{ auto: true }]);
+});
+
+test('a refused auto check (409) stays armed: the next repaint asks again; a stored answer does not', async () => {
+  let n = 0;
+  const ctx = await bootBase(null, { answer: () => { n += 1; return n === 1 ? fail(409, { code: 'NOT_FINISHED' }) : AUTO_OK(); } });
+  assert.equal(ctx.posts.length, 1);
+  await deliver(ctx, [ROW]);
+  assert.equal(ctx.posts.length, 2, 're-armed by the 409');
+  await deliver(ctx, [ROW]);
+  assert.equal(ctx.posts.length, 2, 'a 200 does not re-arm');
 });
 
 test('a merged or closed PR is final: no line and no automatic check, even for a stale "behind" check', async () => {
@@ -357,4 +424,119 @@ test('Ship it keeps a current check: the line shows for a recent "clean" check o
   assert.equal(ctx.posts.length, 0);
   assert.equal(line.hidden, false);
   assert.match(line.textContent, /^feat\/log-ux is 2 commits ahead, merges cleanly \(checked 3 min ago\)\. Update branch first/);
+});
+
+// --- issue 1692: a single run's branch facts and buttons live in "Where the work is" -----------------------------
+
+const glance = (ctx) => doc(ctx).querySelector('#hist-detail .hd-glance');
+const route = (ctx) => glance(ctx).querySelector('.rd-route');
+const current = (ctx) => route(ctx).querySelector('.rd-route-row[aria-current="step"]');
+const headIds = (ctx) => [...glance(ctx).querySelectorAll('.rd-head-acts [data-head]')].map((b) => b.dataset.head);
+const lines = (rowEl) => [...rowEl.querySelectorAll('.rd-route-second > .is-line')].map((x) => x.textContent);
+const publishArm = (state, remote = 'origin') => (url, opts) => (/\/api\/runs\/[^/]+\/publish\?/.test(url) && (!opts || !opts.method || opts.method === 'GET')
+  ? ok({ ok: true, members: [{ memberKey: null, branch: 'worca-cc/log-ux-fcec04e8', remote, state }] }) : null);
+
+test('1692: the two facts sit in the card, marked as a single run\'s, and nothing of the branch is under the title', async () => {
+  const ctx = await bootBase(CONFLICTS, { more: publishArm('published') });
+  const header = doc(ctx).querySelector('#hist-detail .hd-header');
+  assert.equal(header.querySelector('.hd-published, .hd-base-check, .hd-publish'), null);
+  const main = glance(ctx).querySelector('.rd-sheet-main');
+  assert.deepEqual([...main.children].map((n) => n.className.split(' ')[0]).filter((c) => ['rd-route', 'hd-published', 'hd-base-check'].includes(c)),
+    ['rd-route', 'hd-published', 'hd-base-check'], 'below the route');
+  for (const sel of ['.hd-published', '.hd-base-check', '.hd-publish']) assert.equal(doc(ctx).querySelector(`#hist-detail ${sel}`).dataset.scope, 'run', sel);
+});
+
+test('1692 conflicts, no pull request: the lines on the branch row; the row that needs you offers Fix conflicts with Fix in terminal in its menu', async () => {
+  const ctx = await bootBase({ ...CONFLICTS, at: now(-3 * 60_000) }, { more: publishArm('published'),
+    answer: (action) => (action === 'resolve-terminal' ? ok({ ok: true, session: { id: 's1' }, conflicts: ['a.js', 'b.js'] }) : ok({ ok: true })) });
+  const row = current(ctx);
+  // Run page restyle run 07 (S16): Create PR steps aside and Fix conflicts is the row's; Try it stays in the header's
+  // group, so the route row holds no button.
+  assert.equal(row.className, 'rd-route-row is-problem');
+  // Run page restyle run 08 (C8): the branch line's parts, the first capitalised.
+  assert.equal(row.querySelector('.rd-route-second').firstChild.textContent, 'Changes done');
+  assert.match(row.querySelector('.rd-route-second').textContent, /^Changes done · published to origin/);
+  assert.deepEqual(lines(row), ['Conflicts in 2 files', 'a.js', 'b.js']);
+  assert.match(row.querySelector('.rd-route-check').title, /checked 3 min ago/);
+  assert.deepEqual(headIds(ctx), [], 'Create PR steps aside; Fix conflicts is the row\'s');
+  // Run page restyle 10 (C6): Try it is the header group's, and it stays beside the conflicts: the branch holds the work.
+  const group = doc(ctx).querySelector('#hist-detail .hd-header .rd-bar-end > .rd-bar-result');
+  assert.equal(group.hidden, false, 'the header group keeps Try it');
+  assert.deepEqual([...group.querySelectorAll('[data-head]')].map((b) => b.dataset.head), ['try']);
+  const acts = glance(ctx).querySelector('.rd-head-acts');
+  assert.equal(acts.hidden, true);
+  assert.equal(acts.parentNode, glance(ctx).querySelector('.rd-sheet-head'));
+  const need = glance(ctx).querySelector('.rov-lead > .rov-need');
+  assert.equal(need.dataset.need, 'conflicts');
+  const rowActs = [...need.querySelectorAll('[data-act]')].map((b) => b.dataset.act);
+  assert.deepEqual(rowActs, ['base-pipeline', 'base-pipeline-more']);
+  // The state line says the run's state; the conflicts are the row that needs you's (run 07). Run page restyle 10: the
+  // head's own buttons are none, so the head row is bare.
+  const line = doc(ctx).querySelector('#hist-detail .hd-header > .run-state-line');
+  assert.equal(line.dataset.text, 'Ready to ship · not in feat/log-ux yet');
+  assert.equal(glance(ctx).querySelector('.rd-sheet-head').classList.contains('is-bare'), true, 'its hidden group is home: no button in the head row');
+
+  click(ctx.window, need.querySelector('[data-act="base-pipeline-more"]'));
+  const menu = [...doc(ctx).querySelectorAll('body > .wfv-menu .menu-item')];
+  assert.deepEqual(menu.map((n) => n.textContent.trim()), ['Fix in terminal']);
+  click(ctx.window, menu[0]);
+  await settle(ctx.window, 6);
+  assert.deepEqual(ctx.posts.map((p) => [p.action, p.body]), [['resolve-terminal', { cols: 100, rows: 30 }]]);
+  // The terminal's answer is a line of the same row, and Re-check joins the group.
+  assert.ok(lines(current(ctx)).includes('Merge started: 2 conflicting file(s). Commit it in the terminal, then Re-check.'));
+  assert.ok(headIds(ctx).includes('base-recheck'));
+});
+
+test('1692 conflicts: Fix conflicts starts the fix run', async () => {
+  const ctx = await bootBase(CONFLICTS, { answer: (action) => (action === 'resolve-pipeline' ? ok({ ok: true }) : ok({ ok: true })) });
+  click(ctx.window, glance(ctx).querySelector('.rov-lead > .rov-need [data-act="base-pipeline"]'));
+  await settle(ctx.window, 6);
+  assert.deepEqual(ctx.posts.map((p) => p.action), ['resolve-pipeline']);
+});
+
+test('1692 the base moved on: Update in the group posts once and the row repaints with its answer', async () => {
+  const ctx = await bootBase(CLEAN, { more: publishArm('published'), answer: (action) => (action === 'update-branch'
+    ? ok({ ok: true, baseCheck: UP, push: { pushed: true, remote: 'origin' } }) : null) });
+  assert.equal(current(ctx).className, 'rd-route-row is-done has-acts');
+  assert.deepEqual(lines(current(ctx)), ['feat/log-ux is 2 commits ahead, merges cleanly']);
+  assert.ok(headIds(ctx).includes('base-update'));
+  assert.equal(glance(ctx).querySelector('[data-head="base-update"]').textContent, 'Update');
+  assert.equal(glance(ctx).querySelector('[data-head="base-update"]').dataset.minLevel, 'advanced');
+  click(ctx.window, glance(ctx).querySelector('[data-head="base-update"]'));
+  await settle(ctx.window, 6);
+  assert.deepEqual(ctx.posts.map((p) => [p.action, p.body]), [['update-branch', {}]]);
+  assert.deepEqual(lines(current(ctx)), ['Merged and pushed to origin.'], 'the check line is gone, the answer stays');
+  assert.equal(headIds(ctx).includes('base-update'), false);
+});
+
+test('1692 a failed check: Re-check in the group', async () => {
+  const ctx = await bootBase({ status: 'error', base: 'feat/log-ux', error: 'fetch failed', at: AT });
+  assert.deepEqual(lines(current(ctx)), ['Could not check against feat/log-ux: fetch failed']);
+  click(ctx.window, glance(ctx).querySelector('[data-head="base-recheck"]'));
+  await settle(ctx.window, 6);
+  assert.ok(ctx.posts.some((p) => p.action === 'base-check' && !p.body.auto), 'a manual check');
+});
+
+test('1692 publishing: the branch row says where; Publish and Push changes open the publish dialog', async () => {
+  for (const [state, words, label] of [['unpublished', 'not published', 'Publish'], ['moved', 'published to origin', 'Push changes'], ['published', 'published to origin', null]]) {
+    const ctx = await bootBase(UP, { more: publishArm(state) });
+    assert.match(current(ctx).querySelector('.rd-route-second').textContent, new RegExp(`^Changes done · ${words}$`), state);
+    const b = glance(ctx).querySelector('[data-head="publish"]');
+    assert.equal(b ? b.textContent : null, label, state);
+    if (!b) continue;
+    assert.equal(b.dataset.minLevel, 'advanced');
+    click(ctx.window, b);
+    await settle(ctx.window, 4);
+    assert.equal(doc(ctx).getElementById('publish-modal').classList.contains('hidden'), false, `${state}: the dialog opens`);
+    click(ctx.window, doc(ctx).querySelector('#publish-modal .publish-cancel, #publish-modal [data-close], #publish-modal .modal-close'));
+  }
+});
+
+test('1692 an open pull request: the check is the pull request row\'s, and Fix in terminal is offered', async () => {
+  const pr = { url: 'https://github.com/o/r/pull/1', number: 1, state: 'OPEN' };
+  const ctx = await bootBase(CONFLICTS, { rows: [{ ...ROW, pr }] });
+  const rows = [...route(ctx).querySelectorAll('.rd-route-row')];
+  assert.deepEqual(rows.map((r) => r.querySelectorAll('.rd-route-check').length), [0, 1, 0]);
+  assert.deepEqual(lines(rows[1]).slice(-3), ['Conflicts in 2 files', 'a.js', 'b.js']);
+  assert.ok(headIds(ctx).some((id) => id === 'base-terminal' || id === 'fix-conflicts-more'), 'the terminal way is in the group');
 });

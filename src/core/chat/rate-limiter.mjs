@@ -77,7 +77,7 @@ export function createRateLimiter({
       } catch (err) {
         if (isRateLimited(err)) {
           if (attempt < BACKOFF_DELAYS.length) continue;
-          logger('warn', 'chat rate limiter: 429 exhausted after all retries — dropping message');
+          logger('warn', 'chat rate limiter: 429 exhausted after all retries; dropping message');
           return false;
         }
         throw err;

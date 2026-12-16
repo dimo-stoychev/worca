@@ -4,7 +4,6 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
@@ -13,10 +12,11 @@ import { testModel } from '../src/core/model-test.mjs';
 import { fanOutDirective, taskHeader } from '../src/core/phases.mjs';
 import { OPENCODE_SIGNED_OUT_HINT, OPENCODE_INVESTIGATOR_AGENT } from '../src/core/engines/opencode.mjs';
 import { fakeOpencode } from './helpers/fake-opencode.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const home = mkdtempSync(join(tmpdir(), 'worca-opencode-helpers-home-'));
+const home = tmpDir('worca-opencode-helpers-home-');
 process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {
   for (const [k, v] of [['HOME', prev.HOME], ['USERPROFILE', prev.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prev.ALLOW]]) {
@@ -30,12 +30,12 @@ beforeEach(() => writeUser({}));
 const FAKE_BIN = '/nonexistent/opencode-must-not-spawn';
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 
-test('title: Claude, no opencode bin, no run model', () => {
+test('title: Claude, no opencode bin, no run model', async () => {
   const o = createOrchestrator({ projectDir: '/tmp/opencode-helpers', claude: { mock: true, engine: 'opencode', bin: FAKE_BIN, model: 'anthropic/x' } });
-  const t = o._titleGenOpts();
+  const t = await o._titleGenOpts();
   assert.equal(t.engine, 'claude');
   assert.equal(t.bin, undefined);
-  assert.equal(t.runModel, null);
+  assert.notEqual(t.pick.source, 'run-model');
 });
 
 test('night decider: Claude, no opencode bin, never the OpenCode run\'s model', async () => {
@@ -62,7 +62,7 @@ test('memory defrag on OpenCode: OpenCode\'s default unless a model is named at 
 });
 
 test('the Test button on an OpenCode model: a temp cwd, removed after; a missing key names the sign-in', POSIX, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-opencode-test-bin-'));
+  const dir = tmpDir('worca-opencode-test-bin-');
   try {
     const fake = fakeOpencode(dir, 'OK');
     assert.deepEqual(await testModel('anthropic/oc-t', { engine: 'opencode', bin: fake.bin }), { ok: true, text: 'OK' });

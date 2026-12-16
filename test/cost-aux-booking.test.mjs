@@ -3,8 +3,8 @@
 // column), and the total of a resumed run.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { createPipeline, readPipelineForResume } from '../src/core/artifacts.mjs';
 import { prepare } from '../src/core/db.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
@@ -89,7 +90,7 @@ test('a stopped call is counted with its lower bound apart — never costUsd or 
 // The preflight bookend carries NO other exec_meta field: it is the hasMeta-gate case
 // (without `|| st.auxCosts != null` its auxCosts would never reach the JSON column).
 test('auxCosts survive _persist → readPipelineForResume, on a meta-less bookend row too; ledger = total', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-aux-rt-'));
+  const dir = tmpDir('worca-aux-rt-');
   try {
     const pipeline = await createPipeline(dir, { prompt: 'aux round-trip' });
     const orch = createOrchestrator({ projectDir: dir, claude: { mock: true } });
@@ -121,7 +122,7 @@ test('auxCosts survive _persist → readPipelineForResume, on a meta-less booken
 
 // ── resume: the total is rehydrated with the steps (I2 for a resumed run) ──────────────────
 test('a resumed run that books nothing new keeps the total it paused with (I2)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-resume-total-'));
+  const dir = tmpDir('worca-resume-total-');
   dirs.push(dir);
   execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: dir });
   let hangOnce = true; let orchRef = null;

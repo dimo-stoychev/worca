@@ -4,14 +4,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { graphResumePoint } from './helpers/graph-templates.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { stopAndSettle } from './helpers/stop-and-settle.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, userHome, srv, base, dir, mod, getDb, runs;
 const prev = {};
@@ -31,9 +30,9 @@ async function until(fn, ms = 10000) {
 
 before(async () => {
   for (const k of ENV_KEYS) prev[k] = process.env[k];
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-netwatch-'));
+  homeDir = tmpDir('worca-cc-netwatch-');
   // The watch reads effectiveNetworkWait() from user settings (HOME), never the developer's file.
-  userHome = await mkdtemp(join(tmpdir(), 'worca-cc-netwatch-user-'));
+  userHome = tmpDir('worca-cc-netwatch-user-');
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
   process.env.HOME = userHome;
@@ -63,7 +62,7 @@ const net = (over = {}) => ({ since: since(), origin: 'https://api.anthropic.com
 
 /** A resumable fixture (v2 point + a real worktree dir) whose resume point carries `over`. */
 async function seedRun(over = {}, status = 'paused') {
-  const wt = await mkdtemp(join(tmpdir(), 'net-watch-wt-'));
+  const wt = tmpDir('net-watch-wt-');
   const branch = { source: 'main', feature: 'feat/x', worktreeDir: wt, reusedExisting: false };
   const { id } = await seedPipeline(dir, { title: 'Net feat', status, branch, resumePoint: graphResumePoint({ pipelineDir: dir, ...over }) });
   return id;

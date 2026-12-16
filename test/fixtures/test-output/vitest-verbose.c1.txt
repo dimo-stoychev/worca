@@ -1,5 +1,5 @@
 
-[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/tomica/tool-formats/vt[39m
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/me/tool-formats/vt[39m
 
  [32m✓[39m b.test.js[2m > [22mouter b[2m > [22mpasses b[32m 2[2mms[22m[39m
  [32m✓[39m b.test.js[2m > [22mouter b[2m > [22minner b[2m > [22mit's a "quoted" name with spaces b[32m 0[2mms[22m[39m

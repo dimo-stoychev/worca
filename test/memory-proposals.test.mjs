@@ -3,15 +3,15 @@
 // own. Pure over temp dirs: the store root, the frozen set, the writable copy and the rules copy are all injected.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir, unlink, readdir } from 'node:fs/promises';
+import { rm, readFile, writeFile, mkdir, unlink, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { mountMemory, readFrozenSet, frozenManifest, writeFrozenCopies, renderRoleNotes, syncHash } from '../src/core/memory-sync.mjs';
 import { captureProposals, listProposals, approveProposal, rejectProposal, proposalsDir } from '../src/core/memory-proposals.mjs';
 import { writeMemory, readMemory, listMemory, GLOBAL_SCOPE, projectScope } from '../src/core/memory-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const cleanup = [];
@@ -28,7 +28,7 @@ const sha256 = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
 const refs = (list) => list.map((r) => `${r.scope}/${r.name}:${r.kind}`).sort();
 
 async function tmp(prefix) {
-  const d = await mkdtemp(join(tmpdir(), prefix));
+  const d = tmpDir(prefix);
   cleanup.push(d);
   return d;
 }
@@ -290,6 +290,30 @@ test('writeFrozenCopies: the writable copy holds the local notes (role notes inc
   assert.deepEqual(await readdir(join(mount, 'project')), []);
   assert.deepEqual(await readdir(join(rules, 'project')), []);
   assert.equal(only['project/p.md'], undefined);
+});
+
+test('writeFrozenCopies with mount: null (a resume that keeps its writable copy) writes the rules copy only and returns {}', async () => {
+  const dir = await frozenDir();
+  const entries = await readFrozenSet(dir);
+  const base = await tmp('worca-copies-');
+  const mount = join(base, 'memory');
+  const rules = join(base, 'cwd', '.claude', 'rules', 'worca');
+  await mkdir(join(mount, 'global'), { recursive: true });
+  await writeFile(join(mount, 'global', 'sentinel.md'), 'the run\'s own edit, kept across the resume');
+  await mkdir(join(rules, 'global'), { recursive: true });
+  await writeFile(join(rules, 'global', 'stale.md'), 'from an earlier segment');
+  assert.deepEqual(await writeFrozenCopies({ entries, mount: null, rules, dirs: DIRS }), {});
+  assert.deepEqual(await readdir(join(mount, 'global')), ['sentinel.md'], 'the writable copy is never touched');
+  assert.equal(await readFile(join(mount, 'global', 'sentinel.md'), 'utf8'), 'the run\'s own edit, kept across the resume');
+  assert.equal(existsSync(join(mount, 'project')), false);
+  assert.equal(await readFile(join(rules, '.gitignore'), 'utf8'), '*\n');
+  assert.deepEqual(await readdir(join(rules, 'global')), ['a.md'], 'removed first, the role note stays out');
+  assert.deepEqual(await readdir(join(rules, 'project')), ['p.md']);
+  assert.deepEqual(await readdir(join(rules, 'team')), ['t.md']);
+  assert.equal(await readFile(join(rules, 'global', 'a.md'), 'utf8'), entries.find((e) => e.name === 'a').text);
+  // A scope with no note still exists, empty.
+  assert.deepEqual(await writeFrozenCopies({ entries: entries.filter((e) => e.rel !== 'project'), mount: null, rules, dirs: DIRS }), {});
+  assert.deepEqual(await readdir(join(rules, 'project')), []);
 });
 
 test('renderRoleNotes: the bodies of the notes kept for one role, for that role only', async () => {

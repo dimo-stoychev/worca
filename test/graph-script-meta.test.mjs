@@ -120,9 +120,9 @@ test('params: ≤ 16, ids, types, enum options, code language, typed defaults', 
 
 test('ports: reserved await, prompt-side fields refused, zero outputs allowed, when needs verdict', () => {
   assert.ok(errs(shell({ inputs: [{ id: 'await', type: 'md' }] })).some((e) => /port id "await" is reserved/.test(e)));
-  assert.ok(errs(shell({ inputs: [{ id: 'plan', type: 'md', as: 'file' }] })).includes('inputs.plan: as is a prompt-side field — a script input does not take it'));
-  assert.ok(errs(shell({ inputs: [{ id: 'plan', type: 'md', directive: 'x' }] })).includes('inputs.plan: directive is a prompt-side field — a script input does not take it'));
-  assert.ok(errs(shell({ inputs: [{ id: 'tasks', type: 'json', expands: true }] })).includes('inputs.tasks: expands is a prompt-side field — a script input does not take it'));
+  assert.ok(errs(shell({ inputs: [{ id: 'plan', type: 'md', as: 'file' }] })).includes('inputs.plan: as is a prompt-side field; a script input does not take it'));
+  assert.ok(errs(shell({ inputs: [{ id: 'plan', type: 'md', directive: 'x' }] })).includes('inputs.plan: directive is a prompt-side field; a script input does not take it'));
+  assert.ok(errs(shell({ inputs: [{ id: 'tasks', type: 'json', expands: true }] })).includes('inputs.tasks: expands is a prompt-side field; a script input does not take it'));
   assert.deepEqual(errs(shell({ outputs: [], verdict: undefined })), [], 'a pure side-effect script declares no outputs');
   assert.ok(errs(shell({ verdict: undefined })).includes('outputs.fail: when "blocking" requires the script to declare verdict: { filename }'));
   assert.ok(errs(shell({ outputs: [{ id: 'a', type: 'md', filename: 'x.md' }, { id: 'b', type: 'json', filename: 'x.md' }] }))
@@ -223,7 +223,7 @@ test('code params: js or python, and the one missing-python sentence (spec §7)'
   assert.ok(errs(py([{ id: 'source', type: 'code', language: 'ruby' }])).includes('params.source: code params need language "js" or "python"'));
   assert.deepEqual(CODE_LANGUAGES, ['js', 'python']);
   assert.equal(pythonMissingSentence('runTests'),
-    'script "runTests" needs python 3.8 or newer — none found on this machine (set WORCA_PYTHON)');
+    'script "runTests" needs python 3.8 or newer; none found on this machine (set WORCA_PYTHON)');
 });
 
 test('PARAMS_PORT / wirableParams / hasParamsPort: opt-in per card, only where a wire has something to set, never over a declared input', async () => {
@@ -261,9 +261,9 @@ test('overlayWiredParams: a wire sets declared string/number/boolean/enum params
   assert.deepEqual(errs(['ref']), ['must be a JSON object']);
   assert.deepEqual(errs('dev'), ['must be a JSON object']);
   assert.deepEqual(errs(null), ['must be a JSON object']);
-  assert.deepEqual(errs({ nope: 1 }), ["unknown param 'nope' — a wire can set ref, depth, stat, mode, must"]);
-  assert.deepEqual(errs({ cmd: 'rm -rf /' }), ["param 'cmd' is a command param — only the card itself may set it"]);
-  assert.deepEqual(errs({ src: 'x' }), ["param 'src' is a code param — only the card itself may set it"]);
+  assert.deepEqual(errs({ nope: 1 }), ["unknown param 'nope'; a wire can set ref, depth, stat, mode, must"]);
+  assert.deepEqual(errs({ cmd: 'rm -rf /' }), ["param 'cmd' is a command param; only the card itself may set it"]);
+  assert.deepEqual(errs({ src: 'x' }), ["param 'src' is a code param; only the card itself may set it"]);
   assert.deepEqual(errs({ depth: 'two' }), ["param 'depth': must be a finite number (got \"two\")"]);
   assert.deepEqual(errs({ mode: 'slow' }), ["param 'mode': must be one of fast, full (got \"slow\")"]);
   assert.deepEqual(errs({ ref: 'dev' }, {}), ["missing required param 'must'"]);

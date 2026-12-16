@@ -1,21 +1,27 @@
 # Design
 
 Describe a web page, a document (a report, an analysis or an architecture document), a presentation, a pitch deck or
-an HTML and JavaScript video in its own chat, and real agents build it in front of you. On by default (beta); `WORCA_FLAGS=-design` turns it off, and so does the
+an HTML and JavaScript video in a chat, and real agents build it in front of you. On by default (beta); `WORCA_FLAGS=-design` turns it off, and so does the
 **Design** switch in Settings › Labs (the `design` flag). With the flag off the page is hidden and every
 `/api/design` route answers 404; what Design already spent stays in Statistics.
 
 ## How it works
 
-1. **Design** in the sidebar starts a new design chat (`#chat/new/design`): the Chat page asks *What should we
-   design?* over the chat's own composer, with the kind buttons under it. Below them are your newest nine designs as
-   tiles. **Show all designs** under the tiles lists every design in place, and **Show fewer** folds them again;
-   **Search designs** finds a design by its title or its kind. `#design` opens the same page with every design
-   shown. A tile shows a picture of the page (see [Thumbnails](#thumbnails)), its title,
-   its kind, when it last changed or what it is doing (**Building**, **Paused**, **Stopped**, **Failed**,
-   **Interrupted**), and what it cost. A tile opens that design's chat.
-2. **Describe it** in the composer (*What should we design?*) and pick a kind: **Web page** (the default),
-   **Presentation**, **Pitch deck**, **Video** or **Document**.
+1. **The Chat home's Design tab** starts a design: a format card (**Page**, **Presentation**, **Pitch deck**,
+   **Video**, **Document**) arms the composer for that format. There is no Design row in the sidebar.
+   **Your designs**, in the middle of the foot under the cards, opens your designs under them on the same page: the
+   heading, the composer and the tabs stay. It shows your newest ten designs as tiles, five to a row (two on a narrow
+   page), and **More designs** under the tiles adds ten more; it is gone once every design shows. Click **Your designs**
+   again to close the list. Open or closed is remembered in this browser; the first time, the list is closed. With more than ten
+   designs, **Search designs** at the right end of the foot finds a design by its title or its kind and shows every
+   match. With no designs yet, the list reads "No designs yet. Pick a format above to start one." `#design` and
+   `#chat/new/design/all` open the Chat home on the Design tab with your designs open, and `#chat/new/design` opens
+   it on the Design tab with them closed; the address then reads `#chat`. A tile shows a picture of the page (see
+   [Thumbnails](#thumbnails)), its title, its kind, when it last changed or what it is doing (**Building**,
+   **Paused**, **Stopped**, **Failed**, **Interrupted**), and what it cost. A tile opens that design's chat.
+2. **Describe it** in the composer. The format card you picked is the design's kind: **Page** makes a web page, the
+   others a **Presentation**, a **Pitch deck**, a **Video** or a **Document**. The chip's ✕, or Backspace in an empty
+   field, takes the format away again.
 3. **Pick a project, if you like.** The lead agent reads the project's brand and code and passes the brand on to
    the agents that build the sections (not on every engine: see [Engines](#engines)). Nothing is written to the
    project. The lead also brings the project's own logo and screens into the design: see
@@ -25,8 +31,8 @@ an HTML and JavaScript video in its own chat, and real agents build it in front 
    [Documents](#documents).
 4. **Attach files** with the button, by pasting or by dropping them: pictures, a logo, notes. A file worca does not
    take is named under the composer.
-5. **Send.** The design opens in a chat of its own, on the Chat page (see [In the chat](#in-the-chat)); the sidebar's
-   **Design** stays lit and the page is titled Design. The design's title is the first line of what you wrote (the
+5. **Send.** The design opens in a new chat on the Chat page (see [In the chat](#in-the-chat)); Chat stays lit and
+   the page is titled Chat. The design's title is the first line of what you wrote (the
    first sentence, at most 60 characters); no model names it. The chat names itself from what you wrote, as any chat
    does, with the design's title as its fallback; a rename before that names both. **Rename** and **Delete** are in
    the **⋯** menu over the chat. Delete is off while a build runs; it removes the design's files,
@@ -34,12 +40,13 @@ an HTML and JavaScript video in its own chat, and real agents build it in front 
 
 ## In the chat
 
-A chat with a design is a chat like any other. The sidebar's **Design** is the one way in made for designing, and it
-stays lit while a chat with a design is on screen, however you opened it (a design chat picked from the list lights it
-while it loads). Beside Design the chats list is headed **Design chats** and holds only chats with a design, the ones a
-chat's own request started included; its View, counts and Archived work on those, and its **New** starts a new design
-(the design start, as the sidebar's Design opens it). It stays open or folded as you left it, as on Chat, and Chat,
-a new chat or a chat with no design lists every chat again. Otherwise there is no difference once the design has
+A chat with a design is a chat like any other. The Chat home's **Design** tab is the way in made for designing, and any chat can start a design when you ask it for one
+(see [From any chat](#from-any-chat)). Chat stays lit while a chat with a design is on screen. The chats list has a
+**Designs** filter in its **View › Show** menu (only while the design flag is on): it holds only chats with a design, the
+ones a chat's own request started included, as one flat list (Show is one choice, so Designs and Archived do not combine;
+the counts beside All, Needs you and Archived keep counting every chat), and under it the list's **New design** opens
+the Chat home with a new chat and the Design tab in front. A stored Designs view reads as All while the flag is off and comes back with it.
+Otherwise there is no difference once the design has
 started: the chat is in the Chat lists and their search with the Design mark before its title, `#chat/<id>` opens it, and it can do everything a chat does (runs, schedules, settings, MCP
 servers, skills, commands, its own title and suggestions, any engine). What the design adds:
 
@@ -47,30 +54,45 @@ servers, skills, commands, its own title and suggestions, any engine). What the 
   this** (and, once the round ended, its pictures) are cards in the chat, among its other messages. Between the
   messages and the composer, the design shows its plan, the questions its agents ask during a build and what the
   build is doing right now.
-- **The chat's head stays one row:** beside the title, the design's kind and **⋯** (**All designs**, the design start with every design shown;
-  Rename; Delete).
+- **The chat's head stays one row:** beside the title, the design's kind and **⋯** (**All designs**, which opens the Chat home's
+  Design tab with **Your designs** open; Rename; Delete).
 - **The composer gains the design's own parts:** its pinned parts above the input, **Point at the page** at the left of
   the row, and the gear (the Lead and Builders models, Build fast, Pictures, Sound) between the model and the mic. Send stays the chat's own: the message goes
   to the chat with the pins on screen, and the chat's agent works on the design with the design tools.
 - **The Design tab of the tool panel shows the design**, beside the chat: the preview, the HUD with its agents,
-  the deck rail or the film bar, and **Export**. It opens when the chat opens or when the chat starts a design. Its
+  the deck rail or the film bar, and **Export**. It opens the first time a chat shows a design, or when the chat starts one. After that the chat keeps it as you left it, open or closed, with the same tab in front. Its
   icon shows on a chat with a design only, first after the Overview, and it needs no project (a design with No
   project has one too). With no project, Terminal, Files and Browser work in the design's own folder (its sections,
   tokens and shell). Design is a tab like the others: it shows in the tab row with its icon, and Shift-click on its
-  icon or the + opens another (each shows the same stage). Closed, the preview is gone until it opens again;
+  icon or the + opens another (each shows the same stage). Closed, the preview is gone; it is built again when the tab opens, from the design's latest state, with your view
+  (viewport, zoom and scroll, slide, film position, HUD) as you left it in this browser. If the design changed since (a new
+  round, another canvas or slide count), it shows from the start. A view is not restored over a build that is running.
   **Point at the page** opens it.
-- **A new design starts from the sidebar's Design.** It opens "What should we design?" over the chat's composer: the
-  project button picks the design's project, the kind buttons under it pick a web page, a presentation, a pitch deck, a
-  video or a document, and the gear holds the models, Build fast and Pictures. Send makes the design and opens its
-  chat, where the message is the first one.
+- **A new design starts from the Chat home's Design tab.** A format card arms the composer with a chip. While the
+  format is picked, the gear (the Lead and Builders models, Build fast and Pictures) sits in the composer's bottom
+  row, after the model button and before the voice control, and its panel opens upward; it is not in the chip, and a
+  plain chat never shows it. The project button picks the design's project. What you pick in the gear lasts for this
+  page session, from one format you pick to the next; nothing is saved. Files you attached go into the new design
+  with the message. Send makes the design and opens its chat, where the message is the first one.
 - **Pictures before a build that needs them.** When you ask for something that needs a picture made (a drawing, an
   illustration, a character) and no image service is set up, or the design's Pictures switch is off, the chat asks
   first: set it up (**Providers › Image generation**, the same link as the gear's **Set up**), or draw it without
   one. Choose to set it up and the request waits: say when it is done and the chat builds what you first asked for,
   with pictures. A chat with no design yet asks the same before it starts one.
-- **One design per chat.** A chat that has a design changes that design; for another one, press **Design** in the
-  sidebar.
-- **Deleting.** Deleting the design keeps its chat (its design cards then read as plain lines). Deleting the chat
+- **Several designs in one chat.** Each design has its own Design tab, and a new design opens a new one: the earlier
+  tab keeps its design. Ask the chat for a separate, new design and it starts one in the same chat; otherwise it
+  changes the design you see. A request for another kind of design (a video or slides of a web page) is always a new
+  design, made from the earlier design's files: its first build gets them copied into `.from/` in its source folder,
+  as input only (never shipped, exported or kept in a version), and nothing links the two designs. The chat decides
+  this itself and does not say so: the new tab, or the change's receipt, is the only sign. The tab in front is the
+  design the chat works on: bring another design's tab forward and the chat works on that design; close the tab in
+  front and the chat works on its neighbour's design. With two or more designs, the design's title in the chat head
+  also opens a menu of the chat's designs: pick one and its tab comes forward. Reopen a chat and its Design tabs come
+  back, each on its design, with the chat's active design in front (in the same browser; another browser shows the
+  active design's tab). One build runs at a time in a chat: while one design builds, the others wait. The Chat home's
+  **Design** tab still starts a design in a new chat.
+- **Deleting.** Deleting a design keeps its chat (its design cards then read as plain lines), and the chat shows its
+  next design, if it has one. Deleting the chat
   keeps the design among your designs, and `#design/<id>` (an Activity row, a tile opened in a new tab) gives it a new,
   empty chat; its files and rounds stay. A rename renames the chat too while the chat still has the design's name.
 - Design chats made before this change became chats with a design on the first start after it.
@@ -78,14 +100,20 @@ servers, skills, commands, its own title and suggestions, any engine). What the 
 ### From any chat
 
 Asked to draw or design something (a page, a poster, an illustration, slides, a video), a chat with no design yet
-starts one **in that chat**: its `start_design` tool makes the design the way the sidebar's **Design** does, names it
-from the brief, attaches it to the chat and starts its first build on the brief. The Design tab opens beside the
-chat, and from the next message on the chat has the design's tools. No second chat is made and no link is given.
+starts one **in that chat**. A chat that has designs starts another when you ask for a separate one, or for another
+kind of design (a different kind is always new); the new design is then the one it shows and works on: its
+`start_design` tool makes the design the way the Chat home's Design tab does, names it from the brief, attaches it to the
+chat and starts its first build on the brief. In a chat that has a design the tool states its decision (new, and why);
+a "change" of the same kind is refused and the chat uses `change_design` instead. With `fromDesignId` (a design of the
+same chat that has something built) the first build gets that design's files in `.from/`. Its own Design tab opens
+beside the chat, and from the next message on the chat has the design's tools. No second chat is made and no link is
+given.
 
-- The engine gate still applies. When the design's engine needs the person's OK, the chat says so and points to the
-  sidebar's **Design**, where they can allow it; the chat cannot allow it for them.
-- Only chats with no design have it, and only with the `design` flag on: not the Workflows chat or a chat bound to
-  a chat app.
+- The engine gate still applies. When the design's engine needs the person's OK, worca puts a card in the chat
+  (**Review…**, **Not now**): Review… opens the same dialog as a send from the Chat home's Design tab, with
+  **Allow unguarded** and **Use Claude**, in place. Only the person can allow it, never the chat's model, and never from a chat app.
+- Only with the `design` flag on, and not in the Workflows chat or a chat bound to a chat app. While a design of the
+  chat is building, a new one cannot start until the build ends.
 
 Then the build:
 
@@ -129,7 +157,7 @@ the models the design's engine runs (**More models** for the rest), and **Effort
 Its effort is `high` for the lead and `medium` for the builders unless the row or the role names one.
 
 A pick in a picker belongs to that design. It applies from the next round: a round that is running keeps the
-models it started with. The start composer offers the models of the engine the design will build on; if the engine
+models it started with. The Chat home's composer offers the models of the engine the design will build on; if the engine
 dialog moves the design to Claude, its picks are dropped and Default applies.
 
 ## Build fast
@@ -163,7 +191,7 @@ a dialog names the engine and what it cannot hold: **Allow unguarded** creates t
 
 - **Codex** runs in its own sandbox, not under worca's guardrails. The sandbox holds its agents' writes to their
   own folder.
-- **Cursor**, **Gemini CLI**, **Qwen Code** and **OpenCode** cannot be held to worca's guardrails: worca cannot
+- **Cursor**, **Antigravity**, **Qwen Code** and **OpenCode** cannot be held to worca's guardrails: worca cannot
   stop a command their agents run, or a file they change outside the design.
 - **Copilot** reports no cost and cannot fully hold the rules.
 - **OpenCode** needs a model set first: a lead and a builders model for OpenCode (the design's pickers, the
@@ -177,8 +205,8 @@ A design keeps its engine: a later change to the Default engine does not move it
 missing model stops the design there.
 
 Engines other than Claude show files as they land on disk, and have no per-process spend cap: worca checks spend
-between their processes. Copilot, Gemini CLI, Qwen Code and Cursor show `cost unknown`, so worca's spend limits
-cannot stop them. Copilot, Gemini CLI, Qwen Code and OpenCode cannot read the picked project: their lead is not given
+between their processes. Copilot, Antigravity, Qwen Code and Cursor show `cost unknown`, so worca's spend limits
+cannot stop them. Copilot, Antigravity, Qwen Code and OpenCode cannot read the picked project: their lead is not given
 its path, and the dialog says so.
 
 ## What the agents can use
@@ -275,7 +303,7 @@ page: no script runs in a document, so nothing is drawn by code.
   its own design system), and otherwise worca's own look: Poppins and JetBrains Mono on worca's warm neutrals, with
   the fonts in the design's `assets/worca/` folder (both under the SIL Open Font License, whose text sits beside
   them). The lead writes which one it followed, and why, as the first line of the design's `brand.md`:
-  `Look source: worca — nothing in the brief or the project names a style`. worca checks that line before any part
+  `Look source: worca; nothing in the brief or the project names a style`. worca checks that line before any part
   is built. Without it, or with `project` when no project was picked, the lead gets one try to fix it, and then the
   round fails.
 - **Print.** The page size and margins, a page number in the corner and the title at the top of every page after
@@ -375,9 +403,9 @@ A video exports as HTML and JavaScript, standalone or zipped, or as an MP4. A vi
 ## Thumbnails
 
 A tile's picture is drawn with Chrome or Edge, with every script removed, so the agents' code never runs on
-worca's machine. It shows the top of the finished page. Pictures are made when the design start lists your designs, for a
-finished design that has none or whose picture is older than its last round, so a new one can appear a moment
-after the design start opens. Without Chrome or Edge, and for a design that has no picture yet, the tile shows the
+worca's machine. It shows the top of the finished page. Pictures are made when **Your designs** on the Chat home lists
+your designs, for a finished design that has none or whose picture is older than its last round, so a new one can
+appear a moment after the list opens. Without Chrome or Edge, and for a design that has no picture yet, the tile shows the
 kind's icon.
 
 `WORCA_CHROME=none` turns both thumbnails and PDF off.
@@ -393,7 +421,7 @@ database and store (see [Storage](storage.md)). No git is needed.
 | `dist/` | The finished page; exports read it |
 | `versions/` | The state after each finished round, the last 20, for **Back to before this** |
 | `made/` | A copy of each made picture by its ask, so the chat shows what each ask made; never exported, and agents cannot open it |
-| `thumb.png` | The tile's picture on the design start; never exported, and agents cannot write it |
+| `thumb.png` | The tile's picture in **Your designs** on the Chat home; never exported, and agents cannot write it |
 | `export/` | A video's last MP4 and the record of the round it shows; agents cannot write it |
 
 While a round runs, `work/.pictures/` holds the lead's asks and worca's answers; like the other dot folders it never

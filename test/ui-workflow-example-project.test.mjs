@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { renderExampleEditor, openCheckDialog, openStartDialog } from '../ui/public/workflows/example-editor.mjs';
+import { assertRunIcon } from './helpers/run-icon.mjs';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const click = (el) => el.dispatchEvent(new el.ownerDocument.defaultView.MouseEvent('click', { bubbles: true }));
@@ -444,4 +445,18 @@ test('Part 4 (Task 18, board 32): a project example\'s criteria hint says "what 
   const sel = root.querySelector('#wft-ex-project');
   sel.value = ''; sel.dispatchEvent(new doc.defaultView.Event('change'));
   assert.equal(hint(), 'Write each one as a short sentence that is true of a good result. Worca reads the result, answers yes or no for each sentence, and says why.');
+});
+
+test('#1706: Try your draft once now gets its run icon back after the "Copying the project…" busy state', async () => {
+  const held = [];
+  const t = boot(example(), { over: { tryOnce: () => new Promise((r) => held.push(() => r({ ok: false, error: 'no' }))) } });
+  t.root.querySelector('.wft-changes-box').checked = true;   // this save copies the project, so the button shows busy
+  const b = byText(t.root, '.wft-acts button', 'Try your draft once now');
+  assertRunIcon(b, 'Try your draft once now');
+  click(b);
+  await tick();
+  assert.equal(b.textContent, 'Copying the project…');
+  held.shift()();
+  await tick(); await tick();
+  assertRunIcon(b, 'Try your draft once now');
 });

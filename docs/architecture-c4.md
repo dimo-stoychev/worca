@@ -9,7 +9,7 @@ Status: shipped. The workflow is seeded as a built-in (`wf_architecture_c4`, sch
 - **A pipeline, "Architecture (C4)".** Pick it on New run, point it at a project or a workspace, describe what you want. It finds the project's `.c4` files, asks which one to update (or how to lay out a new one, and which images to export), reads the code, writes the model, checks it, renders the views, and commits the lot on the run's branch like any other run.
 - **A viewer, `<worca-c4>`.** One web component that draws any LikeC4 file: in the run's Artifacts tab when you select a `.c4` (with a Full screen button), on the docs site at `/architecture/`, or in the standalone `docs/architecture/viewer.html` you drop a file onto. Same renderer everywhere, so the picture in the app is the picture on the website is the JPEG.
 - **A deployment sheet with your layers.** The deployment view is drawn as bands: *You / Worca host / Models*, or whatever the file declares. The person writes, once, what belongs in each band, in plain prose; the architect places elements by those words on every later run; the viewer draws the result the same way every time.
-- **Images.** The render step writes SVG, JPEG or PNG per view, beside the file (committed) or only into the run's Artifacts — the person picks formats, views and destination on the setup card. The viewer has a download button. The render card's params are wire-settable, so a graph or Chat can override them.
+- **Images.** The render step writes SVG, JPEG or PNG per view, beside the file (committed) or only into the run's Artifacts; the person picks formats, views and destination on the setup card. The viewer has a download button. The render card's params are wire-settable, so a graph or Chat can override them.
 
 ## 2. Why this shape
 
@@ -19,7 +19,7 @@ Status: shipped. The workflow is seeded as a built-in (`wf_architecture_c4`, sch
 
 **One renderer, three homes.** The viewer is a dependency-free module that renders SVG from the parsed model. SVG is what makes everything else cheap: embedding is an element, export is serialising what is on screen, theming is reading Worca's tokens at render time, and the render card produces the same picture headlessly in Node.
 
-**No build step, no new daemon, no new npm dependency.** Like the rest of `ui/public`, the viewer is plain ES modules. Its one dependency, dagre, is vendored (the Workflows canvas already ships its own geometry; this is the same stance). Parsing happens in the page, so a dropped file renders with no CLI in the loop. Rasterising needs a browser, so the render card drives an installed Chrome, Chromium or Edge over the DevTools protocol with Node's own WebSocket — no Playwright, nothing installed.
+**No build step, no new daemon, no new npm dependency.** Like the rest of `ui/public`, the viewer is plain ES modules. Its one dependency, dagre, is vendored (the Workflows canvas already ships its own geometry; this is the same stance). Parsing happens in the page, so a dropped file renders with no CLI in the loop. Rasterising needs a browser, so the render card drives an installed Chrome, Chromium or Edge over the DevTools protocol with Node's own WebSocket; no Playwright, nothing installed.
 
 ## 3. The pieces
 
@@ -104,7 +104,7 @@ Task ──┬──────────────────────
 **Discover** walks the checkout (each member on a workspace run), parses every `.c4` with the viewer's parser and reports views, bands and criteria per file. Deterministic, no model.
 
 **Setup** is a clarifier agent that raises the `c4-setup` form by copying the form data discovery built (so the table cannot drift from what was found). The person chooses:
-- *Update a found file* (a table of the files, the first one preselected) or *Create a new file* (a project — every member on a workspace run — and a path, default `docs/architecture/architecture.c4`);
+- *Update a found file* (a table of the files, the first one preselected) or *Create a new file* (a project, every member on a workspace run, and a path, default `docs/architecture/architecture.c4`);
 - *Scope*: whole project, or only what the task names;
 - for a new file, *Grouping bands*: a preset (`People · Clients · Host · External`, `You · Host · Services · Data · Models`, or none) or *My own*, a textarea with one band per line, `Name — criteria`, two-space indent for a frame inside the band above;
 - *Images*: formats (SVG, JPEG, PNG), all views or the deployment sheet only, and whether they are committed beside the file or kept in the run's artifacts only;
@@ -116,7 +116,7 @@ When discovery finds nothing, the table is empty and the form defaults to creati
 
 **Check** is the gate. It parses the file, resolves every view and blocks on: parse error, unresolved reference, no views, an empty band, an instance pointing nowhere. Minor findings (a view that omits a band, placed-kind elements left off the sheet) pass with a note. A blocking report routes to the architect's `fix` port, at most twice; on the fix cycle the architect repairs those findings only and does not re-survey.
 
-**Render** resolves what to draw from its params, then the setup answers, then the defaults (`renderPlan`). It writes `<view>.svg` and, when a Chrome-family browser is installed, `.jpg` / `.png` at the `scale` param, captured over CDP from a page that embeds Worca's own webfonts — into `<name>.renders/` beside the file when committing, and always into `<run>/c4/` together with a copy of the `.c4`, which the card indexes as artifacts (`c4`, `c4-image`). The browser is found on macOS, Windows and Linux by install path and `PATH`; `WORCA_CHROME` overrides. Without one it writes SVG and says so.
+**Render** resolves what to draw from its params, then the setup answers, then the defaults (`renderPlan`). It writes `<view>.svg` and, when a Chrome-family browser is installed, `.jpg` / `.png` at the `scale` param, captured over CDP from a page that embeds Worca's own webfonts; into `<name>.renders/` beside the file when committing, and always into `<run>/c4/` together with a copy of the `.c4`, which the card indexes as artifacts (`c4`, `c4-image`). The browser is found on macOS, Windows and Linux by install path and `PATH`; `WORCA_CHROME` overrides. Without one it writes SVG and says so.
 
 The run ends with the file (and the committed renders) on the run branch, the report and every image under Artifacts, and the `.c4` openable in the viewer from the Artifacts tab.
 
@@ -146,11 +146,11 @@ The viewer uses Worca's tokens and nothing else: `--panel` cards with `--line-2`
 
 ## 9. Security and limits
 
-- The architect runs with the same tools as the implementer and writes only inside the checkout. The cards read the checkout and write beside the file and into the run's folder; `c4Render` launches a browser — headless, a throwaway profile, no network page — only to screenshot HTML it generated itself from the SVG. In the container, the `-full` image ships Debian's Chromium and runs it with `--no-sandbox` (Docker's default seccomp profile refuses the sandbox to a non-root user); the slim image has no browser, so a run there writes SVG only.
+- The architect runs with the same tools as the implementer and writes only inside the checkout. The cards read the checkout and write beside the file and into the run's folder; `c4Render` launches a browser (headless, a throwaway profile, no network page) only to screenshot HTML it generated itself from the SVG. In the container, the `-full` image ships Debian's Chromium and runs it with `--no-sandbox` (Docker's default seccomp profile refuses the sandbox to a non-root user); the slim image has no browser, so a run there writes SVG only.
 - The parser runs on untrusted text in the browser. It builds no HTML from the file; every string goes through one escaper into SVG text nodes and attributes. `link` URLs are shown as text in the rail, not followed.
 - Sizes: the sheet is 1120 px wide; a band wider than that wraps. Element views are capped by dagre, not by us; a view with hundreds of elements is slow and should be split in the file.
 - Export in the viewer is client-side canvas; a very large sheet at `scale: 3` can exceed a browser's canvas limit and comes back empty. The render card captures through CDP and has no such limit (scale is capped at 4).
-- JPEGs of large element views are big (Worca's 35-module view is ~2 MB at scale 2). Committing images is the default for a person's own project; choose *Run artifacts only* on the card to keep them out of the repository. Worca's own repository commits the model only — the docs site draws it live.
+- JPEGs of large element views are big (Worca's 35-module view is ~2 MB at scale 2). Committing images is the default for a person's own project; choose *Run artifacts only* on the card to keep them out of the repository. Worca's own repository commits the model only: the docs site draws it live.
 
 ## 10. What it does not do
 
@@ -171,6 +171,6 @@ The viewer uses Worca's tokens and nothing else: `--panel` cards with `--line-2`
 - The parser and view resolution were checked against `likec4 export json` on Worca's own `architecture.c4` (94 elements, 118 relationships, 14 views): identical node and edge sets on every view.
 - Unit tests: `test/c4-pipeline.test.mjs` (check rules, the check card's verdict shape, discovery and its form data on a workspace, paths, render plan precedence, browser candidates per OS, the offline architect, the V55 seed) and `test/c4-view.test.mjs` (every view of Worca's model headless with and without dagre, the frame-edge regression, sheet layout, parsing, artifact kinds).
 - Mock runs in a scratch Worca (UI and CLI): create (no file found), update (file found, PNG, artifacts-only images), and a two-project workspace with *My own* bands including a nested frame and the deployment sheet only. The `.c4` opens from the Artifacts tab in the viewer, and Full screen fills the window.
-- Real runs (Claude Opus 5.5): **update** of Worca's own model (`--yes`, 8 min, $13.20 — the architect added the C4 pipeline itself, the broker client and 11 more elements, fixed six stale facts, and reported what it could not verify); **create** on a small ACME demo app (Away mode answered the card with its defaults; 1.5 min, $0.86); **update** on the same app with the card answered by hand (scope = the task, PNG of the deployment sheet only, a note placing Slack in the External band; $0.81 — the architect placed it there and tagged it `#unverified` because the code has no Slack call yet).
+- Real runs (Claude Opus 5.5): **update** of Worca's own model (`--yes`, 8 min, $13.20 (the architect added the C4 pipeline itself, the broker client and 11 more elements, fixed six stale facts, and reported what it could not verify); **create** on a small ACME demo app (Away mode answered the card with its defaults; 1.5 min, $0.86); **update** on the same app with the card answered by hand (scope = the task, PNG of the deployment sheet only, a note placing Slack in the External band; $0.81) the architect placed it there and tagged it `#unverified` because the code has no Slack call yet).
 - The first real run exposed a layout crash (an edge into a frame); it is fixed and pinned by a test.
 - Not done: a run on native Windows (the browser search and the paths are unit-tested for win32; the VM was unavailable).

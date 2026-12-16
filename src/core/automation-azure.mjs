@@ -11,6 +11,8 @@
 import { adoFetch } from './pr/azure.mjs';
 import { azurePrUrl } from '../shared/azure-remote.mjs';
 import { readAzureCredentials } from './azure-credentials.mjs';
+import { createHash } from 'node:crypto';
+import { OWN_IDENTITY_TTL_MS, OWN_IDENTITY_RETRY_MS } from './automation-identity.mjs';
 import { issueEvent, prEvent } from './automations.mjs';
 
 const enc = encodeURIComponent;
@@ -89,7 +91,8 @@ const failure = (e) => ({ ok: false, status: e?.status || null, class: e?.status
  * The automations host adapter for Azure DevOps (the GitHub one's contract, see createAutomationEngine).
  *   fetchHead({ projectDir, repo, number, branch }) → git-sync's fetchPullHead through the repo's remote
  */
-export function createAzureAutomationHost({ env = () => process.env, fetchHead } = {}) {
+export function createAzureAutomationHost({ env = () => process.env, fetchHead, now = Date.now } = {}) {
+  const ownCache = new Map();   // org + credential fingerprint → { value, until }
   const E = () => (typeof env === 'function' ? env() : env);
   const boards = (role) => {
     const e = E();
@@ -146,12 +149,16 @@ export function createAzureAutomationHost({ env = () => process.env, fetchHead }
           for (const x of Array.isArray(json?.comments) ? json.comments : []) {
             const at = x.modifiedDate || x.createdDate;
             if (since && at < since) continue;
-            items.push({ body: htmlText(x.text), user: { login: login(x.createdBy) }, author_association: 'MEMBER',
+            items.push({ id: x.id, body: htmlText(x.text), user: { login: login(x.createdBy) }, author_association: 'MEMBER',
               issue_url: `${projectBase(c)}/_apis/wit/workItems/${n}`, created_at: x.createdDate, updated_at: at });
           }
         }
         return { ok: true, items };
       } catch (e) { return failure(e); }
+    },
+    /** One work item's comments (a rule that re-runs on comments puts them in the task). */
+    async issueComments({ repo, number }) {
+      return this.listComments({ repo, since: null, numbers: [Number(number)] });
     },
     /** Add tags to a work item (triage's label): its tags are read first, as a patch replaces the field. */
     async addLabels({ repo, number, labels }) {
@@ -167,13 +174,27 @@ export function createAzureAutomationHost({ env = () => process.env, fetchHead }
         return { ok: true };
       } catch (e) { return failure(e); }
     },
+    /** Remove one tag from a work item (a triage round's exclusive label group): the tags are read, then replaced. */
+    async removeLabel({ repo, number, label }) {
+      try {
+        const c = coords(repo);
+        const url = `${projectBase(c)}/_apis/wit/workitems/${Number(number)}`;
+        const { json } = await wi('read', `${url}?fields=System.Tags`);
+        const have = String(json?.fields?.['System.Tags'] || '').split(';').map((t) => t.trim()).filter(Boolean);
+        const keep = have.filter((t) => t.toLowerCase() !== String(label).toLowerCase());
+        if (keep.length === have.length) return { ok: true };
+        await adoFetch('write', url, { env: E(), method: 'PATCH', body: [{ op: 'add', path: '/fields/System.Tags', value: keep.join('; ') }],
+          auth: { ...boards('write'), 'content-type': 'application/json-patch+json' } });
+        return { ok: true };
+      } catch (e) { return failure(e); }
+    },
     /** A work item comment, in markdown. */
     async comment({ repo, number, body }) {
       try {
         const c = coords(repo);
-        await wi('write', `${projectBase(c)}/_apis/wit/workItems/${Number(number)}/comments?format=markdown`,
+        const { json } = await wi('write', `${projectBase(c)}/_apis/wit/workItems/${Number(number)}/comments?format=markdown`,
           { method: 'POST', version: COMMENTS_VERSION, body: { text: String(body || '') } });
-        return { ok: true };
+        return { ok: true, ...(json?.id != null ? { id: json.id } : {}) };   // the id: Worca's own comment, by id
       } catch (e) { return failure(e); }
     },
     /**
@@ -222,15 +243,32 @@ export function createAzureAutomationHost({ env = () => process.env, fetchHead }
         return r;
       } catch (e) { return failure(e); }
     },
-    /** The account behind the token, per organization (connectionData): Worca's own comments and PRs. */
+    /** The accounts behind every token Worca writes with, per organization (connectionData): the Code token's (PRs,
+     *  reviews) and the Boards token's (work item comments). → { logins, complete }: complete only when each was read,
+     *  so a comment carrying Worca's marker never starts a round while one of Worca's identities is unknown. */
     async ownLogins(repo) {
       const c = parseAzureRepo(repo);
-      if (!c) return [];
-      try {
-        const { json } = await code('read', `https://dev.azure.com/${enc(c.org)}/_apis/connectionData`, { version: '7.1-preview.1' });
+      if (!c) return { logins: [], complete: false };
+      // Cached per organization and credentials: an hour when both were read, five minutes when one could not be.
+      const e = E(); const creds = readAzureCredentials(e);
+      const key = `${c.org.toLowerCase()}|${createHash('sha256').update([creds.read || '', creds.write || '', String(e.WORCA_ADO_BOARDS_TOKEN || '')].join('|')).digest('hex').slice(0, 16)}`;
+      const hit = ownCache.get(key);
+      if (hit && now() < hit.until) return hit.value;
+      const url = `https://dev.azure.com/${enc(c.org)}/_apis/connectionData`;
+      const who = async (get) => {
+        const { json } = await get(url);
         const u = json?.authenticatedUser;
-        return [u?.properties?.Account?.$value, u?.providerDisplayName].filter((x) => typeof x === 'string' && x);
-      } catch { return []; }
+        const names = [u?.properties?.Account?.$value, u?.providerDisplayName].filter((x) => typeof x === 'string' && x);
+        if (!names.length) throw new Error('no authenticated user');
+        return names;
+      };
+      const out = new Set(); let complete = true;
+      for (const get of [(u) => code('write', u, { version: '7.1-preview.1' }), (u) => wi('write', u, { version: '7.1-preview.1' })]) {
+        try { for (const n of await who(get)) out.add(n); } catch { complete = false; }
+      }
+      const value = { logins: [...out], complete };
+      ownCache.set(key, { value, until: now() + (complete ? OWN_IDENTITY_TTL_MS : OWN_IDENTITY_RETRY_MS) });
+      return value;
     },
   };
 }

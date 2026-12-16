@@ -5,8 +5,7 @@
 // refusal (D14), and — the invariant — images never becomes a model-bridge upstream.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { imagesConfig, updateImages, IMAGE_SERVICES, IMAGE_SHAPES, updateProvider, updateSpeech, allProviders, settingsFile, readSettings } from '../src/core/settings.mjs';
 import { IMAGE_SIZE, IMAGE_ASPECT, IMAGES_MAX_PROMPT, pictureSeconds } from '../src/shared/image-services.mjs';
@@ -15,9 +14,10 @@ import { UPSTREAM_PROVIDERS } from '../src/core/model-env.mjs';   // settings.mj
 import { patchImages } from '../src/core/bridge/provider-ops.mjs';
 import { resetBrokerClient } from '../src/core/broker-client.mjs';
 import { findLocalCredentials } from '../src/core/broker-guard.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 async function withSandbox(fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-images-'));
+  const home = tmpDir('worca-cc-images-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try { return await fn(home); } finally {

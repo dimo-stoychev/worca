@@ -11,6 +11,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { isWithin } from '../fs-scope.mjs';
+import { worcaHome } from '../projects.mjs';
 
 /** One line per spawn attempt, in the pipeline directory. */
 export const EXEC_MANIFEST_FILE = 'executions.ndjson';
@@ -99,11 +100,11 @@ function pathsOfCall(call) {
 }
 
 /** The files an execution owns wherever worca put them (a plan port lives in the project store):
- *  its bound inputs, allocated outputs, verdict, questions file and slicing outline. Exact paths only. */
+ *  its bound inputs, allocated outputs, verdict and questions file. Exact paths only. */
 function ownedFiles(ctx) {
   const tokens = [...Object.values(ctx?.bindings || {}), ...Object.values(ctx?.outputs || {}), ctx?.verdict]
     .flatMap((t) => (Array.isArray(t) ? t : [t]));
-  return new Set([...tokens.map((t) => t?.path), ctx?.questionsFile, ctx?.shapeSlicing?.file]
+  return new Set([...tokens.map((t) => t?.path), ctx?.questionsFile]
     .filter((p) => typeof p === 'string' && p).map((p) => resolve(p)));
 }
 
@@ -122,13 +123,18 @@ function runIds(ctx) {
   return [...new Set([...names, ...hex])].filter((id) => id.length >= 6);
 }
 
+/** worcaHome() (the folder WORCA_HOME or the home's .worca-cc names), never throwing: classification must not fail a spawn. */
+function safeWorcaHome() {
+  try { return worcaHome(); } catch { return join(homedir(), '.worca-cc'); }
+}
+
 /** The places a classification needs, resolved once per watch. */
 function scopePlaces(ctx) {
   const pipelineDir = ctx?.runCtx?.pipelineDir || ctx?.pipelineDir;
   const tmps = uniq(['/tmp', '/private/tmp', tmpdir(), realOr(tmpdir())]);
   const claudeDirs = uniq([join(homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR]).map((d) => join(d, 'projects'));
   const runRoot = typeof ctx?.runRoot === 'string' && ctx.runRoot ? resolve(ctx.runRoot) : null;
-  const runsDirs = uniq([runRoot && basename(dirname(runRoot)) === 'runs' ? dirname(runRoot) : null, join(homedir(), '.worca-cc', 'runs')]);
+  const runsDirs = uniq([runRoot && basename(dirname(runRoot)) === 'runs' ? dirname(runRoot) : null, join(safeWorcaHome(), 'runs')]);
   // <store>/<project>/pipelines/<this run>: the project's store dir holds this run's plan ports.
   const pipe = typeof pipelineDir === 'string' && pipelineDir ? resolve(pipelineDir) : null;
   const storeDir = pipe && basename(dirname(pipe)) === 'pipelines' ? dirname(dirname(pipe)) : null;
@@ -137,7 +143,7 @@ function scopePlaces(ctx) {
 
 /**
  * What one outside path is: `{ why }` for an expected one (this run's own scratch, its own Claude session,
- * a folder holding its own files, a word that is no file), `{ cross: true }` for another run's or another
+ * a folder holding its own files, its own project store, a word that is no file), `{ cross: true }` for another run's or another
  * session's files (the data channel E9 exists for, 6c9cf587), `{}` for any other notable path.
  * The cross checks run first, so no exemption can hide another run's or session's files.
  */
@@ -172,6 +178,9 @@ function classify(p, { fragment, listing, sessionId, places, ancestors }) {
     if (listing || (storeDir && p !== storeDir && isWithin(p, storeDir) && !holdsRuns)) return { why: 'ancestor' };
     if (holdsRuns) return { cross: true };   // a recursive read over every run under it
   }
+  // This project's own store (memory, meta …): expected. Never the pipelines folder and its parents, nor `plans` and `reviews`:
+  // another run's plan or review there is a data channel between runs (E9 pins both as notable).
+  if (storeDir && p !== storeDir && isWithin(p, storeDir) && !(pipes && isWithin(pipes, p)) && !['plans', 'reviews'].some((d) => isWithin(p, join(storeDir, d)))) return { why: 'own-store' };
   if (fragment) return { why: 'fragment' };
   for (const t of tmps) {
     const segs = segsUnder(p, t);

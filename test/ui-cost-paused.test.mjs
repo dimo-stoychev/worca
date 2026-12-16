@@ -1,6 +1,6 @@
 // test/ui-cost-paused.test.mjs — cost-paused UX: the Runs list row's word (in Needs you and in
-// its project group), the run page's banners and Resume, the continue-without-cap override flow,
-// total-cap resume gating, and the History parity (the row word, banner in the detail, gated Resume).
+// its project group), the run page's row that needs you and Resume, the continue-without-cap override flow,
+// total-cap resume gating, and the History parity (the row word, the cost case in the detail, gated Resume).
 // Harness: jsdom boot of the REAL index.html + app.js, with the dispatchable
 // WebSocket stub from test/ui-history-cache.test.mjs (so `done`/`budget-changed`
 // frames can be pushed into the running client), the mutable `box.budget`
@@ -121,8 +121,12 @@ async function openRunPage(ctx, runId = 'r1') {
   return ctx.window.document.querySelector('#run-detail');
 }
 const resumeOf = (page) => page.querySelector('.rd-pause');
+// Run page restyle run 07: the cost and error pauses are cases of the Progress card's row that needs you (C5).
+const needRow = (page) => page.querySelector('.rd-sheet.rov > .rov-lead > .rov-need');
+const needAct = (row, id) => [...row.querySelectorAll('[data-act]')].find((el) => el.dataset.act === id) || null;
+const needText = (row) => row.querySelector('.rov-need-text').textContent;
 
-test('cost_pipeline pause: the row reads "Paused · cost limit" in Needs you, the run page shows the amber banner with an enabled Resume', async () => {
+test('cost_pipeline pause: the row reads "Paused · cost limit" in Needs you, the run page row says the cost pause, with an enabled Resume', async () => {
   const ctx = await boot();
   const card = await pausedRun(ctx, 'cost_pipeline');
   assert.ok(card, 'paused run still has a row in the Runs list');
@@ -133,33 +137,33 @@ test('cost_pipeline pause: the row reads "Paused · cost limit" in Needs you, th
   assert.equal(rowHead(needs, 2), 'Paused · cost limit');
   assert.equal(needs.dataset.state, 'paused', 'a pause is not a question');
   const page = await openRunPage(ctx);
-  const banner = page.querySelector('.rd-banners .cost-banner');
-  assert.ok(banner, 'the run page carries the cost-pause banner');
-  assert.equal(banner.hidden, false, 'banner is revealed for a cost pause');
-  assert.ok(banner.classList.contains('cb-pipeline'), 'amber per-pipeline variant');
-  assert.match(banner.textContent, /pipeline cost limit/);
-  assert.ok(banner.querySelector('.cb-override'), 'override action offered');
+  const row = needRow(page);
+  assert.equal(row.dataset.need, 'cost', 'the run page\'s row says the cost pause');
+  assert.equal(row.hidden, false, 'the row shows for a cost pause');
+  assert.equal(needText(row), 'Pipeline cost limit reached');
+  assert.ok(needAct(row, 'cost-override'), 'override action offered');
+  assert.equal(page.querySelector('.cost-banner'), null, 'no banner');
   assert.equal(resumeOf(page).dataset.action, 'resume', 'the pane control is Resume while paused');
   assert.equal(resumeOf(page).disabled, false, 'per-pipeline pause never blocks the run page Resume');
   assert.equal(resumeOf(page).querySelector('.rd-btn-label').textContent, 'Resume');
 });
 
-test('cb-override: confirm -> exactly one resume POST with ignoreCostCap:true; cancel posts nothing', async () => {
+test('Continue without cap: confirm -> exactly one resume POST with ignoreCostCap:true; cancel posts nothing', async () => {
   const ctx = await boot();
   await pausedRun(ctx, 'cost_pipeline');
   const page = await openRunPage(ctx);
   // Cancel first: the confirm row then proves the same banner still posts exactly once.
   await checkRows([
-    { name: 'cb-override: cancelling the confirm posts nothing', run: async () => {
-      page.querySelector('.cb-override').click();
+    { name: 'Continue without cap: cancelling the confirm posts nothing', run: async () => {
+      needAct(needRow(page), 'cost-override').click();
       await ctx.tick();
       ctx.window.document.querySelector('#confirm-cancel').click();
       await ctx.tick();
       await ctx.tick();
       assert.equal(ctx.fetchCalls.filter((c) => c.url.includes('/api/resume')).length, 0);
     } },
-    { name: 'cb-override: confirm modal -> single resume POST with ignoreCostCap:true', run: async () => {
-      page.querySelector('.cb-override').click();
+    { name: 'Continue without cap: confirm modal -> single resume POST with ignoreCostCap:true', run: async () => {
+      needAct(needRow(page), 'cost-override').click();
       await ctx.tick();
       const modal = ctx.window.document.querySelector('#confirm-modal');
       assert.equal(modal.classList.contains('hidden'), false, 'override asks for confirmation first');
@@ -177,15 +181,17 @@ test('cb-override: confirm -> exactly one resume POST with ignoreCostCap:true; c
   ]);
 });
 
-test('cost_total pause: red banner, Resume disabled with reset-date tooltip', async () => {
+test('cost_total pause: the total-budget case of the row, Resume disabled with reset-date tooltip', async () => {
   const ctx = await boot({ budget: blockedBudget() });
   const card = await pausedRun(ctx, 'cost_total');
   assert.equal(card.querySelector('.cost-banner'), null, 'no banner on the list row');
   assert.equal(rowHead(card, 2), 'Paused · total budget');
   assert.equal(rowHead(needsRow(ctx, '[data-run-id="r1"]'), 2), 'Paused · total budget', 'in Needs you too');
   const page = await openRunPage(ctx);
-  assert.ok(page.querySelector('.rd-banners .cost-banner.cb-total'), 'red total-budget variant on the run page');
-  assert.equal(page.querySelector('.cost-banner .cb-override'), null, 'no per-pipeline override on a total-cap pause');
+  assert.equal(needRow(page).dataset.need, 'cost', 'the total-budget case on the run page');
+  assert.equal(needText(needRow(page)), 'Total budget reached');
+  assert.ok(needAct(needRow(page), 'open-settings'), 'Open Settings');
+  assert.equal(needAct(needRow(page), 'cost-override'), null, 'no per-pipeline override on a total-cap pause');
   const pageResume = resumeOf(page);
   assert.equal(pageResume.dataset.action, 'resume');
   assert.equal(pageResume.disabled, true, 'the run page Resume is gated');
@@ -208,27 +214,27 @@ test('budget-changed unblocking re-enables Resume on the run page', async () => 
   assert.match(resume().title, /^Resume/, 'the ordinary Resume tooltip comes back');
 });
 
-test('non-cost pauses (manual, error) read \'Paused\' in Needs you, show no cost banner (error banner for an error pause) and keep Resume enabled', async () => {
+test('non-cost pauses (manual, error) read \'Paused\' in Needs you, show no cost case (the error case for an error pause) and keep Resume enabled', async () => {
   await checkRows([
-    { name: 'a non-cost pause reads a plain "Paused" and shows no banner', run: async () => {
+    { name: 'a non-cost pause reads a plain "Paused" and its row says only the pause', run: async () => {
       const ctx = await boot();
       const card = await pausedRun(ctx, undefined);   // manual pause carries no reason
       assert.equal(rowWord(card), 'Paused');
       assert.equal(rowWord(needsRow(ctx, '[data-run-id="r1"]')), 'Paused', 'every pause needs you (D5)');
       const page = await openRunPage(ctx);
-      assert.equal(page.querySelector('.rd-banners .cost-banner'), null, 'no cost banner on the run page');
-      assert.equal(page.querySelector('.rd-banners .pause-error-banner'), null, 'no error banner either');
+      assert.equal(needRow(page).dataset.need, 'paused', 'the row says the plain pause: no cost case');
+      assert.match(needText(needRow(page)), /^Paused\. Agents in flight finished their checkpoint/);
       assert.equal(resumeOf(page).disabled, false);
     } },
-    { name: 'an error pause: the row reads "Paused" in Needs you, error banner (no cost banner) on the run page, Resume enabled', run: async () => {
+    { name: 'an error pause: the row reads "Paused" in Needs you, the error case (no cost case) on the run page, Resume enabled', run: async () => {
       const ctx = await boot();
       const card = await pausedRun(ctx, 'error', 'claude exited with code 1: disk full');
       assert.equal(rowWord(card), 'Paused');
       assert.equal(card.querySelector('.cost-banner'), null);
       assert.equal(rowWord(needsRow(ctx, '[data-run-id="r1"]')), 'Paused');
       const page = await openRunPage(ctx);
-      assert.equal(page.querySelector('.rd-banners .cost-banner'), null, 'no cost banner for an error pause');
-      assert.match(page.querySelector('.rd-banners .pause-error-banner').textContent, /disk full/);
+      assert.equal(needRow(page).dataset.need, 'error-pause', 'the error case, no cost case');
+      assert.match(needText(needRow(page)), /^Paused after an error: claude exited with code 1: disk full\./);
       assert.equal(resumeOf(page).disabled, false, 'an error pause is always resumable from the run page too');
     } },
   ]);
@@ -252,7 +258,7 @@ const pausedArms = (url) => {
   return null;
 };
 
-test('history: the row names the pause; the detail screen shows the banner and gates Resume', async () => {
+test('history: the row names the pause; the detail screen row says the pause and Resume is gated', async () => {
   const ctx = await boot({ budget: blockedBudget(), fetchHandler: pausedArms });
   ctx.showHistory();
   await ctx.settle();
@@ -270,17 +276,19 @@ test('history: the row names the pause; the detail screen shows the banner and g
   assert.equal(gated.disabled, true);
   assert.match(gated.title, /Total budget reached/);
 
-  // The per-pipeline one is not, and its detail carries the cost-pause banner.
+  // The per-pipeline one is not, and its detail's row says the cost pause.
   ctx.showDetail('k1', 'h1');
   await ctx.settle();
   assert.equal(ctx.window.document.querySelector('#hist-detail .hd-resume').disabled, false);
-  const detailBanner = ctx.window.document.querySelector('#hist-detail .hd-banners .cost-banner');
-  assert.ok(detailBanner, 'the detail screen shows the cost-pause banner');
-  assert.ok(detailBanner.classList.contains('cb-pipeline'));
-  assert.ok(detailBanner.querySelector('.cb-override'), 'override offered from History too');
+  const row = needRow(ctx.window.document.querySelector('#hist-detail'));
+  assert.equal(row.dataset.need, 'cost', 'the detail screen\'s row says the cost pause');
+  assert.equal(needText(row), 'Pipeline cost limit reached');
+  assert.match(row.querySelector('.rov-need-text').title, /hit \$5\.20 of its/, 'the figures are its tooltip');
+  assert.ok(needAct(row, 'cost-override'), 'override offered from History too');
+  assert.equal(ctx.window.document.querySelector('#hist-detail .cost-banner, #hist-detail .hd-banners'), null, 'no banner');
 
   // And it posts the same override body as the Running card.
-  detailBanner.querySelector('.cb-override').click();
+  needAct(row, 'cost-override').click();
   await ctx.tick();
   ctx.window.document.querySelector('#confirm-ok').click();
   await ctx.settle();
@@ -302,7 +310,7 @@ test('history: a budget-changed unblock re-enables the gated detail Resume', asy
   assert.equal(ctx.window.document.querySelector('#hist-detail .hd-resume').disabled, false);
 });
 
-test('reload parity: a hello-seeded paused run with pauseReason renders its row word and, on its page, the banner', async () => {
+test('reload parity: a hello-seeded paused run with pauseReason renders its row word and, on its page, the cost case of the row', async () => {
   const ctx = await boot();
   ctx.showRunning();
   // Field-for-field the real hello summary: every key ui/server.mjs
@@ -336,7 +344,7 @@ test('reload parity: a hello-seeded paused run with pauseReason renders its row 
   assert.equal(card.querySelector('.cost-banner'), null, 'the banner is a run-page thing');
   assert.equal(rowHead(card, 2), 'Paused · cost limit');
   const page = await openRunPage(ctx, 'r9');
-  assert.ok(page.querySelector('.rd-banners .cost-banner.cb-pipeline'), 'banner survives a reload');
+  assert.equal(needRow(page).dataset.need, 'cost', 'the row\'s cost case survives a reload');
 });
 
 // ---------------------------------------------------------------------------
@@ -358,7 +366,7 @@ const errorArms = (url) => {
   return null;
 };
 
-test('history error pause: row reads Paused, detail shows the error banner + enabled Resume, also from a deep link with no list row', async () => {
+test('history error pause: row reads Paused, the detail row says the error, Resume enabled, also from a deep link with no list row', async () => {
   await checkRows([
     { name: 'history: an error pause reads "Paused" on its row; the detail screen shows the error banner and an enabled Resume', run: async () => {
       const ctx = await boot({ fetchHandler: errorArms });
@@ -373,11 +381,9 @@ test('history error pause: row reads Paused, detail shows the error banner + ena
       const resume = ctx.window.document.querySelector('#hist-detail .hd-resume');
       assert.equal(resume.disabled, false, 'an error pause never gates Resume');
       assert.match(resume.title, /Paused after an error: claude exited with code 1: disk full/);
-      const banner = ctx.window.document.querySelector('#hist-detail .hd-banners .pause-error-banner');
-      assert.ok(banner, 'the detail screen shows the error-pause banner');
-      assert.match(banner.textContent, /Paused after an error/);
-      assert.match(banner.textContent, /disk full/);
-      assert.equal(ctx.window.document.querySelector('#hist-detail .hd-banners .cost-banner'), null, 'no cost banner for an error pause');
+      const row = needRow(ctx.window.document.querySelector('#hist-detail'));
+      assert.equal(row.dataset.need, 'error-pause', 'the detail screen\'s row says the error pause (no cost case)');
+      assert.match(needText(row), /^Paused after an error: claude exited with code 1: disk full\./);
     } },
     { name: 'history deep link: the DETAIL payload alone (no list row yet) still shows the error banner', run: async () => {
       // A list without the entry — only the detail arm knows the pause cause (rowToState).
@@ -385,9 +391,9 @@ test('history error pause: row reads Paused, detail shows the error banner + ena
       const ctx = await boot({ fetchHandler: arms });
       ctx.showDetail('k1', 'h3');
       await ctx.settle();
-      const banner = ctx.window.document.querySelector('#hist-detail .hd-banners .pause-error-banner');
-      assert.ok(banner, 'the banner falls back to data.state.pauseReason/pauseDetail');
-      assert.match(banner.textContent, /disk full/);
+      const row = needRow(ctx.window.document.querySelector('#hist-detail'));
+      assert.equal(row.dataset.need, 'error-pause', 'the row falls back to data.state.pauseReason/pauseDetail');
+      assert.match(needText(row), /disk full/);
     } },
   ]);
 });

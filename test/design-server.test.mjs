@@ -7,14 +7,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { _resetForTests } from '../src/core/db.mjs';
 import { sectionDir } from '../src/core/design/paths.mjs';
 import { createBuild, createDesign, getBuild } from '../src/core/design/store.mjs';
 import { readServerSource } from '../src/core/read-server-source.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // `tools/test.mjs` deletes WORCA_FLAGS, so the flag is set here, before the import.
 const ENV = { WORCA_MOCK: '1', WORCA_FLAGS: 'design', WORCA_MOCK_DESIGN_MS: '2', WORCA_CHROME: 'none' };
@@ -25,7 +25,7 @@ const clients = [];
 
 before(async () => {
   for (const k of SAVED_KEYS) saved[k] = process.env[k];
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-design-server-'));
+  homeDir = tmpDir('worca-design-server-');
   Object.assign(process.env, ENV, { WORCA_HOME: homeDir });
   delete process.env.WORCA_DESIGN_MAX_BUILDERS;
   delete process.env.WORCA_DESIGN_MAX_AGENTS;

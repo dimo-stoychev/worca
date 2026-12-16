@@ -12,9 +12,8 @@
 //      still passes. A fake `bin` that records its own argv is what catches that.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, chmod, mkdir } from 'node:fs/promises';
+import { rm, writeFile, readFile, chmod, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildClaudeArgs, runClaude, debugSpawnEnabled, redactArgvForLog, cleanRunEnv } from '../src/core/claude-runner.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -30,7 +29,7 @@ process.env.WORCA_HOST_GUARD = '0';
 
 const dirs = [];
 const tmp = async () => {
-  const d = await mkdtemp(join(tmpdir(), 'worca-cc-argv-'));
+  const d = tmpDir('worca-cc-argv-');
   dirs.push(d);
   return d;
 };
@@ -847,6 +846,7 @@ test('no GitHub or Azure DevOps credential reaches claude: scrub off, scrub on w
 
 // ── skills registry §4.1: --plugin-dir per generated set plugin; extraSettings in the ONE --settings ────
 import { planClaudeInvocation, buildSettingsPayload } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('buildClaudeArgs: pluginDirs → one --plugin-dir per entry after --agents and before --add-dir; absent/[]/junk ⇒ byte-identical', async () => {
   const agents = { 'worca-investigator': { description: 'd', prompt: 'p' } };

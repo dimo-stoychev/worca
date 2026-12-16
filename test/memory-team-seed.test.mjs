@@ -4,8 +4,7 @@
 // team's opt-in baseline outliving a local deletion whose team delete landed.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useGitSandbox, makeOrigin, cloneAs, git } from './helpers/metrics-git.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -18,9 +17,10 @@ import {
   previewTeamSeed, seedTeamMemory, resolveTeamClash, undoTeamSeed, queueTeamChanges, flushTeamMemory, refreshTeamLayer,
   teamMemoryStatus, switchTeamMemoryOn, changedNoteNames, TEAM_MEMORY_BRANCH, TEAM_NOTES_REL, TEAM_MARKER_KEY, _testing,
 } from '../src/core/memory-team.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32' ? 'sh not portable to win32' : false;
-const root = mkdtempSync(join(tmpdir(), 'worca-team-seed-'));
+const root = tmpDir('worca-team-seed-');
 useGitSandbox(before, after);
 useTempHome(after);
 after(() => rmSync(root, { recursive: true, force: true }));

@@ -42,7 +42,7 @@ export function terminalEventPrompt(b) {
 }
 export function terminalNoticeText(b) {
   const code = b.exitCode == null ? '' : ` (exit ${b.exitCode})`;
-  return `${b.status === 'stopped' ? 'Command stopped' : 'Command finished'}${code} — ${clip(b.command, 80)}`;
+  return `${b.status === 'stopped' ? 'Command stopped' : 'Command finished'}${code}: ${clip(b.command, 80)}`;
 }
 
 // One token of terminal output: an OSC, a CSI (params, final byte), another escape, a CR, or one character.
@@ -265,7 +265,7 @@ export function createAskCommands({ terminals, store, resolveTarget, onFinish, o
 
     async run(threadId, input = {}) {
       if (runningCount(threadId) >= limits.commandsPerThread) {
-        throw codeError('TOO_MANY', `${limits.commandsPerThread} commands are already running in this chat — wait for one (wait_for) or stop one (stop_command).`);
+        throw codeError('TOO_MANY', `${limits.commandsPerThread} commands are already running in this chat; wait for one (wait_for) or stop one (stop_command).`);
       }
       const target = await resolveTarget(threadId, input);
       const line = String(input.command).trim();

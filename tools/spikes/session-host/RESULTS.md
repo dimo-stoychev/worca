@@ -1,4 +1,4 @@
-# Session host spikes — results
+# Session host spikes: results
 
 CLI: <claude --version> local, 2.1.294 (Docker pin). Date: <YYYY-MM-DD>. Runner: <who>.
 

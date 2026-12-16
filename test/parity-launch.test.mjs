@@ -1,10 +1,10 @@
 // test/parity-launch.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, chmodSync, symlinkSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, chmodSync, symlinkSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildEnv, parseTarget, dockerArgs, startTarget, fixedRoot, prepareRoot, DEAD_PROXY } from '../tools/parity/launch.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('buildEnv keeps only allowlisted keys, isolates HOME/WORCA_HOME and pins the port', () => {
   const base = { PATH: '/bin', LANG: 'C', LC_ALL: 'C', PORT: '4317', FORCE_COLOR: '1', WORCA_FLAGS: 'x',
@@ -53,7 +53,7 @@ test('dockerArgs mirror tools/docker-smoke.mjs: no new privileges, all caps drop
 
 /** A fake `docker` on PATH that records its argv; FAKE_DOCKER_PORT unset makes `docker port` fail, inspect always fails. */
 async function withFakeDocker(env, fn) {
-  const bin = mkdtempSync(join(tmpdir(), 'parity-fakedocker-'));
+  const bin = tmpDir('parity-fakedocker-');
   const log = join(bin, 'calls.log');
   writeFileSync(join(bin, 'docker'), ['#!/bin/sh', `echo "$*" >> '${log}'`, 'case "$1" in',
     '  volume) [ "$2" = create ] && echo "vol$$" ;;', '  run) echo cid1 ;;',
@@ -82,14 +82,14 @@ test('docker: a container gone before /api/health is "server exited", with its l
 });
 
 test('fixedRoot: a lock dir without a pid file is a dead owner; a loose or symlinked root is refused', () => {
-  const base = mkdtempSync(join(tmpdir(), 'parity-fr-'));
+  const base = tmpDir('parity-fr-');
   mkdirSync(join(base, 'worca-parity', 'lock'), { recursive: true, mode: 0o700 });
   chmodSync(join(base, 'worca-parity'), 0o700);
   const r = fixedRoot(base); r.release();
   if (process.platform !== 'win32') {
     chmodSync(join(base, 'worca-parity'), 0o755);
     assert.throws(() => fixedRoot(base), /group\/other/);
-    const b2 = mkdtempSync(join(tmpdir(), 'parity-fr-'));
+    const b2 = tmpDir('parity-fr-');
     symlinkSync(base, join(b2, 'worca-parity'));
     assert.throws(() => fixedRoot(b2), /not a plain directory/);
   }
@@ -110,14 +110,14 @@ test('startTarget boots this tree and answers /api/health', async () => {
 });
 
 test('startTarget boots a tree reached through a symlink (macOS /tmp → /private/tmp)', async () => {
-  const link = join(mkdtempSync(join(tmpdir(), 'parity-ln-')), 'tree');
+  const link = join(tmpDir('parity-ln-'), 'tree');
   symlinkSync(new URL('..', import.meta.url).pathname, link, 'dir');
   const t = await startTarget({ kind: 'tree', ref: link });
   try { assert.equal((await fetch(`${t.base}/api/health`)).status, 200); } finally { await t.stop(); }
 });
 
 test('fixedRoot(base, name): its own dir and lock; two names never share a lock', () => {
-  const base = mkdtempSync(join(tmpdir(), 'parity-fixed-name-'));
+  const base = tmpDir('parity-fixed-name-');
   const a = fixedRoot(base, 'worca-parity-crawl-2'); const b = fixedRoot(base, 'worca-parity-crawl-3');
   assert.equal(a.root, join(base, 'worca-parity-crawl-2'));
   assert.ok(existsSync(join(a.root, 'lock', 'pid')) && existsSync(join(b.root, 'lock', 'pid')));
@@ -144,8 +144,8 @@ test('buildEnv offline: a dead proxy for every external call, localhost exempt, 
 });
 
 test('prepareRoot: a template copy of home and sandbox, else a fresh empty repo; the old contents are wiped', () => {
-  const fixed = mkdtempSync(join(tmpdir(), 'parity-prep-'));
-  const tpl = mkdtempSync(join(tmpdir(), 'parity-tpl-'));
+  const fixed = tmpDir('parity-prep-');
+  const tpl = tmpDir('parity-tpl-');
   mkdirSync(join(tpl, 'home'), { recursive: true }); writeFileSync(join(tpl, 'home', 'worca-cc.db'), 'db');
   mkdirSync(join(tpl, 'sandbox', '.git'), { recursive: true }); writeFileSync(join(tpl, 'sandbox', 'a.txt'), 'a');
   mkdirSync(join(fixed, 'home'), { recursive: true }); writeFileSync(join(fixed, 'home', 'stale'), 'x');

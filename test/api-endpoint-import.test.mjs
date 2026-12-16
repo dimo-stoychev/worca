@@ -7,13 +7,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { _resetForTests } from '../src/core/db.mjs';
 import { cmdModels } from '../src/cli/models.mjs';
 import { renderEndpointSheet, collectImportSheet } from '../ui/public/bridge-view.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, endpoint, endpointUrl, homeDir, worcaHomeDir;
 const prevEnv = {
@@ -27,8 +27,8 @@ const post = (path, body) => jfetch(path, { method: 'POST', headers: { 'Content-
 // A stand-in Ollama: /api/tags with one chat model, one that cannot call tools and one embedding.
 let tagsBody;
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-epimp-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-cc-epimp-whome-'));
+  homeDir = tmpDir('worca-cc-epimp-home-');
+  worcaHomeDir = tmpDir('worca-cc-epimp-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = worcaHomeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   _resetForTests();
@@ -117,7 +117,7 @@ test('worca models import openai lists the endpoint, then imports a pick', async
   const text = out.join('\n');
   assert.match(text, /^Ollama at http:\/\/127\.0\.0\.1:\d+\/v1 \(pass --all/m);
   assert.match(text, /qwen3-coder:30b\s+66k\s+tools/);
-  assert.match(text, /nomic-embed-text:latest.*\(an embedding model — not a chat model\)/);
+  assert.match(text, /nomic-embed-text:latest.*\(an embedding model, not a chat model\)/);
   assert.match(text, /! Ollama serves a 4096-token window by default/);
   assert.match(text, /\(in catalog\)/, 'the entry imported above is marked');
 
@@ -152,11 +152,12 @@ test('the import sheet: a blocked row cannot be ticked, an unknown window says w
   assert.deepEqual(rows.map((r) => r.querySelectorAll('td')[1].querySelector('.mdl-mark.sm')?.className), ['mdl-mark sm', 'mdl-mark sm', 'mdl-mark sm own g-blue']);
   assert.equal(rows[1].querySelector('.mvi-ctx-unknown').textContent, '? · supports 203k');
   assert.equal(rows[1].querySelector('.mvi-status').textContent, 'In catalogue · not loaded');
+  assert.deepEqual([rows[1].querySelector('.mvi-cb').checked, rows[1].querySelector('.mvi-cb').disabled], [true, true], 'in the catalogue: ticked, locked');
   assert.ok(rows[2].classList.contains('mvi-disabled'));
   assert.equal(rows[2].querySelector('.mvi-cb').disabled, true);
   assert.match(rows[2].querySelector('.mvi-status').textContent, /an embedding model/);
   for (const c of sheet.querySelectorAll('.mvi-cb')) c.checked = true;
-  assert.deepEqual(collectImportSheet(sheet), ['qwen3-coder:30b', 'glm-4.7-flash:latest'], 'a row that cannot be imported is never collected, even ticked');
+  assert.deepEqual(collectImportSheet(sheet), ['qwen3-coder:30b'], 'a row that cannot be imported, or one already in the catalogue, is never collected, even ticked: never imported twice');
   // Nothing importable: the button is dead rather than posting an empty pick.
   const empty = renderEndpointSheet({ serverLabel: 'Ollama', baseUrl: 'http://x/v1', models: [{ id: 'e', importable: false }] }, { doc });
   assert.equal(empty.querySelector('.mvi-go').disabled, true);

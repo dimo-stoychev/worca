@@ -1,15 +1,15 @@
 // test/ask-api-scope.test.mjs — P4 chat scope on the server (CONTRACT §4). Harness = ask-api-threads.test.mjs's.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { scopeRefusalText, noProjectRunText, scopeEventPrompt } from '../src/core/ask/scope.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -17,17 +17,17 @@ let homeDir, srv, base, wsBase, mod, prevHome;
 const JSONH = { 'Content-Type': 'application/json' };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askscope-'));
+  homeDir = tmpDir('worca-cc-askscope-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
   mod = await import('../ui/server.mjs');
   store = await import('../src/core/ask/store.mjs');
   const { addProject } = await import('../src/core/projects.mjs');
-  androidDir = await mkdtemp(join(tmpdir(), 'worca-cc-askscope-android-'));
-  iosDir = await mkdtemp(join(tmpdir(), 'worca-cc-askscope-ios-'));
-  android = (await addProject({ name: 'Havn Android', path: androidDir })).find((p) => p.name === 'Havn Android');
-  ios = (await addProject({ name: 'Havn IOS', path: iosDir })).find((p) => p.name === 'Havn IOS');
+  androidDir = tmpDir('worca-cc-askscope-android-');
+  iosDir = tmpDir('worca-cc-askscope-ios-');
+  android = (await addProject({ name: 'Shop Android', path: androidDir })).find((p) => p.name === 'Shop Android');
+  ios = (await addProject({ name: 'Shop IOS', path: iosDir })).find((p) => p.name === 'Shop IOS');
   srv = mod.server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const port = srv.address().port;
@@ -77,8 +77,8 @@ function threadWithHistory(context) {
   return t;
 }
 const CARD = 'card_0000ab01';
-const CARD_BLOCK = () => ({ kind: 'card', id: CARD, state: 'proposed', card: { type: 'scope-switch', reason: 'Both Havn apps have a booking screen.', summary: 'Havn Android / Havn IOS',
-  candidates: [{ projectKey: android.key, name: 'Havn Android', path: android.path, vcs: 'none' }, { projectKey: ios.key, name: 'Havn IOS', path: ios.path, vcs: 'none' }] } });
+const CARD_BLOCK = () => ({ kind: 'card', id: CARD, state: 'proposed', card: { type: 'scope-switch', reason: 'Both Shop apps have a booking screen.', summary: 'Shop Android / Shop IOS',
+  candidates: [{ projectKey: android.key, name: 'Shop Android', path: android.path, vcs: 'none' }, { projectKey: ios.key, name: 'Shop IOS', path: ios.path, vcs: 'none' }] } });
 function cardThread(extra = []) {
   const t = threadWithHistory({ pinned: false });
   store.appendMessage(t.id, { role: 'assistant', text: '', status: 'done', blocks: [CARD_BLOCK(), ...extra] });
@@ -89,7 +89,7 @@ const answer = (t, body, cardId = CARD) => post(`/api/ask/threads/${t.id}/cards/
 test('P4 the cards: line names a scope-switch card by its summary', async () => {
   const t = cardThread();
   const { cards } = await mod._testing.resolveAskContext(t.id, {}, []);
-  assert.deepEqual((cards || []).filter((c) => c.id === CARD), [{ id: 'card_0000ab01', type: 'scope-switch', state: 'proposed', summary: 'Havn Android / Havn IOS' }]);
+  assert.deepEqual((cards || []).filter((c) => c.id === CARD), [{ id: 'card_0000ab01', type: 'scope-switch', state: 'proposed', summary: 'Shop Android / Shop IOS' }]);
 });
 
 test('P4 No project: a new chat starts in it; pinned:false strips every page target (the run context still rides); a context without `pinned` names its scope by key, never by projectDir', async () => {
@@ -102,7 +102,7 @@ test('P4 No project: a new chat starts in it; pinned:false strips every page tar
       await idle();
       const { thread } = await (await post('/api/ask/threads', {})).json();
       const r = await post(`/api/ask/threads/${thread.id}/messages`, { text: 'hi', ...MODEL, context: {
-        view: 'chat', pinned: false, projectKey: android.key, workspaceId: 'wks-havn-0000abcd', projectDir: android.path,
+        view: 'chat', pinned: false, projectKey: android.key, workspaceId: 'wks-shop-0000abcd', projectDir: android.path,
         projectSource: 'fallback', pipelineId: '4e1f2a9b', runPage: 'diff', diffPath: 'src/a.js' } });
       assert.equal(r.status, 202, await r.clone().text());
       const stored = store.getThread(thread.id).context;
@@ -126,8 +126,9 @@ test('P4 No project: a new chat starts in it; pinned:false strips every page tar
       await post(`/api/ask/threads/${t2.id}/messages`, { text: 'hi', ...MODEL, context: { view: 'new', projectDir: android.path } });
       assert.deepEqual(store.getThread(t2.id).context, { view: 'new', pinned: false });
       const legacy = await mod._testing.resolveAskContext(t2.id, { view: 'new', projectKey: android.key }, []);
-      assert.deepEqual([legacy.project, legacy.pinned], [{ name: 'Havn Android', key: android.key }, true]);
-      const wsCtx = await mod._testing.resolveAskContext(t2.id, { view: 'new', pinned: true, workspaceId: 'wks-havn-0000abcd' }, []);
+      assert.deepEqual([legacy.project, legacy.pinned], [{ name: 'Shop Android', key: android.key, sourceBranch: { mode: 'current', source: 'default', branch: null } }, true]);
+      assert.deepEqual(legacy.project.sourceBranch, { mode: 'current', source: 'default', branch: null }, 'a fresh project reads Auto (HEAD)');
+      const wsCtx = await mod._testing.resolveAskContext(t2.id, { view: 'new', pinned: true, workspaceId: 'wks-shop-0000abcd' }, []);
       assert.deepEqual([wsCtx.pinned, wsCtx.noProject], [true, undefined], 'a workspace scope is not No project');
     } },
     { name: 'S16: in No project a run named only by pipelineId still resolves ("this run") across every store', run: async () => {
@@ -147,20 +148,20 @@ test('P4 switchThreadScope: the stored scope, a "Switched to <name>" divider row
       const t = threadWithHistory({ view: 'chat', pipelineId: '4e1f2a9b', pinned: false });
       const w = openWs(); await w.opened;
       try {
-        assert.deepEqual(await mod._testing.switchThreadScope(t.id, { pinned: true, projectKey: android.key }), { scope: { pinned: true, projectKey: android.key }, label: 'Havn Android' });
+        assert.deepEqual(await mod._testing.switchThreadScope(t.id, { pinned: true, projectKey: android.key }), { scope: { pinned: true, projectKey: android.key }, label: 'Shop Android' });
         assert.deepEqual(store.getThread(t.id).context, { view: 'chat', pipelineId: '4e1f2a9b', pinned: true, projectKey: android.key });
         const row = store.listMessages(t.id).at(-1);
-        assert.deepEqual([row.role, row.text], ['system', 'Switched to Havn Android']);
-        assert.deepEqual(row.blocks, [{ kind: 'divider', text: 'Switched to Havn Android', scope: { pinned: true, projectKey: android.key } }]);
+        assert.deepEqual([row.role, row.text], ['system', 'Switched to Shop Android']);
+        assert.deepEqual(row.blocks, [{ kind: 'divider', text: 'Switched to Shop Android', scope: { pinned: true, projectKey: android.key } }]);
         await waitFor(() => w.frames.some((f) => f.type === 'ask-scope' && f.threadId === t.id));
-        assert.deepEqual(w.frames.find((f) => f.type === 'ask-scope' && f.threadId === t.id), { type: 'ask-scope', threadId: t.id, scope: { pinned: true, projectKey: android.key }, label: 'Havn Android' });
+        assert.deepEqual(w.frames.find((f) => f.type === 'ask-scope' && f.threadId === t.id), { type: 'ask-scope', threadId: t.id, scope: { pinned: true, projectKey: android.key }, label: 'Shop Android' });
         assert.ok(w.frames.some((f) => f.type === 'ask-message' && f.message.id === row.id), 'the divider row reaches every tab');
         assert.deepEqual(await mod._testing.switchThreadScope(t.id, { pinned: false }), { scope: { pinned: false }, label: 'No project' });
         assert.equal(store.listMessages(t.id).at(-1).text, 'Switched to No project');
         const n = store.listMessages(t.id).length;
         await mod._testing.switchThreadScope(t.id, { pinned: true, projectKey: ios.key }, { divider: false });
         assert.equal(store.listMessages(t.id).length, n, 'divider:false adds no row');
-        await waitFor(() => w.frames.some((f) => f.type === 'ask-scope' && f.threadId === t.id && f.label === 'Havn IOS'));   // the frame goes out without a divider too
+        await waitFor(() => w.frames.some((f) => f.type === 'ask-scope' && f.threadId === t.id && f.label === 'Shop IOS'));   // the frame goes out without a divider too
         assert.deepEqual(store.getThread(t.id).context, { view: 'chat', pipelineId: '4e1f2a9b', pinned: true, projectKey: ios.key });
         await assert.rejects(mod._testing.switchThreadScope(t.id, { pinned: true }), { code: 'BAD_SCOPE' });
       } finally { w.ws.close(); }
@@ -183,7 +184,7 @@ test('P4 switchThreadScope: the stored scope, a "Switched to <name>" divider row
       await idle();
       const t = threadWithHistory({ pinned: false });
       assert.equal((await patch(`/api/ask/threads/${t.id}`, { scope: { pinned: true, projectKey: android.key } })).status, 200);
-      assert.deepEqual(store.listMessages(t.id).map((m) => m.text), [ROOM, 'Switched to Havn Android']);
+      assert.deepEqual(store.listMessages(t.id).map((m) => m.text), [ROOM, 'Switched to Shop Android']);
       await patch(`/api/ask/threads/${t.id}`, { scope: { pinned: true, projectKey: android.key } });
       assert.equal(store.listMessages(t.id).length, 2, 'the same scope adds nothing');
       const { thread: empty } = await (await post('/api/ask/threads', {})).json();
@@ -193,7 +194,7 @@ test('P4 switchThreadScope: the stored scope, a "Switched to <name>" divider row
     { name: 'S17: a scope set any other way closes the chat\'s open switch cards (state closed, no choice); No project leaves them open', run: async () => {
       await idle();
       const t = threadWithHistory({ pinned: false });
-      const open = (id) => ({ kind: 'card', id, state: 'proposed', card: { type: 'scope-switch', reason: 'r', summary: 'Havn IOS', candidates: [{ projectKey: ios.key, name: 'Havn IOS', path: ios.path, vcs: 'none' }] } });
+      const open = (id) => ({ kind: 'card', id, state: 'proposed', card: { type: 'scope-switch', reason: 'r', summary: 'Shop IOS', candidates: [{ projectKey: ios.key, name: 'Shop IOS', path: ios.path, vcs: 'none' }] } });
       store.appendMessage(t.id, { role: 'assistant', text: '', status: 'done', blocks: [open('card_0000ab04')] });
       await mod._testing.switchThreadScope(t.id, { pinned: false });
       assert.equal(store.findCard(t.id, 'card_0000ab04').block.state, 'proposed', 'No project keeps the question open');
@@ -207,7 +208,7 @@ test('P4 switchThreadScope: the stored scope, a "Switched to <name>" divider row
       const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'next', ...MODEL, context: { view: 'chat', pinned: true, projectKey: android.key } });
       assert.equal(r.status, 202, await r.clone().text());
       await idle();
-      assert.deepEqual(store.listMessages(t.id).slice(1, 3).map((m) => [m.role, m.text]), [['system', 'Switched to Havn Android'], ['user', 'next']]);
+      assert.deepEqual(store.listMessages(t.id).slice(1, 3).map((m) => [m.role, m.text]), [['system', 'Switched to Shop Android'], ['user', 'next']]);
       assert.equal((await post(`/api/ask/threads/${t.id}/messages`, { text: 'again', ...MODEL, context: { view: 'chat', pinned: true, projectKey: android.key } })).status, 202);
       await idle();
       assert.deepEqual(store.listMessages(t.id).slice(4).map((m) => m.role), ['user', 'assistant'], 'the same scope adds no divider');
@@ -221,7 +222,7 @@ test('P4 switchThreadScope: the stored scope, a "Switched to <name>" divider row
         await idle();
         assert.deepEqual(store.listMessages(fresh.id).map((m) => m.role), ['user', 'assistant'], 'an empty chat gets no divider');
         assert.equal(store.getThread(fresh.id).context.projectKey, android.key);
-        await waitFor(() => w.frames.some((f) => f.type === 'ask-scope' && f.threadId === fresh.id && f.label === 'Havn Android'));   // every tab's pill follows
+        await waitFor(() => w.frames.some((f) => f.type === 'ask-scope' && f.threadId === fresh.id && f.label === 'Shop Android'));   // every tab's pill follows
       } finally { w.ws.close(); }
     } },
   ]);
@@ -254,8 +255,8 @@ test('S35: a No-project run has no folder for run_command and no branch for open
 
 test('P4 run_command in a workspace chat: a member project\'s folder only; another project or nothing named is refused', async () => {
   const { getDb } = await import('../src/core/db.mjs');
-  const WS = 'wks-havn-0000abcd';
-  getDb().prepare("INSERT INTO workspaces (id, name, description, created_at, updated_at) VALUES (?, 'Havn', '', '2026-10-18T00:00:00Z', '2026-10-18T00:00:00Z')").run(WS);
+  const WS = 'wks-shop-0000abcd';
+  getDb().prepare("INSERT INTO workspaces (id, name, description, created_at, updated_at) VALUES (?, 'Shop', '', '2026-10-18T00:00:00Z', '2026-10-18T00:00:00Z')").run(WS);
   getDb().prepare('INSERT INTO workspace_projects (workspace_id, project_key, ordinal) VALUES (?, ?, 0)').run(WS, android.path);
   const t = store.createThread();
   store.updateThread(t.id, { context: { pinned: true, workspaceId: WS } });
@@ -279,11 +280,11 @@ test('P4 the scope card: a pick switches the chat and continues the same message
         await idle();
         const rows = store.listMessages(t.id);
         assert.deepEqual(rows.map((m) => m.role), ['user', 'assistant', 'system', 'user', 'assistant']);
-        assert.deepEqual(rows[2].blocks, [{ kind: 'divider', text: 'Switched to Havn Android', scope: { pinned: true, projectKey: android.key } }]);
-        assert.equal(rows[3].text, scopeEventPrompt({ cardId: CARD, state: 'switched', projectKey: android.key, name: 'Havn Android', userText: ROOM }));
-        assert.deepEqual(rows[3].blocks, [{ kind: 'notice', synthetic: true, quiet: true, text: 'Switched to Havn Android' }]);
+        assert.deepEqual(rows[2].blocks, [{ kind: 'divider', text: 'Switched to Shop Android', scope: { pinned: true, projectKey: android.key } }]);
+        assert.equal(rows[3].text, scopeEventPrompt({ cardId: CARD, state: 'switched', projectKey: android.key, name: 'Shop Android', userText: ROOM }));
+        assert.deepEqual(rows[3].blocks, [{ kind: 'notice', synthetic: true, quiet: true, text: 'Switched to Shop Android' }]);
         assert.deepEqual(store.getThread(t.id).context, { pinned: true, projectKey: android.key });
-        assert.ok(w.frames.some((f) => f.type === 'ask-scope' && f.threadId === t.id && f.label === 'Havn Android'));
+        assert.ok(w.frames.some((f) => f.type === 'ask-scope' && f.threadId === t.id && f.label === 'Shop Android'));
         assert.equal((await answer(t, { choice: ios.key })).status, 409, 'a card answers once');
       } finally { w.ws.close(); }
     } },
@@ -334,7 +335,7 @@ test('P4 the scope card: a pick switches the chat and continues the same message
       await mod._testing.drainAskDeferred(t.id);
       await waitFor(() => store.listMessages(t.id).filter((m) => m.role === 'assistant').length === 3 && ![...mod._testing.askJobs.values()].some((j) => j.status === 'running'));
       const rows = store.listMessages(t.id);
-      assert.equal(rows[2].text, 'Switched to Havn Android');
+      assert.equal(rows[2].text, 'Switched to Shop Android');
       assert.ok(rows.some((m) => m.role === 'user' && m.text.startsWith('[worca event] workspace card card_0000ab03 declined')));
       assert.deepEqual(store.getThread(t.id).context, { pinned: true, projectKey: android.key }, 'the queued workspace event read the scope when it started');
     } },
@@ -369,7 +370,7 @@ test('P4 the scope card: a pick switches the chat and continues the same message
     { name: 'startScopeEventTurn (S40, P2): a scope the chat already has adds no divider; the event turn still starts', run: async () => {
       await idle();
       const t = threadWithHistory({ pinned: true, projectKey: android.key });
-      const r = await mod._testing.startScopeEventTurn(t.id, { scope: { pinned: true, projectKey: android.key }, text: '[worca event] project card card_0000ab08 created', notice: 'Switched to Havn Android' });
+      const r = await mod._testing.startScopeEventTurn(t.id, { scope: { pinned: true, projectKey: android.key }, text: '[worca event] project card card_0000ab08 created', notice: 'Switched to Shop Android' });
       assert.match(r.assistantMessageId, /^askm_[0-9a-f]{8}$/);
       await idle();
       assert.deepEqual(store.listMessages(t.id).map((m) => m.role), ['user', 'user', 'assistant'], 'no divider row for the same scope');
@@ -390,7 +391,7 @@ test('P4 the scope card: a pick switches the chat and continues the same message
       const r = await noModel(t, { choice: android.key });
       assert.deepEqual([r.block.state, r.block.card.choice, r.turn], ['answered', android.key, { error: 'no model available', status: 503 }]);
       assert.deepEqual(store.getThread(t.id).context, { pinned: true, projectKey: android.key });
-      assert.deepEqual(store.listMessages(t.id).slice(2).map((m) => [m.role, m.text]), [['system', 'Switched to Havn Android'], ['system', FAILED]]);
+      assert.deepEqual(store.listMessages(t.id).slice(2).map((m) => [m.role, m.text]), [['system', 'Switched to Shop Android'], ['system', FAILED]]);
       const q = cardThread();
       mod._testing.askJobs.set(q.id, { status: 'running', messageId: 'askm_0000beef', events: [], seq: 0 });
       try {
@@ -399,7 +400,7 @@ test('P4 the scope card: a pick switches the chat and continues the same message
       } finally { mod._testing.askJobs.delete(q.id); }
       await mod._testing.drainAskDeferred(q.id);
       assert.deepEqual(store.getThread(q.id).context, { pinned: true, projectKey: android.key }, 'the queued pick switches once the reply ends');
-      assert.deepEqual(store.listMessages(q.id).slice(2).map((m) => [m.role, m.text]), [['system', 'Switched to Havn Android'], ['system', FAILED]]);
+      assert.deepEqual(store.listMessages(q.id).slice(2).map((m) => [m.role, m.text]), [['system', 'Switched to Shop Android'], ['system', FAILED]]);
     } },
   ]);
 });
@@ -409,19 +410,19 @@ test('P4 the scope card: a pick switches the chat and continues the same message
 test('the project or workspace page on screen: named apart from the scope, a topic chip, never the scope', async () => {
   await idle();
   const { createWorkspace } = await import('../src/core/workspaces.mjs');
-  const ws = await createWorkspace({ name: 'Havn on screen', projectPaths: [androidDir, iosDir] });
+  const ws = await createWorkspace({ name: 'Shop on screen', projectPaths: [androidDir, iosDir] });
   const t = (await (await post('/api/ask/threads', {})).json()).thread;
   const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'hi', ...MODEL, context: { view: 'project-detail', pinned: false, pageProjectKey: ios.key } });
   assert.equal(r.status, 202, await r.clone().text());
-  assert.deepEqual((await r.json()).contexts, [{ kind: 'project', id: ios.key, label: 'Havn IOS' }]);
+  assert.deepEqual((await r.json()).contexts, [{ kind: 'project', id: ios.key, label: 'Shop IOS' }]);
   const stored = store.getThread(t.id).context;
   assert.deepEqual(stored, { view: 'project-detail', pinned: false, pageProjectKey: ios.key });
   const h = await mod._testing.resolveAskContext(t.id, stored, []);
-  assert.deepEqual([h.pageProject, h.project, h.noProject], [{ name: 'Havn IOS', key: ios.key }, undefined, true]);
+  assert.deepEqual([h.pageProject, h.project, h.noProject], [{ name: 'Shop IOS', key: ios.key }, undefined, true]);
   const same = await mod._testing.resolveAskContext(t.id, { view: 'project-detail', pinned: true, projectKey: ios.key, pageProjectKey: ios.key }, []);
-  assert.deepEqual([same.project, same.pageProject], [{ name: 'Havn IOS', key: ios.key }, undefined], "the scope's own page adds nothing");
+  assert.deepEqual([same.project, same.pageProject], [{ name: 'Shop IOS', key: ios.key, sourceBranch: { mode: 'current', source: 'default', branch: null } }, undefined], "the scope's own page adds nothing");
   const onWs = await mod._testing.resolveAskContext(t.id, { view: 'workspaces', pinned: true, projectKey: android.key, pageWorkspaceId: ws.id }, []);
-  assert.deepEqual(onWs.pageWorkspace, { name: 'Havn on screen', id: ws.id });
+  assert.deepEqual(onWs.pageWorkspace, { name: 'Shop on screen', id: ws.id });
   const wsScope = await mod._testing.resolveAskContext(t.id, { view: 'workspaces', pinned: true, workspaceId: ws.id, pageWorkspaceId: ws.id }, []);
   assert.equal(wsScope.pageWorkspace, undefined, "the scope's own workspace adds nothing");
   const gone = await mod._testing.resolveAskContext(t.id, { view: 'workspaces', pinned: false, pageWorkspaceId: 'wks-gone-0000abcd', pageProjectKey: 'gone-00000001' }, []);
@@ -436,7 +437,7 @@ test('scope from a pasted link: a No-project send switches to the one project th
   const { addProject } = await import('../src/core/projects.mjs');
   const dirs = [];
   const projectWith = async (name, origin) => {
-    const dir = await mkdtemp(join(tmpdir(), 'worca-cc-askscope-link-'));
+    const dir = tmpDir('worca-cc-askscope-link-');
     dirs.push(dir);
     await mkdir(join(dir, '.git'));
     if (origin === 'config-dir') await mkdir(join(dir, '.git', 'config'));
@@ -486,6 +487,57 @@ test('scope from a pasted link: a No-project send switches to the one project th
         await idle();
         assert.deepEqual(store.listMessages(thread.id).map((m) => [m.role, m.text]).slice(0, 2), [['system', 'Switched to Shop'], ['user', ISSUE]]);
       } },
+      // The switch notice is written before the person's message, so that message is seq 2: the chat is titled anyway.
+      { name: 'R1c a new chat whose FIRST message links a project is titled from that message: the generated title is stored and announced (ask-title)', run: async () => {
+        await idle();
+        const asked = [];
+        mod._testing.setTitleGenerator(async (text) => { asked.push(text); return 'Fix the Shop issue'; });
+        const { thread } = await (await post('/api/ask/threads', {})).json();
+        const w = openWs(); await w.opened;
+        try {
+          const r = await post(`/api/ask/threads/${thread.id}/messages`, { text: ISSUE, ...MODEL, context: NOPROJ });
+          assert.equal(r.status, 202, await r.clone().text());
+          assert.deepEqual((await r.json()).scope, { pinned: true, projectKey: shop.key, label: 'Shop' });
+          await waitFor(() => w.frames.some((f) => f.type === 'ask-title' && f.threadId === thread.id));
+          assert.deepEqual(w.frames.filter((f) => f.type === 'ask-title' && f.threadId === thread.id).map((f) => f.title), ['Fix the Shop issue']);
+          assert.equal(store.getThread(thread.id).title, 'Fix the Shop issue');
+          assert.deepEqual(asked, [ISSUE], 'one title call, from the message');
+          assert.deepEqual(store.listMessages(thread.id).slice(0, 2).map((m) => [m.seq, m.role, m.text]), [[1, 'system', 'Switched to Shop'], [2, 'user', ISSUE]], 'the notice still comes first');
+          await idle();
+        } finally { mod._testing.setTitleGenerator(null); w.ws.close(); }
+      } },
+      { name: 'R1d the same, with a title helper that gives nothing: the first words of the message are the title, announced', run: async () => {
+        await idle();
+        mod._testing.setTitleGenerator(async () => '');
+        const { thread } = await (await post('/api/ask/threads', {})).json();
+        const w = openWs(); await w.opened;
+        try {
+          const r = await post(`/api/ask/threads/${thread.id}/messages`, { text: ISSUE, ...MODEL, context: NOPROJ });
+          assert.equal(r.status, 202, await r.clone().text());
+          await waitFor(() => w.frames.some((f) => f.type === 'ask-title' && f.threadId === thread.id));
+          assert.deepEqual(w.frames.filter((f) => f.type === 'ask-title' && f.threadId === thread.id).map((f) => f.title), ['Please fix https://github.com/Acme/Shop/issues/12']);
+          assert.equal(store.getThread(thread.id).title, 'Please fix https://github.com/Acme/Shop/issues/12');
+          await idle();
+        } finally { mod._testing.setTitleGenerator(null); w.ws.close(); }
+      } },
+      { name: 'R1e a chat left untitled by an earlier switch (its notice and the person\'s message stored, no title) is titled on its next message, from that message', run: async () => {
+        await idle();
+        mod._testing.setTitleGenerator(async () => '');
+        const shopCtx = { view: 'chat', pinned: true, projectKey: shop.key };
+        const t = store.createThread();
+        store.updateThread(t.id, { context: shopCtx });
+        store.appendMessage(t.id, { role: 'system', text: 'Switched to Shop', blocks: [{ kind: 'notice', text: 'Switched to Shop', autoScope: { projectKey: shop.key } }] });
+        store.appendMessage(t.id, { role: 'user', text: ISSUE });
+        const w = openWs(); await w.opened;
+        try {
+          const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'Which tests cover the checkout page today?', ...MODEL, context: shopCtx });
+          assert.equal(r.status, 202, await r.clone().text());
+          await waitFor(() => w.frames.some((f) => f.type === 'ask-title' && f.threadId === t.id));
+          assert.deepEqual(w.frames.filter((f) => f.type === 'ask-title' && f.threadId === t.id).map((f) => f.title), ['Which tests cover the checkout']);
+          assert.equal(store.getThread(t.id).title, 'Which tests cover the checkout');
+          await idle();
+        } finally { mod._testing.setTitleGenerator(null); w.ws.close(); }
+      } },
       { name: 'R2 a send whose context pins another project keeps it; a stored workspace keeps it, and its pinned:false send does not auto-switch; no notice, no `scope` in the 202', run: async () => {
         await idle();
         const t = threadWithHistory({ pinned: false });
@@ -495,11 +547,11 @@ test('scope from a pasted link: a No-project send switches to the one project th
         assert.equal(store.getThread(t.id).context.projectKey, android.key);
         assert.deepEqual(autoNotices(t.id), []);
         await idle();
-        const ws = threadWithHistory({ pinned: true, workspaceId: 'wks-havn-0000abcd' });
+        const ws = threadWithHistory({ pinned: true, workspaceId: 'wks-shop-0000abcd' });
         const r2 = await post(`/api/ask/threads/${ws.id}/messages`, { text: ISSUE, ...MODEL, context: { view: 'chat' } });
         assert.equal(r2.status, 202, await r2.clone().text());
         assert.equal((await r2.json()).scope, undefined);
-        assert.equal(store.getThread(ws.id).context.workspaceId, 'wks-havn-0000abcd', 'a send without `pinned` keeps the stored workspace');
+        assert.equal(store.getThread(ws.id).context.workspaceId, 'wks-shop-0000abcd', 'a send without `pinned` keeps the stored workspace');
         await idle();
         const r3 = await post(`/api/ask/threads/${ws.id}/messages`, { text: ISSUE, ...MODEL, context: NOPROJ });
         assert.equal(r3.status, 202, await r3.clone().text());

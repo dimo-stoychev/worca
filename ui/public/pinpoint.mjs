@@ -372,7 +372,7 @@ export function createPinpoint({ doc = document, win = doc.defaultView, fetch: f
       foot.innerHTML = `<button type="button" class="pp-deeper" data-deeper>Go deeper in chat →</button><span class="pp-pf-r"><span class="pp-kbd">Esc</span>close</span>`;
       foot.querySelector('[data-deeper]').onclick = () => {
         closePop(false);
-        sendVia(sel, text.trim() ? 'Explain this in more depth — what it means here and what it touches.' : 'What does this mean here?');
+        sendVia(sel, text.trim() ? 'Explain this in more depth: what it means here and what it touches.' : 'What does this mean here?');
       };
       positionPop();
     };
@@ -445,7 +445,7 @@ export function createPinpoint({ doc = document, win = doc.defaultView, fetch: f
       if (d) {
         const a = list[+d.dataset.disc];
         closePop(false);
-        sel.p.draft(quoteOf(sel), `Tell me more about this alternative: “${a.title}”${a.detail ? ` — ${a.detail}` : ''}. What would it change?`);
+        sel.p.draft(quoteOf(sel), `Tell me more about this alternative: “${a.title}”${a.detail ? `: ${a.detail}` : ''}. What would it change?`);
         return;
       }
       if (c) focus(+c.dataset.i);
@@ -514,7 +514,7 @@ export function createPinpoint({ doc = document, win = doc.defaultView, fetch: f
       }
       closePop(false);
       if (pending && sel.p.addPending) {
-        sel.p.addPending(sel, { kind, text: kind === 'disagree' ? [reason, text].filter(Boolean).join(' — ') : text });
+        sel.p.addPending(sel, { kind, text: kind === 'disagree' ? [reason, text].filter(Boolean).join('; ') : text });
         return;
       }
       sendVia(sel, kind === 'disagree' ? disagreeText(reason, text) : `Note: ${text}`);

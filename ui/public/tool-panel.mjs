@@ -259,7 +259,10 @@ export function createToolPanel({ doc, win, registry, model, getPageContext, ref
     // terminal kind knows whether it is turned off, before this picks or opens a tab.
     if (!st.sessionsAsked && typeof refreshSessions === 'function') { st.sessionsAsked = true; await refreshSessions(); }
     const v = currentView();
-    const tab = fresh ? null : model.newest(kind, v);
+    // The kind may pick among its tabs in view (Design: the active design's tab): a tab, 'fresh' for a new one, or
+    // null for the newest.
+    const picked = fresh ? null : def.pick?.(model.tabs().filter((t) => t.kind === kind && inView(t, v)));
+    const tab = fresh || picked === 'fresh' ? null : (picked && typeof picked === 'object' ? picked : model.newest(kind, v));
     if (!tab) return openNew(def, v, {}, null);
     await activate(tab, { focus: true });
     return tab;
@@ -304,7 +307,10 @@ export function createToolPanel({ doc, win, registry, model, getPageContext, ref
     if (st.open && (activeTab()?.kind === kind || cannot)) { hide(); return; }
     showKind(kind);
   }
-  async function closeTab(id) {
+  /** Closes tab `id` (its kind may refuse) and hands the screen to its neighbour when it was shown; the strip button
+   *  then shown takes the keyboard focus, unless `focus` is false (a close the person did not make here, such as another
+   *  window's delete: the focus stays where they are typing). → whether it closed. */
+  async function closeTab(id, { focus = true } = {}) {
     const tab = model.get(id);
     if (!tab) return false;
     const def = registry.get(tab.kind);
@@ -330,7 +336,7 @@ export function createToolPanel({ doc, win, registry, model, getPageContext, ref
     }
     await show();
     const focusId = next?.id || (st.open ? activeTab() : model.active(currentView()))?.id;
-    if (focusId) focusStripTab(focusId);
+    if (focusId && focus) focusStripTab(focusId);
     return true;
   }
   function setMax(on) {
@@ -349,7 +355,7 @@ export function createToolPanel({ doc, win, registry, model, getPageContext, ref
     return w;
   }
   const mq = typeof win.matchMedia === 'function' ? win.matchMedia(SHEET_QUERY) : null;
-  /** D15: the narrow sheet covers the page, so the page behind it takes no focus or clicks (like the Chat run panel). */
+  /** D15: the narrow sheet covers the page, so the page behind it takes no focus or clicks. */
   function syncSheet() {
     const sheet = !!(mq && mq.matches) && st.open;
     root.classList.toggle('is-sheet', sheet);
@@ -698,6 +704,17 @@ export function createToolPanel({ doc, win, registry, model, getPageContext, ref
     await activate(model.get(hit.id), { focus: true });
     return model.get(hit.id);
   }
+  /** Whether the panel is open for `scope` and which tab is in front there, as the page stands NOW (the page's context
+   *  is read first, as `openIn` does: a chat that just mounted runs before the follow timer). null when the page's side
+   *  is not that scope. Read-only: it opens, hides and activates nothing. */
+  function stateIn(scope) {
+    if (!scope) return null;
+    follow();
+    const side = currentView().side;
+    if (!side || scopeKey(side) !== scopeKey(scope)) return null;
+    // `follow()` opens a panel left open on its own task, so a panel about to open counts as open.
+    return { open: st.open || !!model.isOpenAt(openKeyOf(currentView())), front: model.active(currentView()) || null };
+  }
   /** open_tab brought an open tab forward (an ask-tool-tabs frame with `focus`): EVERY page holding the tab takes
    *  `patch` (so its next mirror PUT keeps the new line instead of overwriting it, review minor 5); with `show` (the
    *  page shows that chat) it also comes forward when the panel is open. The keyboard focus stays where the person
@@ -739,5 +756,6 @@ export function createToolPanel({ doc, win, registry, model, getPageContext, ref
 
   return { root, registry, open, hide, toggle: () => (st.open ? hide() : open({ focus: true })), isOpen: () => st.open,
     showKind, toggleKind, openKind, refreshNewPage, showOverview, showSession, syncSessions, syncIcons, onContextChange, closeScope,
-    pullMirror: () => pullView(currentView()), view: () => currentView(), destroy, openIn, focusTab, pullChat, closeTab };
+    pullMirror: () => pullView(currentView()), view: () => currentView(), destroy, openIn, focusTab, pullChat, closeTab, stateIn,
+    setTabState: (id, patch) => kindApi.setTabState(id, patch) };
 }

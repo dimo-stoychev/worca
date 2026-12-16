@@ -2,8 +2,9 @@
 // hash-baselined SYNC-BACK (§5). Pure over injected paths: `root` is the store
 // (memory-store.mjs' layout), `mount` is the WRITABLE copy `<pipeline.dir>/memory` (memoryWorkPath); the read-only rules copy is memoryRulesPath(cwd). No DB, no
 // orchestrator state, no settings reads — the harness passes caps and paths.
-import { mkdir, rm, cp, readFile, writeFile, stat, rename, unlink, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, rm, cp, readFile, writeFile, lstat, stat, rename, unlink, rmdir, readdir, open } from 'node:fs/promises';
+import { constants as fsc } from 'node:fs';
+import { join, dirname, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   GLOBAL_SCOPE, projectScope, scopeDir, listMemory, listMemoryDir, hashText,
@@ -11,6 +12,7 @@ import {
 } from './memory-store.mjs';
 import { MEMORY_DEFRAG_WORKFLOW_ID } from './graph/builtin-workflows.mjs';
 import { isNoProjectKey } from '../shared/no-project.mjs';
+import { readRegularText } from './folder-copy.mjs';
 
 /**
  * Two copies of the store per run (memory-write-split design, 2026-09-17):
@@ -55,6 +57,107 @@ export function syncHash(text) {
   return hashText(fm.replace(MARKER_LINE_RE, '') + s.slice(fm.length));
 }
 const byKey = (a, b) => (a.projectKey < b.projectKey ? -1 : a.projectKey > b.projectKey ? 1 : 0);
+
+// ── folders an agent can write, acted on without following a link (C8, C9) ─────
+// The writable copy and the rules copy sit in folders an agent can write, while worca acts there as the server's user
+// (agent isolation, docker/entrypoint.sh: Linux). A path that is checked and then used can meet a link swapped in
+// between, and a check that ends at the last folder misses a link ABOVE it. So every folder is reached from a trusted
+// `base` one level at a time, never through a link, and acted on through a Folder:
+//  - On Linux `/proc/self/fd/<fd>` names the folder an open handle holds, wherever it is now: a name below it is looked
+//    up in THAT folder (like openat), so a link swapped in above it after the check is never followed.
+//  - Elsewhere (a local macOS or Windows run: the agent is the server's own OS user and could remove these files
+//    itself) the path walk is accepted: every folder from `base` down is lstat'ed again right before each act.
+const FD_DIR = process.platform === 'linux' ? '/proc/self/fd' : null;   // as design/paths.mjs inFolder and folder-copy's walk
+const O_FOLDER = fsc.O_RDONLY | (fsc.O_DIRECTORY ?? 0) | (fsc.O_NOFOLLOW ?? 0);
+const idOf = (st) => `${st.dev}:${st.ino}`;
+const notReal = (p) => Object.assign(new Error(`memory: ${p} is not a real folder`), { code: 'ENOTDIR' });
+
+/** The `dev:ino` of `<base>/<parts…>` when every folder below `base` down to it is a real folder (lstat: a link is no
+ *  folder), else null (missing, a link, a file). `base` itself is trusted. */
+async function chainId(base, parts) {
+  let cur = base;
+  let st = null;
+  try {
+    st = await stat(base);
+    for (const part of parts) { cur = join(cur, part); st = await lstat(cur); if (!st.isDirectory()) return null; }
+  } catch { return null; }
+  return st.isDirectory() ? idOf(st) : null;
+}
+
+class Folder {
+  constructor(base, parts, id, fh) { this.base = base; this.parts = parts; this.id = id; this.fh = fh; this.path = join(base, ...parts); }
+  /** What to act on for `name` (a bare name) in this folder; '' is the folder itself. */
+  at(name = '') {
+    const ref = this.fh ? `${FD_DIR}/${this.fh.fd}` : this.path;
+    return name ? (this.fh ? `${ref}/${name}` : join(ref, name)) : ref;
+  }
+  /** The path a person reads for `p` (an `at()` answer), never a `/proc/self/fd` one. */
+  shown(p) {
+    const s = String(p);
+    const ref = this.at();
+    return this.fh && (s === ref || s.startsWith(`${ref}/`)) ? join(this.path, s.slice(ref.length + 1)) : s;
+  }
+  /** Whether `<base>/<parts…>` is still this folder, every folder down to it real. */
+  async same() { return (await chainId(this.base, this.parts)) === this.id; }
+  async assertSame() { if (!(await this.same())) throw notReal(this.path); }
+  /** The real folder `name` in this one (made where missing, one level, when `create`), or null: missing (no `create`),
+   *  a link, a file. Never through a link standing at `name`. */
+  async child(name, { create = false } = {}) {
+    const parts = [...this.parts, name];
+    for (let tries = 0; tries < 2; tries++) {
+      if (FD_DIR) {
+        let fh;
+        try { fh = await open(this.at(name), O_FOLDER); }
+        catch (err) { if (err?.code !== 'ENOENT' || !create || tries) return null; }
+        if (fh) {
+          try { return new Folder(this.base, parts, idOf(await fh.stat()), fh); }
+          catch (err) { await fh.close().catch(() => {}); throw err; }
+        }
+      } else {
+        const st = await lstat(this.at(name)).catch((err) => { if (err?.code === 'ENOENT') return null; throw err; });
+        if (st) return st.isDirectory() ? new Folder(this.base, parts, idOf(st), null) : null;   // its same() checks the chain
+        if (!create || tries) return null;
+        await this.assertSame();
+      }
+      // mkdir never follows a link planted at `name` (EEXIST); the open above then refuses it.
+      await mkdir(this.at(name)).catch((err) => { if (err?.code !== 'EEXIST') throw err; });
+    }
+    return null;
+  }
+  async close() { if (this.fh) await this.fh.close().catch(() => {}); }
+}
+
+/** The real folder `<base>/<parts…>`: every level below `base` a real folder, reached one level at a time (made where
+ *  missing when `create`), else null. `base` itself is trusted. Close it when done. */
+async function openFolder(base, parts, { create = false } = {}) {
+  let cur;
+  if (FD_DIR) {
+    let fh;
+    try { fh = await open(base, fsc.O_RDONLY | (fsc.O_DIRECTORY ?? 0)); } catch { return null; }
+    try { cur = new Folder(base, [], idOf(await fh.stat()), fh); } catch { await fh.close().catch(() => {}); return null; }
+  } else {
+    const st = await stat(base).catch(() => null);
+    if (!st?.isDirectory()) return null;
+    cur = new Folder(base, [], idOf(st), null);
+  }
+  for (const part of parts) {
+    const next = await cur.child(part, { create }).finally(() => cur.close());
+    if (!next) return null;
+    cur = next;
+  }
+  return cur;
+}
+
+let tmpSeq = 0;   // two writers in one process must never share a temp name
+/** Write `text` at `p` through a fresh temp name beside it (`wx`: never through a link planted at that name), then a
+ *  rename, which replaces the entry at `p` itself: a link there is replaced, never followed. */
+async function writeReplacing(p, text) {
+  const tmp = `${p}.tmp-${process.pid}-${Date.now()}-${++tmpSeq}`;
+  try {
+    await writeFile(tmp, text, { encoding: 'utf8', flag: 'wx' });
+    await rename(tmp, p);
+  } catch (err) { await unlink(tmp).catch(() => {}); throw err; }
+}
 
 /**
  * Which store scopes a run mounts, and under which mount-relative dir.
@@ -201,19 +304,24 @@ export function withStoreLock(root, fn) {
 }
 
 const REJECTED_INVALID = 'rejected:invalid';
-/** Keep `isHash`: `storeHashOf` is defined in terms of it and is its only remaining caller. */
-const isHash = (v) => typeof v === 'string' && !v.startsWith('rejected:');
+/** `stored:<mountHash>:<storeHash>`: the store took the note and repaired it (frontmatter, name, stamps), while the
+ *  writable copy keeps the run's bytes (a sync never writes into it). A later sync skips the note while the copy holds
+ *  those bytes. */
+const STORED = 'stored:';
+const isHash = (v) => typeof v === 'string' && !v.startsWith('rejected:') && !v.startsWith(STORED);
 /** The store hash a baseline value still vouches for: a plain hash, or the third segment of a
  *  `rejected:<mountHash>:<storeHash>` marker (the store held the file when its overwrite was
- *  refused, and that copy is what a later deletion may mirror — spec §5 step 5). null for
+ *  refused, and that copy is what a later deletion may mirror — spec §5 step 5) or of a `stored:` one. null for
  *  `rejected:invalid` and for P1's two-part `rejected:<mountHash>` (the store never vouched). */
 const storeHashOf = (v) => (isHash(v) ? v : ((typeof v === 'string' && v.split(':')[2]) || null));
+/** The writable copy's hash a baseline value says is synced: a plain hash, or a `stored:` marker's second segment. */
+const syncedHashOf = (v) => (isHash(v) ? v : (typeof v === 'string' && v.startsWith(STORED) ? v.split(':')[1] : null));
 
 /** Totals over a list of Change entries — one shape for results.json, the History detail and Ask's
  *  get_run. `failed` = writes the agent attempted that never reached the mount (a refused tool call);
  *  a record written before the write split has no `failed` array and counts as 0. */
 export function memoryTotals(changes) {
-  const totals = { added: 0, modified: 0, deleted: 0, rejected: 0, failed: 0, proposed: 0 };   // proposed: #943, an ordinary run's notes waiting for approval
+  const totals = { added: 0, modified: 0, deleted: 0, rejected: 0, failed: 0, proposed: 0 };   // proposed: #943, notes waiting for approval (a sandbox run's, an older local run's); a local run's notes reach the store
   for (const c of Array.isArray(changes) ? changes : []) for (const k of Object.keys(totals)) totals[k] += Array.isArray(c[k]) ? c[k].length : 0;
   return totals;
 }
@@ -222,8 +330,9 @@ export function memoryTotals(changes) {
  * Sync the mount back into the store (§5 steps 1–6), serialised per store root. Per mount dir:
  *  - new/changed file: name-repair warning, scope-full / hard-cap / case-twin checks, ONE
  *    snapshot per scope per sync (taken lazily before the first accepted write), store write
- *    via writeMemory; the repaired text is written back into the mount so both sides carry
- *    one hash. Added vs modified is decided by the STORE, never by the baseline.
+ *    via writeMemory. The mount keeps the run's bytes: nothing is ever written into it (C8: a folder an agent can
+ *    write), and the baseline remembers `stored:<mountHash>:<storeHash>` when the store repaired them. Added vs modified
+ *    is decided by the STORE, never by the baseline.
  *  - store changed since baseline AND mount changed: the run wins (the store's version is
  *    in the snapshot) — warned by name.
  *  - deleted in the mount: removed from the store only when the store still matches the
@@ -238,10 +347,14 @@ export function memoryTotals(changes) {
  *    has no unlink, and no legitimate memory file is empty (every writer renders a fence), so
  *    the key is handed to the deletion pass above. A NEW empty file is simply ignored; this
  *    arm runs BEFORE the scope-full pre-check, so a full scope never turns it into a rejection.
- *  - a mount file that cannot be READ is skipped this sync with its baseline untouched.
+ *  - a mount file that cannot be READ is skipped this sync with its baseline untouched, and so is one whose bytes are no
+ *    longer the ones listed, one that is no regular file at its own name, and every note of a scope folder that is no
+ *    real folder from the mount down or changes between its listing and its notes (C8: never read through a link; the
+ *    folder is listed and read through its handle, see Folder).
+ *  - a store deletion that fails is warned and its key kept, so the next sync tries again.
  *  - `prepare(scope, name, text)` (optional, async): the text the store takes for a file it writes — team memory keeps
  *    its tracked-copy marker its own there, never the writable copy's line from mount time (memory-team.mjs
- *    teamClientText). The mount copy and the baseline then take the stored bytes, as for any repair.
+ *    teamClientText). The baseline then remembers the stored bytes' hash, as for any repair.
  * Never throws for one file's sake; a listing error is reported through `onError`.
  */
 export function syncBack(o) { return withStoreLock(o.root, () => syncBackUnlocked(o)); }
@@ -251,14 +364,25 @@ async function syncBackUnlocked({ root, mount, dirs, baseline, source, now, caps
   const added = [], modified = [], deleted = [], rejected = [];
   const warn = (t) => { if (typeof onWarn === 'function') onWarn(t); };
   for (const d of dirs) {
-    const dir = join(mount, d.rel);
     // A scope dir that is GONE is never an agent deleting every file in it (agents
     // delete files, not the mount): a remount that failed after its rm, or a ledger
-    // older than the mount. Skip it with its baseline untouched — never mirror deletions.
-    const present = await stat(dir).then((s) => s.isDirectory(), () => false);
-    if (!present) { warn(`memory: mount dir ${d.rel} is missing — skipped this sync (nothing deleted)`); continue; }
+    // older than the mount. Skip it with its baseline untouched — never mirror deletions. A dir swapped for a LINK, or
+    // under one (the writable copy itself, `projects/`), is skipped the same way (C8: every folder from the mount down is
+    // reached without following a link), so nothing is imported from where it points.
+    const folder = await openFolder(dirname(mount), [basename(mount), ...d.rel.split('/')]).catch(() => null);   // an fs error too
+    if (!folder) { warn(`memory: mount dir ${d.rel} is missing; skipped this sync (nothing deleted)`); continue; }
+    try { await syncDir(d, folder); } finally { await folder.close(); }
+  }
+  return { baseline: next, added, modified, deleted, rejected, total: added.length + modified.length + deleted.length };
+
+  async function syncDir(d, folder) {
+    // …and it must still be that folder after the listing: a folder swapped meanwhile is never read or mirrored as deleted.
     const junk = [];
-    const current = await listMemoryDir(dir, { hashOf: syncHash, onError: (p, err) => { if (err?.code === 'ENAME') junk.push(p); else onError?.(p, err); } });
+    const current = await listMemoryDir(folder.at(), { hashOf: syncHash, onError: (p, err) => { if (err?.code === 'ENAME') junk.push(p); else onError?.(folder.shown(p), err); } });
+    if (!(await folder.same())) {
+      warn(`memory: mount dir ${d.rel} changed while it was synced; the rest of it waits for the next sync (nothing deleted)`);
+      return;
+    }
     const seen = new Set();
     for (const p of junk) {
       const name = p.split(/[\\/]/).pop().replace(/\.md$/i, '');
@@ -269,11 +393,12 @@ async function syncBackUnlocked({ root, mount, dirs, baseline, source, now, caps
     }
     const store = new Map((await listMemory(root, d.scope, { onError, hashOf: syncHash })).map((e) => [e.name, e.hash]));
     let snapped = false;
-    const snapshotOnce = async () => { if (!snapped) { snapped = true; await snapshotScope(root, d.scope, { source, now }); } };
+    // Marked taken only once it is: a write or a deletion after a failed snapshot tries it again, and never lands without one.
+    const snapshotOnce = async () => { if (!snapped) { await snapshotScope(root, d.scope, { source, now }); snapped = true; } };
     for (const e of current) {
       const key = baselineKey(d.rel, e.name);
       seen.add(key);
-      if (next[key] === e.hash) continue;                                     // unchanged since the last sync
+      if (syncedHashOf(next[key]) === e.hash) continue;                       // unchanged since the last sync
       const inStore = store.has(e.name);
       // The marker keeps the STORE hash (when there is one) so the same text is not re-reported
       // on the next sync (the marker must be stable) and a later mount deletion can still tell
@@ -282,11 +407,16 @@ async function syncBackUnlocked({ root, mount, dirs, baseline, source, now, caps
       const marker = `rejected:${e.hash}${storeHash ? `:${storeHash}` : ''}`;
       const reject = (reason) => { if (baseline[key] !== marker) rejected.push({ scope: d.rel, name: e.name, reason }); next[key] = marker; };
       let text;
-      try { text = await readFile(join(dir, `${e.name}.md`), 'utf8'); }
+      // C8: the regular file at its own name only (O_NOFOLLOW, never a FIFO), read through the folder's handle: a note swapped
+      // for a link after the listing is never read through, and a FIFO never blocks the store lock.
+      try { text = await readRegularText(folder.at(`${e.name}.md`)); }
       catch (err) {
         if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') continue;     // vanished between the listing and the read
-        warn(`memory: cannot read ${key}: ${err?.code || err?.message || err} — skipped this sync`); continue;
+        warn(`memory: cannot read ${key}: ${err?.code || err?.message || err}; skipped this sync`); continue;
       }
+      // The bytes must be the ones listed and hashed (the listing read them through the folder checked above): a note
+      // rewritten or swapped in between waits for the next sync.
+      if (syncHash(text) !== e.hash) { warn(`memory: ${key} changed while it was synced; skipped this sync`); continue; }
       // B19: a mount file the agent EMPTIED is a deletion request — the memory tool set has
       // no unlink (Write/Edit only), and no legitimate memory file is empty (every writer
       // renders a fence). Hand the key to the deletion pass: it mirrors the removal only
@@ -297,23 +427,32 @@ async function syncBackUnlocked({ root, mount, dirs, baseline, source, now, caps
       // deletion request, never a new file, so a full scope must not turn it into a rejection.
       if (!inStore && store.size >= (caps?.maxFilesPerScope ?? Infinity)) { reject(`scope is full (${caps.maxFilesPerScope} files)`); continue; }
       const declared = parseMemoryFile(text).meta.name;
-      if (declared && declared !== e.name) warn(`memory: ${key} declares name "${declared}" — repaired to the filename stem "${e.name}"`);
-      if (inStore && storeHash && store.get(e.name) !== storeHash) {
-        warn(`memory: ${key} changed in the store since this run mounted it — the run's version wins (the store's version is kept in .history)`);
+      if (declared && declared !== e.name) warn(`memory: ${key} declares name "${declared}"; repaired to the filename stem "${e.name}"`);
+      // C7: the store holds the name but the baseline vouches for no store hash — the run never mounted it (a Chat write
+      // or another run added it meanwhile, team-only loading hid it). The run still wins, warned, so two runs that add
+      // one name never replace each other's note unseen.
+      if (inStore && !storeHash) {
+        warn(`memory: ${key} is already in the store and was not mounted by this run; the run's version wins (the store's version is kept in .history)`);
+      } else if (inStore && store.get(e.name) !== storeHash) {
+        warn(`memory: ${key} changed in the store since this run mounted it; the run's version wins (the store's version is kept in .history)`);
       }
+      let repaired;
       try {
-        // The bytes the store holds now (writeMemory's own repair — it may keep an unchanged over-cap hook): the mount copy
-        // and the baseline take exactly those, so the two never disagree.
+        // The bytes the store holds now (writeMemory's own repair — it may keep an unchanged over-cap hook): the baseline
+        // takes their hash.
         const stored = prepare ? await prepare(d.scope, e.name, text) : text;
-        const repaired = await writeMemory(root, d.scope, e.name, stored, { source, now, caps, snapshot: snapshotOnce });
-        if (repaired.text !== text) await writeFile(join(dir, `${e.name}.md`), repaired.text, 'utf8');
-        const h = syncHash(repaired.text);
-        next[key] = h;
-        store.set(e.name, h);
-        (inStore ? modified : added).push({ scope: d.rel, name: e.name });
+        repaired = await writeMemory(root, d.scope, e.name, stored, { source, now, caps, snapshot: snapshotOnce });
       } catch (err) {
         reject(err instanceof MemoryError ? err.message.replace(/^memory: /, '') : `could not write to the store (${err?.code || err?.name || 'error'})`);
+        continue;
       }
+      const h = syncHash(repaired.text);
+      // The writable copy keeps the run's bytes (nothing is written into a folder an agent can write): when the store
+      // repaired them, the baseline remembers both hashes, so a later sync neither writes the same text again nor reads
+      // the store's copy as changed.
+      next[key] = h === e.hash ? h : `${STORED}${e.hash}:${h}`;
+      store.set(e.name, h);
+      (inStore ? modified : added).push({ scope: d.rel, name: e.name });
     }
     for (const key of Object.keys(baseline)) {
       if (!key.startsWith(`${d.rel}/`) || seen.has(key)) continue;
@@ -321,26 +460,33 @@ async function syncBackUnlocked({ root, mount, dirs, baseline, source, now, caps
       if (!store.has(name)) { delete next[key]; continue; }                   // already gone from the store (or never accepted)
       const storeHash = storeHashOf(baseline[key]);
       if (storeHash === null) {                                               // the store never vouched for this key (P1 marker / invalid name)
-        warn(`memory: ${key} was deleted by the run after a rejected write — the store's version is kept`);
+        warn(`memory: ${key} was deleted by the run after a rejected write; the store's version is kept`);
         delete next[key]; continue;
       }
       if (store.get(name) !== storeHash) {
-        warn(`memory: ${key} was deleted by the run but changed in the store since this run mounted it — kept`);
+        warn(`memory: ${key} was deleted by the run but changed in the store since this run mounted it; kept`);
         delete next[key]; continue;
       }
-      await removeMemory(root, d.scope, name, { source, now, snapshot: snapshotOnce });
+      // One note the store cannot remove (its snapshot fails, an fs error) never stops the sync: warned, and its key kept so
+      // the next sync tries again.
+      try { await removeMemory(root, d.scope, name, { source, now, snapshot: snapshotOnce }); }
+      catch (err) {
+        warn(`memory: ${key} was deleted by the run, but the store could not remove it (${err?.code || err?.message || err}); kept; the next sync tries again`);
+        continue;
+      }
       delete next[key];
       deleted.push({ scope: d.rel, name });
     }
   }
-  return { baseline: next, added, modified, deleted, rejected, total: added.length + modified.length + deleted.length };
 }
 
 // ── the frozen set (memory frozen at run start, #943) ────────────────────────
 // An ordinary run loads ONE set of notes for its whole life: at its first mount the store's notes (and the team notes)
-// are copied once into `<pipeline.dir>/memory-loaded` (the FROZEN set); the rules copy, the writable copy and the role
-// notes are all derived from it, after every execution and on every resume. Nothing written mid-run (an agent's
-// proposal, a Chat remember, a teammate's push) reaches a later step of the same run.
+// are copied once into `<pipeline.dir>/memory-loaded` (the FROZEN set); the rules copy and the role notes are derived
+// from it for every step, and so is the writable copy at the mount (a sandbox run's after every execution and on every
+// resume too). A local run's own notes reach the store at once and stay in its writable copy, but never a later step's
+// rules copy (restoreRulesCopy puts that copy back); nothing else written mid-run (a sandbox run's proposal, a Chat
+// remember, a teammate's push) reaches a later step of the same run.
 export const MEMORY_LOADED_REL = 'memory-loaded';
 /** `<pipelineDir>/memory-loaded` — the frozen set. */
 export function memoryLoadedPath(pipelineDir) { return join(pipelineDir, MEMORY_LOADED_REL); }
@@ -381,10 +527,12 @@ export function frozenManifest(entries) {
 
 /**
  * (Re)write the two copies a run's agents see from its frozen set: the WRITABLE copy (`mount`) holds the notes of `dirs`
- * (every local note, role notes included: the writable copy is where an edit to one is proposed); the READ-ONLY rules copy
+ * (every local note, role notes included: the writable copy is where an agent edits one); the READ-ONLY rules copy
  * (`rules`, `.gitignore` = `*` first, as mountMemory) holds every note WITHOUT roles, team folders included — Claude Code
  * loads it natively, and a role note reaches only its roles' prompts. Both are removed first. Returns the writable copy's
  * baseline `{ '<rel>/<name>.md': syncHash }`.
+ * `mount: null` (a resume that keeps its writable copy) writes the rules copy only, never touches the writable copy, and
+ * returns `{}`.
  */
 export async function writeFrozenCopies({ entries, mount, rules, dirs }) {
   const rels = new Set((dirs || []).map((d) => d.rel));
@@ -397,7 +545,7 @@ export async function writeFrozenCopies({ entries, mount, rules, dirs }) {
   for (const d of dirs || []) for (const target of [mount, rules].filter(Boolean)) await mkdir(join(target, ...d.rel.split('/')), { recursive: true });
   const baseline = {};
   for (const e of entries || []) {
-    if (rels.has(e.rel)) {
+    if (mount && rels.has(e.rel)) {
       await writeFile(join(mount, ...e.path.split('/')), e.text, 'utf8');
       baseline[baselineKey(e.rel, e.name)] = syncHash(e.text);
     }
@@ -417,4 +565,103 @@ export function renderRoleNotes(entries, role) {
   if (!mine.length) return '';
   const parts = mine.map((e) => `### ${e.path}\n\n${String(parseMemoryFile(e.text).body || '').trim()}`);
   return `## Worca memory for the ${key} role\n\nNotes kept for this role only (they are in the writable copy too, to edit).\n\n${parts.join('\n\n')}\n`;
+}
+
+/**
+ * Put the READ-ONLY rules copy `memoryRulesPath(cwd)` back to exactly what writeFrozenCopies wrote there (C9): every
+ * frozen note WITHOUT roles (team folders included) and the `.gitignore` = `*`. Claude Code refuses a write there, another
+ * engine does not, and such a write never reaches the store; without this a later step would load it.
+ * File by file, never a folder at once, because a parallel step may be loading the copy: a changed or missing note is
+ * written to a temp name in its folder and renamed over (a link or other non-regular entry where a note belongs is
+ * replaced, never followed; so is a folder there, which is no loaded note); a file or link that is no expected note is
+ * unlinked, also one standing where a folder belongs. No other folder is removed or replaced (a missing note's folder is
+ * created). A copy that is gone (an agent's `git clean -fdx`: it is git-ignored) is made again, one folder at a time.
+ * The cwd is trusted; `.claude`, `.claude/rules` and every folder below are reached one level at a time, never through a
+ * link, and each is acted on through a Folder (its handle on Linux; elsewhere its chain from the cwd is lstat'ed again
+ * before anything in it is unlinked or written), so a folder swapped for a link meanwhile is never followed. Nothing
+ * outside the copy is touched, and never the store. An untouched copy costs one read per note and writes nothing.
+ * Returns what it put back, sorted: `[{ rel, name, kind }]`, `kind` 'changed' | 'missing' | 'added', `rel` the folder
+ * below the copy ('' at its root), `name` the file name without `.md`. The `.gitignore` is put back but never listed.
+ * Throws (code ENOTDIR) only when a folder from the cwd down to the copy is no real folder (a file, a link). An entry that
+ * cannot be put back (its folder swapped for a link, an fs error) is passed to `onError(path, err)` and skipped: the rest
+ * is still put back and reported.
+ * Calls on one copy run one after the other (one call's temp would be another's added file).
+ */
+export async function restoreRulesCopy(o) { return withStoreLock(memoryRulesPath(o.cwd), () => restoreRulesCopyUnlocked(o)); }
+
+async function restoreRulesCopyUnlocked({ entries, cwd, onError }) {
+  const top = await openFolder(cwd, MEMORY_RULES_REL.split('/'), { create: true });
+  if (!top) throw notReal(memoryRulesPath(cwd));
+  // What each folder holds: `rel` ('' = the copy's root) -> its notes (name -> text) and its sub-folders.
+  const notes = new Map([['', new Map([['.gitignore', '*\n']])]]);
+  const subs = new Map();
+  const of = (map, rel, make) => map.get(rel) || map.set(rel, make()).get(rel);
+  for (const e of entries || []) {
+    if (e.roles.length) continue;
+    const parts = e.path.split('/');
+    const name = parts.pop();
+    let rel = '';
+    for (const p of parts) { of(subs, rel, () => new Set()).add(p); rel = rel ? `${rel}/${p}` : p; }
+    of(notes, rel, () => new Map()).set(name, e.text);
+  }
+  const out = [];
+  const report = (rel, name, kind) => { if (rel || name !== '.gitignore') out.push({ rel, name: name.replace(/\.md$/, ''), kind }); };
+  const skip = (folder, name, err) => onError?.(name ? join(folder.path, name) : folder.path, err);
+  const absent = (err) => { if (err?.code === 'ENOENT') return null; throw err; };
+  // The bytes of the regular file standing at `p` itself (O_NOFOLLOW: a link swapped in after the lstat never opens).
+  const regularBytes = async (p) => {
+    let fh;
+    try { fh = await open(p, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0)); } catch { return null; }
+    try { return (await fh.stat()).isFile() ? await fh.readFile() : null; } finally { await fh.close(); }
+  };
+  // A real folder standing where a note belongs, removed through its own handle: links inside are unlinked, never followed.
+  const removeTree = async (folder, name) => {
+    const sub = await folder.child(name);
+    if (!sub) throw notReal(join(folder.path, name));
+    try {
+      for (const d of await readdir(sub.at(), { withFileTypes: true })) {
+        if (d.isDirectory()) await removeTree(sub, d.name);
+        else { await sub.assertSame(); await unlink(sub.at(d.name)); }
+      }
+    } finally { await sub.close(); }
+    await folder.assertSame();
+    await rmdir(folder.at(name));
+  };
+  const check = async (folder, rel, name, text) => {
+    const p = folder.at(name);
+    const st = await lstat(p).catch(absent);
+    if (st?.isFile() && (await regularBytes(p))?.equals(Buffer.from(text, 'utf8'))) return;
+    if (st?.isDirectory()) await removeTree(folder, name);
+    await folder.assertSame();                                              // never written through a folder swapped for a link
+    await writeReplacing(p, text);                                          // replaces the entry itself, never a link's target
+    report(rel, name, st ? 'changed' : 'missing');
+  };
+  const checked = async (folder, rel, name, text) => { try { await check(folder, rel, name, text); } catch (err) { skip(folder, name, err); } };
+  const visit = async (folder, rel) => {
+    const mine = notes.get(rel) || new Map();
+    if (!rel) await checked(folder, rel, '.gitignore', '*\n');              // first, as writeFrozenCopies writes it
+    let list;
+    try { list = await readdir(folder.at(), { withFileTypes: true }); } catch (err) { skip(folder, '', err); return; }
+    const walked = new Set();
+    for (const d of list) {
+      if (mine.has(d.name)) continue;                                       // a note, or a folder in its place: check() below
+      if (d.isDirectory()) { walked.add(d.name); await within(folder, rel, d.name, false); continue; }
+      try {
+        await folder.assertSame();                                          // never unlink through a folder swapped for a link
+        await unlink(folder.at(d.name));
+        report(rel, d.name, 'added');
+      } catch (err) { skip(folder, d.name, err); }
+    }
+    for (const [name, text] of mine) if (rel || name !== '.gitignore') await checked(folder, rel, name, text);
+    for (const name of subs.get(rel) || []) if (!walked.has(name)) await within(folder, rel, name, true);
+  };
+  const within = async (folder, rel, name, create) => {
+    let sub;
+    try { sub = await folder.child(name, { create }); } catch (err) { skip(folder, name, err); return; }
+    if (!sub) { skip(folder, name, notReal(join(folder.path, name))); return; }
+    try { await visit(sub, rel ? `${rel}/${name}` : name); } finally { await sub.close(); }
+  };
+  try { await visit(top, ''); } finally { await top.close(); }
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return out.sort((a, b) => cmp(a.rel, b.rel) || cmp(a.name, b.name));        // one entry per path: (rel, name) is unique
 }

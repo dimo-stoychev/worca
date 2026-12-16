@@ -290,7 +290,7 @@ From the Worca checkout, with the local E2B's variables:
 ```
 
 It builds Worca's sandbox template ([`docker/e2b/e2b.Dockerfile`](../docker/e2b/e2b.Dockerfile)) on the local
-stack and ends with `e2b:build: done — template worca-agent (…)`. Project templates take this template's size, so
+stack and ends with `e2b:build: done: template worca-agent (…)`. Project templates take this template's size, so
 8 vCPU and 8192 MB here gives every run an 8 vCPU, 8 GB sandbox.
 
 ## 10. Set Sandboxes at once
@@ -303,7 +303,7 @@ for an E2B slot") instead of failing to start its sandbox.
 A project with an environment spec has its own template, `worca-agent-<project key>`
 ([`e2b.md`](e2b.md#building-and-rebuilding-a-project-environment)). A build belongs to the E2B server it was made
 on, so a build from another server is not used here: its runs fall back to `worca-agent`, and the project page
-shows "built on another E2B server — Rebuild". Rebuild each such project, from the project page or with the server
+shows "built on another E2B server. Rebuild". Rebuild each such project, from the project page or with the server
 running:
 
 ```bash

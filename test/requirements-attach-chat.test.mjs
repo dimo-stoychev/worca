@@ -3,14 +3,13 @@
 // The real server in mock mode over a temp home.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { emptySpec } from '../src/core/requirements/spec.mjs';
 import { createFeature, updateFeature, createStart, listStarts, appendTurn } from '../src/core/requirements/store.mjs';
 import { getDb } from '../src/core/db.mjs';
 import { renderAttachedRequirementsPrompt, buildTurnPrompt, buildContextHeader, buildHandoffPrompt } from '../src/core/ask/prompt.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-req-attach-chat-');
 const prev = { flags: process.env.WORCA_FLAGS, mock: process.env.WORCA_MOCK };
@@ -25,7 +24,7 @@ let readyKey; let readyDir;   // a registered project: only there can a feature 
 
 before(async () => {
   const { addProject } = await import('../src/core/projects.mjs');
-  readyDir = mkdtempSync(join(tmpdir(), 'req-attach-chat-ready-'));
+  readyDir = tmpDir('req-attach-chat-ready-');
   readyKey = (await addProject({ name: 'chat-ready', path: readyDir })).find((p) => p.name === 'chat-ready').key;
   mod = await import('../ui/server.mjs');
   srv = mod.server;

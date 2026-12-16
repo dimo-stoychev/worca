@@ -5,7 +5,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync, symlinkSync, renameSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { execSync } from 'node:child_process';
 import { JSDOM } from 'jsdom';
@@ -27,10 +26,11 @@ import {
 import { createWorkspace } from '../src/core/workspaces.mjs';
 import { withQueuedLock } from '../src/core/metrics/sync.mjs';
 import { withStoreLock } from '../src/core/memory-sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const symlinks = process.platform === 'win32' ? 'symlinks need privileges on win32' : false;
 useTempHome(after);
-const tmp = mkdtempSync(join(tmpdir(), 'worca-team-unit-'));
+const tmp = tmpDir('worca-team-unit-');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const NOW = '2026-10-16T10:00:00.000Z';
 const KEY = 'shop-0000000a';
@@ -1397,7 +1397,7 @@ test('1b: a share is checked against the branch as it is now — when that fetch
   await seeded(K, { alpha: ['About alpha', 'A.'], build: ['How to build', 'Mine.'] }, { build: { desc: 'How to build', body: 'Theirs.' } });
   const pv = await previewTeamSeed(K);
   const projectDir = mkdtempSync(join(tmp, 'no-checkout-'));   // git fetch fails here: not a repository
-  await assert.rejects(seedTeamMemory(K, [decide(pv, 'alpha', 'share')], { projectDir }), (err) => err.code === 'FETCH_FAILED' && /try again/.test(err.message));
+  await assert.rejects(seedTeamMemory(K, [decide(pv, 'alpha', 'share')], { projectDir }), (err) => err.code === 'FETCH_FAILED' && /try again/i.test(err.message));
   await assert.rejects(resolveTeamClash(K, decide(pv, 'build', 'share'), { projectDir }), (err) => err.code === 'FETCH_FAILED', 'keep mine');
   assert.deepEqual([...(await _testing.queuedNames(K))], []);
   assert.deepEqual([(await teamMemoryStatus(K)).seed.last, await readSeedOffer(K)], [null, 'pending'], 'nothing recorded');

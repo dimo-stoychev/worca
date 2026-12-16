@@ -81,15 +81,15 @@ export function createMetricsChangeValidator({ listProjects, readWorkspace, read
         // A project that already delegates gets its marker re-pointed (enableTeamMetrics change:true).
         card.change = mode === 'delegate' && !!prefs?.enabled && !!prefs.config?.delegateTo;
         if (mode === 'here') {
-          card.summary = `Enable team metrics on ${card.projectName} — record on its own worca-metrics branch`;
+          card.summary = `Enable team metrics on ${card.projectName}, record on its own worca-metrics branch`;
           card.effects = [
             'Creates the orphan branch worca-metrics on origin, holding only .worca-metrics/',
-            'Every finished run — done, failed or stopped — is pushed there by every teammate whose Worca sees the branch',
+            'Every finished run (done, failed or stopped) is pushed there by every teammate whose Worca sees the branch',
             attribution === 'none' ? 'Records carry no person (no per-actor breakdown)' : 'Records carry the git user name (visible to anyone with read access)',
             'A team decision, made once: changing attribution later means committing to the branch by hand',
           ];
         } else {
-          card.summary = `${card.change ? 'Re-point' : 'Enable'} team metrics on ${card.projectName} — delegate to ${card.delegateTo}`;
+          card.summary = `${card.change ? 'Re-point' : 'Enable'} team metrics on ${card.projectName}, delegate to ${card.delegateTo}`;
           card.effects = [
             `Pushes a marker branch worca-metrics on ${card.projectName}'s origin that points teammates at ${card.delegateTo}`,
             `This project's single-project runs land on ${card.delegateTo}'s branch, still labelled with this project`,
@@ -170,7 +170,7 @@ export function metricsEventPrompt({ cardId, state, card = {}, result = null }) 
 /** The user-row notice above the event turn. */
 export function metricsNoticeText({ state, card = {}, result = null }) {
   const s = clip(card.summary, 120);
-  if (state === 'declined') return `Declined — ${s}`;
-  if (state === 'failed') return `Could not apply — ${s}: ${clip(result?.error || 'unknown error', 200)}`;
-  return `Applied — ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
+  if (state === 'declined') return `Declined: ${s}`;
+  if (state === 'failed') return `Could not apply (${s}): ${clip(result?.error || 'unknown error', 200)}`;
+  return `Applied: ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
 }

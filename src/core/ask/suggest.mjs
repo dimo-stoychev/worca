@@ -2,8 +2,8 @@
 // Ask Worca's next-prompt suggestion: after a finished reply, one cheap, tool-less, out-of-turn call writes the
 // short prompt the user is likely to send next (the composer shows it as ghost text). Live-only: never stored.
 // One call per thread at a time — a newer one, or a new turn on the thread, aborts the older one.
-import { auxTextCall, DEFAULT_TITLE_MODEL, modelReady } from '../title.mjs';
-import { catalogHasModel } from '../config.mjs';
+import { auxTextCall, modelReady } from '../title.mjs';
+import { resolveJobModel } from '../model-roles.mjs';
 import { chatDescriptor } from '../engines/chat.mjs';
 import { CHAT_MODEL } from '../engines/chat-descriptor.mjs';
 
@@ -21,17 +21,26 @@ const SYSTEM = [
   'Never explain, never apologize, never ask the user a question about the task itself.',
 ].join(' ');
 
-/** The fixed cheap model per engine: Haiku on Claude while it is in the catalog and ready (else null: no
- *  suggestion — never the chat's own, possibly expensive, model); on another engine its chat descriptor's (Codex: its
- *  small model; Copilot: an included model, no premium request on a paid plan; Gemini CLI, Goose, OpenCode, Qwen Code:
- *  the chat's own model — worca knows no model of theirs that the person's sign-in surely serves). The call runs locked
- *  down like the chat, with no MCP server (title.mjs auxTextCall). */
-export function suggestionModel(engine, { inCatalog = (id) => catalogHasModel(id, { engine: 'claude' }), ready = modelReady, chatModel = null } = {}) {
-  if (engine && engine !== 'claude') {
-    const m = chatDescriptor(engine)?.suggestionModel ?? null;
-    return m === CHAT_MODEL ? (typeof chatModel === 'string' && chatModel ? chatModel : null) : m;
+let refusalWarned = false;
+/** The suggestion model (model-jobs.mjs `chatSuggestion`): the Quick jobs role, else Worca's Quick default on Claude
+ *  Code and Codex — never the chat's own, possibly expensive, model there (no run model). An engine with no Worca
+ *  default takes its chat descriptor's model as the floor (Copilot: an included model, no premium request on a paid
+ *  plan; Gemini CLI, Goose, OpenCode, Qwen Code: the chat's own model). On Claude a pick that is not ready (a bridged
+ *  entry signed out) gives null: no suggestion. A refusal gives null and one console warning per process. The call runs
+ *  locked down like the chat, with no MCP server (title.mjs auxTextCall). `deps` (roles, owners, claudeAuth) are test seams. */
+export function suggestionModel(engine, { ready = modelReady, chatModel = null, ...deps } = {}) {
+  const e = engine || 'claude';
+  const d = e === 'claude' ? null : chatDescriptor(e)?.suggestionModel ?? null;
+  const floor = d === CHAT_MODEL ? (typeof chatModel === 'string' && chatModel ? chatModel : null) : d;
+  let p;
+  try { p = resolveJobModel('chatSuggestion', { ...deps, engine: e, floor }); } catch { return null; }
+  if (p.refusal) {
+    if (!refusalWarned) { refusalWarned = true; console.warn(`[worca] chat suggestions are off: ${p.refusal.message}`); }
+    return null;
   }
-  try { return inCatalog(DEFAULT_TITLE_MODEL) && ready(DEFAULT_TITLE_MODEL) ? DEFAULT_TITLE_MODEL : null; } catch { return null; }
+  if (!p.model) return null;
+  if (e === 'claude') { try { if (!ready(p.model)) return null; } catch { return null; } }
+  return p.model;
 }
 
 const REFUSAL_RE = /^(?:none\b|n\/a\b|i(?:['’](?:m|d|ll|ve))?\s|sorry\b|apolog|unfortunately\b|as an ai\b)/i;

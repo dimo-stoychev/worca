@@ -7,12 +7,12 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, mkdir, rm, writeFile, open } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { recordArtifact } from '../src/core/artifacts.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -20,11 +20,11 @@ const PNG = Buffer.from(
 let homeDir, srv, base, prevHome, proj, key, id, dir;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-rawart-'));
+  homeDir = tmpDir('worca-rawart-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-rawart-proj-'));
+  proj = tmpDir('worca-rawart-proj-');
   ({ id, key, dir } = await seedPipeline(proj, { title: 'A', status: 'done' }));
   await mkdir(join(dir, 'deck'), { recursive: true });
   await mkdir(join(dir, 'shots'), { recursive: true });

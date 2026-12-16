@@ -1,8 +1,7 @@
 // test/metrics-record-sink.test.mjs
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { makeOrigin, cloneAs, branchFiles, pushRawMarker, fakeHarness, useGitSandbox } from './helpers/metrics-git.mjs';
@@ -12,9 +11,10 @@ import { writeTeamMetricsPrefs } from '../src/core/config.mjs';
 import { enableTeamMetrics, discoverProject, listOutbox, outboxDir, flushSlug, setRecordMyRuns, _testing as syncTesting } from '../src/core/metrics/sync.mjs';
 import { recordRunMetrics, _testing as recordTesting } from '../src/core/metrics/record.mjs';
 import { readRunLedger } from '../src/core/metrics/ledger.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32';
-const root = mkdtempSync(join(tmpdir(), 'worca-metrics-rec-'));
+const root = tmpDir('worca-metrics-rec-');
 useGitSandbox(before, after);   // FIRST (§5.12)
 useTempHome(after);
 after(() => rmSync(root, { recursive: true, force: true }));

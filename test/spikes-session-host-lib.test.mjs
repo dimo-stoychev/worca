@@ -4,7 +4,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
 import http from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { summarize, strip, runTurn, requestFacts, bigPrompt, toolResult, hostAgentCalls, assistantMessages, sumUsage,
@@ -20,6 +20,7 @@ import { slug } from '../tools/spikes/session-host/fixtures/s7-repo/src/slug.mjs
 import { main as s8b } from '../tools/spikes/session-host/s8b-continue-child.mjs';
 import { main as s9 } from '../tools/spikes/session-host/s9-forwarding.mjs';
 import { main as s10 } from '../tools/spikes/session-host/s10-other-engines.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const F = [
   { type: 'system', subtype: 'init', session_id: 'S', model: 'claude-haiku-4-5', tools: ['Agent', 'Bash'] },
@@ -353,7 +354,7 @@ test('S6 --dry: five turns; (b0) and the three (b) turns carry the per-session c
 });
 
 test('S6 scanCli: the cap default and the concurrent-cap literal from a CLI file, no spawn', () => {
-  const dir = mkdtempSync(join(tmpdir(), 's6-scan-'));
+  const dir = tmpDir('s6-scan-');
   try {
     const f = join(dir, 'cli.js');
     writeFileSync(f, 'x=a.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION ?? 200;y="Concurrent subagent limit reached. You can run "+n+" subagents at once."');
@@ -413,7 +414,7 @@ test('S9 --dry: with and without --forward-subagent-text per CLI; worca\'s sub-a
 });
 
 test('S10 --dry: installed engines print their two turns through the adapters\' builders; a missing one a skipped verdict', async () => {
-  const bin = mkdtempSync(join(tmpdir(), 's10-path-'));
+  const bin = tmpDir('s10-path-');
   try {
     for (const e of ['codex', 'opencode']) writeFileSync(join(bin, e), '#!/bin/sh\nexit 99\n', { mode: 0o755 });   // never run: --dry only looks them up
     const { argv, verdicts } = await dryRun(s10, { PATH: bin });

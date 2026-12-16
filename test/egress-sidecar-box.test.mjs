@@ -5,8 +5,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { mkdtempSync, rmSync, existsSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, existsSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { startFakeUpstream } from './helpers/fake-upstream-proxy.mjs';
@@ -21,12 +20,13 @@ import { useEnvProxy } from '../src/core/env-proxy.mjs';
 import { readBrokerConfig } from '../src/broker/config.mjs';
 import { builtinSlots, mergeSlots } from '../src/broker/slots.mjs';
 import { startBroker } from '../src/broker/main.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 const LOGIN = { domain: 'Domain', user: 'User', password: 'Password' };
 const HASH = 'a4f49c406510bdcab6824ee7c30fd852';
-const boxHome = () => mkdtempSync(join(tmpdir(), 'worca-box-'));
+const boxHome = () => tmpDir('worca-box-');
 const boxEnv = (s) => ({ WORCA_EGRESS_API_URL: `http://127.0.0.1:${s.apiPort}`, WORCA_EGRESS_SECRET: SECRET, WORCA_CONTAINER: '1' });
 const io = () => { const lines = []; return { lines, out: (l) => lines.push(l), err: (l) => lines.push(`ERR ${l}`), fail: (l) => lines.push(`FAIL ${l}`) }; };
 

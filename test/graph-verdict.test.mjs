@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
 import * as verdict from '../src/shared/graph/verdict.mjs';
 import * as protocol from '../src/core/protocol.mjs';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('severities, the blocking set and normalizeSeverity (trim, lowercase, aliases, default major)', async () => {
   await checkRows([
@@ -57,7 +57,7 @@ test('hasBlocking / blockingIssues read a review tolerantly', () => {
 });
 
 test('protocol.readReview still normalizes severities through the moved helper', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-verdict-'));
+  const dir = tmpDir('worca-verdict-');
   const file = join(dir, 'review.json');
   await writeFile(file, JSON.stringify({ summary: 's', issues: [{ severity: 'CRITICAL', title: 't' }] }), 'utf8');
   const r = await protocol.readReview(file);
@@ -75,7 +75,7 @@ test('normalizeReview keeps a reviewer checklist as a conditional key (spec D7)'
 
 test('a refine verdict with only `fixed` items is clean; fixed rides along normalized', async () => {
   const { readVerdict } = await import('../src/core/graph/exec-io.mjs');
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-verdict-fixed-'));
+  const dir = tmpDir('worca-cc-verdict-fixed-');
   const file = join(dir, 'refine-review-cycle1.json');
   await writeFile(file, JSON.stringify({ summary: 's', issues: [{ severity: 'minor', title: 'nit' }],
     fixed: [{ severity: 'Critical', title: 'Wrong API' }, { severity: 'major', title: 'No error test', detail: 'd', location: 'x' }, 'junk'] }), 'utf8');
@@ -116,7 +116,7 @@ test('refiner prompts list only open problems as issues and fixed ones under `fi
 
 test('readVerdict returns a checklist the file carries (spec D7)', async () => {
   const { readVerdict } = await import('../src/core/graph/exec-io.mjs');
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-verdict-cl-'));
+  const dir = tmpDir('worca-cc-verdict-cl-');
   try {
     const file = join(dir, 'v.json');
     await writeFile(file, JSON.stringify({ issues: [], summary: 's', checklist: [{ id: 'R-qa-1', status: 'na', evidence: 'r' }] }), 'utf8');
@@ -154,7 +154,7 @@ test('normalizeReview: a top-level reject verdict with no blocking issue blocks 
 
 test('readVerdict: only a direct parse or ONE fenced block (1.4); unknown severities are reported', async () => {
   const { readVerdict } = await import('../src/core/graph/exec-io.mjs');
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-verdict-strict-'));
+  const dir = tmpDir('worca-cc-verdict-strict-');
   try {
     const example = join(dir, 'example.json');
     await writeFile(example, 'Schema example: {"issues":[]}\nReal: {"issues":[{"severity":"critical","title":"sqli"}]}', 'utf8');

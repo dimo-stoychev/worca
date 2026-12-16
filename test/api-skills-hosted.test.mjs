@@ -4,11 +4,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { TEAM, AUD, CERTS_URL, makeAccessKey, signAccessJwt, certsFetch } from './helpers/access-jwt.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PUBLIC = 'worca-01.example.com';
 const accessKey = makeAccessKey();
@@ -37,7 +37,7 @@ function remote(method, path, body) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-skills-hosted-'));
+  homeDir = tmpDir('worca-skills-hosted-');
   for (const k of ['WORCA_HOME', 'HOME', 'USERPROFILE']) process.env[k] = homeDir;
   process.env.WORCA_ALLOWED_HOSTS = PUBLIC;
   process.env.WORCA_CF_ACCESS_TEAM_DOMAIN = TEAM;

@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { assertRunIcon } from './helpers/run-icon.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
 
@@ -135,7 +136,7 @@ test('the top bar box: a 48px white grid with a hairline; .main-col is a flex co
   assert.match(main, /min-height:0;/, 'or the column grows past the window and nothing scrolls');
   assert.match(main, /overflow-y:auto;/, '.main is still the one scroll container (the sticky run headers pin to it)');
   const bar = ruleBody('.topnav');
-  for (const d of ['flex:none;', 'height:48px;', 'display:grid;', 'grid-template-columns:minmax(32px,1fr) minmax(240px,440px) minmax(max-content,1fr);',
+  for (const d of ['flex:none;', 'height:var(--topnav-h);', 'display:grid;', 'grid-template-columns:minmax(32px,1fr) minmax(240px,440px) minmax(max-content,1fr);',
     'align-items:center;', 'gap:12px;', 'padding:0 16px 0 12px;', 'background:var(--panel);', 'border-bottom:1px solid var(--line);']) {
     assert.ok(bar.includes(d), `.topnav has ${d}`);
   }
@@ -230,12 +231,13 @@ test('resizing across 1080px and 760px: the tiers never touch the stored prefere
 
 // ---- New run ----
 
-test('New run: no button in the top bar; the slot ends the Runs page head, after View, and app.js fills it with the library Button', () => {
+test('New run: no button in the top bar; the slot follows View in the Runs page head (only How it works after it), and app.js fills it with the library Button', () => {
   const doc = new JSDOM(html).window.document;
   assert.equal(doc.getElementById('topnav-new'), null, 'the top bar has no New run');
   const slot = doc.getElementById('runs-new-slot');
   assert.equal(slot.parentElement.className, 'runs-head');
-  assert.equal(slot.nextElementSibling, null, 'the last child of the head');
+  assert.ok(slot.nextElementSibling.matches('span.howto-slot[data-howto-slot="runs"]'), 'only the page\'s How it works slot comes after it');
+  assert.equal(slot.nextElementSibling.nextElementSibling, null, 'which ends the head');
   const viewBtn = doc.getElementById('runs-view-btn');
   assert.ok(viewBtn.compareDocumentPosition(slot) & doc.defaultView.Node.DOCUMENT_POSITION_FOLLOWING, 'after View');
   assert.equal(ruleBody('.topnav-new'), null, 'no rule left for the old button');
@@ -249,11 +251,12 @@ test('New run (the Runs page head) opens #new, and is never marked current', asy
   assert.deepEqual([...btn.classList].sort(), ['btn', 'btn-primary', 'btn-sm', 'runs-new'], 'the library Button, primary');
   assert.equal(btn.dataset.minLevel, 'simple', 'visible at every interface mode');
   assert.equal(btn.hasAttribute('data-nav'), false, 'the router never lights it as the open page');
-  assert.equal(btn.textContent.trim(), 'New');
+  assertRunIcon(btn, 'New');
   assert.equal(btn.getAttribute('aria-label'), 'New run', 'the accessible name keeps the full words');
   assert.equal(btn.title, 'New run');
-  assert.deepEqual([...$('#runs-list-pane .runs-head').children].filter((n) => !n.hidden).map((n) => n.textContent.trim()), ['Runs', 'View', 'New'],
-    'New ends the head, after View');
+  const headParts = [...$('#runs-list-pane .runs-head').children].filter((n) => !n.hidden);
+  assert.deepEqual(headParts.filter((n) => !n.matches('.howto-slot')).map((n) => n.textContent.trim()), ['Runs', 'View', 'New'], 'New is the last of the head\'s words, after View');
+  assert.ok(headParts.at(-1).matches('.howto-slot') && headParts.at(-1).querySelector('button.page-howto[aria-label^="How Runs works"]'), 'the wordless How it works button ends the head');
   click('#runs-new');
   await settle();
   assert.equal(window.location.hash, '#new');
@@ -262,10 +265,10 @@ test('New run (the Runs page head) opens #new, and is never marked current', asy
   assert.equal($('#runs-new').classList.contains('active'), false);
 });
 
-test('the sidebar has no New run row: 14 pages, Chat first; New run is the Runs page\'s button', () => {
+test('the sidebar has no New run row: 13 pages, Chat first; New run is the Runs page\'s button', () => {
   const doc = new JSDOM(html).window.document;
   assert.equal(doc.querySelector('.nav [data-nav="new"]'), null);
-  assert.equal(doc.querySelectorAll('.nav button[data-nav]').length, 14);
+  assert.equal(doc.querySelectorAll('.nav button[data-nav]').length, 13);
   assert.equal(doc.querySelector('.nav').firstElementChild.dataset.nav, 'chat');
 });
 
@@ -323,7 +326,8 @@ test('the pages carry no title of their own: the top bar\'s h1 is the page name;
     'a page h1 is left (a .topbar or .runs-head title)');
   assert.equal(doc.querySelectorAll('.topbar h1, .runs-head h1').length, 0);
   for (const bar of doc.querySelectorAll('.topbar')) {
-    assert.ok(bar.textContent.trim() || bar.querySelector('button, a, select'), `an empty .topbar is left in ${bar.closest('[data-view]')?.dataset.view}`);
+    // A row that holds only the page's How it works slot is not empty: how-it-works.mjs puts the ? in it (Settings › Tags, Presets, Automations).
+    assert.ok(bar.textContent.trim() || bar.querySelector('button, a, select, [data-howto-slot]'), `an empty .topbar is left in ${bar.closest('[data-view]')?.dataset.view}`);
   }
   assert.equal(doc.querySelector('[data-view="workflows"] .topbar'), null, 'the Workflows view has no title-only bar');
   assert.ok(doc.querySelector('[data-view="new"] .topbar .sub'), 'the sub lines stay');

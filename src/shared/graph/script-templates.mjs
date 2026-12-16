@@ -139,7 +139,7 @@ export function scriptMetaTemplate(key, runtime) {
     ...blankScriptMeta(runtime),
     key: k,
     displayName: k,
-    description: 'Scaffolded worca script — edit me',
+    description: 'Scaffolded worca script: edit me',
     file,
   };
 }

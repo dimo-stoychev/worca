@@ -19,10 +19,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import {
-  appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync,
-  statSync, symlinkSync, writeFileSync,
-} from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
@@ -40,6 +37,7 @@ import { removeReadBundle, stageReadBundle } from '../src/core/design/read-bundl
 import { createDesignBuilds } from '../src/core/design/registry.mjs';
 import { getBuild, getDesign } from '../src/core/design/store.mjs';
 import { restoreVersion, snapshotVersion } from '../src/core/design/versions.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useDesignEnv(after);
 const POSIX = { skip: process.platform === 'win32' ? 'POSIX: folder links and FIFOs' : false };
@@ -64,7 +62,7 @@ const inSection = (o, id) => o.cwd.endsWith(`${sep}sections${sep}${id}`);
 
 /** A folder outside every design holding `<name>/keep.txt` for each name; removed after the file. */
 function outside(...names) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'dpl-outside-')));
+  const dir = realpathSync(tmpDir('dpl-outside-'));
   after(() => rmSync(dir, { recursive: true, force: true }));
   for (const n of names) {
     mkdirSync(join(dir, n));
@@ -94,7 +92,7 @@ test('C1: a sections link planted during the change stage: the removed section\'
   const { build } = newBuild(d, { kind: 'change', brief: 'MOCK_ROUND_ADD=faq:hero MOCK_ROUND_REMOVE=features', sections: [], needsLead: true, deps: {
     runClaude: async (o) => {
       const r = await mockRun(o);
-      if (o.maxTurns === 20) linkSections(d.id, out);
+      if (o.maxTurns === 100) linkSections(d.id, out);
       return r;
     },
   } });
@@ -109,7 +107,7 @@ test('C1: a sections link planted during an add-only change stage: the add\'s cl
   const { build } = newBuild(d, { kind: 'change', brief: 'MOCK_ROUND_ADD=faq:hero', sections: [], needsLead: true, deps: {
     runClaude: async (o) => {
       const r = await mockRun(o);
-      if (o.maxTurns === 20) linkSections(d.id, out);
+      if (o.maxTurns === 100) linkSections(d.id, out);
       return r;
     },
   } });
@@ -122,7 +120,7 @@ test('C1: a sections link at a round\'s start: clearing an add that never built 
   const d = await firstBuild();
   let drain = () => {};
   const add = newBuild(d, { kind: 'change', brief: 'MOCK_ROUND_ADD=faq:hero', sections: [], needsLead: true, deps: {
-    runClaude: async (o) => { const r = await mockRun(o); if (o.maxTurns === 20) drain(); return r; },
+    runClaude: async (o) => { const r = await mockRun(o); if (o.maxTurns === 100) drain(); return r; },
   } });
   drain = () => add.build.pauseForDrain();
   assert.deepEqual(await add.build.run(), { status: 'paused', reason: 'drain' });
@@ -253,7 +251,7 @@ test('C-1: a section link planted during the lead stage: the builder starts in a
     runClaude: async (o) => {
       if (inSection(o, 'hero')) cwds.push(realpathSync(o.cwd));
       const r = await mockRun(o);
-      if (o.maxTurns === 80) {
+      if (o.maxTurns === 150) {
         rmSync(hero, { recursive: true, force: true });
         symlinkSync(out, hero, 'dir');
       }
@@ -275,7 +273,7 @@ test('C2: a plan.json linked to another design\'s valid plan is not this design\
   const plan = join(designWorkDir(d.id), 'plan.json');
   const { build, frames, calls } = newBuild(d, { brief: 'MOCK_SECTIONS=2', deps: {
     runClaude: async (o) => {
-      if (o.maxTurns !== 80) return mockRun(o);
+      if (o.maxTurns !== 150) return mockRun(o);
       if (!isLink(plan)) symlinkSync(otherPlan, plan);
       return { text: 'Planned.', exitCode: 0 };
     },
@@ -303,7 +301,7 @@ test('C2: a round.json or integration.json linked out of work/ is never applied'
   const round = join(designWorkDir(d.id), 'round.json');
   const r = newBuild(d, { kind: 'change', brief: 'Warmer', sections: [], needsLead: true, deps: {
     runClaude: async (o) => {
-      if (o.maxTurns !== 20) return mockRun(o);
+      if (o.maxTurns !== 100) return mockRun(o);
       if (!isLink(round)) symlinkSync(stray, round);
       return { text: 'Planned.', exitCode: 0 };
     },
@@ -317,7 +315,7 @@ test('C2: a round.json or integration.json linked out of work/ is never applied'
   const integration = join(designWorkDir(e.id), 'integration.json');
   const i = newBuild(e, { brief: 'MOCK_SECTIONS=2', deps: {
     runClaude: async (o) => {
-      if (o.maxTurns !== 40) return mockRun(o);
+      if (o.maxTurns !== 120) return mockRun(o);
       if (!isLink(integration)) symlinkSync(work, integration);
       return { text: 'Integrated.', exitCode: 0 };
     },
@@ -1327,7 +1325,7 @@ test('C2: a FIFO as plan.json or round.json reads as not written, never blocking
   const round = join(designWorkDir(d.id), 'round.json');
   const { build, calls } = newBuild(getDesign(d.id), { kind: 'change', brief: 'Warmer', sections: [], needsLead: true, deps: {
     runClaude: async (o) => {
-      if (o.maxTurns !== 20) return mockRun(o);
+      if (o.maxTurns !== 100) return mockRun(o);
       if (!existsSync(round)) execFileSync('mkfifo', [round]);
       return { text: 'Planned.', exitCode: 0 };
     },

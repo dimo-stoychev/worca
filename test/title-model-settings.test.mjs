@@ -4,8 +4,7 @@
 // and the Ask default that skips hidden built-ins while still validating them.
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   settingsFile, titleModel, setTitleModel, assertTitleModelInput,
@@ -15,6 +14,7 @@ import { listModels, catalogHasModel, PREDEFINED_MODELS } from '../src/core/conf
 import { createAskModels } from '../src/core/ask/models.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, whome;
 const prevEnv = {
@@ -22,8 +22,8 @@ const prevEnv = {
   WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK,
 };
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-tms-home-'));
-  whome = await mkdtemp(join(tmpdir(), 'worca-cc-tms-whome-'));
+  home = tmpDir('worca-cc-tms-home-');
+  whome = tmpDir('worca-cc-tms-whome-');
   _resetForTests();
   process.env.HOME = home; process.env.USERPROFILE = home;
   process.env.WORCA_HOME = whome;

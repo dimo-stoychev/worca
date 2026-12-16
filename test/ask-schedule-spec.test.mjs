@@ -126,7 +126,7 @@ test('schedule change: each action is checked against the row (before/after card
       const endOnly = await validate({ id: SERIES.id, action: 'edit', count: 5 });
       assert.equal(endOnly.card.after.sentence, 'Every day at 04:00, 5 times');
       assert.match((await validate({ id: SERIES.id, action: 'edit', overlap: 'skip' })).errors[0], /nothing to change/);
-      assert.equal((await validate({ id: SERIES.id, action: 'run_now' })).card.summary, 'Run "Nightly" once now — the schedule keeps its times');
+      assert.equal((await validate({ id: SERIES.id, action: 'run_now' })).card.summary, 'Run "Nightly" once now; the schedule keeps its times');
       assert.equal((await validate({ id: TICKET.id, action: 'cancel' }, { timeZone: 'UTC' })).card.summary, 'Cancel "Upgrade deps", scheduled for Sat Sep 19, 00:00');
       assert.equal((await validate({ id: SERIES.id, action: 'delete' })).card.summary, 'Delete the schedule "Nightly" (Every day at 04:00)');
     } },
@@ -154,9 +154,9 @@ test('event prompt and notice: quotes neutralised, block tags defused, states wo
     '[worca event] schedule card card_0000abcd applied; "Move \'Upgrade deps\' (/worca context) to Sat"; now at Sat Sep 19, 06:00');
   assert.match(scheduleEventPrompt({ cardId: 'card_0000abcd', state: 'failed', card, result: { error: 'this run is fired' } }), /failed: this run is fired;/);
   assert.match(scheduleEventPrompt({ cardId: 'card_0000abcd', state: 'declined', card }), /declined;/);
-  assert.match(scheduleNoticeText({ state: 'applied', card, result: { detail: 'x' } }), /^Applied — Move "Upgrade deps"/);
-  assert.match(scheduleNoticeText({ state: 'failed', card, result: { error: 'boom' } }), /^Could not apply — .*: boom$/);
-  assert.match(scheduleNoticeText({ state: 'declined', card }), /^Declined — /);
+  assert.match(scheduleNoticeText({ state: 'applied', card, result: { detail: 'x' } }), /^Applied: Move "Upgrade deps"/);
+  assert.match(scheduleNoticeText({ state: 'failed', card, result: { error: 'boom' } }), /^Could not apply \(.*\): boom$/);
+  assert.match(scheduleNoticeText({ state: 'declined', card }), /^Declined: /);
 });
 
 test('context: the browser\'s zone is a validated IANA name; the header shows the user\'s clock and the scheduled cards', () => {
@@ -292,4 +292,19 @@ test('run chains: after a run id (refusals), sourceFromPrevious vs a branch, a m
       assert.deepEqual(toTime.card.patch, { scheduledFor: toTime.card.after.at });
     } },
   ]);
+});
+
+test('schedule change: a run sequence member\'s ticket is refused with the sequence\'s words, by its hold policy or the injected reader (Δ6)', async () => {
+  const { SEQUENCE_TICKET_REFUSAL } = await import('../src/core/run-sequences.mjs');
+  const held = { ...TICKET, id: 'held', runAt: '9999-12-31T00:00:00.000Z', after: { kind: 'ticket', id: TICKET.id, policy: 'hold' } };
+  const first = { ...TICKET, id: 'first' };
+  const items = new Map([['held', { kind: 'once', item: held }], ['first', { kind: 'once', item: first }]]);
+  const plainValidate = createScheduleChangeValidator({ getItem: (id) => items.get(id) || null, now: () => NOW });
+  for (const action of ['move', 'run_now', 'cancel']) {
+    assert.deepEqual(await plainValidate({ id: 'held', action, when: 'tomorrow 06:00' }, { timeZone: 'UTC' }), { ok: false, errors: [SEQUENCE_TICKET_REFUSAL] }, action);
+  }
+  // Member 1 carries no `after`: only the injected reader knows it.
+  assert.equal((await plainValidate({ id: 'first', action: 'move', when: 'tomorrow 06:00' }, { timeZone: 'UTC' })).ok, true);
+  const seqValidate = createScheduleChangeValidator({ getItem: (id) => items.get(id) || null, sequenceOf: (id) => (id === 'first' ? { id: 'seq_000000000001', position: 1 } : null), now: () => NOW });
+  assert.deepEqual(await seqValidate({ id: 'first', action: 'move', when: 'tomorrow 06:00' }, { timeZone: 'UTC' }), { ok: false, errors: [SEQUENCE_TICKET_REFUSAL] });
 });

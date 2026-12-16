@@ -5,11 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
 import { boot, fixture, loopFixture, portsFn, AGENTS } from './helpers/graph-view-fixture.mjs';
-import { nodeSize, portAnchor } from '../src/shared/graph/geometry.mjs';
+import { nodeSize, portAnchor, LABEL_H } from '../src/shared/graph/geometry.mjs';
 import { portsOf } from '../src/shared/graph/ports.mjs';
 import { FLOW_PAD_Y, flowPerRow } from '../src/shared/graph/flow-layout.mjs';
 import { routeGraph } from '../src/shared/graph/lanes.mjs';
 import { classifyLoops } from '../src/shared/graph/loops.mjs';
+import { autoLayout } from '../src/shared/graph/layout.mjs';
 
 const viewPath = new URL('../ui/public/graph/view.mjs', import.meta.url).href;
 
@@ -345,7 +346,7 @@ test('destroy() removes the stage and leaves no listener that can mutate anythin
 // origin. The sibling manifest path already allowlist-sanitizes the SAME field;
 // this routes the composer through it too.
 test('C-2: every non-builtin agent icon is allowlist-sanitized before innerHTML', async () => {
-  const { createGraphView, safeAgentIcon, USER_AGENT_ICON } = await import(viewPath);
+  const { createGraphView, safeAgentIcon, agentIconOf, USER_AGENT_ICON } = await import(viewPath);
   const XSS = '<image href=x onerror="globalThis.__pwned=1">';
   const LEGAL = '<path d="M4 4h8"></path>';
 
@@ -359,7 +360,8 @@ test('C-2: every non-builtin agent icon is allowlist-sanitized before innerHTML'
   assert.equal(safeAgentIcon({ origin: 'plugin:nice', icon: LEGAL }), LEGAL,
     'a plugin icon that passes the allowlist still renders');
   assert.equal(safeAgentIcon(null), '');
-  assert.equal(safeAgentIcon({ origin: 'plugin:nice' }), '', 'no icon stays no icon');
+  assert.equal(safeAgentIcon({ origin: 'plugin:nice' }), '', 'safeAgentIcon still reports no icon (scripts fall back to their own glyph)');
+  assert.deepEqual(agentIconOf({ origin: 'plugin:nice' }), { kind: 'glyph', svg: USER_AGENT_ICON }, 'no icon renders the placeholder');
 
   const boom = boot();
   const evil = { key: 'planner', displayName: 'Evil', color: 'red', origin: 'plugin:evil-plugin', icon: XSS };
@@ -377,6 +379,71 @@ test('C-2: every non-builtin agent icon is allowlist-sanitized before innerHTML'
   const svg2 = v2.nodeEl('n_agent').querySelector('.nlabel svg');
   assert.ok(svg2.querySelector('path'), 'the legal plugin icon rendered');
   assert.equal(svg2.querySelector('path').getAttribute('d'), 'M4 4h8');
+});
+
+const PNG_URL = 'data:image/png;base64,iVBORw0KGgo=';
+
+test('agentIconOf: an exact image data URL is an image; empty or rejected is the placeholder; a glyph stays a glyph', async () => {
+  const { agentIconOf, USER_AGENT_ICON } = await import(viewPath);
+  assert.deepEqual(agentIconOf({ iconImage: PNG_URL, icon: '' }), { kind: 'image', src: PNG_URL });
+  assert.deepEqual(agentIconOf({ iconImage: PNG_URL, icon: '<path d="M4 4h8"/>' }), { kind: 'image', src: PNG_URL }, 'the image wins over a glyph');
+  assert.deepEqual(agentIconOf({ origin: 'user', icon: '<path d="M4 4h8"></path>' }), { kind: 'glyph', svg: '<path d="M4 4h8"></path>' });
+  assert.deepEqual(agentIconOf({ origin: 'builtin', icon: '<path d="M4 4h8"/>' }), { kind: 'glyph', svg: '<path d="M4 4h8"/>' });
+  for (const bad of ['javascript:alert(1)', 'http://x/y.png', 'blob:http://x/1', 'data:text/html;base64,PHA+', 'data:image/png;base64,AAAA" onerror="x']) {
+    assert.deepEqual(agentIconOf({ iconImage: bad, icon: '' }), { kind: 'glyph', svg: USER_AGENT_ICON }, bad);
+  }
+  assert.deepEqual(agentIconOf(null), { kind: 'glyph', svg: USER_AGENT_ICON });
+  assert.deepEqual(agentIconOf({ icon: '' }), { kind: 'glyph', svg: USER_AGENT_ICON });
+});
+
+test('canvas card label: no icon shows the placeholder; an image icon is a bare <img> (never tinted); a bad image URL is the placeholder with no <img>', async () => {
+  const { createGraphView, USER_AGENT_ICON } = await import(viewPath);
+  const paint = (meta) => {
+    const { doc, host } = boot();
+    const view = createGraphView(host, { doc, portsFn, agents: { planner: { displayName: 'P', color: 'violet', ...meta } } });
+    view.render(fixture(), {});
+    return view.nodeEl('n_agent').querySelector('.nlabel .ltile');
+  };
+  const empty = paint({ origin: 'user', icon: '' });
+  assert.equal(empty.querySelector('svg').innerHTML, USER_AGENT_ICON);
+  assert.equal(empty.querySelector('img'), null);
+
+  const tile = paint({ origin: 'user', icon: '', iconImage: PNG_URL });
+  const img = tile.querySelector('img');
+  assert.ok(img, 'the image icon rendered an <img>');
+  assert.equal(img.getAttribute('src'), PNG_URL);
+  assert.ok(tile.classList.contains('is-img'));
+  assert.equal(tile.querySelector('svg'), null, 'no glyph beside the image');
+  for (const a of ['fill', 'stroke', 'color', 'filter', 'style']) assert.equal(img.hasAttribute(a), false, `no ${a} on the image`);
+
+  for (const bad of ['javascript:alert(1)', 'http://x/y.png', 'data:text/html;base64,PHA+']) {
+    const t = paint({ origin: 'user', icon: '', iconImage: bad });
+    assert.equal(t.querySelector('img'), null, `${bad}: no <img> in the DOM`);
+    assert.equal(t.querySelector('svg').innerHTML, USER_AGENT_ICON, `${bad}: the placeholder`);
+    assert.equal(t.classList.contains('is-img'), false);
+  }
+});
+
+test('canvas card label repaints when only iconImage changes; a script card keeps SCRIPT_GLYPH', async () => {
+  const { createGraphView, SCRIPT_GLYPH } = await import(viewPath);
+  const { doc, host } = boot();
+  const agents = { planner: { displayName: 'P', color: 'violet', origin: 'user', icon: '' } };
+  const view = createGraphView(host, { doc, portsFn, agents });
+  view.render(fixture(), {});
+  const labelOf = () => view.nodeEl('n_agent').querySelector('.nlabel');
+  assert.equal(labelOf().querySelector('img'), null);
+  agents.planner = { ...agents.planner, iconImage: PNG_URL };
+  view.render(fixture(), {});
+  assert.equal(labelOf().querySelector('img').getAttribute('src'), PNG_URL, 'the image showed once iconImage changed');
+  agents.planner = { ...agents.planner, iconImage: '' };
+  view.render(fixture(), {});
+  assert.equal(labelOf().querySelector('img'), null, 'and went again');
+
+  const s = boot();
+  const tpl = { ...fixture(), nodes: [{ id: 'n_s', kind: 'script', key: 'runTests', x: 0, y: 0, config: {} }], wires: [] };
+  const sv = createGraphView(s.host, { doc: s.doc, portsFn: () => ({ inputs: [], outputs: [] }), agents: { runTests: { displayName: 'Run', color: 'amber', icon: '' } } });
+  sv.render(tpl, {});
+  assert.equal(sv.nodeEl('n_s').querySelector('.nlabel svg').innerHTML, SCRIPT_GLYPH);
 });
 
 const nodeOf = (view, id) => view.template().nodes.find((n) => n.id === id);
@@ -735,4 +802,65 @@ test('repaintMeta swaps the registry for the label rows and description footers 
   assert.deepEqual(geo(), before, 'geometry untouched');
   assert.ok(view.wireEl('w4').classList.contains('is-hid'), 'no wire class rewrite (setAgents re-renders; repaintMeta does not)');
   view.destroy();
+});
+
+// A saved run keeps the template it started with. When a built-in stacked cards on one another, the run view lays that
+// template out again for the drawing; every other template, and every editing or proposal host, keeps its positions.
+test('a run view lays out a template whose cards overlap; a clear one and the editing hosts keep their own positions', async () => {
+  const { createGraphView } = await import(viewPath);
+  const stacked = () => { const t = fixture(); t.nodes.find((n) => n.id === 'n_agent').x = 120; t.nodes.find((n) => n.id === 'n_agent').y = 143; return t; };
+  const mounted = (tpl, opts) => {
+    const { doc, host } = boot();
+    const view = createGraphView(host, { doc, portsFn, agents: AGENTS, ...opts });
+    view.render(tpl, {});
+    return view;
+  };
+  const drawn = (view, tpl) => tpl.nodes.map((n) => view.nodeEl(n.id).style.transform);
+  const own = (tpl) => tpl.nodes.map((n) => `translate(${n.x}px, ${n.y}px)`);
+  const laidOut = (tpl) => { const pos = autoLayout(tpl, portsFn); return tpl.nodes.map((n) => `translate(${pos[n.id].x}px, ${pos[n.id].y}px)`); };
+  /** Stacked in one column: `gap` px between the upper card's box and the lower card's box (its label row is in there). */
+  const column = (gap) => {
+    const t = fixture();
+    const [task, agent] = t.nodes;
+    agent.x = task.x; agent.y = task.y + nodeSize(task, portsFn(task)).h + gap;
+    return t;
+  };
+
+  await checkRows([
+    ...['monitor', 'static'].map((mode) => ({ name: `${mode}: overlapping cards are drawn auto-laid, the caller's template untouched`, run: () => {
+      const tpl = stacked();
+      const view = mounted(tpl, { mode });
+      assert.notDeepEqual(laidOut(tpl), own(tpl), 'the fixture moves under autoLayout');
+      assert.deepEqual(drawn(view, tpl), laidOut(tpl));
+      assert.deepEqual(tpl, stacked(), 'the input is not changed');
+      assert.equal(view.wireEl('w1').getAttribute('d'), laneD(view.template(), 'w1'), 'the wires follow the cards');
+      view.setAgents(AGENTS);
+      assert.deepEqual(drawn(view, tpl), laidOut(tpl), 'a repaint answers the same');
+    } })),
+    { name: 'monitor: a template without overlap keeps its own positions', run: () => {
+      const tpl = fixture();
+      assert.notDeepEqual(laidOut(tpl), own(tpl), 'autoLayout would have moved it');
+      assert.deepEqual(drawn(mounted(tpl, { mode: 'monitor' }), tpl), own(tpl));
+    } },
+    { name: 'a label row under a card counts as overlap; clearing it by its height does not', run: () => {
+      const tight = column(LABEL_H - 1);
+      assert.deepEqual(drawn(mounted(tight, { mode: 'monitor' }), tight), laidOut(tight));
+      const clear = column(LABEL_H);
+      assert.deepEqual(drawn(mounted(clear, { mode: 'monitor' }), clear), own(clear));
+    } },
+    { name: 'run footers do not change the decision on a later repaint', run: () => {
+      const tpl = column(LABEL_H);
+      const view = mounted(tpl, { mode: 'monitor' });
+      const bare = view.size(tpl.nodes[0]).h;
+      view.setFooter(tpl.nodes[0].id, [{ id: 'x1', led: 'done', label: '1 run' }]);
+      assert.ok(view.size(tpl.nodes[0]).h > bare + LABEL_H - 1, 'the footer now reaches under the lower card\'s label row');
+      view.setAgents(AGENTS);
+      assert.deepEqual(drawn(view, tpl), own(tpl));
+    } },
+    ...[{ mode: 'edit' }, { mode: 'edit', describe: false }, { mode: 'monitor', describe: true }].map((opts) => ({
+      name: `${JSON.stringify(opts)}: overlapping cards stay where they were put`, run: () => {
+        const tpl = stacked();
+        assert.deepEqual(drawn(mounted(tpl, opts), tpl), own(tpl));
+      } })),
+  ]);
 });

@@ -14,6 +14,7 @@ import net from 'node:net';
 import { DEFAULT_ALLOW, parseAllow, isAllowed, createProxy } from '../src/core/egress-proxy.mjs';
 import { uiInstanceFile } from '../src/core/ui-instance.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -166,7 +167,7 @@ test('1.2: the agent gitconfig is never written through a link the agent left, a
   assert.doesNotMatch(e, />\s*"[^"]*\/\.gitconfig"\s*$/m, 'no root redirect into a .gitconfig');
   assert.doesNotMatch(e, /chown [^\n]*\.gitconfig/, 'no chown of a .gitconfig');
 
-  const root = mkdtempSync(join(tmpdir(), 'worca-gitconfig-'));
+  const root = tmpDir('worca-gitconfig-');
   try {
     const bin = join(root, 'bin'); mkdirSync(bin);
     writeFileSync(join(bin, 'setpriv'), '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n');

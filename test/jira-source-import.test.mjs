@@ -55,7 +55,7 @@ test("capabilities: import and export are on; write-back still follows the run's
 test('importOptions: the projects as "SHOP — Shop web" on Cloud and Data Center', async () => {
   for (const deployment of BOTH) {
     const { src } = await site({ deployment });
-    assert.deepEqual(await src.importOptions({}), { projects: [{ value: 'SHOP', label: 'SHOP — Shop web' }, { value: 'OPS', label: 'OPS — Operations' }] }, deployment);
+    assert.deepEqual(await src.importOptions({}), { projects: [{ value: 'SHOP', label: 'SHOP: Shop web' }, { value: 'OPS', label: 'OPS: Operations' }] }, deployment);
   }
 });
 

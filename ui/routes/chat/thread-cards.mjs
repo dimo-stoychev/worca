@@ -4,11 +4,13 @@ import { loadAgentRegistry } from '../../../src/core/agent-registry.mjs';
 import { applyActionsChange } from '../../../src/core/ask/actions-deps.mjs';
 import { applyAwayChange } from '../../../src/core/ask/away-deps.mjs';
 import { composerCardPatch, isComposerCard } from '../../../src/core/ask/composer-payload.mjs';
-import { designAnswersEventPrompt, validateDesignAnswers, validateDesignRequest } from '../../../src/core/ask/design-payload.mjs';
+import { clean as cleanDesignText, decideDesignTask, designAnswersEventPrompt, givenId, validateDesignAnswers, validateDesignDecision, validateDesignRequest } from '../../../src/core/ask/design-payload.mjs';
 import { applyMcpChange } from '../../../src/core/ask/mcp-deps.mjs';
 import { scrub } from '../../../src/core/ask/mcp-proposal.mjs';
-import { designIdForThread } from '../../../src/core/design/chat-thread.mjs';
+import { designIdForThread, designIdsForThread, openBuildInThread, selectThreadDesign } from '../../../src/core/design/chat-thread.mjs';
 import { DESIGN_KINDS } from '../../../src/core/design/ids.mjs';
+import { getDesign } from '../../../src/core/design/store.mjs';
+import { listVersions } from '../../../src/core/design/versions.mjs';
 import { titleFromBrief } from '../../../src/shared/design-names.mjs';
 import { TabToolError } from '../../../src/core/tab-tools.mjs';
 import { applyMetricsChange } from '../../../src/core/ask/metrics-deps.mjs';
@@ -22,10 +24,10 @@ import { applyProxyChange } from '../../../src/core/ask/proxy-deps.mjs';
 import { applyEnvironmentChange } from '../../../src/core/ask/env-proposal.mjs';
 import { startEnvironmentBuild, publicBuildJob } from '../../../src/core/exec-env/build.mjs';
 import { mockEnabled } from '../../../src/core/claude-runner.mjs';
-import { chatScopeOf, scopeEventPrompt, scopeNoticeText } from '../../../src/core/ask/scope.mjs';
+import { chatScopeOf, scopeCardTurnOrigin, scopeEventPrompt, scopeNoticeText } from '../../../src/core/ask/scope.mjs';
 import { applyScriptCard } from '../../../src/core/ask/script-approval.mjs';
 import { defaultScriptDeps as askScriptDeps } from '../../../src/core/ask/script-deps.mjs';
-import { findCard as askFindCard, getThread as askGetThread, listMessages as askListMessages } from '../../../src/core/ask/store.mjs';
+import { appendMessage as askAppendMessage, findCard as askFindCard, getThread as askGetThread, linkRun as askLinkRun, listMessages as askListMessages, newAskId, setActiveDesign as askSetActiveDesign } from '../../../src/core/ask/store.mjs';
 import { applyTunables, modelsOfEngine, revalidateWorkflowProposal, workflowEventPrompt, workflowNoticeText } from '../../../src/core/ask/workflow-deps.mjs';
 import { applyWorkspaceChange } from '../../../src/core/ask/workspace-deps.mjs';
 import { mintAutoWorkflowId, sanitizeProposalAnswer } from '../../../src/core/auto/proposal.mjs';
@@ -33,23 +35,22 @@ import { listModels } from '../../../src/core/config.mjs';
 import { clearPendingCardComments } from '../../../src/core/diff-comments.mjs';
 import { flagEnabled } from '../../../src/core/flags.mjs';
 import { FS_OUTSIDE_ALLOWED, checkInside, outsideAllowedMessage } from '../../../src/core/fs-scope.mjs';
-import { actorOf } from '../../../src/core/identity.mjs';
+import { actorOf, resolveIdentity } from '../../../src/core/identity.mjs';
 import { displayPath, listProjects, normalizeProjectPath } from '../../../src/core/projects.mjs';
 import { PROXY_AGENT_TEXT } from '../../../src/core/proxy-host.mjs';
 import { isInContainer } from '../../../src/core/remote-access.mjs';
 import { HARDENED_CLONE_ONLY_TEXT, isHardenedBox } from '../../../src/core/security-posture.mjs';
 import { addAskWebHost } from '../../../src/core/settings.mjs';
-import { applyChanges, applyRoute, applyRequirementCard } from '../../../src/core/shape/changes.mjs';
-import { addFeatureNote, appendFeatureRun, currentFeatureId } from '../../../src/core/shape/features.mjs';
-import { nextRound } from '../../../src/core/shape/rounds.mjs';
-import { shipCardVerb } from '../../../src/core/shape/ship.mjs';
+import { projectKey } from '../../../src/core/store.mjs';
+import { inheritFromRun } from '../../../src/core/run-inherit.mjs';
+import { nextRound } from '../../../src/core/run-rounds.mjs';
 import { hostAllowed as askHostAllowed } from '../../../src/core/web-allowlist.mjs';
 import { saveGraphWorkflow } from '../../../src/core/workflow-share.mjs';
 import { readWorkflow, writeGraphWorkflow } from '../../../src/core/workflows.mjs';
 import { RESCAN_CHOICES, memoGitProbe, readWorkspace, removeWorkspaceMember } from '../../../src/core/workspaces.mjs';
 import { formatInstant } from '../../../src/shared/schedule/recurrence.mjs';
-import { changesCardVerb, routeCardVerb } from '../../../src/shared/shape/route.mjs';
-import { AGENTS_DIR, ASK_DEFERRED_REPLIES_MAX, afterMembersChanged, afterProjectRegistered, agentMayBeCaller, askChatActions, askDeferred, askDeferredReplies, askEventPick, askIdParam, askInFlight, askTabBridges, askTabsEnabled, askViewer, askWebAccessFor, badRequest, broadcast, broadcastFeature, chatLinkRoots, chatLinks, designApi, designChatActions, emitChanged, failedEventTurn, flipCard, followCloneCard, fsAllowedRoots, fsLimitedHere, pinUiLevel, postAskSystemNotice, proxyHost, prunedNote, refuseAgentCaller, removeRecommendation, reqChanges, runs, scheduleVerb, schedulerTick, shipFeatureNow, soundCards, startAskTurn, startCloneJob, startMetricsEventTurn, startRunAs, startScopeEventTurn, tabFailure, tabTools, terminalCallerOk, terminalSameOrigin, toolPanelOn, workspaceMembersBusy } from '../../server.mjs';
+import { applyRunChanges, changesCardVerb } from '../../../src/core/run-changes.mjs';
+import { AGENTS_DIR, ASK_DEFERRED_REPLIES_MAX, SETTLED_RUN, afterMembersChanged, afterProjectRegistered, agentMayBeCaller, appendDesignCardRow, askChatActions, askDeferred, askDeferredReplies, askEventPick, askIdParam, askInFlight, askTabBridges, askTabsEnabled, askViewer, askWebAccessFor, attachAskFollower, badRequest, broadcast, broadcastDesignAttached, chatLinkRoots, chatLinks, designApi, designChatActions, emitChanged, failedEventTurn, flipCard, followCloneCard, fsAllowedRoots, fsLimitedHere, liveRunEntry, pinUiLevel, postAskSystemNotice, proxyHost, prunedNote, refuseAgentCaller, removeRecommendation, runs, scheduleVerb, soundCards, startAskTurn, startCloneJob, startMetricsEventTurn, startRunAs, startScopeEventTurn, tabFailure, tabTools, terminalCallerOk, terminalSameOrigin, toolPanelOn, workspaceMembersBusy } from '../../server.mjs';
 import { FILE_PATH_MAX, FILE_REFS_MAX } from '../../../src/shared/file-refs.mjs';
 
 /** The cards route's handler, set by register(): the chat bridge applies a chat channel's card actions through it
@@ -57,21 +58,53 @@ import { FILE_PATH_MAX, FILE_REFS_MAX } from '../../../src/shared/file-refs.mjs'
 let cardRoute = null;
 export const askCardRoute = (req, res) => cardRoute(req, res);
 
-/** start_design rides the tab bridge of a plain chat with no design yet (one design per chat) and the design flag on;
- *  never a Workflows chat's. The prompt (askSystemPromptFor) and the bridge (askTabBridge) both ask this. */
+/** start_design rides the tab bridge of a plain chat with the design flag on, a chat with designs too (it holds several,
+ *  and a new one becomes its active design); never a Workflows chat's. The prompt (askSystemPromptFor) and the bridge
+ *  (askTabBridge) both ask this. */
 export function askDesignHandoff(threadId) {
   if (!flagEnabled('design')) return false;
-  try { const t = askGetThread(threadId); return !!t && !t.mode && !designIdForThread(threadId); } catch { return false; }
+  try { const t = askGetThread(threadId); return !!t && !t.mode; } catch { return false; }
+}
+
+/** A Changes card that lands in an old Shaper feature (a featureId, or a next-plan / extra-run landing), as the chat's
+ *  closed line reads it (ui/public/chat/action-cards.mjs featureChanges): it can only be dismissed (plan 08, D14). */
+const oldFeatureChanges = (card) => card.featureId != null || !card.landing || (card.landing.kind !== 'round' && card.landing.kind !== 'follow-up');
+
+/** Link a run a Changes card just started to the thread and post its `progress` run line below the card (the feature-run
+ *  route's pattern; the card's own `applied` wording stays).
+ *  The run's one link (#1949) names the run line, not the Changes card. Never throws: the run has started, so a failure is logged. */
+function trackCardRun(threadId, runId, text, changes) {
+  try {
+    const entry = liveRunEntry(runId);
+    const cardId = newAskId('card');
+    askLinkRun(threadId, { runId, cardId, pipelineId: (entry && entry.pipelineId) || null, status: (entry && entry.status) || null, origin: 'card' });
+    const dir = entry && entry.projectDir ? String(entry.projectDir) : '';
+    const card = {
+      type: 'progress', runId, pipelineId: (entry && entry.pipelineId) || null,
+      projectKey: dir ? projectKey(dir) : null, workspaceId: null,
+      title: (entry && entry.title) || String(text || '').split('\n')[0],
+      label: dir.split(/[\\/]/).filter(Boolean).pop() || '',
+      status: (entry && entry.status) || null,
+      changes,   // the Changes card that started it: the line reads Started run, as a fix's or a feature's
+    };
+    const message = askAppendMessage(threadId, { role: 'assistant', text: '', status: 'done', blocks: [{ kind: 'card', id: cardId, state: 'tracked', card }] });
+    broadcast({ type: 'ask-message', threadId, message });
+    if (entry && entry.orch && !SETTLED_RUN.has(String(entry.status || ''))) attachAskFollower(entry.orch, { threadId, runId, cardId });
+    return { cardId };
+  } catch (err) {
+    console.error(`[worca-ui] changes card run link failed: ${err && err.message ? err.message : err}`);
+    return null;
+  }
 }
 
 export function register(app) {
 
 /** Apply a CONFIRMED Ask Worca schedule card (schedule-spec.mjs shape) through scheduleVerb. */
-async function applyScheduleCard(card, { by = null } = {}) {
+async function applyScheduleCard(card, { by = null, bySource = null } = {}) {
   const map = { run_now: ['run-now', {}], move: ['patch', card.patch || {}], edit: ['patch', card.patch || {}], cancel: ['delete', {}], delete: ['delete', {}] };
   const m = map[card.action];
   if (!m) return { ok: false, error: `unknown schedule action "${card.action}"` };
-  const r = await scheduleVerb(m[0], card.id, m[1], { by });
+  const r = await scheduleVerb(m[0], card.id, m[1], { by, bySource });
   if (r.status !== 200) return { ok: false, error: (r.body && r.body.error) || `failed (${r.status})` };
   const b = r.body || {};
   let detail = '';
@@ -90,35 +123,79 @@ async function applyScheduleCard(card, { by = null } = {}) {
   return { ok: true, detail, ...(b.runId ? { runId: b.runId } : {}), ...(b.pipelineId ? { pipelineId: b.pipelineId } : {}) };
 }
 /**
- * start_design (a plain chat's hand-off, over the tab bridge): a new design through the Design button's own create path,
- * so the engine gate binds it and only the person can allow an unguarded engine (from the Design button), attached to
- * THIS chat; then its first build on the brief (designChatActions, as start_design_build would), whose receipt is a row
- * of this chat. The design is the chat's owner's. The name comes from the brief (titleFromBrief), never from the model.
- * → {ok, designId, title, kind, started, notice?}; a refusal throws a TabToolError the model reads.
+ * start_design (a chat's hand-off, over the tab bridge): a new design through the design start's own create path, so the
+ * engine gate binds it and only the person can allow an unguarded engine (the design-gate card, or the design start's
+ * dialog), attached to THIS chat as its active design (a chat can hold several; refused while one of them builds); then
+ * its first build on the brief (designChatActions, as start_design_build would), whose receipt is a row of this chat.
+ * The design is the chat's owner's. The name comes from the brief (titleFromBrief), never from the model.
+ * `consent` (the design-gate card's Allow / Use Claude): `{ allowUnguarded: true, engine }` or `{ engine: 'claude' }`, spread
+ * into the create body, which binds it to the named engine. `decided` skips only the "new or change" step: the card was
+ * posted after it passed with the verdict `new`; every other check runs again.
+ * → {ok: true, designId, title, kind, started, notice?} | {ok: false, gate, input} (`input`: the validated start, for the
+ * gate card); any other refusal throws a TabToolError the model reads.
  */
-async function askStartDesign(threadId, input) {
+async function startDesignInChat(threadId, input, { consent = null, decided = false } = {}) {
   const no = (msg, code = 'REFUSED') => new TabToolError(`start_design: ${msg}`, code);
   if (!flagEnabled('design')) throw no('Design is off on this worca', 'OFF');
   const thread = askGetThread(threadId);
   if (!thread) throw no('this chat is gone', 'NOT_FOUND');
   if (thread.mode) throw no('only a plain chat starts a design');
-  if (designIdForThread(threadId)) throw no('this chat has a design already: change it with change_design, or the user presses Design in the sidebar for another');
+  // One build per chat: checked before the design is made, so a refusal makes none.
+  const busy = openBuildInThread(threadId);
+  if (busy) throw no(`a design of this chat is building (${JSON.stringify(cleanDesignText(busy.title, 80))}): one build per chat, start the new design when it ends`);
   const brief = validateDesignRequest({ kind: 'design-start', brief: input.brief });
   if (!brief.ok) throw no(brief.error, 'BAD_INPUT');
   const kind = typeof input.kind === 'string' ? input.kind : '';
   if (!DESIGN_KINDS.includes(kind)) throw no(`kind is one of ${DESIGN_KINDS.join(', ')}`, 'BAD_INPUT');
+  // The "new or change" step: a chat with a design states the verdict; a different kind is always a new design, and
+  // "change" of the same kind is change_design's. A chat with none needs no decision.
+  const activeId = designIdForThread(threadId);
+  const target = activeId ? getDesign(activeId) : null;
+  if (target && !decided) {
+    const decision = validateDesignDecision(input.decision);
+    if (!decision.ok) throw no(decision.error, 'BAD_INPUT');
+    if (decideDesignTask({ verdict: decision.value.verdict, kind, target }).verdict === 'change') {
+      throw no(`decision.verdict is "change": call change_design to change the active design ${activeId}`, 'REFUSED');
+    }
+  }
+  // The earlier design of this chat the new one is made from: its files are copied in at the first build (chat-actions).
+  const from = givenId(input.fromDesignId);
+  if (from) {
+    if (!selectThreadDesign(threadId, from).ok) throw no('fromDesignId must be a design of this chat', 'BAD_INPUT');
+    if (!listVersions(from).length) throw no(`fromDesignId ${from} has nothing built yet: start without it`, 'BAD_INPUT');
+  }
   const projectKey = typeof input.projectKey === 'string' && input.projectKey.trim() ? input.projectKey.trim() : null;
   const title = titleFromBrief(brief.value.brief) || 'Untitled design';
   let r;
-  try { r = await designApi.create({ kind, title, ...(projectKey ? { projectKey } : {}) }, thread.createdBy ?? null, { threadId }); }
+  try { r = await designApi.create({ kind, title, ...(projectKey ? { projectKey } : {}), ...(consent || {}) }, thread.createdBy ?? null, { threadId }); }
   catch (e) { throw no(String(e?.message || e)); }
-  if (!r.ok) throw no(`${r.gate.error} Only the user can allow that: they start this design from the Design button in the sidebar.`, 'GATE');
-  // The design's frame opens its Design tab beside this chat (the panel follows `design-attached`).
-  broadcast({ type: 'design-attached', threadId, designId: r.design.id });
+  if (!r.ok) return { ok: false, gate: r.gate, input: { kind, title, brief: brief.value.brief, projectKey, ...(from ? { fromDesignId: from } : {}) } };
+  // create() made it this chat's active design: its frame opens it in the Design tab (the panel follows `design-attached`).
+  broadcastDesignAttached(threadId);
   // The receipt (or a video's sound card) is a row of its own: this reply is still streaming, the tool call inside it.
-  const a = await designChatActions.apply({ kind: 'design-start', brief: brief.value.brief }, { threadId, by: thread.createdBy || 'local' });
+  const a = await designChatActions.apply({ kind: 'design-start', brief: brief.value.brief, designId: r.design.id, ...(from ? { fromDesignId: from } : {}) },
+    { threadId, by: thread.createdBy || 'local' });
   if (a.ok) a.posted(false);
   return { ok: true, designId: r.design.id, title: r.design.title, kind, started: a.ok, ...(a.ok ? {} : { notice: a.notice }) };
+}
+/** The gate card of a refused start (the engine needs the person's OK): one live card per chat, so an earlier one still
+ *  waiting is replaced. The card holds the validated start, which Allow re-runs (never the request's body). */
+function postDesignGateCard(threadId, { input, gate }) {
+  for (const m of askListMessages(threadId)) {
+    for (const b of Array.isArray(m.blocks) ? m.blocks : []) {
+      if (b && b.kind === 'card' && b.card?.type === 'design-gate' && b.state === 'gated') flipCard(threadId, b.id, { state: 'replaced' });
+    }
+  }
+  const { error: _error, code: _code, ...shown } = gate;
+  appendDesignCardRow(threadId, { id: newAskId('card'), state: 'gated',
+    card: { type: 'design-gate', kind: input.kind, title: input.title, brief: input.brief, projectKey: input.projectKey, ...(input.fromDesignId ? { fromDesignId: input.fromDesignId } : {}),
+      engine: shown.engine, label: shown.label, overridable: shown.overridable === true, reasons: shown.reasons || [], notes: shown.notes || [] } });
+}
+async function askStartDesign(threadId, input) {
+  const r = await startDesignInChat(threadId, input);
+  if (r.ok) return r;
+  postDesignGateCard(threadId, r);
+  throw new TabToolError(`start_design: ${r.gate.error} The user can allow it on the card worca put in this chat; say so in one short sentence and end your turn.`, 'GATE');
 }
 const TAB_OPS = Object.freeze({ open: (id, i, turn) => tabTools.open(id, i, { turn }), screenshot: (id, i) => tabTools.screenshot(id, i), read: (id, i) => tabTools.read(id, i),
   startDesign: (id, i) => askStartDesign(id, i) });   // a plain chat's hand-off to a design in the same chat (askStartDesign above)
@@ -289,13 +366,13 @@ async function askCardHandler(req, res) {
     const body = req.body || {};
     const found = askFindCard(id, cardId);
     if (!found) return res.status(404).json({ error: 'card not found' });
-   if (req._chatOrigin === true && found.block.card && (found.block.card.type === 'script-approval' || found.block.card.type === 'actions' || found.block.card.type === 'design-sound')) {
+   if (req._chatOrigin === true && found.block.card && (found.block.card.type === 'script-approval' || found.block.card.type === 'actions' || found.block.card.type === 'design-sound' || found.block.card.type === 'design-gate')) {
      return res.status(403).json({ error: 'scripts and Actions are decided in worca, not from a chat channel', code: 'CHAT_REMOTE_REFUSED' });
    }
     // Design chat (P5): with Design off the design cards answer 404, as the message route does, so no paid event turn
     // starts. A round receipt follows its build and takes no action here. A clarifying card (state `asking`) answers
     // once, every question with one of its options; a typed message closes it first (L5.9), so a late answer is a 409.
-    if (['design-round', 'design-questions', 'design-sound'].includes(found.block.card?.type) && !flagEnabled('design')) return res.status(404).json({ error: 'not found' });
+    if (['design-round', 'design-questions', 'design-sound', 'design-gate'].includes(found.block.card?.type) && !flagEnabled('design')) return res.status(404).json({ error: 'not found' });
     if (found.block.card && found.block.card.type === 'design-round') return res.status(409).json({ error: 'a round receipt has no action here' });
     if (found.block.card && found.block.card.type === 'design-questions') {
       const v = validateDesignAnswers(found.block.card, body.answers);
@@ -308,7 +385,15 @@ async function askCardHandler(req, res) {
       try {
         const block = flipCard(id, cardId, { state: 'answered', card: { answers: v.value } });
         if (!block) return res.status(409).json({ error: 'card vanished' });
-        const turn = await startScopeEventTurn(id, { text: designAnswersEventPrompt({ cardId, card: found.block.card, answers: v.value }), notice: 'Answered' });
+        // The card names the design it asked about: answered after a switch, the answer's turn acts on that design. The
+        // switch is made as that turn really starts (queued behind a running reply: at the drain), never under a reply.
+        const about = found.block.card.designId;
+        const toCardDesign = () => {
+          if (typeof about !== 'string' || about === designIdForThread(id) || !designIdsForThread(id).includes(about)) return;
+          askSetActiveDesign(id, about);
+          broadcastDesignAttached(id);
+        };
+        const turn = await startScopeEventTurn(id, { text: designAnswersEventPrompt({ cardId, card: found.block.card, answers: v.value }), notice: 'Answered', beforeStart: toCardDesign });
         return res.json({ block, turn });
       } finally { askCardBusy.delete(cardId); }
     }
@@ -321,6 +406,53 @@ async function askCardHandler(req, res) {
         const r = await soundCards.answer({ threadId: id, block: found.block, body, by: askViewer(req) || thread.createdBy || 'local' });
         if (r.status === 200) return res.json({ block: r.block });
         return res.status(r.status).json({ error: r.error, ...(r.path ? { errors: [{ path: r.path, message: r.error }] } : {}) });
+      } finally { askCardBusy.delete(cardId); }
+    }
+    // Design gate: the engine the chat's start_design was refused on needs the person's OK. Allow / Use Claude re-run the
+    // start from the card's own stored fields (never the request's body), through the same create path, so the gate binds
+    // it again; a new gate or a refusal leaves the card waiting. No chat model turn: worca acts itself.
+    if (found.block.card && found.block.card.type === 'design-gate') {
+      const decision = body.decision;
+      if (decision !== 'allow' && decision !== 'claude' && decision !== 'cancel') return badRequest(res, 'decision must be "allow", "claude" or "cancel"');
+      if (found.block.state !== 'gated') return res.status(409).json({ error: `card is ${found.block.state}` });
+      if (askCardBusy.has(cardId)) return res.status(409).json({ error: 'card is being applied' });
+      const card = found.block.card;
+      if (decision === 'cancel') {
+        const block = flipCard(id, cardId, { state: 'canceled' });
+        if (!block) return res.status(409).json({ error: 'card vanished' });
+        return res.json({ block });
+      }
+      let consent;
+      if (decision === 'allow') {
+        if (card.overridable !== true) return badRequest(res, 'this engine cannot be allowed');
+        if (body.engine !== card.engine) return res.status(409).json({ error: 'The engine changed: look at the card again.', code: 'ENGINE_CHANGED' });
+        consent = { allowUnguarded: true, engine: card.engine };
+      } else {
+        if (card.engine === 'claude') return badRequest(res, 'this design already builds on Claude');
+        consent = { engine: 'claude' };
+      }
+      askCardBusy.add(cardId);
+      try {
+        let r;
+        try {
+          r = await startDesignInChat(id, { kind: card.kind, brief: card.brief, projectKey: card.projectKey, fromDesignId: card.fromDesignId }, { consent, decided: true });
+        } catch (e) {
+          if (!(e instanceof TabToolError)) throw e;
+          return res.status(409).json({ error: String(e.message).replace(/^start_design: /, ''), code: e.code });
+        }
+        if (!r.ok) {
+          const { engine, label, overridable, reasons, notes } = r.gate;
+          flipCard(id, cardId, { card: { engine, label, overridable: overridable === true, reasons: reasons || [], notes: notes || [] } });
+          return res.status(409).json(r.gate);
+        }
+        // The design exists, but the build may not have begun (a refused apply): say why, the receipt would not.
+        if (r.started === false && r.notice) postAskSystemNotice(id, r.notice);
+        // A newer gate may have replaced this card while the start was awaited: it stays replaced.
+        const now = askFindCard(id, cardId);
+        if (!now || now.block.state !== 'gated') return res.status(409).json({ error: 'card is no longer waiting', designId: r.designId });
+        const block = flipCard(id, cardId, { state: 'started', card: { designId: r.designId } });
+        if (!block) return res.status(409).json({ error: 'card vanished' });
+        return res.json({ block, designId: r.designId, started: r.started !== false, ...(r.started === false && r.notice ? { notice: r.notice } : {}) });
       } finally { askCardBusy.delete(cardId); }
     }
     // Ask Worca's graph card (a workflow-build card on an ASK chat, which has no canvas): Save writes the workflow, and
@@ -377,7 +509,10 @@ async function askCardHandler(req, res) {
         if (!block) return res.status(409).json({ error: 'card vanished' });
         const state = pick ? 'switched' : 'declined';
         const text = scopeEventPrompt({ cardId, state, projectKey: pick?.key ?? null, name: pick?.name ?? '', keys, userText: askScopeCardUserText(id, found.message) });
-        const turn = await startScopeEventTurn(id, { scope: pick ? { pinned: true, projectKey: pick.key } : null, text, notice: scopeNoticeText({ state, name: pick?.name ?? '' }) });
+        // The pick continues the message that led to the card, so its turn counts as started by whoever started that
+        // one: the person's own message keeps their turn (a run it proposes starts by itself), a woken turn's card does not.
+        const turn = await startScopeEventTurn(id, { scope: pick ? { pinned: true, projectKey: pick.key } : null, text, notice: scopeNoticeText({ state, name: pick?.name ?? '' }),
+          turnOrigin: scopeCardTurnOrigin(askListMessages(id), found.message) });
         return res.json({ block, turn });
       } finally { askCardBusy.delete(cardId); }
     }
@@ -449,65 +584,31 @@ async function askCardHandler(req, res) {
       if (!block) return res.status(409).json({ error: 'card vanished' });
       return res.json({ block });
     }
-    if (found.block.card && found.block.card.type === 'req-change') {
-      // Small runs C4 (D13): Change it applies the card's one change through the one change path; Not now declines.
+    // Plan 08 (08-8a): a plain run's Changes card starts a round or a follow-up (src/core/run-changes.mjs). A feature's
+    // Changes card (a featureId, or a landing in a feature's plan) is an old Shaper card: like a stored Ship, Route or
+    // requirement-change card it falls through to the typed cards' Dismiss below.
+    if (found.block.card && found.block.card.type === 'changes' && !oldFeatureChanges(found.block.card)) {
       const c = found.block.card;
       const v = changesCardVerb(body);
       if (!v.ok) return badRequest(res, v.error);
       if (found.block.state !== 'proposed') return res.status(409).json({ error: `card is ${found.block.state}` });
       if (askCardBusy.has(cardId)) return res.status(409).json({ error: 'card is being applied' });
-      if (v.verb === 'not-now') { const block = flipCard(id, cardId, { state: 'declined' }); return block ? res.json({ block }) : res.status(409).json({ error: 'card vanished' }); }
-      askCardBusy.add(cardId);
-      let r;
-      try { r = applyRequirementCard(c, { apply: reqChanges.apply, by: actorOf(req) }); }
-      catch (err) { r = { ok: false, status: 500, error: err && err.message ? err.message : String(err) }; }
-      finally { askCardBusy.delete(cardId); }
-      if (!r.ok) return res.status(r.status || 500).json({ error: r.error, ...(r.code ? { code: r.code } : {}) });
-      const block = flipCard(id, cardId, { state: 'applied', card: { result: r.result } });
-      return block ? res.json({ block }) : res.status(409).json({ error: 'card vanished' });
-    }
-    if (found.block.card && (found.block.card.type === 'changes' || found.block.card.type === 'route')) {
-      // Shaper s5 (D5, D6): the card type decides the verbs; anything else is refused before any state check.
-      const c = found.block.card;
-      const v = c.type === 'changes' ? changesCardVerb(body) : routeCardVerb(body);
-      if (!v.ok) return badRequest(res, v.error);
-      if (found.block.state !== 'proposed') return res.status(409).json({ error: `card is ${found.block.state}` });
-      if (askCardBusy.has(cardId)) return res.status(409).json({ error: 'card is being applied' });
-      if (v.verb === 'not-now') { const block = flipCard(id, cardId, { state: 'declined' }); return block ? res.json({ block }) : res.status(409).json({ error: 'card vanished' }); }
-      askCardBusy.add(cardId);
-      let r;
-      try {
-        const by = actorOf(req);
-        // D19: every card start is tag-exempt; the round number is read at Start (nextRound, src/core/shape/rounds.mjs).
-        const deps = { startRun: (b, extra) => startRunAs(req, b, { ...extra, _cardStart: true }), nextRound,
-          addNote: (fid, n) => addFeatureNote(currentFeatureId(fid), { ...n, by }),
-          appendRun: (fid, o) => appendFeatureRun(currentFeatureId(fid), { ...o, by }), tick: () => { void schedulerTick(); } };
-        r = c.type === 'changes' ? await applyChanges(c, deps) : await applyRoute(c, v, deps);
-      } catch (err) { r = { ok: false, status: 500, ...(err?.code === 'SHIPPING' ? { status: 409, code: 'SHIPPING' } : {}), error: err && err.message ? err.message : String(err) }; }
-      finally { askCardBusy.delete(cardId); }
-      if (!r.ok) return res.status(r.status || 500).json({ error: r.error, ...(r.code ? { code: r.code } : {}) });
-      if (c.featureId) broadcastFeature(currentFeatureId(c.featureId));
-      if (c.type === 'changes' && c.landing.kind === 'round') broadcast({ type: 'round-changed', origin: c.landing.target.roundOf });
-      const block = flipCard(id, cardId, { state: 'applied', card: { result: { ...r.result, verb: v.verb, where: v.where || null } } });
-      return block ? res.json({ block }) : res.status(409).json({ error: 'card vanished' });
-    }
-    if (found.block.card && found.block.card.type === 'ship') {
-      // Shaper s4: the Ship card ships, or Not now; nothing else (the verb set is the card type's, not the request's).
-      const v = shipCardVerb(body);
-      if (!v.ok) return badRequest(res, v.error);
-      if (found.block.state !== 'proposed') return res.status(409).json({ error: `card is ${found.block.state}` });
-      if (askCardBusy.has(cardId)) return res.status(409).json({ error: 'card is being applied' });
-      if (v.mode === null) {
+      if (v.verb === 'not-now') {
         const block = flipCard(id, cardId, { state: 'declined' });
         return block ? res.json({ block }) : res.status(409).json({ error: 'card vanished' });
       }
       askCardBusy.add(cardId);
+      let r;
       try {
-        const r = await shipFeatureNow(currentFeatureId(found.block.card.featureId), v.mode, { actor: actorOf(req), release: v.release });
-        if (r.status !== 200) return res.status(r.status).json(r.body);
-      } finally { askCardBusy.delete(cardId); }
-      const again = askFindCard(id, cardId);     // syncShipCard flipped it to applied
-      return res.json({ block: again ? again.block : null });
+        // D19: every card start is tag-exempt; the round number is read at Start (nextRound, src/core/run-rounds.mjs).
+        r = await applyRunChanges(c, { startRun: (b, extra) => startRunAs(req, b, { ...extra, _cardStart: true }), nextRound, inherit: inheritFromRun });
+      } catch (err) { r = { ok: false, status: 500, error: err && err.message ? err.message : String(err) }; }
+      finally { askCardBusy.delete(cardId); }
+      if (!r.ok) return res.status(r.status || 500).json({ error: r.error, ...(r.code ? { code: r.code } : {}) });
+      if (c.landing.kind === 'round') broadcast({ type: 'round-changed', origin: c.landing.target.roundOf });
+      const block = flipCard(id, cardId, { state: 'applied', card: { result: { ...r.result, verb: v.verb, where: null } } });
+      if (block && typeof r.result.runId === 'string') trackCardRun(id, r.result.runId, c.text, { cardId, kind: c.landing.kind });
+      return block ? res.json({ block }) : res.status(409).json({ error: 'card vanished' });
     }
     if (found.block.card && found.block.card.type === 'pull-request') {
       // worca Chat P2 (R9): "Not now" only — the pull request is opened from the Ship it dialog, and POST /api/pr flips
@@ -535,7 +636,7 @@ async function askCardHandler(req, res) {
       let block;
       try {
         let result;
-        try { result = await applyScheduleCard(found.block.card, { by: actorOf(req) }); }
+        try { result = await applyScheduleCard(found.block.card, { by: actorOf(req), bySource: resolveIdentity(req).source }); }
         catch (err) { result = { ok: false, error: err && err.message ? err.message : String(err) }; }
         block = flipCard(id, cardId, result.ok ? { state: 'applied', card: { result } } : { state: 'failed', error: result.error, card: { result } });
       } finally { askCardBusy.delete(cardId); }
@@ -676,10 +777,11 @@ async function askCardHandler(req, res) {
               if (short) rescan = { ...rescan, note: short };
               const what = rescan.mode === 'none' ? 'map pruned, not re-scanned'
                 : rescan.runId ? (rescan.mode === 'partial' ? 'partial re-scan (the overview and notes are rewritten)' : 're-scanning the workspace')
-                : rescan.needsModel ? 'no re-scan (the workspace has no scan model yet — pick one with Re-scan on its page)'
+                : rescan.needsModel ? 'no re-scan (the workspace has no scan model yet; pick one with Re-scan on its page)'
+                : rescan.engineRefused?.overridable === true ? `no re-scan (${String(rescan.skipped).replace(/(,? or |; )tick Allow unguarded to run it (without them|with them as a partial guard)/g, '')}); press Re-scan on the workspace page to allow it`
                 : `no re-scan (${rescan.skipped || 'it could not start'})`;
               result = { ...result, rescan: rescan.mode, ...(rescan.runId ? { rescanRunId: rescan.runId } : {}),
-                detail: `${result.detail} · ${what}${rescan.note ? ` — ${rescan.note}` : ''}` };
+                detail: `${result.detail} · ${what}${rescan.note ? `, ${rescan.note}` : ''}` };
             }
           }
           emitChanged('workspaces-changed', card.kind === 'create' ? 'created' : card.kind === 'rename' ? 'renamed' : 'members');
@@ -913,15 +1015,32 @@ async function askCardHandler(req, res) {
       const turn = await startMetricsEventTurn(id, block);
       return res.json({ block, turn });
     }
+    // 05-1 (C4): a run proposal (no card.type), or several runs in a row (05-5, C15), is declined and can be undone;
+    // every flip goes through flipCard.
+    if (!(found.block.card && found.block.card.type) || found.block.card.type === 'run-sequence') {
+      if (body.state !== 'dismissed' && body.state !== 'proposed') return badRequest(res, 'state must be "dismissed" or "proposed"');
+      const from = found.block.state;
+      const undo = body.state === 'proposed';
+      if (undo && from === 'dismissed' && found.block.supersededBy) return res.status(409).json({ error: 'a newer proposal replaced this card' });
+      if (from !== (undo ? 'dismissed' : 'proposed')) return res.status(409).json({ error: `card is ${from}` });
+      // Decline keeps the card's parked comment ids, so Undo gives the card back whole (D9); a superseded card drops them.
+      const block = flipCard(id, cardId, { state: body.state });
+      return res.json({ block });
+    }
+    // A stopped run sequence's one message (plan 04 C8) is answered through its sequence's verbs, never dismissed:
+    // the stop is told once, so a dismissed card would leave the sequence stopped with nothing to answer it.
+    if (found.block.card && found.block.card.type === 'sequence-stop') {
+      return res.status(409).json({ error: 'Answer it with Retry, Skip or Cancel the rest.' });
+    }
     if (!(found.block.card && found.block.card.type === 'workflow')) {
       if (body.state !== 'dismissed') return badRequest(res, 'state must be "dismissed"');
       if (found.block.state !== 'proposed') {
         return res.status(409).json({ error: `card is ${found.block.state}` });
       }
       const block = flipCard(id, cardId, { state: 'dismissed' });
-      // Dismiss is terminal: the card's parked comment ids can never reach a run,
-      // so drop them here exactly as the launch path does at its own success point
-      // (:1155). Own try/catch — comment bookkeeping must never fail the dismiss.
+      // A typed card's dismiss is terminal: its parked comment ids (if any) can never reach a run,
+      // so drop them here exactly as the launch path does at its own success point.
+      // Own try/catch — comment bookkeeping must never fail the dismiss.
       try { clearPendingCardComments(cardId); }
       catch (e) { console.error('[diff-comments] dismiss cleanup failed:', e && e.message ? e.message : e); }
       return res.json({ block });

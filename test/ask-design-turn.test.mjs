@@ -226,6 +226,16 @@ test('an Ask turn lets a design tool result pass with no hook and absorbs no err
   const errs = await absorbed(() => run(s, (o) => { call(o.onEvent, 'tu1', 'mcp__worca__start_design_build', {}); res(o.onEvent, 'tu1', START); }, {}, { design: false }).turn.run());
   assert.deepEqual([rest(s), errs], [[], []]);
 });
+test('design_questions: the card carries the design it asks about; a result without a valid id adds no key', async () => {
+  for (const [designId, want] of [['d_0123456789ab', 'd_0123456789ab'], ['nope', undefined], [undefined, undefined]]) {
+    const s = seed();
+    const out = JSON.stringify({ ok: true, heading: 'Your turn', questions: [{ id: 'tone', text: 'T', options: [] }], note: 'n', ...(designId ? { designId } : {}) });
+    await run(s, (o) => { call(o.onEvent, 'tu1', 'mcp__worca__design_questions', {}); res(o.onEvent, 'tu1', out); }).turn.run();
+    const card = getMessage(s.asst.id).blocks.find((b) => b.kind === 'card').card;
+    assert.equal(card.designId, want, String(designId));
+    assert.equal('designId' in card, want !== undefined);
+  }
+});
 test('an asking card is stored while the turn streams, and takes a sub-patch', async () => {
   const s = seed(); let midTurn = null;
   const out = JSON.stringify({ ok: true, heading: 'Your turn', questions: [{ id: 'tone', text: 'T', options: [] }], note: 'n' });

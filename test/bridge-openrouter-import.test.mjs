@@ -8,8 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import {
@@ -18,6 +17,7 @@ import {
 import { openRouterKeyInfo, formatOpenRouterKeyInfo, endpointModelsForImport, importEndpointModels } from '../src/core/bridge/provider-ops.mjs';
 import { addGlobalModel, listGlobalModels } from '../src/core/settings.mjs';
 import { renderEndpointSheet, endpointRowMatches } from '../ui/public/bridge-view.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 function stub(routes, log = []) {
@@ -197,7 +197,7 @@ const LOCAL = 'http://127.0.0.1:8080/v1';
 
 /** A sandboxed HOME holding `settings`, no broker, and OPENROUTER_KEY unset (all restored afterwards). */
 async function withSandbox(settings, fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-orimport-'));
+  const home = tmpDir('worca-orimport-');
   const keys = ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_BROKER_URL', 'OPENROUTER_KEY'];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';

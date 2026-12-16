@@ -2,18 +2,17 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let proj, srv, base, prevHome, homeDir;
 const JSONH = { 'Content-Type': 'application/json' };
 const q = (o) => new URLSearchParams(o).toString();
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-fanout-home-'));
+  homeDir = tmpDir('worca-cc-fanout-home-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   // /api/config (POST step + PATCH node) drives setStep/setNodeModel, persisting
@@ -21,7 +20,7 @@ before(async () => {
   // before the first request and again in teardown, isolating these writes in the
   // shared `node --test` run.
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-cc-fanout-proj-'));
+  proj = tmpDir('worca-cc-fanout-proj-');
   const { app } = await import('../ui/server.mjs'); // imported => no port bind
   srv = appServer(app);
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));

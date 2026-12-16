@@ -33,7 +33,7 @@ test('list and detail pages', () => {
   assert.deepEqual(sideSuggestions({ view: 'schedules' }).items, ['Is anything scheduled right now?', 'Schedule a run every night']);
   assert.deepEqual(sideSuggestions({ view: 'projects' }).items, ['Which projects have Team metrics off?', 'Which projects are behind origin?']);
   assert.deepEqual(sideSuggestions({ view: 'project-detail', pageProjectKey: 'demo-00000001' }).heading, 'Ask about this project');
-  assert.deepEqual(sideSuggestions({ view: 'workspaces', pageWorkspaceId: 'wks-havn-649ebfe7' }),
+  assert.deepEqual(sideSuggestions({ view: 'workspaces', pageWorkspaceId: 'wks-shop-649ebfe7' }),
     { heading: 'Ask about this workspace', items: ['What ran here this week?', 'Which members have Team metrics off?'] });
   assert.deepEqual(sideSuggestions({ view: 'stats' }).heading, 'Ask about spending');
   assert.deepEqual(sideSuggestions({ view: 'team-metrics' }).items, ['Why did spend jump?', 'Who ran the most this month?']);

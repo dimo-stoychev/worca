@@ -8,15 +8,15 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
+import { writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
@@ -32,7 +32,7 @@ const POSIX = { skip: process.platform === 'win32' ? 'a POSIX stub and a deliver
  * capabilities probe) exits 1 at once. `wedge` makes the sleeper ignore SIGTERM, so the pause cannot land.
  */
 function sleepyClaude({ wedge = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-clisig-bin-'));
+  const dir = tmpDir('worca-cc-clisig-bin-');
   scratch.push(dir);
   const started = join(dir, 'started');
   const bin = join(dir, 'claude');
@@ -97,8 +97,8 @@ test('SIGTERM pauses a --yes run mid-step: exit 143, a v2 resume point, and `wor
   assert.ok(r.sentAt, `the Clarify step never started:\n${r.stdout}\n${r.stderr}`);
   assert.equal(r.signal, null, 'the CLI handled SIGTERM instead of dying of it');
   assert.equal(r.code, 143, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
-  assert.equal(r.stdout.match(/^SIGTERM received — pausing the run…$/gm)?.length, 1, r.stdout);
-  assert.match(r.stdout, /Pipeline paused: worca was stopped — the process received SIGTERM/);
+  assert.equal(r.stdout.match(/^SIGTERM received; pausing the run…$/gm)?.length, 1, r.stdout);
+  assert.match(r.stdout, /Pipeline paused: worca was stopped; the process received SIGTERM/);
   assert.doesNotMatch(r.stdout, /Pipeline stopped\./, 'the second SIGTERM did not turn the pause into a stop');
   const id = pipelineIdFrom(r.stdout);
   assert.ok(id, `no resume hint in:\n${r.stdout}`);

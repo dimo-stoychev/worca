@@ -2,12 +2,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SERVER = fileURLToPath(new URL('../ui/server.mjs', import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -27,8 +26,8 @@ async function until(fn, ms, what) {
 }
 
 test('a live run is paused by a restart and resumes on the next start', { skip: process.platform === 'win32', timeout: 180000 }, async () => {
-  const worcaHome = await mkdtemp(join(tmpdir(), 'worca-restart-db-'));
-  const home = await mkdtemp(join(tmpdir(), 'worca-restart-home-'));
+  const worcaHome = tmpDir('worca-restart-db-');
+  const home = tmpDir('worca-restart-home-');
   const env = { ...process.env, WORCA_HOME: worcaHome, HOME: home, USERPROFILE: home, WORCA_MOCK: '1', WORCA_DRAIN_TIMEOUT_MS: '8000', WORCA_TEST_ALLOW_HOME_FALLBACK: '1' };
   delete env.WORCA_AUTO_RESUME;
   delete env.FORCE_COLOR;

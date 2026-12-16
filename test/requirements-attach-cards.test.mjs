@@ -42,9 +42,9 @@ test('the remove button is labelled, svg-only, and calls onRemove(seq) once', ()
 test('status lines follow the plan', () => {
   const line = (status) => mount([item({ status })]).querySelector('.ask-chip-status')?.textContent ?? '';
   assert.equal(line('ok'), '');
-  assert.match(line('archived'), /^Archived — remove to send\/run$/);
-  assert.match(line('missing'), /^Deleted — remove to send\/run$/);
-  assert.match(line('wrong_scope'), /^Not in this project — remove to send\/run$/);
+  assert.match(line('archived'), /^Archived: remove to send\/run$/);
+  assert.match(line('missing'), /^Deleted: remove to send\/run$/);
+  assert.match(line('wrong_scope'), /^Not in this project: remove to send\/run$/);
   assert.equal(line('not_ready'), 'Not Ready yet');
 });
 

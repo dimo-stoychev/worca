@@ -88,6 +88,15 @@ test('prNotice: Azure DevOps token, errors, cut-off listings and the unsupported
   assert.match(prNotice(doc, { status: { gh: 'ok', bitbucket: 'missing', actionRepos: [], unsupportedRepos: [] } }).textContent, /WORCA_BB_TOKEN/);
   assert.match(prNotice(doc, { status: { gh: 'ok', bitbucket: 'unauthenticated', actionRepos: [], unsupportedRepos: [] } }).textContent, /Bitbucket refused the token/);
   assert.match(prNotice(doc, { status: { gh: 'ok', bitbucket: 'ok', bitbucketError: 'Bitbucket 500: boom', actionRepos: [], unsupportedRepos: [] } }).textContent, /Bitbucket did not answer for some pull requests: Bitbucket 500: boom/);
+  assert.match(prNotice(doc, { status: { gh: 'ok', bitbucket: 'ok', bitbucketTruncated: ['bitbucket.org/acme/api'], actionRepos: [], unsupportedRepos: [] } }).textContent,
+    /bitbucket\.org\/acme\/api has more pull requests than one listing covers; older runs there may show without merge data/);
+  assert.equal(prNotice(doc, { status: { gh: 'ok', bitbucket: 'ok', bitbucketTruncated: [], actionRepos: [], unsupportedRepos: [] } }), null);
+});
+
+test('prNotice: a failed request to Worca is its own line and names no git host', () => {
+  const n = prNotice(doc, { status: { gh: 'unused', worcaError: 'HTTP 502', actionRepos: [], unsupportedRepos: [] } });
+  assert.match(n.textContent, /Worca could not look up pull requests: HTTP 502/);
+  assert.doesNotMatch(n.textContent, /GitHub|Azure|Bitbucket/);
 });
 
 test('popover: status, reason, PR links (http only), runs', () => {
@@ -103,4 +112,13 @@ test('popover: status, reason, PR links (http only), runs', () => {
   assert.match(fp.textContent, /Pull requestNone opened/);
   const evil = { ...ship, prs: [{ ...ship.prs[0], url: 'javascript:alert(1)' }] };
   assert.equal(renderTimelinePopover(evil, { doc, now: NOW }).querySelector('a'), null);
+});
+
+test('an @shared actor with a known name: the row author and the popover "Driven by" show the name, not the key', () => {
+  const key = 'aaaaaaaaaaaaaaaa@shared';
+  const its = buildWorkItems([{ ...rec({ id: 'sh', start: local(2026, 9, 20, 9), actor: key, project: 'acme/api' }), actorName: 'Ada Lovelace' }], { now: NOW });
+  const dd = (pop, label) => [...pop.querySelectorAll('dt')].find((d) => d.textContent === label).nextElementSibling.textContent;
+  assert.equal(dd(renderTimelinePopover(its[0], { doc, now: NOW }), 'Driven by'), 'Ada Lovelace');
+  const outside = { ...its[0], kind: 'pr', prs: [{ number: 9, state: 'OPEN', createdAt: iso(local(2026, 9, 20)) }], runs: [] };
+  assert.equal(dd(renderTimelinePopover(outside, { doc, now: NOW }), 'Author'), 'Ada Lovelace');
 });

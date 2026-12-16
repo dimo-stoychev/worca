@@ -147,7 +147,7 @@ export function promptOptions(giveUp) {
   return Object.freeze([
     Object.freeze({ id: 'retry', label: 'Retry' }),
     giveUpId === 'pause'
-      ? Object.freeze({ id: 'pause', label: 'Pause the run (nothing is discarded — resume later)' })
+      ? Object.freeze({ id: 'pause', label: 'Pause the run (nothing is discarded; resume later)' })
       : Object.freeze({ id: 'abort', label: 'Abort the run' }),
   ]);
 }
@@ -204,7 +204,7 @@ export function isTerminal(err) {
 const CONSEQUENCES = Object.freeze({
   manual:                { reportsToSource: false, stagesResults: false, severity: 'info',    notifyPref: 'paused', exitInteractive: 0, label: null },
   [REASON.USAGE_LIMIT]:  { reportsToSource: true,  stagesResults: false, severity: 'warning', notifyPref: 'paused', exitInteractive: 0, label: 'session/usage limit reached' },
-  [REASON.RECOVERABLE]:  { reportsToSource: true,  stagesResults: false, severity: 'warning', notifyPref: 'paused', exitInteractive: 0, label: 'recoverable error — resume to retry' },
+  [REASON.RECOVERABLE]:  { reportsToSource: true,  stagesResults: false, severity: 'warning', notifyPref: 'paused', exitInteractive: 0, label: 'recoverable error; resume to retry' },
   [REASON.COST_PIPELINE]:{ reportsToSource: true,  stagesResults: false, severity: 'warning', notifyPref: 'paused', exitInteractive: 0, label: 'pipeline cost limit reached' },
   [REASON.COST_TOTAL]:   { reportsToSource: true,  stagesResults: false, severity: 'warning', notifyPref: 'paused', exitInteractive: 0, label: 'total cost limit reached' },
   [REASON.COST_PIPELINE_POLICY]: { reportsToSource: true, stagesResults: false, severity: 'warning', notifyPref: 'paused', exitInteractive: 0, label: 'team cost cap reached' },

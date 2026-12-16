@@ -5,7 +5,7 @@
 // test-guard opt-in (WORCA_TEST_ALLOW_HOME_FALLBACK), like model-cost-override-surfaces.test.mjs.
 import { test, after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
@@ -14,11 +14,12 @@ import { setNightMode, setNightModeToggle, addGlobalModel, setModelRoles } from 
 import { createPipeline } from '../src/core/artifacts.mjs';
 import { prepare } from '../src/core/db.mjs';
 import { readNightDecisions } from '../src/core/night/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);                                  // sqlite under WORCA_HOME
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-night-dm-'));
+  home = tmpDir('worca-night-dm-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';    // the catalog reads the sandboxed settings.json
@@ -190,17 +191,24 @@ test('a Codex run: a Claude Decided by pick reads as stale, and the run\'s Codex
   assert.equal(seen[0].engine, 'codex');
 });
 
-test('a Codex run with no model: the decider runs on Worca\'s Deep default (#1450); an effort it does not offer drops to medium, said once', async () => {
+test('a Codex run with no model: the decider runs on Worca\'s Deep default (#1450) and keeps supported max effort; an unsupported effort drops to medium, said once', async () => {
   await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1, deciderEffort: 'max' });
   await setNightModeToggle('on');
   const clock = fakeClock();
   const { run, seen } = recordingRun();
   const orch = createOrchestrator({ projectDir: '/tmp/night-dm-codex3', nightClock: clock, nightRunClaude: run, claude: { engine: 'codex' } });
-  const logged = [];
-  orch._log = (source, level, text) => logged.push({ source, level, text });
   await answerOne(orch, clock, 'cx3');
   assert.equal(seen[0].model, 'gpt-5.6-sol');
-  assert.equal(seen[0].effort, 'medium');
+  assert.equal(seen[0].effort, 'max');
+  // A model that does not offer `max` (Haiku 4.5 only offers medium/high) still drops to medium, said once.
+  await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1, deciderModel: 'claude-haiku-4-5', deciderEffort: 'max' });
+  const { run: run2, seen: seen2 } = recordingRun();
+  const orch2 = createOrchestrator({ projectDir: '/tmp/night-dm-codex3b', nightClock: clock, nightRunClaude: run2 });
+  const logged = [];
+  orch2._log = (source, level, text) => logged.push({ source, level, text });
+  await answerOne(orch2, clock, 'cx3b');
+  assert.equal(seen2[0].model, 'claude-haiku-4-5');
+  assert.equal(seen2[0].effort, 'medium');
   assert.equal(logged.filter((l) => /does not offer effort "max"/.test(l.text)).length, 1, JSON.stringify(logged));
 });
 
@@ -246,7 +254,7 @@ test('a review books aux "away" on the asking step, names its cost on the record
 test('a resumed run (a new harness on the SAME pipeline) never overwrites the first review\'s row', async () => {
   await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1 });
   await setNightModeToggle('on');
-  const dir = await mkdtemp(join(tmpdir(), 'night-aux2-'));
+  const dir = tmpDir('night-aux2-');
   try {
     const pipeline = await createPipeline(dir, { prompt: 'resume twice' });
     for (const qid of ['c2a', 'c2b']) {                           // first run, then the resumed harness
@@ -504,4 +512,68 @@ test('a clarifier review the user cuts books on the clarifier, even when the nex
   assert.deepEqual(booked, []);
   assert.deepEqual(floors.map((f) => f.slice(0, 2)), [['x:n_clar:1', 'away']], 'pinned when the review started, not when it settled');
   assert.equal(deciderRows(orch)[0].stepKey, 'x:n_clar:1');
+});
+
+test('an unset decider follows Deep; the run\'s model sits below the role and above Worca\'s default', async () => {
+  await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1 });
+  await setNightModeToggle('on');
+  await setModelRoles({ claude: { deep: { model: 'claude-opus-5-5', effort: 'high' } } });
+  try {
+    const clock = fakeClock();
+    const { run, seen } = recordingRun();
+    const orch = createOrchestrator({ projectDir: '/tmp/night-role-1', nightClock: clock, nightRunClaude: run, claude: { model: 'claude-sonnet-5-5' } });
+    await answerOne(orch, clock, 'r1');
+    assert.deepEqual([seen[0].model, seen[0].effort], ['claude-opus-5-5', 'high'], 'the Deep role beats the run\'s model, with its effort');
+  } finally { await setModelRoles({ claude: { deep: null } }); }
+  const clock = fakeClock();
+  const { run, seen } = recordingRun();
+  const orch = createOrchestrator({ projectDir: '/tmp/night-role-2', nightClock: clock, nightRunClaude: run, claude: { model: 'claude-sonnet-5-5' } });
+  await answerOne(orch, clock, 'r2');
+  assert.equal(seen[0].model, 'claude-sonnet-5-5', 'an empty role: the run\'s model, above Worca\'s default');
+});
+
+test('a project\'s team Deep role reaches the decider', async () => {
+  const { addProject } = await import('../src/core/projects.mjs');
+  const { writeTeamPolicyPrefs, _resetRoleAuthForTests, _setRoleAuthForTests } = await import('../src/core/config.mjs');
+  const { projectKey } = await import('../src/core/store.mjs');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1 });
+  await setNightModeToggle('on');
+  _resetRoleAuthForTests();
+  const proj = tmpDir('worca-night-team-');
+  await addProject({ name: 'night-team', path: proj });
+  writeTeamPolicyPrefs(projectKey(proj), { present: true, hasOrigin: true, docKnown: true, slug: 'acme/gateway', headSha: 'abc1234', delegateTo: null,
+    unknownSchema: false, warnings: [], checkedAt: new Date().toISOString(),
+    doc: { schema: 1, fields: { 'models.roles': { kind: 'default', value: { claude: { deep: { model: 'claude-opus-5-5', effort: 'max' } } } } }, workspaceRuns: {}, catalogs: { guardrailSets: [], models: [] } } });
+  _setRoleAuthForTests('signed-in');
+  try {
+    const clock = fakeClock();
+    const { run, seen } = recordingRun();
+    const orch = createOrchestrator({ projectDir: proj, nightClock: clock, nightRunClaude: run, claude: { model: 'claude-sonnet-5-5' } });
+    await answerOne(orch, clock, 'r3');
+    assert.deepEqual([seen[0].model, seen[0].effort], ['claude-opus-5-5', 'max']);
+  } finally {
+    _resetRoleAuthForTests(); rmSync(proj, { recursive: true, force: true });
+  }
+});
+
+test('signed out + empty Deep: no decision, one warn line, the question stays', async () => {
+  const { _setRoleAuthForTests, _resetRoleAuthForTests } = await import('../src/core/config.mjs');
+  await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1 });
+  await setNightModeToggle('on');
+  _setRoleAuthForTests('signed-out');
+  try {
+    const clock = fakeClock();
+    const { run, seen } = recordingRun();
+    const orch = createOrchestrator({ projectDir: '/tmp/night-refused', nightClock: clock, nightRunClaude: run });
+    const logged = [];
+    orch._log = (source, level, text) => logged.push({ source, level, text });
+    orch._ask({ id: 'r4', kind: 'clarify', questions: QA }).catch(() => {});
+    await settle(clock, () => logged.some((l) => /Set the Deep thinking role/.test(l.text)));
+    for (let i = 0; i < 5; i += 1) await clock.tick(60_000);
+    assert.equal(seen.length, 0, 'no review spawned');
+    assert.equal(orch.pendingQuestion?.id, 'r4', 'the question waits for a person');
+    assert.equal(orch.nightDecision('r4'), null);
+    assert.equal(logged.filter((l) => l.level === 'warn' && /Set the Deep thinking role/.test(l.text)).length, 1, JSON.stringify(logged));
+  } finally { _resetRoleAuthForTests(); }
 });

@@ -4,8 +4,7 @@
 // mistaken for commit-failed retained work.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline, seedPipelineRow } from './helpers/db-seed.mjs';
@@ -17,6 +16,7 @@ import { archivePipeline } from '../src/core/pipeline-delete.mjs';
 import { RETAIN_REASONS, writeRunManifest } from '../src/core/run-manifest.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -24,7 +24,7 @@ const scratch = [];
 after(() => Promise.all(scratch.map((d) => rm(d, { recursive: true, force: true }))));
 
 async function liveDir() {
-  const d = await mkdtemp(join(tmpdir(), 'worca-cc-checkout-'));
+  const d = tmpDir('worca-cc-checkout-');
   scratch.push(d);
   return d;
 }

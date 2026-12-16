@@ -11,6 +11,7 @@
 // pass through here: a key is a ${VAR} reference or nothing, and the Copilot sign-in stays
 // under Models › Providers › GitHub Copilot.
 import { isVaultRef } from '../secrets/refs.mjs';
+import { copilotBlockHost } from '../ghe-host.mjs';
 import { modelEnvRef, maskModelEnvValue, isLocalBaseUrl, isTranslatedApi, UPSTREAM_PROVIDERS, effortsForEngine } from '../model-env.mjs';
 
 export const MODEL_CHANGE_KINDS = Object.freeze(['add_model', 'edit_model', 'remove_model', 'provider', 'import_copilot', 'import_endpoint']);
@@ -26,17 +27,17 @@ export const MODEL_ERRORS = Object.freeze({
   kind: `kind must be one of ${MODEL_CHANGE_KINDS.join(', ')}`,
   model: 'model must be an object: {id, label?, engine?, efforts?, env?, cost?, upstream?}',
   idRequired: (kind) => `${kind} needs an id (the catalog model id from list_models)`,
-  unknownModel: (id) => `unknown model "${id}" — list_models shows the catalog`,
-  builtin: (id) => `"${id}" is a built-in model with no catalog entry — propose add_model with the same id to override it`,
+  unknownModel: (id) => `unknown model "${id}"; list_models shows the catalog`,
+  builtin: (id) => `"${id}" is a built-in model with no catalog entry; propose add_model with the same id to override it`,
   readOnly: (id, where) => `"${id}" comes from ${where} and is read-only here`,
-  secretEnv: (k) => `env ${k} looks like a credential — pass it as a \${VAR} reference to a variable set in worca's environment, or leave it out and let the user paste it under Models › Catalogue`,
-  secretKey: (where) => `${where} must be a \${VAR} reference to a variable set in worca's environment (or empty to clear) — never the key itself; the user can paste a literal key under Models › Providers`,
-  secretHeader: (k) => `upstream.headers.${k} looks like a credential — the user sets it in the model editor; use apiKey with a \${VAR} reference instead`,
+  secretEnv: (k) => `env ${k} looks like a credential; pass it as a \${VAR} reference to a variable set in worca's environment, or leave it out and let the user paste it under Models › Catalogue`,
+  secretKey: (where) => `${where} must be a \${VAR} reference to a variable set in worca's environment (or empty to clear); never the key itself; the user can paste a literal key under Models › Providers`,
+  secretHeader: (k) => `upstream.headers.${k} looks like a credential; the user sets it in the model editor; use apiKey with a \${VAR} reference instead`,
   provider: 'provider must be one of copilot, openai, anthropic, openrouter',
   providerSet: 'provider needs set: {baseUrl?, apiKey?, maxConcurrent?, accountType?, enterpriseHost?}',
   providerSetOpenRouter: 'openrouter needs set: {apiKey?, maxConcurrent?, order?, sort?, allowFallbacks?}',
-  signIn: (k) => `${k} is not settable here — the Copilot sign-in happens under Models › Providers, by the user`,
-  noChange: 'nothing changes — the settings already say exactly this',
+  signIn: (k) => `${k} is not settable here; the Copilot sign-in happens under Models › Providers, by the user`,
+  noChange: 'nothing changes; the settings already say exactly this',
   importIds: `import_copilot needs ids: 1 to ${MAX_IMPORT} Copilot model ids from list_copilot_models`,
   endpointIds: `import_endpoint needs ids: 1 to ${MAX_IMPORT} model ids from list_endpoint_models`,
   editEmpty: 'edit_model needs model with at least one of label, efforts, env, cost, upstream',
@@ -135,7 +136,7 @@ export function mergeEditPatch(current, patch) {
   return out;
 }
 
-const connectionOf = (m) => (m.engine === 'cursor' ? "cursor-agent's own sign-in" : m.engine === 'gemini' || m.engine === 'qwen' ? `${m.engine}'s own sign-in` : m.engine === 'copilot' ? "the Copilot CLI's own sign-in" : m.engine === 'goose' ? "Goose's own providers" : m.engine === 'opencode' ? "OpenCode's own providers" : m.upstream && m.engine === 'codex' ? 'codex, direct to an OpenAI-compatible endpoint' : m.upstream ? `through provider ${m.upstream.provider}` : m.env && m.env.ANTHROPIC_BASE_URL ? 'custom endpoint via env' : 'Anthropic API / CLI default');
+const connectionOf = (m) => (m.engine === 'cursor' ? "cursor-agent's own sign-in" : m.engine === 'gemini' ? "Antigravity (AGY)'s own sign-in" : m.engine === 'qwen' ? `${m.engine}'s own sign-in` : m.engine === 'copilot' ? "the Copilot CLI's own sign-in" : m.engine === 'goose' ? "Goose's own providers" : m.engine === 'opencode' ? "OpenCode's own providers" : m.upstream && m.engine === 'codex' ? 'codex, direct to an OpenAI-compatible endpoint' : m.upstream ? `through provider ${m.upstream.provider}` : m.env && m.env.ANTHROPIC_BASE_URL ? 'custom endpoint via env' : 'Anthropic API / CLI default');
 const fmtEfforts = (e) => (Array.isArray(e) && e.length ? e.join(', ') : 'all');
 const fmtCost = (c) => (!c ? null : c.free ? 'free' : c.perMtok ? Object.entries(c.perMtok).map(([k, v]) => `${k} $${v}`).join(' · ') : JSON.stringify(c));
 const fmtCaps = (c) => (!c ? null : Object.entries(c).map(([k, v]) => `${k} ${v}`).join(' · '));
@@ -203,18 +204,18 @@ export function createModelChangeValidator(r) {
     for (const v of Object.values(m.env || {})) { const ref = typeof v === 'string' ? modelEnvRef(v) : null; if (ref) refs.push(ref); }
     const keyRef = m.upstream && typeof m.upstream.apiKey === 'string' ? modelEnvRef(m.upstream.apiKey) : null;
     if (keyRef) refs.push(keyRef);
-    for (const ref of refs) if (!r.envHas(ref)) w.push(`\${${ref}} is not set in worca's environment — set it and restart Worca before a run uses this model`);
+    for (const ref of refs) if (!r.envHas(ref)) w.push(`\${${ref}} is not set in worca's environment; set it and restart Worca before a run uses this model`);
     if (m.upstream) {
       const ready = r.providerReadiness(m.upstream);
-      if (!ready.ok && !keyRef) w.push(`${ready.message} — the model shows "needs sign-in" until then`);
+      if (!ready.ok && !keyRef) w.push(`${ready.message}; the model shows "needs sign-in" until then`);
       const caps = m.upstream.capabilities || {};
       const base = m.upstream.baseUrl || (m.upstream.provider !== 'copilot' ? r.providerConfig(m.upstream.provider).baseUrl : null);
       if (m.engine === 'codex') {
         // codex reaches the endpoint itself: the bridge's prompt-limit advice does not apply.
       } else if (isTranslatedApi(m.upstream.api) && !caps.maxPromptTokens) {
-        w.push('no prompt limit (capabilities.maxPromptTokens) — the CLI then assumes a 200k window and compacts too late; set it to what the endpoint serves');
+        w.push('no prompt limit (capabilities.maxPromptTokens); the CLI then assumes a 200k window and compacts too late; set it to what the endpoint serves');
       } else if (base && isLocalBaseUrl(base) && caps.maxPromptTokens < LOCAL_MIN_WINDOW) {
-        w.push(`a ${caps.maxPromptTokens}-token window is too small for pipelines — serve at least ${LOCAL_MIN_WINDOW} (llama.cpp -c ${LOCAL_MIN_WINDOW}) and raise the limit to match`);
+        w.push(`a ${caps.maxPromptTokens}-token window is too small for pipelines; serve at least ${LOCAL_MIN_WINDOW} (llama.cpp -c ${LOCAL_MIN_WINDOW}) and raise the limit to match`);
       }
     }
     return w;
@@ -250,9 +251,9 @@ export function createModelChangeValidator(r) {
       const refs = r.modelRefs(current.id);
       const n = (refs.steps || []).length + (refs.nodes || []).length;
       const warnings = [];
-      if (n) warnings.push(`${n} workflow ${n === 1 ? 'node uses' : 'nodes use'} this model — ${n === 1 ? 'it falls' : 'they fall'} back to the default model`);
-      if (refs.predefinedShadow) warnings.push('this entry overrides a built-in model — removing it restores the built-in');
-      if (refs.memoryDefrag) warnings.push('Memory defragment runs use this model (Settings › Memory) — they fall back to the default');
+      if (n) warnings.push(`${n} workflow ${n === 1 ? 'node uses' : 'nodes use'} this model; ${n === 1 ? 'it falls' : 'they fall'} back to the default model`);
+      if (refs.predefinedShadow) warnings.push('this entry overrides a built-in model; removing it restores the built-in');
+      if (refs.memoryDefrag) warnings.push('Memory defragment runs use this model (Settings › Memory); they fall back to the default');
       return { ok: true, card: {
         type: 'model', kind, target: current.id, summary: `Remove model ${current.label || current.id}`, note,
         rows: entryRows(maskEntry(current)).map((x) => ({ field: x.field, before: x.value, after: null })),
@@ -301,8 +302,8 @@ export function createModelChangeValidator(r) {
     if (!rows.length) return { ok: false, errors: [MODEL_ERRORS.noChange] };
     const warnings = [];
     const keyRef = typeof after.apiKey === 'string' ? modelEnvRef(after.apiKey) : null;
-    if (keyRef && !r.envHas(keyRef)) warnings.push(`\${${keyRef}} is not set in worca's environment — set it and restart Worca`);
-    if (!after.apiKey && !r.openRouterLegacyKey()) warnings.push('no API key — models through OpenRouter show "needs sign-in" until the user sets one');
+    if (keyRef && !r.envHas(keyRef)) warnings.push(`\${${keyRef}} is not set in worca's environment; set it and restart Worca`);
+    if (!after.apiKey && !r.openRouterLegacyKey()) warnings.push('no API key; models through OpenRouter show "needs sign-in" until the user sets one');
     return { ok: true, card: {
       type: 'model', kind: 'provider', target: 'openrouter', summary: 'Change the OpenRouter provider', note,
       rows, warnings, change: { provider: 'openrouter', set: shownSet(set, changed.map(([f]) => f)) },
@@ -331,16 +332,20 @@ export function createModelChangeValidator(r) {
     const rows = changed.map((f) => ({ field: label[f], before: shown(f, before[f]), after: shown(f, after[f]) }));
     if (!rows.length) return { ok: false, errors: [MODEL_ERRORS.noChange] };
     const warnings = [];
-    if (before.githubToken && !after.githubToken) warnings.push('changing the GitHub host signs out of GitHub Copilot — the user signs in again under Models › Providers');
+    // The sign-in this warning is about, or none: Apply may drop no other (settings.mjs updateProvider).
+    const signsOut = !!(before.githubToken && !after.githubToken);
+    if (signsOut) warnings.push('changing the GitHub host signs out of GitHub Copilot; the user signs in again under Models › Providers');
     const keyRef = typeof after.apiKey === 'string' ? modelEnvRef(after.apiKey) : null;
-    if (keyRef && !r.envHas(keyRef)) warnings.push(`\${${keyRef}} is not set in worca's environment — set it and restart Worca`);
+    if (keyRef && !r.envHas(keyRef)) warnings.push(`\${${keyRef}} is not set in worca's environment; set it and restart Worca`);
     if (name !== 'copilot' && !after.apiKey && !(name === 'openai' && isLocalBaseUrl(after.baseUrl))) {
-      warnings.push(`no API key — models through ${name} show "needs sign-in" until the user sets one`);
+      warnings.push(`no API key; models through ${name} show "needs sign-in" until the user sets one`);
     }
     const title = { copilot: 'GitHub Copilot', openai: 'OpenAI-compatible', anthropic: 'Anthropic-compatible' }[name];
     return { ok: true, card: {
       type: 'model', kind: 'provider', target: name, summary: `Change the ${title} provider`, note,
-      rows, warnings, change: { provider: name, set: shownSet(set, changed) },
+      rows, warnings,
+      change: { provider: name, set: shownSet(set, changed),
+        ...(name === 'copilot' ? { agreedSignOut: signsOut ? { host: copilotBlockHost(before), login: before.login || '' } : null } : {}) },
     } };
   }
 
@@ -353,7 +358,7 @@ export function createModelChangeValidator(r) {
     try { list = await r.copilotModels(); } catch (err) { return { ok: false, errors: [err.message] }; }
     const byId = new Map(list.map((m) => [m.id, m]));
     const unknown = ids.filter((id) => !byId.has(id));
-    if (unknown.length) return { ok: false, errors: [`not offered to this Copilot account: ${unknown.join(', ')} — list_copilot_models shows what is`] };
+    if (unknown.length) return { ok: false, errors: [`not offered to this Copilot account: ${unknown.join(', ')}; list_copilot_models shows what is`] };
     const rows = ids.map((id) => { const m = byId.get(id); return { field: m.name || id, before: m.inCatalog ? 'in catalogue' : null, after: m.inCatalog ? 'API and capabilities refreshed' : `added as copilot-${id}` }; });
     return { ok: true, card: {
       type: 'model', kind: 'import_copilot', target: 'copilot',
@@ -380,7 +385,7 @@ export function createModelChangeValidator(r) {
     try { out = await r.endpointModels(baseUrl, apiKey); } catch (err) { return { ok: false, errors: [err.message] }; }
     const byId = new Map((out.models || []).map((m) => [m.id, m]));
     const unknown = ids.filter((id) => !byId.has(id));
-    if (unknown.length) return { ok: false, errors: [`${out.serverLabel || 'the endpoint'} at ${out.baseUrl} does not serve: ${unknown.join(', ')} — list_endpoint_models shows what it does`] };
+    if (unknown.length) return { ok: false, errors: [`${out.serverLabel || 'the endpoint'} at ${out.baseUrl} does not serve: ${unknown.join(', ')}; list_endpoint_models shows what it does`] };
     const blocked = ids.map((id) => byId.get(id)).filter((m) => m.importable === false);
     if (blocked.length) return { ok: false, errors: blocked.map((m) => `${m.id}: ${m.blocked}`) };
     const rows = ids.map((id) => {
@@ -391,7 +396,7 @@ export function createModelChangeValidator(r) {
     const warnings = [...(Array.isArray(out.warnings) ? out.warnings : [])];
     for (const id of ids) {
       const m = byId.get(id);
-      if (!m.servedContext) warnings.push(`${m.id}: the server does not report the window it serves, so the entry gets no prompt limit — set it once you know it, or the CLI assumes 200k`);
+      if (!m.servedContext) warnings.push(`${m.id}: the server does not report the window it serves, so the entry gets no prompt limit; set it once you know it, or the CLI assumes 200k`);
       else if (m.servedContext < LOCAL_MIN_WINDOW) warnings.push(`${m.id}: ${m.servedContext} tokens is below the ${LOCAL_MIN_WINDOW} a pipeline needs`);
     }
     return { ok: true, card: {
@@ -427,7 +432,7 @@ export function modelEventPrompt({ cardId, state, card = {}, result = null }) {
 /** The user-row notice above the event turn. */
 export function modelNoticeText({ state, card = {}, result = null }) {
   const s = clip(card.summary, 160);
-  if (state === 'declined') return `Declined — ${s}`;
-  if (state === 'failed') return `Could not apply — ${s}: ${clip(result?.error || 'unknown error', 200)}`;
-  return `Applied — ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
+  if (state === 'declined') return `Declined: ${s}`;
+  if (state === 'failed') return `Could not apply (${s}): ${clip(result?.error || 'unknown error', 200)}`;
+  return `Applied: ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
 }

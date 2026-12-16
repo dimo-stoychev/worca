@@ -4,9 +4,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve, dirname } from 'node:path';
+import { rmSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { makeOrigin, cloneAs, useGitSandbox, git } from './helpers/metrics-git.mjs';
@@ -18,10 +17,11 @@ import { writeTeamPolicyPrefs } from '../src/core/config.mjs';
 import { recordCostDelta } from '../src/core/cost-budget.mjs';
 import { readPolicyState } from '../src/core/policy/state.mjs';
 import { POLICY_BRANCH, POLICY_FILE } from '../src/core/policy/sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32' ? 'sh / hooks not portable to win32' : false;
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli', 'worca-cc.mjs');
-const root = mkdtempSync(join(tmpdir(), 'worca-cli-policy-'));
+const root = tmpDir('worca-cli-policy-');
 useGitSandbox(before, after);
 const home = useTempHome(after);
 after(() => rmSync(root, { recursive: true, force: true }));

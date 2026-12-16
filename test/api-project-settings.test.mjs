@@ -2,11 +2,10 @@
 // §8 test 10): round trip, 400 naming the key with nothing written, null back to inherit.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome, srv, base, key, projectDir, readConfig;
@@ -18,7 +17,7 @@ const call = async (method, path, body) => {
 };
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-projset-home-'));
+  sandboxHome = tmpDir('worca-cc-projset-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -72,7 +71,7 @@ test('one invalid key writes nothing; the 400 names it (Review Focus 5)', async 
     [{ bogus: 1 }, /unknown setting "bogus"/],
     [{ askMaxTurns: 9999 }, /^askMaxTurns must be an integer between 1 and 500$/],
     [{ askMaxTurns: 5, pipelineCostLimitUsd: -1 }, /^pipelineCostLimitUsd must be a positive number of USD$/],
-    [{ askMaxTurns: 5, 'models.codex.steps.planner': { model: 'claude-opus-5-5' } }, /models\.codex\.steps\.planner: "claude-opus-5-5" runs on Claude Code — this slot picks a model OpenAI Codex can run/],
+    [{ askMaxTurns: 5, 'models.codex.steps.planner': { model: 'claude-opus-5-5' } }, /models\.codex\.steps\.planner: "claude-opus-5-5" runs on Claude Code; this slot picks a model OpenAI Codex can run/],
     [{ 'models.codex.workspaceScan': { model: 'gpt-5.5' } }, /is set per user, not per project/],
     [{ 'models.claude.steps.ghost': { model: 'claude-opus-5-5' } }, /unknown step "ghost"/],
   ];
@@ -129,23 +128,24 @@ test('watchNewPrs (s4): off by default, a PATCH round-trips on GET, null clears 
   assert.deepEqual(clear.body.effective.watchNewPrs, { value: false, source: 'default' });
 });
 
-test('pr.open / pr.slices: a PATCH round-trips; a bad value is a 400 naming the values', async () => {
+test('pr.open: a PATCH round-trips; a bad value is a 400 naming the values; pr.slices is an unknown setting (plan 08)', async () => {
   const url = `/api/projects/${key}/settings`;
   const first = await call('GET', url);
   assert.deepEqual(first.body.effective['pr.open'], { value: 'none', source: 'default' });
-  assert.deepEqual(first.body.effective['pr.slices'], { value: 'each', source: 'default' });
-  const set = await call('PATCH', url, { 'pr.open': 'draft', 'pr.slices': 'one' });
+  assert.equal('pr.slices' in first.body.effective, false);
+  const set = await call('PATCH', url, { 'pr.open': 'draft' });
   assert.equal(set.status, 200, JSON.stringify(set.body));
   const got = await call('GET', url);
   assert.equal(got.body.own['pr.open'], 'draft');
   assert.deepEqual(got.body.effective['pr.open'], { value: 'draft', source: 'project' });
-  assert.deepEqual(got.body.effective['pr.slices'], { value: 'one', source: 'project' });
   const bad = await call('PATCH', url, { 'pr.open': 'always' });
   assert.equal(bad.status, 400);
   assert.equal(bad.body.error, 'pr.open must be one of none | draft | ready');
-  assert.equal((await call('PATCH', url, { 'pr.slices': 'both' })).body.error, 'pr.slices must be one of each | one');
+  const old = await call('PATCH', url, { 'pr.slices': 'one' });
+  assert.equal(old.status, 400);
+  assert.equal(old.body.error, 'unknown setting "pr.slices"');
   assert.equal((await call('GET', url)).body.own['pr.open'], 'draft', 'a refused patch writes nothing');
-  const clear = await call('PATCH', url, { 'pr.open': null, 'pr.slices': null });
+  const clear = await call('PATCH', url, { 'pr.open': null });
   assert.deepEqual(clear.body.effective['pr.open'], { value: 'none', source: 'default' });
 });
 

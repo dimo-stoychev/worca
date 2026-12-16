@@ -48,7 +48,7 @@ export function createEnvProposalValidators(r = {}) {
   const backendOf = (name, { build = false } = {}) => {
     const all = R.backends();
     const b = name ? all.find((x) => x.name === name) : (build ? all.find((x) => x.capabilities.buildEnvironment) : null);
-    if (!b) return { error: name ? `unknown backend "${name}" — one of ${all.map((x) => x.name).join(', ')}` : 'backend is required — one of ' + all.map((x) => x.name).join(', ') };
+    if (!b) return { error: name ? `unknown backend "${name}"; one of ${all.map((x) => x.name).join(', ')}` : 'backend is required; one of ' + all.map((x) => x.name).join(', ') };
     return { backend: b };
   };
   const target = (p) => ({ projectKey: p.key, projectName: p.name || p.key });
@@ -191,7 +191,7 @@ export function envEventPrompt({ cardId, state, card = {}, result = null }) {
 /** The user-row notice above the event turn. */
 export function envNoticeText({ state, card = {}, result = null }) {
   const s = clip(card.summary, 120);
-  if (state === 'declined') return `Declined — ${s}`;
-  if (state === 'failed') return `Could not apply — ${s}: ${clip(result?.error || 'unknown error', 200)}`;
-  return `Applied — ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
+  if (state === 'declined') return `Declined: ${s}`;
+  if (state === 'failed') return `Could not apply (${s}): ${clip(result?.error || 'unknown error', 200)}`;
+  return `Applied: ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
 }

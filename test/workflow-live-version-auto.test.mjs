@@ -2,11 +2,10 @@
 // (readRunnableWorkflow, the version in use), and an Auto run records the version it used (D8).
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 process.env.WORCA_FLAGS = 'workflowTests';
 useTempHome(after);
@@ -20,7 +19,7 @@ const { loadAgentRegistry } = await import('../src/core/agent-registry.mjs');
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-wfv-auto-home-'));
+  sandboxHome = tmpDir('worca-wfv-auto-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });

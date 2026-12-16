@@ -3,9 +3,7 @@
 // real bundle on a temp home.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
@@ -16,6 +14,7 @@ import { addDiffComment, addDiffCommentReply, getDiffComment, listDiffComments }
 import { getDb } from '../src/core/db.mjs';
 import { GUARDRAIL_PRESETS } from '../src/core/guardrails.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -43,7 +42,7 @@ diff --git a/.env b/.env
 `;
 
 async function realTools(extra = {}) {
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-dct-proj-'));
+  const projectDir = tmpDir('worca-dct-proj-');
   const seeded = await seedPipeline(projectDir, { title: 'Run', status: 'done' });
   await writeFile(join(seeded.dir, 'diff-patch.patch'), PATCH, 'utf8');
   const deps = { ...defaultToolDeps({ threadId: 'ask_00000001' }), ...defaultCommentDeps(), ...extra };

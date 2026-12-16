@@ -16,8 +16,8 @@
             <button type="button" class="tab on" data-tab="general" data-min-level="simple" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h8M18 18h2"/><circle cx="15" cy="6" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="15" cy="18" r="2.2"/></svg>General</button>
             <button type="button" class="tab" data-tab="runs" data-min-level="simple" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/></svg>Runs</button>
             <button type="button" class="tab" data-tab="presets" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>Presets</button>
-            <button type="button" class="tab" data-tab="tags" data-min-level="simple" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11V4h7l10.5 10.5-7 7z"/><circle cx="7.5" cy="8" r="1.2"/></svg>Labels &amp; cost tags</button>
-            <button type="button" class="tab" data-tab="automations" data-min-level="advanced" data-flag="gitAutomations" data-flag-chip aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg>Automations</button>
+            <button type="button" class="tab" data-tab="tags" data-min-level="simple" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11V4h7l10.5 10.5-7 7z"></path><circle cx="7.5" cy="8" r="1.2"></circle></svg>Tags</button>
+            <button type="button" class="tab" data-tab="automations" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg>Automations</button>
             <button type="button" class="tab" data-tab="ask" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5H4.5A2.5 2.5 0 0 0 2 7.5v8A2.5 2.5 0 0 0 4.5 18H6v2.2c0 .9 1.1 1.3 1.7.6L10.5 18h6A2.5 2.5 0 0 0 19 15.5v-3"/><path d="M18 2.2Q18.8 5.2 21.8 6Q18.8 6.8 18 9.8Q17.2 6.8 14.2 6Q17.2 5.2 18 2.2z"/></svg>Chat</button>
             <button type="button" class="tab" data-tab="guardrails" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4.5"/></svg>Guardrails</button>
             <button type="button" class="tab" data-tab="memory" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18H6zM9.5 3v18M13 8h2M13 12h2"/></svg>Memory</button>
@@ -31,7 +31,20 @@
               <div>
                 <div class="sub">Machine-wide Worca CC preferences</div>
               </div>
+              <span class="howto-slot" data-howto-slot="settings"></span>
             </div>
+
+            <!-- Setup assistant: Run setup reopens the seven-step dialog with the saved values
+                 (ui/public/setup-assistant/guide.mjs). No info-tip and no static .hint (the row explains itself). -->
+            <section class="card settings-card" id="setup-assistant-card" data-min-level="simple">
+              <div class="label-row"><h2>Setup assistant</h2></div>
+              <div class="gs-settings-row">
+                <p class="gs-settings-text">Configure your Worca installation.</p>
+                <button type="button" id="setupRunAgain" class="btn btn-sm">Run setup</button>
+              </div>
+              <!-- What the saved setup comes to (setup-assistant/summary.mjs): runs start on, network, the three jobs. -->
+              <div class="gs-setup-sum" id="setupSummary" hidden></div>
+            </section>
 
             <section class="card settings-card" id="appearance-card" data-min-level="simple">
               <div class="card-head">
@@ -121,6 +134,57 @@
               <button type="button" id="alertsTest" class="btn btn-sm alerts-test" disabled>Send test notification</button>
             </section>
 
+            <!-- Network proxy (docs/network-proxy.md, networkProxy.enabled): the corporate proxy Worca's local
+                 proxy logs in to, and the saved login (domain, user, NT hash). The body is built by
+                 settings-network-proxy.mjs; timeouts and the local port fold under "More". -->
+            <section class="card settings-card" id="network-proxy-settings-card" data-min-level="simple">
+              <div class="card-head">
+                <div class="label-row">
+                  <h2>Network proxy</h2>
+                  <button type="button" class="info-tip" aria-label="About the network proxy">i<span class="tip-content hidden">
+                    Worca logs in to your corporate proxy (NTLMv2) for every agent, tool and plugin. It saves your domain, user name and the NT hash of your password, never the password itself, in a file only you can read. A wrong password stops all logins at once, so your account is not locked.
+                  </span></button>
+                </div>
+              </div>
+              <div id="networkProxyBody"></div>
+            </section>
+            <!-- Wait for the network (network-wait.mjs): a step that loses the network waits for its
+                 endpoint and retries by itself, up to the longest wait from the first failure. -->
+            <section class="card settings-card" id="network-wait-settings-card" data-min-level="advanced">
+              <div class="card-head">
+                <div class="label-row">
+                  <h2>Wait for the network</h2>
+                  <button type="button" class="info-tip" aria-label="About waiting for the network">i<span class="tip-content hidden">
+                    When a step loses the network (internet down, provider unreachable), worca checks the endpoint that step uses and retries by itself once it answers. A run paused that way, or stopped by a restart while it waited, is resumed when the network is back, but only within the longest wait, counted from the first failure. Cost caps, usage limits, sign-in problems and your own pauses are never resumed.
+                  </span></button>
+                </div>
+              </div>
+              <div class="drows">
+              <label class="drow switch-drow" id="networkWaitEnabledRow">
+                <span class="drow-label">Wait for the network to come back</span>
+                <span class="drow-control"><input id="networkWaitEnabled" data-setting="networkWait.enabled" class="sw-input" type="checkbox" role="switch" checked><span class="switch"></span></span>
+              </label>
+              <div class="field drow">
+                <label class="drow-label" for="networkWaitMaxMin">Longest wait</label>
+                <div class="drow-control"><div class="select-wrap">
+                  <select id="networkWaitMaxMin" data-setting="networkWait.maxWaitMin" class="select">
+                    <option value="30">30 minutes</option>
+                    <option value="60">1 hour</option>
+                    <option value="120">2 hours</option>
+                    <option value="240">4 hours</option>
+                    <option value="480">8 hours</option>
+                    <option value="720">12 hours</option>
+                    <option value="1440">24 hours</option>
+                  </select>
+                </div></div>
+              </div>
+              </div>
+              <div class="add-project-actions" style="margin-top:14px">
+                <button type="button" id="networkWaitReset" class="btn btn-sm">Use defaults</button>
+                <button type="button" id="networkWaitSave" class="btn btn-primary btn-sm">Save</button>
+              </div>
+            </section>
+
             <!-- Credential broker (docs/credential-broker.md): shown only when worca runs with one. -->
             <section class="card settings-card" id="credentials-card" data-min-level="simple" hidden>
               <div class="card-head">
@@ -133,16 +197,6 @@
                 </div>
               </div>
               <div id="credentialsHost"></div>
-            </section>
-
-            <!-- Setup assistant: Run setup reopens the seven-step dialog with the saved values
-                 (ui/public/setup-assistant.mjs). No info-tip and no static .hint (the row explains itself). -->
-            <section class="card settings-card" id="setup-assistant-card" data-min-level="simple">
-              <div class="label-row"><h2>Setup assistant</h2></div>
-              <div class="gs-settings-row">
-                <p class="gs-settings-text">Configure your Worca installation.</p>
-                <button type="button" id="setupRunAgain" class="btn btn-sm">Run setup</button>
-              </div>
             </section>
 
             <!-- Getting started: the checklist's Hide is undone here. Only the checklist —
@@ -331,9 +385,9 @@
               <div id="securityStatusBody"><p class="hint">Checking…</p></div>
             </section>
 
-            <!-- Secret vault (docs/secrets.md, the secretVault flag): state, key store, counts by kind, last check and the
-                 actions, painted by settings/secret-vault-card.mjs. Hidden with the flag off (data-flag). -->
-            <section class="card settings-card" id="secret-vault-card" data-min-level="simple" data-flag="secretVault" hidden>
+            <!-- Secret vault (docs/secrets.md): state, key store, counts by kind, last check and the actions, painted by
+                 settings/secret-vault-card.mjs. -->
+            <section class="card settings-card" id="secret-vault-card" data-min-level="simple">
               <div class="card-head"><div class="label-row"><h2>Secret vault</h2>
                 <button type="button" class="info-tip" aria-label="About the secret vault">i<span class="tip-content hidden">
                   Encrypts the keys and tokens Worca saves, with a key the OS key store holds. It protects copies of Worca's files. It is not a sandbox: an agent that runs as you can still reach the key store.
@@ -346,14 +400,16 @@
           <!-- ===== TAB: TAGS — run tag rules (Settings › Tags): tag rows and "Require mandatory tags".
                Every level. ===== -->
           <section class="settings-pane hidden" data-tab="tags">
+            <!-- No intro line here: the row holds only How it works, on the same spot as in every other section. -->
+            <div class="topbar"><div></div><span class="howto-slot" data-howto-slot="settings"></span></div>
             <section class="card settings-card" id="tag-dims-settings-card" data-min-level="simple">
-              <div class="card-head"><div class="label-row"><h2>Cost tags</h2></div></div>
+              <div class="card-head"><div class="label-row"><h2>Keys</h2></div></div>
               <p class="hint" id="tagsTeamNote" hidden></p>
               <div class="drows">
                 <div class="drow switch-drow">
-                  <label class="drow-label" for="tagsEnforce">Require mandatory cost tags to start a run</label>
-                  <p class="hint drow-help" id="tagsEnforceNone" hidden>No cost tag is marked Mandatory yet, so runs are not blocked.</p>
-                  <p class="hint drow-help">On: a run cannot start without its mandatory cost tags (pre-filled where they can be). Off: cost tags are optional. A cost tag with values accepts only those values.</p>
+                  <label class="drow-label" for="tagsEnforce">Require mandatory keys to start a run</label>
+                  <p class="hint drow-help" id="tagsEnforceNone" hidden>No key is marked Mandatory yet, so runs are not blocked.</p>
+                  <p class="hint drow-help">On: a run cannot start without a value for each mandatory key (pre-filled where it can be). Off: keys are optional. A key with values accepts only those values.</p>
                   <label class="drow-control" for="tagsEnforce"><input type="checkbox" id="tagsEnforce" data-setting="enforceTags" class="sw-input" role="switch"><span class="switch" aria-hidden="true"></span></label>
                 </div>
                 <div class="drow drow-wide">
@@ -365,14 +421,16 @@
               </div>
             </section><!-- closes #tag-dims-settings-card -->
             <section class="card settings-card" id="labels-settings-card" data-min-level="simple" data-flag="runLabels">
-              <div class="card-head"><div class="label-row"><h2>Labels</h2></div></div>
-              <p class="hint">Labels organise runs. Rename or delete a label here and every run follows.</p>
+              <div class="card-head"><div class="label-row"><h2>Free tags</h2></div></div>
+              <p class="hint">Free tags organise runs. Rename, merge or delete one here and every run follows.</p>
               <p class="hint lbl-set-error" id="labelsSettingsError" role="alert" hidden></p>
               <div id="labelsSettingsList"></div>
             </section>
           </section><!-- /pane tags -->
 
           <section class="settings-pane hidden" data-tab="presets">
+            <!-- No intro line here: the row holds only How it works, on the same spot as in every other section. -->
+            <div class="topbar"><div></div><span class="howto-slot" data-howto-slot="settings"></span></div>
             <section class="card settings-card" id="presets-settings-card" data-min-level="advanced">
               <div class="card-head"><div class="label-row"><h2>Presets</h2></div></div>
               <p class="hint">Named New run setups. Pick one in New run, type a prompt and start: its choices apply to that run only.</p>
@@ -382,7 +440,9 @@
 
           <!-- Git event automations (#711, docs/git-automations.md): per project and workspace, Auto-handle + rules + what they did. -->
           <section class="settings-pane hidden" data-tab="automations">
-            <section class="card settings-card" id="automations-settings-card" data-min-level="advanced" data-flag="gitAutomations">
+            <!-- No intro line here: the row holds only How it works, on the same spot as in every other section. -->
+            <div class="topbar"><div></div><span class="howto-slot" data-howto-slot="settings"></span></div>
+            <section class="card settings-card" id="automations-settings-card" data-min-level="advanced">
               <div class="card-head"><div class="label-row"><h2>Automations</h2></div></div>
               <p class="hint">Start a workflow when an issue or PR is created. Each project and workspace sets its own in its Automations tab.</p>
               <div id="automations-body"></div>
@@ -397,6 +457,7 @@
                 <div class="sub">Cost limits and defaults for your pipeline runs</div>
                 <div class="drows"><div class="drow drow-wide"><div class="drow-control"><input id="settings-runs-filter" class="input settings-filter" type="search" placeholder="Filter these settings" aria-label="Filter the Runs settings" autocomplete="off" /></div></div></div>
               </div>
+              <span class="howto-slot" data-howto-slot="settings"></span>
             </div>
 
             <section class="card settings-card" id="budget-settings-card" data-min-level="simple">
@@ -453,7 +514,7 @@
               </div>
               <label class="field drow switch-drow" for="budgetLimitResume">
                 <span class="drow-label">Resume runs automatically when a usage limit resets
-                  <button type="button" class="info-tip" aria-label="About resuming after a usage limit">i<span class="tip-content hidden">When a run pauses on a plan's session or weekly limit, Worca schedules its resume for 5 minutes after the reset, on the same engine, at most 3 times in a row. Cost caps still pause for you.</span></button>
+                  <button type="button" class="info-tip" aria-label="About resuming after a usage limit">i<span class="tip-content hidden">When a run pauses on a usage limit whose reset time is known, Worca schedules its resume for 5 minutes after the reset, on the same engine, at most 3 times in a row. Cost caps still pause for you.</span></button>
                 </span>
                 <span class="drow-control"><input id="budgetLimitResume" data-setting="resumeAfterUsageLimit" class="sw-input" type="checkbox" role="switch"><span class="switch" aria-hidden="true"></span></span>
               </label>
@@ -601,28 +662,6 @@
               </div>
             </section>
 
-            <!-- The chat run card's source branch: which branch a chat run card starts from when the chat names none.
-                 Every word (title, row, tip, options) comes from src/shared/chat-source-branch.mjs via app.js. -->
-            <section class="card settings-card" id="chat-runs-settings-card" data-min-level="simple" data-needs-git>
-              <div class="card-head">
-                <div class="label-row">
-                  <h2 id="chatRunsTitle"></h2>
-                  <button type="button" class="info-tip" id="chatRunsInfo">i<span class="tip-content hidden"></span></button>
-                </div>
-              </div>
-              <div class="drows">
-                <div class="field drow">
-                  <label class="drow-label" for="chatRunsSourceBranch"></label>
-                  <div class="drow-control"><div class="select-wrap">
-                    <select id="chatRunsSourceBranch" data-setting="chat.sourceBranch" class="select"></select>
-                  </div></div>
-                </div>
-              </div>
-              <div class="add-project-actions" style="margin-top:14px">
-                <button type="button" id="chatRunsSave" class="btn btn-primary btn-sm">Save</button>
-              </div>
-            </section>
-
             <!-- Scheduled runs: the defaults a NEW schedule inherits. Each schedule keeps
                  its own copy, so a change here never rewrites an existing one. -->
             <!-- Sync before run (#527): the instance defaults each project inherits. -->
@@ -683,7 +722,7 @@
               <div class="drows">
               <label class="field drow switch-drow" for="prAutoDescribe">
                 <span class="drow-label">Draft the PR description with AI automatically
-                  <button type="button" class="info-tip" aria-label="About drafting the PR description automatically">i<span class="tip-content hidden">Each time the Create PR dialog opens, Worca runs the PR description model to draft the description, as if you had pressed Generate. You can stop it, edit the draft or generate again.</span></button>
+                  <button type="button" class="info-tip" aria-label="About drafting the PR description automatically">i<span class="tip-content hidden">Each time the Create PR dialog opens, Worca runs the PR description model to draft the description, as if you had pressed Generate. You can stop it, edit the draft or generate again. A draft you have not edited is written again when you pick another target branch.</span></button>
                 </span>
                 <span class="drow-control"><input id="prAutoDescribe" data-setting="autoGeneratePrDescription" class="sw-input" type="checkbox" role="switch"><span class="switch" aria-hidden="true"></span></span>
               </label>
@@ -815,6 +854,10 @@
               </div>
               <div class="drows">
                 <div class="field drow">
+                  <div class="label-row drow-label"><label for="wsScanEngine">Engine</label></div>
+                  <div class="drow-control"><select id="wsScanEngine" class="select" data-setting="workspaceScan.engine" aria-label="Scan engine"></select></div>
+                </div>
+                <div class="field drow">
                   <div class="label-row drow-label"><label for="wsScanModel">Scan agent</label></div>
                   <div class="drow-control"><select id="wsScanModel" class="select" data-setting="workspaceScan.scanModel" aria-label="Scan agent model"></select></div>
                 </div>
@@ -838,57 +881,6 @@
               </div>
             </section>
 
-            <!-- Wait for the network (network-wait.mjs): a step that loses the network waits for its
-                 endpoint and retries by itself, up to the longest wait from the first failure. -->
-            <section class="card settings-card" id="network-wait-settings-card" data-min-level="advanced">
-              <div class="card-head">
-                <div class="label-row">
-                  <h2>Wait for the network</h2>
-                  <button type="button" class="info-tip" aria-label="About waiting for the network">i<span class="tip-content hidden">
-                    When a step loses the network (internet down, provider unreachable), worca checks the endpoint that step uses and retries by itself once it answers. A run paused that way, or stopped by a restart while it waited, is resumed when the network is back, but only within the longest wait, counted from the first failure. Cost caps, usage limits, sign-in problems and your own pauses are never resumed.
-                  </span></button>
-                </div>
-              </div>
-              <div class="drows">
-              <label class="drow switch-drow" id="networkWaitEnabledRow">
-                <span class="drow-label">Wait for the network to come back</span>
-                <span class="drow-control"><input id="networkWaitEnabled" data-setting="networkWait.enabled" class="sw-input" type="checkbox" role="switch" checked><span class="switch"></span></span>
-              </label>
-              <div class="field drow">
-                <label class="drow-label" for="networkWaitMaxMin">Longest wait</label>
-                <div class="drow-control"><div class="select-wrap">
-                  <select id="networkWaitMaxMin" data-setting="networkWait.maxWaitMin" class="select">
-                    <option value="30">30 minutes</option>
-                    <option value="60">1 hour</option>
-                    <option value="120">2 hours</option>
-                    <option value="240">4 hours</option>
-                    <option value="480">8 hours</option>
-                    <option value="720">12 hours</option>
-                    <option value="1440">24 hours</option>
-                  </select>
-                </div></div>
-              </div>
-              </div>
-              <div class="add-project-actions" style="margin-top:14px">
-                <button type="button" id="networkWaitReset" class="btn btn-sm">Use defaults</button>
-                <button type="button" id="networkWaitSave" class="btn btn-primary btn-sm">Save</button>
-              </div>
-            </section>
-
-            <!-- Network proxy (docs/network-proxy.md, networkProxy.enabled): the corporate proxy Worca's local
-                 proxy logs in to, and the saved login (domain, user, NT hash). The body is built by
-                 settings-network-proxy.mjs; timeouts and the local port fold under "More". -->
-            <section class="card settings-card" id="network-proxy-settings-card" data-min-level="simple">
-              <div class="card-head">
-                <div class="label-row">
-                  <h2>Network proxy</h2>
-                  <button type="button" class="info-tip" aria-label="About the network proxy">i<span class="tip-content hidden">
-                    Worca logs in to your corporate proxy (NTLMv2) for every agent, tool and plugin. It saves your domain, user name and the NT hash of your password, never the password itself, in a file only you can read. A wrong password stops all logins at once, so your account is not locked.
-                  </span></button>
-                </div>
-              </div>
-              <div id="networkProxyBody"></div>
-            </section>
             <!-- Execution environment (docs/local-sandbox.md, docs/e2b.md): the user default of run.execEnv and the selected
                  backend's limits. Rows carry data-exec-backend: only the selected backend's show (exec-env-settings-card.mjs),
                  and Save sends every backend's fields, so switching the select loses nothing. -->
@@ -933,7 +925,7 @@
               <div>
                 <div class="sub">Try features before they are finished; a switch applies at once, in every open tab, for everyone using this Worca.</div>
               </div>
-              <button type="button" class="btn btn-sm" id="flags-reset">Reset all</button>
+              <div class="topbar-actions"><button type="button" class="btn btn-sm" id="flags-reset">Reset all</button><span class="howto-slot" data-howto-slot="settings"></span></div>
             </div>
             <section class="card settings-card" id="flags-settings-card" data-min-level="simple">
               <p class="flags-warn" role="note">Labs features may change, break or disappear in any release.</p>
@@ -951,6 +943,7 @@
               <div>
                 <div class="sub">The assistant chat: how far one turn may go, which tools and websites it may use, and its saved history</div>
               </div>
+              <span class="howto-slot" data-howto-slot="settings"></span>
             </div>
 
             <!-- Ask Worca's engine (cascading-settings-design.md D17): user-only — the engine new chats start on and
@@ -958,6 +951,7 @@
             <section class="card settings-card" id="ask-engine-card" data-min-level="simple">
               <div class="card-head"><div class="label-row"><h2>Engine &amp; models</h2></div></div>
               <div id="ask-engine-root" class="drows"></div>
+              <small class="hint">Cursor and Antigravity (AGY) are not offered in Chat: Cursor has no verified shell/file lockdown, and Antigravity cannot disable its built-in web search (<code>search_web</code>), <code>schedule</code>, or user MCP servers.</small>
               <!-- One Save per card, bottom right; the line beside it counts the unsaved changes (or says Saved.). -->
               <div class="add-project-actions engine-save-row" style="margin-top:14px"><small class="hint" id="askEngineMsg"></small><button type="button" id="askEngineSave" class="btn btn-primary btn-sm">Save</button></div>
             </section>
@@ -1015,6 +1009,12 @@
               <!-- Ask next-prompt suggestions (ghost text after each reply): rendered by chat-settings-view.mjs; saved with
                    this card's Save button. -->
               <div class="field drow drow-stack" id="ask-suggestions-host"></div>
+              <!-- Start runs without asking (chat flow C1): rendered by chat-settings-view.mjs; saved with this card's
+                   Save button. No flag: it shows wherever the card does. -->
+              <div class="field drow drow-stack" id="ask-run-start-host"></div>
+              <!-- Reply when a run asks or ends (plan 06 C16): rendered by chat-settings-view.mjs; saved with
+                   this card's Save button. -->
+              <div class="field drow drow-stack" id="ask-run-replies-host"></div>
               <!-- Ask web access (off by default): rendered by chat-settings-view.mjs; saved with this
                    card's Save button, and only when one of its fields was touched. -->
               <div class="field drow drow-stack" id="ask-web-host"></div>
@@ -1046,7 +1046,7 @@
                 <div class="label-row drow-label">
                   <label for="askCheckoutsFree">Chat checkouts</label>
                   <button type="button" class="info-tip" aria-label="About Chat checkouts">i<span class="tip-content hidden">
-                    Each chat that opens a branch or run gets its own git checkout, and Worca allows 15 in all. A checkout that is clean, holds no commits of its own and has been untouched for a week is safe to remove: Worca frees those when it starts, and Free idle does it now. Removing a checkout never deletes its chat.
+                    Each chat that opens a branch or run gets its own git checkout, and Worca allows 15 in all. A checkout that is clean, holds no commits of its own and has been untouched for a week is safe to remove: Worca frees those when it starts, and Free idle checkouts does it now. When all 15 are in use, opening one frees the oldest clean checkout of another chat that has been idle for an hour. Removing a checkout never deletes its chat.
                   </span></button>
                 </div>
                 <small class="hint drow-help" id="askCheckoutsSummary"></small>
@@ -1065,10 +1065,13 @@
               <div>
                 <div class="sub">Named guardrail policies: built-ins plus your own sets, selected per pipeline run</div>
               </div>
+              <div class="topbar-actions">
               <button type="button" id="guardrail-create-btn" class="btn btn-primary" data-min-level="expert">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
                 Create guardrails
               </button>
+              <span class="howto-slot" data-howto-slot="settings"></span>
+              </div>
             </div>
             <p id="guardrails-msg" class="form-msg" aria-live="polite"></p>
             <div class="run-list" id="guardrails-list"></div>
@@ -1081,6 +1084,7 @@
               <div>
                 <div class="sub">What worca remembers across runs and chats: the global rules and preferences every agent sees (a project's own memory is on its project page).</div>
               </div>
+              <span class="howto-slot" data-howto-slot="settings"></span>
             </div>
             <!-- A Memory defragment run uses its run engine's "Memory defragment" helper job (Models › Jobs › Helper jobs) when
                  that harness has one, else that harness's own Quick jobs role (Models › Jobs › Roles): app.js

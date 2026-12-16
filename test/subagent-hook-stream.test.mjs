@@ -12,12 +12,12 @@
 import { test, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, chmod } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runClaude, isHookEvent, buildHookSettings } from '../src/core/claude-runner.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'hooks');
 const FOREGROUND = join(FIXTURES, 'subagent-foreground.jsonl');
@@ -45,7 +45,7 @@ afterEach(() => {
 
 /** A fake `claude` that replays a captured stream on stdout. */
 async function replayBin(fixture) {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-hooks-'));
+  const dir = tmpDir('worca-cc-hooks-');
   tmpDirs.push(dir);
   const bin = join(dir, 'fake-claude.sh');
   await writeFile(bin, `#!/bin/sh\ncat ${JSON.stringify(fixture)}\n`, 'utf8');

@@ -165,7 +165,7 @@ export function scriptEventPrompt({ cardId, state, card = {}, result = null }) {
 /** The user-row notice above the event turn. */
 export function scriptNoticeText({ state, card = {}, result = null }) {
   const key = clip(card.key, 64);
-  if (state === 'declined') return `Declined — ${clip(card.summary, 160)}`;
+  if (state === 'declined') return `Declined: ${clip(card.summary, 160)}`;
   if (state === 'failed') return `Could not ${card.kind === 'save' ? 'save' : 'run'} ${key}: ${clip(result?.error || 'unknown error', 200)}`;
   return card.kind === 'save' ? `Saved script ${key}` : `Ran the ${card.draft ? 'draft ' : ''}script ${key}`;
 }

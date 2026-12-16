@@ -7,16 +7,15 @@
 // id + projectKey; look up by the RETURNED id/key (A15(3)).
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { readPipelineByKey, readWorkspacePipeline, listWorkspacePipelines } from '../src/core/artifacts.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-rbk-'));
+  const dir = tmpDir('worca-cc-rbk-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -32,7 +31,7 @@ function addEvent(id, ts, text) {
 }
 
 test('readPipelineByKey reconstructs state + auditMarkdown from the DB', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-rbk-proj-'));
+  const proj = tmpDir('worca-cc-rbk-proj-');
   const { id, key } = await seedPipeline(proj, { title: 'Demo', status: 'done',
     startedAt: '2026-06-02T00:00:00Z', prompt: 'demo prompt' });
   addEvent(id, '2026-06-02T00:00:01Z', `Pipeline created (id ${id}).`);
@@ -53,7 +52,7 @@ test('readPipelineByKey reconstructs state + auditMarkdown from the DB', async (
 
 test('readPipelineByKey accepts the composite "workspaces/<key>" path segment', async () => {
   const wkey = 'wks-demo-9f3a1c20';
-  const primary = await mkdtemp(join(tmpdir(), 'worca-cc-rbk-wsprim-'));
+  const primary = tmpDir('worca-cc-rbk-wsprim-');
   const projects = [{ projectKey: 'm1-00000001', projectDir: '/abs/one', projectName: 'm1' }];
   const { id } = await seedWorkspacePipeline(primary, wkey, {
     title: 'WS', status: 'done', workspaceName: 'WS', startedAt: '2026-06-02T00:00:00Z',

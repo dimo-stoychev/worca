@@ -1,24 +1,11 @@
-// test/db-shape-stats-columns.test.mjs — Shaper D28: pipelines.shape_stats + run_size are INCREMENTAL_COLUMNS,
-// healed on every open (no SCHEMA_VERSION of their own).
+// test/db-shape-stats-columns.test.mjs — pipelines columns that are INCREMENTAL_COLUMNS, healed on every open (no
+// SCHEMA_VERSION of their own). The old Shaper's shape_stats and run_size left the lists in 08-12a (db-schema-lists).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate, SCHEMA_VERSION } from '../src/core/db.mjs';
 
 const cols = (db) => db.prepare('PRAGMA table_info(pipelines)').all().map((c) => c.name);
-
-test('pipelines has shape_stats and run_size on a fresh DB and on a current DB missing them', () => {
-  const fresh = new DatabaseSync(':memory:');
-  migrate(fresh);
-  assert.ok(cols(fresh).includes('shape_stats') && cols(fresh).includes('run_size'));
-
-  const db = new DatabaseSync(':memory:');
-  migrate(db);
-  db.exec('ALTER TABLE pipelines DROP COLUMN shape_stats; ALTER TABLE pipelines DROP COLUMN run_size');
-  migrate(db);                                   // fast path: reconcileSchema heals the gap
-  assert.ok(cols(db).includes('shape_stats') && cols(db).includes('run_size'));
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
-});
 
 // #990 slice 6: pipelines.review_stats (a run's per-role review counts) is healed the same way, with no version bump
 // (#990's own step is v84; #1145 and #1142 took v85, #1142 v86, PR-when-done #1156 v87 and Requirements A6.1 v88 after it,
@@ -65,5 +52,19 @@ test('pipelines has rerun_of and extras_names on a fresh DB and on a current DB 
   db.exec('ALTER TABLE pipelines DROP COLUMN rerun_of; ALTER TABLE pipelines DROP COLUMN extras_names');
   migrate(db);
   assert.ok(cols(db).includes('rerun_of') && cols(db).includes('extras_names'));
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
+});
+
+// Plan 03 (C4): pipelines.plan_ref is healed the same way, with no version bump.
+test('pipelines has plan_ref on a fresh DB and on a current DB missing it; the stamp stays SCHEMA_VERSION', () => {
+  const fresh = new DatabaseSync(':memory:');
+  migrate(fresh);
+  assert.ok(cols(fresh).includes('plan_ref'));
+
+  const db = new DatabaseSync(':memory:');
+  migrate(db);
+  db.exec('ALTER TABLE pipelines DROP COLUMN plan_ref');
+  migrate(db);
+  assert.ok(cols(db).includes('plan_ref'));
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
 });

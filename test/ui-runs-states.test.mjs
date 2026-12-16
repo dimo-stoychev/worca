@@ -65,7 +65,6 @@ async function boot({ url = 'http://localhost:4317/#runs', history = () => res(2
   globalThis.window = window;
   globalThis.document = window.document;
   window.localStorage.clear();
-  window.localStorage.setItem('worca-cc.whatsNew.runsRedesign', '1');
   await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);
   await settle(window);
   lastWs._l.open?.forEach((fn) => fn());

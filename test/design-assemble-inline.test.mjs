@@ -2,12 +2,12 @@
 // Plan Task 11: standalone export and inline assets (SPEC C-7), and the classifyRef / scanCssUrls helpers.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync, symlinkSync, truncateSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync, rmSync, symlinkSync, truncateSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { assembleDesign, STANDALONE_MAX_FILE_BYTES, STANDALONE_MAX_TOTAL_BYTES } from '../src/core/design/assemble.mjs';
 import { classifyRef, scanCssUrls } from '../src/core/design/html-scan.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // The world, SHELL, BASE and PLAN shapes of test/design-assemble.test.mjs (Task 10).
 const SHELL = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--></head><body><main><!--worca:sections--></main><!--worca:foot--></body></html>';
@@ -22,7 +22,7 @@ const BASE = { 'shell.html': SHELL, 'tokens.css': ':root{--a:1}', 'global.css': 
   '.crew.json': JSON.stringify([{ id: 'hero', status: 'done', summary: 's' }, { id: 'pricing', status: 'writing', summary: '' }]) };
 const dirs = []; after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 function world(files = BASE) {
-  const d = mkdtempSync(join(tmpdir(), 'dasmi-')); dirs.push(d);
+  const d = tmpDir('dasmi-'); dirs.push(d);
   const work = join(d, 'work'); mkdirSync(work);
   for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); }
   return work;

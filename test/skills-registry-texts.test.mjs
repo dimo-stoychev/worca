@@ -8,7 +8,7 @@ import {
 test('the reason lists of the contract', () => {
   assert.deepEqual(SKILL_PROBLEM_REASONS, ['missing-skill', 'plugin-disabled', 'invalid-skill', 'name-taken', 'cap']);
   assert.deepEqual(SKILL_LAYER_REASONS, ['sideload-disabled', 'cli-no-plugin-dir', 'engine-no-skill-mount']);
-  assert.equal(SKILL_HOOKS_TEXT, "declares hooks — they run shell commands outside Worca's guardrails when the skill is used");
+  assert.equal(SKILL_HOOKS_TEXT, "declares hooks; they run shell commands outside Worca's guardrails when the skill is used");
 });
 
 test('every §4.2 skip reason has its own words; unknown reasons read as themselves', () => {
@@ -41,6 +41,6 @@ test('layer reasons: the words after "skills from sets not loaded: " (each surfa
 });
 
 test('hooks on another engine: one line naming the mounted skills and the engine', () => {
-  assert.equal(skillHooksIgnoredText('codex', ['deploy']), 'set skill deploy declares hooks, which OpenAI Codex does not run — the skill loads without them');
-  assert.equal(skillHooksIgnoredText('cursor', ['a', 'billing-b']), 'set skills a, billing-b declare hooks, which Cursor does not run — the skills load without them');
+  assert.equal(skillHooksIgnoredText('codex', ['deploy']), 'set skill deploy declares hooks, which OpenAI Codex does not run; the skill loads without them');
+  assert.equal(skillHooksIgnoredText('cursor', ['a', 'billing-b']), 'set skills a, billing-b declare hooks, which Cursor does not run; the skills load without them');
 });

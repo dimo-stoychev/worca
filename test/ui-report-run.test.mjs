@@ -323,12 +323,13 @@ test('the issue link is inert while a rebuild is in flight', async () => {
   assert.equal(link.getAttribute('href'), REPORT.issue.url, 'and it arrives with the payload');
 });
 
-// Slice 2: the report flow is reached from the run page's one ⋯ menu, live and saved. A finished run
-// on Running detail has no visible report button; its ⋯ lists Report this run (a hidden carrier).
-test('a done, stopped or error run\'s Running header has no report button; its ⋯ lists Report this run', async () => {
+// Slice 2: the report flow is reached from the run page's one ⋯ menu, live and saved; its hidden carrier (.rd-report)
+// never shows. Run page restyle 10 (C2, C6): a failed run also offers Report in the header's finished-run group
+// (.rd-bar-result), which asks for the report; a done or stopped run's header offers none.
+test('a failed (error) run\'s Running header shows Report in its group, which asks for the report; a done or stopped one shows none; ⋯ lists Report this run', async () => {
   // A boot per status (the loop's rows).
   await checkRows(['done', 'stopped', 'error'].map((status) => ({
-    name: `a ${status} run's Running header has no report button`,
+    name: `a ${status} run's Running header`,
     run: async () => {
       // Its History row is still `live` (the refetch after the finish has not landed), so
       // the Running page shows the finished run instead of handing over to the saved one.
@@ -344,20 +345,36 @@ test('a done, stopped or error run\'s Running header has no report button; its �
 
       ctx.dispatch({ type: 'state', runId: RUN_ID, status });
       await settle(ctx.window, 8);
-      // The bar controls end the header's title row (barIntoHeader), so the hidden ⋯ carrier sits in the header too:
-      // what counts is that no report control is ever shown there.
+      // The bar controls end the header's title row (barIntoHeader), so the hidden ⋯ carrier sits in the header too.
       const header = doc.querySelector('#run-detail .rd-header');
       const shown = (b) => !b.hidden && !b.closest('[hidden]');
       assert.ok(doc.querySelector('#run-detail .rd-row1 > .rd-bar-end .run-menu-carriers[hidden] .rd-report'),
         'the report carrier rides the bar controls in the title row, never shown');
-      assert.deepEqual([...header.querySelectorAll('.rd-report')].filter(shown), [], 'a finished run has no report button');
-      assert.equal([...header.querySelectorAll('button, a')].filter(shown).some((b) => /Report this run/.test(b.textContent)),
-        false, 'nothing in the header offers to report the run');
+      assert.deepEqual([...doc.querySelectorAll('#run-detail .rd-report')].filter(shown), [], 'the carrier never shows');
       assert.equal(header.querySelector('.rd-history-link'), null, 'no link to click: the saved run opens on its own');
-      assert.deepEqual([...doc.querySelectorAll('#run-detail .rd-report')].filter(shown), [], 'nor does the page show one anywhere');
-      doc.querySelector('#run-detail .rd-bar-more').dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true }));
+      const heads = [...doc.querySelectorAll('#run-detail [data-head="report"]')].filter(shown);
+      if (status === 'error') {
+        assert.equal(heads.length, 1, 'a failed run: one Report');
+        assert.ok(heads[0].closest('.rd-row1 > .rd-bar-end > .rd-bar-result'), 'in the header\'s finished-run group');
+        assert.equal(heads[0].textContent, 'Report');
+        assert.equal(heads[0].title, 'Report this run');
+      } else {
+        assert.deepEqual(heads, [], `a ${status} run has no Report button`);
+        assert.equal([...header.querySelectorAll('button, a')].filter(shown).some((b) => /Report/.test(b.textContent) || /Report this run/.test(b.title)),
+          false, 'nothing in the header offers to report the run');
+      }
+      const more = doc.querySelector('#run-detail .rd-bar-more');
+      more.dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true }));
       const items = [...doc.querySelectorAll('body > .wfv-menu .menu-item')].map((b) => b.querySelector('.wfv-menu-l').textContent);
       assert.ok(items.includes('Report this run'), 'the ⋯ lists Report this run');
+      more.dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true }));   // a second ⋯ click closes it
+      if (status === 'error') {
+        assert.equal(reportPosts(ctx).length, 0);
+        click(ctx.window, heads[0]);
+        await settle(ctx.window, 8);
+        assert.equal(reportPosts(ctx).length, 1, 'the header\'s Report asks for the report');
+        assert.equal(doc.getElementById('report-modal').classList.contains('hidden'), false, 'and opens its preview');
+      }
     },
   })));
 });

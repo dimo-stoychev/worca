@@ -6,8 +6,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, statSync, copyFileSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync, statSync, copyFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
@@ -18,9 +17,10 @@ import {
   planSetup, normalizeProxy, postureRows, HARDENED_OVERLAYS, SETUP_KEYS,
 } from '../src/cli/container-hardened.mjs';
 import { DEFAULT_ALLOW } from '../src/core/egress-proxy.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const tmp = () => mkdtempSync(join(tmpdir(), 'worca-hardened-'));
+const tmp = () => tmpDir('worca-hardened-');
 const KEY = 'sk-ant-api03-SECRETSECRETSECRET';
 const TOKEN = 'github_pat_SECRETTOKEN';
 const FILES = ['-f', 'compose.yml', '-f', 'compose.broker.yml', '-f', 'compose.isolation.yml', '-f', 'compose.egress.yml', '-f', 'compose.hardened.yml', '-f', 'compose.proxy.yml'];

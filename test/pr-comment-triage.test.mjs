@@ -6,6 +6,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 
 const home = useTempHome(after, 'pr-triage-');
 const { triagePrComment, parseTriageVerdict, buildTriagePrompt, TRIAGE_BODY_CAP, TRIAGE_SYSTEM_PROMPT } = await import('../src/core/pr-comment-triage.mjs');
+const { JobModelRefusal } = await import('../src/core/model-roles.mjs');
 
 const MODELS = [{ id: 'claude-sonnet-5', engines: ['claude'] }, { id: 'claude-haiku-5-5', engines: ['claude'] }];
 
@@ -64,4 +65,25 @@ test('triagePrComment runs on the Quick jobs role, not the Everyday one', async 
 test('triagePrComment throws on an unreadable reply or a failed call', async () => {
   await assert.rejects(triagePrComment({ body: 'x', cwd: '.', runClaudeImpl: async () => ({ text: 'maybe' }), models: MODELS }), /unreadable reply/);
   await assert.rejects(triagePrComment({ body: 'x', cwd: '.', runClaudeImpl: async () => { throw new Error('offline'); }, models: MODELS }), /offline/);
+});
+
+test('no Haiku regex: with an empty Quick role the check runs on Worca\'s Quick default, never a catalog Haiku', async () => {
+  let model;
+  await triagePrComment({ body: 'x', cwd: home, runClaudeImpl: async (o) => { model = o.model; return { text: 'OTHER' }; },
+    pickModel: async (job, ctx) => { assert.equal(job, 'prTriage'); assert.equal(ctx.engine, 'claude'); return { model: 'claude-haiku-5-5', effort: 'low', refusal: null }; } });
+  assert.equal(model, 'claude-haiku-5-5');
+});
+
+test('a refusal throws without spawning, so the watcher leaves the comment unhandled and checks it again later', async () => {
+  const calls = []; const warned = [];
+  const refusal = { code: 'model-role-unset', job: 'prTriage', role: 'quick', engine: 'claude', message: 'Set the Quick jobs role in Models › Jobs.' };
+  const warn = console.warn; console.warn = (...a) => warned.push(a.join(' '));
+  try {
+    for (let i = 0; i < 2; i += 1) {
+      await assert.rejects(triagePrComment({ body: 'x', cwd: home, projectKey: 'k-refused', runClaudeImpl: async (o) => { calls.push(o); return { text: 'OTHER' }; },
+        pickModel: async () => ({ model: null, refusal }) }), (err) => err instanceof JobModelRefusal && err.code === 'model-role-unset' && /Set the Quick jobs role/.test(err.message));
+    }
+  } finally { console.warn = warn; }
+  assert.equal(calls.length, 0);
+  assert.equal(warned.filter((l) => /PR comment triage has no model for k-refused/.test(l)).length, 1, 'one warning per project');
 });

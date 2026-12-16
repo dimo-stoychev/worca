@@ -1,12 +1,12 @@
 // test/ask-spawn-codex.test.mjs — the Codex chat spawn (cascading-settings-design.md D13, §8 test 14).
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildAskSpawnOptions, buildMcpConfig, ASK_MCP_SERVER_PATH } from '../src/core/ask/spawn.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { fakeCodex } from './helpers/fake-codex.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX fake bin' } : {};
 const base = (over = {}) => ({
@@ -45,7 +45,7 @@ test('a Claude chat is unchanged by the engine argument', () => {
 });
 
 test('no MCP env value rides the codex argv', POSIX, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-ask-codex-argv-'));
+  const dir = tmpDir('worca-ask-codex-argv-');
   try {
     const fake = fakeCodex(dir, 'ok');
     const cfg = join(dir, 'mcp.json');
@@ -67,7 +67,7 @@ test('no MCP env value rides the codex argv', POSIX, async () => {
 });
 
 test('agent mode on a Codex chat: the bridge URL rides the MCP config, the token only codex\'s env (named in env_vars)', POSIX, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-ask-codex-cmd-'));
+  const dir = tmpDir('worca-ask-codex-cmd-');
   try {
     const fake = fakeCodex(dir, 'ok');
     const cfg = join(dir, 'mcp.json');

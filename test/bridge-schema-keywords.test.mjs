@@ -6,12 +6,12 @@
 // dropping it for that upstream model — a keyword-named PROPERTY is never touched.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { unsupportedSchemaKeyword, dropSchemaKeywords, withToolSchemaKeywordsDropped, withoutTools } from '../src/core/bridge/translate/schema-keywords.mjs';
 import { handleMessages, _resetBridgeWarnings, _resetSchemaKeywordDrops } from '../src/core/bridge/upstream.mjs';
 import { _resetBridgeTelemetry } from '../src/core/bridge/telemetry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REFUSAL = 'failed to translate request: folding the request grammar: tool "ListAgents" parameter schema: parameter "channel": unsupported schema keyword "maxLength"';
 
@@ -66,7 +66,7 @@ test('withToolSchemaKeywordsDropped: chat and Responses tool shapes; no tools or
 let home;
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-schema-kw-'));
+  home = tmpDir('worca-cc-schema-kw-');
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });
 after(async () => {

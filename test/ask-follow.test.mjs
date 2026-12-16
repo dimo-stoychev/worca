@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 
-import { attachRunFollower } from '../src/core/ask/follow.mjs';
+import { attachRunFollower, stopperOf } from '../src/core/ask/follow.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 function harness(extra = {}) {
@@ -106,7 +106,7 @@ test('done{done|stopped}: one finish message with status, and duration/cost only
       orch.emit('done', { status: 'done', pipelineDir: '/x' });
       const fin = posts.find((p) => p.kind === 'done');
       assert.ok(fin);
-      assert.equal(fin.text, 'Run finished — "Fix login" · done · 3m12s · $0.42');
+      assert.equal(fin.text, 'Run finished: "Fix login" · done · 3m12s · $0.42');
       assert.equal(fin.href, '#running/run-uuid-1');
       assert.equal(patches.at(-1).status, 'done');
     } },
@@ -115,12 +115,12 @@ test('done{done|stopped}: one finish message with status, and duration/cost only
       orch.state = { title: 'Fix login', elapsedMs: 75000, elapsedSince: null, totalActiveMs: 192000, totalCostUsd: 0.42 };
       orch.emit('state', { id: 'a1b2c3d4', status: 'running', title: 'Fix login' });
       orch.emit('done', { status: 'done', pipelineDir: '/x' });
-      assert.equal(posts.find((p) => p.kind === 'done').text, 'Run finished — "Fix login" · done · 1m15s · $0.42');
+      assert.equal(posts.find((p) => p.kind === 'done').text, 'Run finished: "Fix login" · done · 1m15s · $0.42');
     } },
     { name: 'done{stopped} wording omits absent duration/cost', run: () => {
       const { orch, posts } = harness();
       orch.emit('done', { status: 'stopped', pipelineDir: '/x' });
-      assert.equal(posts[0].text, 'Run finished — "run" · stopped');
+      assert.equal(posts[0].text, 'Run finished: "run" · stopped');
     } },
   ]);
 });
@@ -184,7 +184,7 @@ test('done{paused} (with and without reason:error): one paused notice, never "fi
       orch.emit('done', { status: 'paused' });
       assert.equal(posts.length, 1);
       assert.equal(posts[0].kind, 'paused');
-      assert.match(posts[0].text, /Run paused — "T"/);
+      assert.match(posts[0].text, /Run paused: "T"/);
       assert.doesNotMatch(posts[0].text, /finished/i);
       assert.equal(posts[0].href, '#running/run-uuid-1');
       assert.deepEqual(patches, [{ status: 'paused' }]);
@@ -197,7 +197,7 @@ test('done{paused} (with and without reason:error): one paused notice, never "fi
       orch.emit('done', { status: 'paused', reason: 'error', detail: 'claude exited with code 1: disk full' });
       assert.equal(posts.length, 1);
       assert.equal(posts[0].kind, 'paused');
-      assert.match(posts[0].text, /^Run paused after an error — "T": claude exited with code 1: disk full · resume it from Running$/);
+      assert.match(posts[0].text, /^Run paused after an error \("T"\): claude exited with code 1: disk full · resume it from Running$/);
       assert.equal(posts[0].href, '#running/run-uuid-1');
       assert.deepEqual(patches, [{ status: 'paused' }], 'no cardFailed: the run is parked, not dead');
       assert.equal(follower.detached, true);
@@ -242,4 +242,74 @@ test('state: done/stopped/error/paused are withheld from the state handler; the 
       }
     } },
   ]);
+});
+
+// Plan 06 (C2): the follower's event sink. onEvent sees every question once (past the three-notice cap) and the run's
+// end with who ended it; the notices themselves are unchanged (the six tests above).
+function sink(extra = {}) {
+  const events = [];
+  const h = harness({ onEvent: (ev) => events.push(ev), ...extra });
+  return { ...h, events };
+}
+
+test('onEvent: one asked per question id, also past the three notices', () => {
+  const { orch, posts, events } = sink();
+  const q = (id) => ({ id, kind: 'clarify', questions: [{ id: 'x', question: `Q ${id}?` }] });
+  for (const id of ['q1', 'q2', 'q3', 'q4', 'q2']) orch.emit('question', q(id));
+  assert.deepEqual(events.map((e) => e.kind), ['asked', 'asked', 'asked', 'asked']);
+  assert.deepEqual(events.map((e) => e.question.id), ['q1', 'q2', 'q3', 'q4']);
+  assert.deepEqual(events[3].question, q('q4'), 'the payload as the orchestrator emits it');
+  assert.equal(posts.length, 3, 'the notice cap is unchanged');
+});
+
+test('onEvent: ended done, failed and stopped, with who stopped', async () => {
+  await checkRows([
+    { name: 'done{done} → ended done by worca', run: () => {
+      const { orch, events } = sink();
+      orch.emit('done', { status: 'done' });
+      assert.deepEqual(events, [{ kind: 'ended', status: 'done', by: 'worca' }]);
+    } },
+    { name: 'error{boom} → ended failed by worca with the message; the done{error} after it sends none', run: () => {
+      const { orch, events } = sink();
+      orch.emit('error', { message: 'boom' });
+      orch.emit('done', { status: 'error' });
+      assert.deepEqual(events, [{ kind: 'ended', status: 'failed', by: 'worca', message: 'boom' }]);
+    } },
+    { name: 'done{stopped}: the last action names who stopped it', run: () => {
+      for (const [by, want] of [['ada', 'person'], ['worca', 'worca'], ['automation', 'worca'], [undefined, 'person']]) {
+        const { orch, events } = sink();
+        orch.state = by === undefined ? {} : { lastAction: { kind: 'stop', by } };
+        orch.emit('done', { status: 'stopped' });
+        assert.deepEqual(events, [{ kind: 'ended', status: 'stopped', by: want }], `lastAction.by ${by}`);
+      }
+    } },
+    { name: 'done{paused} and a lone done{error} send none', run: () => {
+      for (const p of [{ status: 'paused' }, { status: 'paused', reason: 'error', detail: 'x' }, { status: 'error' }]) {
+        const { orch, events } = sink();
+        orch.emit('done', p);
+        assert.deepEqual(events, [], JSON.stringify(p));
+      }
+    } },
+  ]);
+});
+
+test('onEvent that throws breaks neither the run nor the notices', () => {
+  const { orch, posts, patches } = harness({ onEvent: () => { throw new Error('sink boom'); } });
+  assert.doesNotThrow(() => {
+    orch.emit('state', { id: 'a1b2c3d4', status: 'running', title: 'T' });
+    orch.emit('question', { id: 'q1', kind: 'clarify' });
+    orch.emit('done', { status: 'done' });
+  });
+  assert.deepEqual(posts.map((p) => p.kind), ['question', 'done'], 'both notices still posted');
+  assert.equal(patches.at(-1).status, 'done', 'and the terminal status still stamped');
+  const e = harness({ onEvent: () => { throw new Error('sink boom'); } });
+  e.orch.emit('error', { message: 'boom' });
+  assert.deepEqual(e.posts.map((p) => p.kind), ['failed']);
+  assert.ok(e.patches.some((p) => p.cardFailed === 'boom'));
+  assert.equal(e.follower.detached, true, 'the error handler still detaches');
+});
+
+test("stopperOf: worca, automation and 'worca (network watch)' are Worca; anything else, and nothing, is a person", () => {
+  for (const by of ['worca', 'automation', 'worca (network watch)', 'worca supersede']) assert.equal(stopperOf(by), 'worca', by);
+  for (const by of ['ada', 'Worca', 'worcabot', '', null, undefined, 42, {}]) assert.equal(stopperOf(by), 'person', String(by));
 });

@@ -7,9 +7,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { addGlobalModel, updateProvider, removeGlobalModel, providerConfig } from '../src/core/settings.mjs';
 import { startBridge, stopBridge, bridgeSecret, bridgeBaseUrl, bridgeRunning } from '../src/core/bridge/server.mjs';
 import { resolveModelEnv, bridgedModelInfo, modelHasBaseUrlRouting } from '../src/core/config.mjs';
@@ -18,6 +16,7 @@ import { _resetBridgeWarnings } from '../src/core/bridge/upstream.mjs';
 import { testProviderConnection } from '../src/core/bridge/provider-ops.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, worcaHome, chatSrv, chatPort, antSrv, antPort;
 const prevEnv = {
@@ -42,8 +41,8 @@ function sse(res, chunks) {
 }
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-bridge-home-'));
-  worcaHome = await mkdtemp(join(tmpdir(), 'worca-cc-bridge-whome-'));
+  home = tmpDir('worca-cc-bridge-home-');
+  worcaHome = tmpDir('worca-cc-bridge-whome-');
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = worcaHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   process.env.MY_KEY = 'sk-from-env';

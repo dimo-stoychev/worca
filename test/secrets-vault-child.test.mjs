@@ -3,16 +3,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fileFakeOsStore, readFakeCalls, writeFakeState } from './helpers/os-store-fake.mjs';
 import { createVault } from '../src/core/secrets/vault.mjs';
 import { TEST_OS_STORE_ENV, osItemName } from '../src/core/secrets/os-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CHILD = fileURLToPath(new URL('./fixtures/secrets/vault-child.mjs', import.meta.url));
-const ROOT = mkdtempSync(join(tmpdir(), 'worca-vault-child-'));
+const ROOT = tmpDir('worca-vault-child-');
 const children = new Set();
 after(async () => {
   await Promise.all([...children]);

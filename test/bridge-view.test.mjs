@@ -295,13 +295,15 @@ test('import sheet: rows, disabled policy rows, status column and collect', () =
   assert.match(rows[2].querySelector('.mvi-status').textContent, /disabled: enable it/);
   assert.ok(rows[2].classList.contains('mvi-disabled'));
   assert.equal(rows[2].querySelector('.mvi-cb').disabled, true);
+  assert.deepEqual([rows[1].querySelector('.mvi-cb').checked, rows[1].querySelector('.mvi-cb').disabled], [true, true], 'in the catalogue: ticked, locked');
+  assert.equal(rows[1].classList.contains('mvi-disabled'), false, 'the row itself is not greyed');
   assert.equal(rows[0].querySelectorAll('td')[3].textContent, '128k');
   // ADD-3: the Model column draws the model's mark beside its name (its vendor's, else the own mark).
   assert.deepEqual(rows.map((r) => r.querySelectorAll('td')[1].querySelector(':scope .mdl-mark.sm img')?.getAttribute('src')),
     ['/vendor/brand-icons/openai.svg', '/vendor/brand-icons/claude-color.svg', '/vendor/brand-icons/xai.svg']);
   assert.deepEqual(collectImportSheet(sheet), []);
   for (const c of sheet.querySelectorAll('.mvi-cb')) c.checked = true;
-  assert.deepEqual(collectImportSheet(sheet), ['gpt-5', 'claude-sonnet-4.5'], 'a disabled row is never collected, even ticked');
+  assert.deepEqual(collectImportSheet(sheet), ['gpt-5'], 'a disabled row (policy, or already in the catalogue) is never collected, even ticked');
   const empty = renderImportSheet([], { doc });
   assert.ok(empty.querySelector('.hist-empty'));
   assert.equal(empty.querySelector('.mvi-go').disabled, true);
@@ -320,6 +322,8 @@ test('opencode import sheet: id + provider columns, inCatalog status, collect', 
   assert.equal(rows[0].querySelector('td:nth-of-type(3)').textContent, 'openrouter');
   assert.equal(rows[0].querySelector('.mvi-status').textContent, '—');
   assert.equal(rows[1].querySelector('.mvi-status').textContent, 'In catalogue');
+  assert.deepEqual([rows[1].querySelector('.mvi-cb').checked, rows[1].querySelector('.mvi-cb').disabled], [true, true], 'in the catalogue: ticked, locked');
+  assert.deepEqual([rows[0].querySelector('.mvi-cb').checked, rows[0].querySelector('.mvi-cb').disabled], [false, false]);
   assert.ok(rows[0].querySelector('.mvi-id').textContent.includes('openrouter/z-ai/glm-5.3-prime'), 'the id rides beside the name');
   assert.deepEqual(collectImportSheet(sheet), []);
   rows[0].querySelector('.mvi-cb').checked = true;

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "docs.worca.dev — static site built from the repo's docs/ folder",
+  "description": "docs.worca.dev: static site built from the repo's docs/ folder",
   "scripts": {
     "build": "node build.mjs",
     "preview": "npm run build && npx wrangler dev",

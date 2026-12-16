@@ -1,6 +1,6 @@
 ============================= test session starts ==============================
 platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
-rootdir: /home/tomica/tool-formats/py
+rootdir: /home/me/tool-formats/py
 collected 8 items
 
 test_a.py .Fs...                                                         [ 75%]

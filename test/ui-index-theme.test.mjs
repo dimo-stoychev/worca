@@ -4,12 +4,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { renderIndexHtml, INDEX_THEME_ANCHOR } from '../src/core/index-html.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 
 test('index.html carries the theme anchor once (+ color-scheme meta) and renderIndexHtml replaces only the anchor, throwing without it', async () => {
@@ -44,7 +43,7 @@ test('index.html runs no inline script, so the shell CSP needs no unsafe-inline 
 
 let home, srv, base, prev;
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-indextheme-'));
+  home = tmpDir('worca-cc-indextheme-');
   prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME };
   process.env.HOME = home; process.env.USERPROFILE = home; delete process.env.WORCA_HOME;
   const { app } = await import('../ui/server.mjs');

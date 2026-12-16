@@ -4,8 +4,7 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
@@ -17,11 +16,12 @@ import { compareModel } from '../src/shared/workflow-tests/compare.mjs';
 import { WORKTREE_STAGE } from '../src/core/setup-stages.mjs';
 import { TRY_SETUP_STAGE } from '../src/core/workflow-tests/shell-step.mjs';
 import { PLUGINS_OFF_STAGE } from '../src/core/workflow-tests/project-claude-settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 let home;
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-wftrun-'));
+  home = tmpDir('worca-cc-wftrun-');
   homes.push(home); _resetForTests(); process.env.WORCA_HOME = home;
 });
 // A live run holds the event loop open in the server (its engine process, its sockets). The runner's cost poll is an

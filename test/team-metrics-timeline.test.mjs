@@ -212,3 +212,17 @@ test('records with a malformed startedAt are skipped', () => {
   bad.startedAt = 'nope';
   assert.equal(buildWorkItems([bad], { now: NOW }).length, 0);
 });
+
+test('an @shared record and a git record with the same actorKey form one person, labelled by the known name', async () => {
+  const { groupByPerson } = await import('../src/shared/team-metrics/timeline.mjs');
+  const K = 'aaaaaaaaaaaaaaaa';
+  const items = buildWorkItems([
+    { ...rec({ id: 'sh', start: NOW - 5 * H, actor: `${K}@shared` }), actorKey: K, actorName: 'Ada Lovelace' },
+    { ...rec({ id: 'git', start: NOW - 3 * H, actor: 'ada' }), actorKey: K },
+  ], { now: NOW });
+  const shared = items.find((i) => i.actor === `${K}@shared`);
+  assert.equal(shared.actorName, 'Ada Lovelace');
+  const groups = groupByPerson(items);
+  assert.equal(groups.length, 1);
+  assert.ok(['Ada Lovelace', 'ada'].includes(groups[0].label));
+});

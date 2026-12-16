@@ -5,7 +5,6 @@ import { appServer } from './helpers/app-server.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -16,13 +15,14 @@ import { _testing as ghTesting } from '../src/core/git-free/github.mjs';
 import { fakeGithub } from './helpers/fake-github.mjs';
 import { withNoGit } from './helpers/git-off.mjs';
 import { withEnv } from './helpers/with-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const NO_CREDS = { GH_TOKEN: undefined, GITHUB_TOKEN: undefined, WORCA_GH_READ_TOKEN: undefined, WORCA_GH_WRITE_TOKEN: undefined,
   WORCA_GH_APP_ID: undefined, WORCA_GH_APP_KEY_FILE: undefined, WORCA_GH_APP_KEY_B64: undefined };
 useTempHome(after);
 // A read-only folder stops a removal half-way (what a killed process leaves) only for a POSIX user other than root.
 const STUCK = { skip: process.platform === 'win32' || process.getuid?.() === 0 ? 'a read-only folder blocks a removal only for a non-root POSIX user' : false };
-const ROOT = mkdtempSync(join(tmpdir(), 'worca-gf-mkt-'));   // every fixture folder of this file
+const ROOT = tmpDir('worca-gf-mkt-');   // every fixture folder of this file
 after(() => rmSync(ROOT, { recursive: true, force: true }));
 const gh = await fakeGithub();
 ghTesting.setFetch(gh.fetch);

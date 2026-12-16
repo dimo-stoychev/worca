@@ -5,7 +5,6 @@ import { validateGraph, SESSION_ISSUE_CODES } from '../src/shared/graph/validate
 import { removeNode } from '../src/shared/graph/template.mjs';
 import { pruneSessions, sessionsOf } from '../src/shared/graph/sessions.mjs';
 import { SEED_TEMPLATES } from '../src/core/graph/seed-templates.mjs';
-import { GRAPH_SHAPE_WORKFLOW } from '../src/core/graph/builtin-workflows.mjs';
 import { realPortsFn } from './helpers/graph-ports.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -37,16 +36,16 @@ test('every rule fires with its pinned message, nodeId and sessionId', async () 
       const t = seed('wf_quick-fix');
       t.nodes.push({ id: 'n_tests', kind: 'script', key: 'shell', x: 1500, y: 198, config: { session: S } });
       assert.deepEqual(issues(t),
-        [{ code: 'V25', message: `script node 'n_tests' cannot join session '${S}' — only agent steps can run in a session`, nodeId: 'n_tests', sessionId: null }]);
+        [{ code: 'V25', message: `script node 'n_tests' cannot join session '${S}'; only agent steps can run in a session`, nodeId: 'n_tests', sessionId: null }]);
     } },
     { name: 'V25 flow card (E), card-level, no V17 on top', run: () => {
       assert.deepEqual(issues(join(seed('wf_provided-plan'), ['n_or'])),
-        [{ code: 'V25', message: `or node 'n_or' cannot join session '${S}' — flow cards ride along, they are never members`, nodeId: 'n_or', sessionId: null }]);
+        [{ code: 'V25', message: `or node 'n_or' cannot join session '${S}'; flow cards ride along, they are never members`, nodeId: 'n_or', sessionId: null }]);
       assert.equal(validateGraph(join(seed('wf_provided-plan'), ['n_or']), portsFn).warnings.some((w) => w.code === 'V17'), false);
     } },
     { name: 'V26 one step (W)', run: () => {
       assert.deepEqual(issues(join(seed('wf_quick-fix'), ['n_impl'])),
-        [{ code: 'V26', message: `session '${S}' has one step ('n_impl') — it runs as its own session`, nodeId: 'n_impl', sessionId: S }]);
+        [{ code: 'V26', message: `session '${S}' has one step ('n_impl'); it runs as its own session`, nodeId: 'n_impl', sessionId: S }]);
     } },
     { name: 'V26 at exactly 4 steps is legal (a session holds 2 to 4)', run: () => {
       const r = validateGraph(join(seed('wf_no-clarify'), ['n_refine', 'n_decompose', 'n_impl', 'n_review']), portsFn);
@@ -55,21 +54,25 @@ test('every rule fires with its pinned message, nodeId and sessionId', async () 
     } },
     { name: 'V29 skips a one-step session (V26 speaks for it), even on a ×N member', run: () => {
       assert.deepEqual(issues(join(seed('wf_no-clarify'), ['n_impl'])),
-        [{ code: 'V26', message: `session '${S}' has one step ('n_impl') — it runs as its own session`, nodeId: 'n_impl', sessionId: S }]);
+        [{ code: 'V26', message: `session '${S}' has one step ('n_impl'); it runs as its own session`, nodeId: 'n_impl', sessionId: S }]);
     } },
     { name: 'V27 between (E)', run: () => {
       const r = validateGraph(join(seed('wf_no-clarify'), ['n_refine', 'n_impl']), portsFn);
       assert.deepEqual(r.errors.filter((e) => e.code === 'V27'), [{ code: 'V27', nodeId: 'n_refine', sessionId: S,
-        message: `session '${S}' is not consecutive — 'n_decompose' runs between 'n_refine' and 'n_impl' but is outside the session` }]);
+        message: `session '${S}' is not consecutive; 'n_decompose' runs between 'n_refine' and 'n_impl' but is outside the session` }]);
     } },
     { name: 'V29 ×N member (W)', run: () => {
       const w = validateGraph(join(seed('wf_no-clarify'), ['n_decompose', 'n_impl', 'n_review']), portsFn).warnings.filter((x) => x.code === 'V29');
-      assert.deepEqual(w, [{ code: 'V29', nodeId: 'n_impl', sessionId: S, message: `node 'n_impl' fans out ×N in session '${S}' — its tasks run outside the session; fix rounds run inside` }]);
+      assert.deepEqual(w, [{ code: 'V29', nodeId: 'n_impl', sessionId: S, message: `node 'n_impl' fans out ×N in session '${S}'; its tasks run outside the session; fix rounds run inside` }]);
     } },
-    { name: 'V29 role-review member (W): Shaper [roles, refine]', run: () => {
-      const r = validateGraph(join(structuredClone(GRAPH_SHAPE_WORKFLOW), ['n_roles', 'n_refine']), portsFn);
+    // The old Shaper's [roles, refine] pair left with its constant (plan 08, 08-12a): a role review on the diff is one too.
+    { name: 'V29 role-review member (W): [impl, role-review reviewer]', run: () => {
+      const t = seed('wf_quick-fix');
+      t.nodes.find((n) => n.id === 'n_review').config.roleReview = { source: 'declared', target: 'diff', sink: 'implementer',
+        roles: [{ key: 'correctness', label: 'Correctness' }, { key: 'security', label: 'Security' }] };
+      const r = validateGraph(join(t, ['n_impl', 'n_review']), portsFn);
       assert.deepEqual(r.errors, []);
-      assert.deepEqual(r.warnings, [{ code: 'V29', nodeId: 'n_roles', sessionId: S, message: `node 'n_roles' fans out ×N in session '${S}' — its tasks run outside the session; fix rounds run inside` }]);
+      assert.deepEqual(r.warnings, [{ code: 'V29', nodeId: 'n_review', sessionId: S, message: `node 'n_review' fans out ×N in session '${S}'; its tasks run outside the session; fix rounds run inside` }]);
     } },
     { name: 'V28 does NOT fire on wf_provided-plan [impl, review] (loop through a flow card)', run: () => {
       assert.deepEqual(issues(join(seed('wf_provided-plan'), ['n_impl', 'n_review'])).filter((i) => i.code === 'V28'), []);
@@ -103,7 +106,7 @@ test('every rule fires with its pinned message, nodeId and sessionId', async () 
       t.sessions = { [S]: { mode: 'auto', color: 'red' } };
       const r = validateGraph(t, portsFn);
       assert.deepEqual(r.errors.find((e) => e.code === 'V30'), { code: 'V30', nodeId: 'n_impl', sessionId: S, message: `session '${S}' mode must be 'subagents' or 'shared' (got "auto")` });
-      assert.deepEqual(r.warnings.find((e) => e.code === 'V17' && e.sessionId), { code: 'V17', nodeId: 'n_impl', sessionId: S, message: `session '${S}' has unknown setting 'color' — preserved and ignored` });
+      assert.deepEqual(r.warnings.find((e) => e.code === 'V17' && e.sessionId), { code: 'V17', nodeId: 'n_impl', sessionId: S, message: `session '${S}' has unknown setting 'color'; preserved and ignored` });
     } },
     { name: 'V30 label and main-agent settings (E); null is the default', run: () => {
       const t = join(seed('wf_quick-fix'), ['n_impl', 'n_review']);
@@ -157,18 +160,18 @@ test('V28 fires on a loop through an outside agent', () => {
   const r = validateGraph(t, portsFn);
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.warnings.filter((x) => x.code === 'V28'),
-    [{ code: 'V28', nodeId: 'n_impl', sessionId: S, message: `loop wire 'w12' runs 'n_fixer' outside session '${S}' — the session waits for it` }]);
+    [{ code: 'V28', nodeId: 'n_impl', sessionId: S, message: `loop wire 'w12' runs 'n_fixer' outside session '${S}'; the session waits for it` }]);
 });
 
 test('REVIEW FOCUS 4 — deleting the middle member leaves a V27 "not wired together" error, never a silent split', () => {
   const t = pruneSessions(removeNode(join(seed('wf_no-clarify'), ['n_decompose', 'n_impl', 'n_review']), 'n_impl'));
   const r = validateGraph(t, portsFn);
   assert.deepEqual(r.errors.filter((e) => e.code === 'V27').map((e) => e.message),
-    [`session '${S}' is not consecutive — 'n_decompose' and 'n_review' are not wired together inside it`]);
+    [`session '${S}' is not consecutive; 'n_decompose' and 'n_review' are not wired together inside it`]);
 });
 
 test('a 5-member session is V26 (E)', () => {
   const t = join(seed('wf_no-clarify'), ['n_plan', 'n_refine', 'n_decompose', 'n_impl', 'n_review']);
   assert.deepEqual(validateGraph(t, portsFn).errors.filter((e) => e.code === 'V26'),
-    [{ code: 'V26', nodeId: 'n_plan', sessionId: S, message: `session '${S}' has 5 steps — a session holds 2 to 4` }]);
+    [{ code: 'V26', nodeId: 'n_plan', sessionId: S, message: `session '${S}' has 5 steps; a session holds 2 to 4` }]);
 });

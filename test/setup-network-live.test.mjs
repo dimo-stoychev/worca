@@ -6,14 +6,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { startFakeUpstream } from './helpers/fake-upstream-proxy.mjs';
 import { startLiveEgress } from '../src/core/egress-policy.mjs';
 import { reinstallEnvProxy } from '../src/core/env-proxy.mjs';
 import { readProxyLogin } from '../src/core/proxy-credentials.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -39,7 +38,7 @@ function githubOrigin() {
 }
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-setup-net-'));
+  sandboxHome = tmpDir('worca-cc-setup-net-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_MOCK', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME', ...PROXY_ENV]) prevEnv[k] = process.env[k];
   for (const k of PROXY_ENV) delete process.env[k];
   delete process.env.WORCA_AGENT_USER; delete process.env.WORCA_AGENT_HOME;

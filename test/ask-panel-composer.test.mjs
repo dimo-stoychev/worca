@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { makePanel, key } from './helpers/ask-panel-harness.mjs';
 import { stampFrames } from './helpers/ask-frames.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { registerComposerAddon, _resetChatExtensions } from '../ui/public/chat/extensions.mjs';
 
 const TID = 'ask_00000001';
 const MID = 'askm_00000001';
@@ -729,4 +730,615 @@ test('ask-panel-composer: ArrowUp in a draft with no typed newline moves the car
   assert.equal(input.value, 'three');
   key(ctx.window, input, 'Escape');
   assert.equal(input.value, long, 'Escape brings the draft back');
+});
+
+// ---- one draft per chat (text, files, quote), saved for a reload -----------------------------------------------------
+const CHAT_A = 'ask_0000000a';
+const CHAT_B = 'ask_0000000b';
+const reply = (status, body = {}) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+const chatRow = (id) => ({ id, title: id, createdAt: 't', updatedAt: 't', model: null, effort: null, sessionId: null, context: null, totals: {} });
+const taken202 = () => reply(202, { userMessageId: 'askm_u0000001', assistantMessageId: MID });
+const gate = () => { let open; const wait = new Promise((r) => { open = r; }); return { wait, open }; };
+const idle = async (ctx) => { for (let i = 0; i < 6; i += 1) await ctx.tick(); ctx.flush(); };
+const box = (ctx) => ctx.doc.querySelector('textarea.ask-input');
+const typeIn = (ctx, text) => { box(ctx).value = text; box(ctx).dispatchEvent(new ctx.window.Event('input', { bubbles: true })); };
+const shown = (ctx) => box(ctx).value;
+const fileNames = (ctx) => [...ctx.doc.querySelectorAll('.ask-composer .ask-chip-name')].map((n) => n.textContent);
+const quoteShown = (ctx) => ctx.doc.querySelector('.ask-composer .ask-chip-quote-t')?.textContent ?? null;
+const goTo = async (ctx, id) => { ctx.panel.open({ threadId: id }); await idle(ctx); };
+const newChat = async (ctx) => { ctx.doc.querySelector('.chat-head [data-ask-new-btn]').click(); await idle(ctx); };
+const pressSend = async (ctx) => { ctx.doc.querySelector('[data-ask-send]').click(); await idle(ctx); };
+const savedTexts = (ctx) => Object.fromEntries(Object.entries(JSON.parse(ctx.storage.getItem('worca-cc.ask.drafts') || '{}')).map(([k, v]) => [k, v.text]));
+const attachFile = async (ctx, name) => { injectFiles(ctx, [mkFile(ctx, name, 'x')]); await idle(ctx); };
+
+/**
+ * A panel over two stored chats (CHAT_A, CHAT_B) and the chat a first send creates (TID), opened on `open`
+ * (`{ threadId }`; null = a bare open). `hold(method, url)` may answer a promise the call waits on;
+ * `messages(url, body)` and `load(id)` replace the message POST's and a chat load's answers.
+ */
+async function draftRig({ open = { threadId: CHAT_A }, hold, messages, load, storage, deps } = {}) {
+  const posted = [];
+  const ctx = makePanel({ storage, deps, fetchHandler: async (url, opts) => {
+    const method = (opts.method || 'GET').toUpperCase();
+    await hold?.(method, url);
+    if (url === '/api/ask/threads' && method === 'POST') return reply(201, { thread: chatRow(TID) });
+    if (/\/messages$/.test(url) && method === 'POST') {
+      posted.push({ url, body: JSON.parse(opts.body) });
+      return messages ? messages(url, posted.at(-1).body) : taken202();
+    }
+    const id = url.match(/^\/api\/ask\/threads\/(ask_[0-9a-f]{8})$/)?.[1];
+    if (id && method === 'GET') return load?.(id) || reply(200, { thread: chatRow(id), messages: [], attachments: [], runLinks: [], inFlight: null });
+    return reply(200);
+  } });
+  ctx.panel.open(open || undefined);
+  await idle(ctx);
+  return Object.assign(ctx, { posted });
+}
+/** Holds the first call matching `method url` until the returned gate opens. */
+const holding = (method, url) => {
+  const g = gate();
+  let used = false;
+  g.hold = (m, u) => { if (used || m !== method || u !== url) return undefined; used = true; return g.wait; };
+  return g;
+};
+
+test('switching chats: each chat shows its own draft', async () => {
+  const ctx = await draftRig();
+  typeIn(ctx, 'for A');
+  await goTo(ctx, CHAT_B);
+  assert.equal(shown(ctx), '', 'B has no draft');
+  assert.equal(ctx.doc.querySelector('[data-ask-send]').hidden, false);
+  typeIn(ctx, 'for B');
+  await goTo(ctx, CHAT_A);
+  assert.equal(shown(ctx), 'for A');
+  await newChat(ctx);
+  assert.equal(shown(ctx), '', 'New chat shows no chat\'s text');
+  await goTo(ctx, CHAT_B);
+  assert.equal(shown(ctx), 'for B');
+  typeIn(ctx, '');
+  await goTo(ctx, CHAT_A);
+  await goTo(ctx, CHAT_B);
+  assert.equal(shown(ctx), '', 'an emptied composer stays empty');
+  assert.deepEqual(savedTexts(ctx), { [CHAT_A]: 'for A' });
+});
+
+test('New chat keeps its own draft across switches', async () => {
+  const ctx = await draftRig({ open: null });
+  typeIn(ctx, 'new idea');
+  await goTo(ctx, CHAT_A);
+  assert.equal(shown(ctx), '');
+  typeIn(ctx, 'for A');
+  await newChat(ctx);
+  assert.equal(shown(ctx), 'new idea');
+  await goTo(ctx, CHAT_B);
+  await goTo(ctx, null);
+  assert.equal(shown(ctx), 'new idea');
+});
+
+test('files and quote stay with their chat; New chat starts without them', async () => {
+  const ctx = await draftRig();
+  await attachFile(ctx, 'a.md');
+  ctx.panel.setQuote({ text: 'quoted in A' });
+  await goTo(ctx, CHAT_B);
+  assert.deepEqual([fileNames(ctx), quoteShown(ctx)], [[], null]);
+  await attachFile(ctx, 'b.md');
+  await newChat(ctx);
+  assert.deepEqual([fileNames(ctx), quoteShown(ctx)], [[], null]);
+  await goTo(ctx, CHAT_A);
+  assert.deepEqual([fileNames(ctx), quoteShown(ctx)], [['a.md'], 'quoted in A']);
+  ctx.doc.querySelector('.ask-composer .ask-chip-quote .ask-chip-x').click();
+  await goTo(ctx, CHAT_B);
+  assert.deepEqual([fileNames(ctx), quoteShown(ctx)], [['b.md'], null]);
+  await goTo(ctx, CHAT_A);
+  assert.deepEqual([fileNames(ctx), quoteShown(ctx)], [['a.md'], null], 'a removed quote stays removed');
+});
+
+test('a chat\'s draft survives a reload; New chat\'s draft survives a reload; files and quote are gone after a reload', async () => {
+  const ctx = await draftRig({ open: null });
+  typeIn(ctx, 'new idea');
+  await goTo(ctx, CHAT_A);
+  typeIn(ctx, 'for A');
+  await attachFile(ctx, 'a.md');
+  ctx.panel.setQuote({ text: 'quoted' });
+  await checkRows([
+    { name: 'routed to the chat', run: async () => {
+      const again = await draftRig({ storage: ctx.storage, open: { threadId: CHAT_A } });
+      assert.deepEqual([shown(again), fileNames(again), quoteShown(again)], ['for A', [], null]);
+    } },
+    { name: 'routed home: New chat\'s own', run: async () => {
+      const again = await draftRig({ storage: ctx.storage, open: { threadId: null } });
+      assert.equal(shown(again), 'new idea');
+    } },
+    { name: 'a bare open restores the stored chat and its draft', run: async () => {
+      ctx.storage.setItem('worca-cc.ask.thread', CHAT_A);
+      const again = await draftRig({ storage: ctx.storage, open: null });
+      assert.equal(shown(again), 'for A');
+      assert.deepEqual(savedTexts(again), { new: 'new idea', [CHAT_A]: 'for A' });
+    } },
+    { name: 'a bare open with no stored chat: New chat\'s own', run: async () => {
+      ctx.storage.removeItem('worca-cc.ask.thread');
+      const again = await draftRig({ storage: ctx.storage, open: null });
+      assert.equal(shown(again), 'new idea');
+    } },
+  ]);
+});
+
+test('leaving the page saves what the composer holds; a destroyed panel writes nothing', async () => {
+  const ctx = await draftRig();
+  box(ctx).value = 'typed with no input event';
+  ctx.window.dispatchEvent(new ctx.window.Event('pagehide'));
+  assert.deepEqual(savedTexts(ctx), { [CHAT_A]: 'typed with no input event' });
+  const input = box(ctx);
+  ctx.panel.destroy();
+  input.value = 'after destroy';
+  ctx.window.dispatchEvent(new ctx.window.Event('pagehide'));
+  assert.deepEqual(savedTexts(ctx), { [CHAT_A]: 'typed with no input event' });
+});
+
+test('sending clears only that chat\'s draft', async () => {
+  const ctx = await draftRig({ open: { threadId: CHAT_B } });
+  typeIn(ctx, 'for B');
+  await goTo(ctx, CHAT_A);
+  typeIn(ctx, 'send me');
+  await pressSend(ctx);
+  assert.equal(ctx.posted[0].body.text, 'send me');
+  assert.equal(shown(ctx), '');
+  assert.deepEqual(savedTexts(ctx), { [CHAT_B]: 'for B' });
+  await goTo(ctx, CHAT_B);
+  assert.equal(shown(ctx), 'for B');
+});
+
+test('a queued message clears the draft (busy chat)', async () => {
+  const ctx = await draftRig({ load: (id) => reply(200, { thread: chatRow(id), messages: [], attachments: [], runLinks: [], inFlight: { messageId: MID } }) });
+  typeIn(ctx, 'wait your turn');
+  await pressSend(ctx);
+  assert.equal(ctx.doc.querySelector('[data-ask-queue-item] .ask-queue-text').textContent, 'wait your turn');
+  assert.deepEqual([shown(ctx), savedTexts(ctx), ctx.posted.length], ['', {}, 0]);
+});
+
+test('a New chat draft follows the chat it creates; New chat is empty afterwards', async () => {
+  await checkRows([
+    { name: 'taken: nothing is left under either key', run: async () => {
+      const ctx = await draftRig({ open: { threadId: null } });
+      typeIn(ctx, 'first message');
+      await pressSend(ctx);
+      assert.deepEqual([shown(ctx), savedTexts(ctx)], ['', {}]);
+      await newChat(ctx);
+      assert.equal(shown(ctx), '');
+    } },
+    { name: 'refused after the create: the text and file stay under the new chat', run: async () => {
+      const ctx = await draftRig({ open: { threadId: null }, messages: () => reply(429, { error: 'too many turns' }) });
+      typeIn(ctx, 'first message');
+      await attachFile(ctx, 'a.md');
+      await pressSend(ctx);
+      assert.equal(ctx.doc.querySelector('.ask-composer-msg').textContent, 'too many turns');
+      assert.deepEqual([shown(ctx), savedTexts(ctx)], ['first message', { [TID]: 'first message' }]);
+      await newChat(ctx);
+      assert.deepEqual([shown(ctx), fileNames(ctx)], ['', []]);
+      await goTo(ctx, TID);
+      assert.deepEqual([shown(ctx), fileNames(ctx)], ['first message', ['a.md']]);
+    } },
+  ]);
+});
+
+test('a switch while the chat is created keeps the draft in New chat', async () => {
+  const create = holding('POST', '/api/ask/threads');
+  const ctx = await draftRig({ open: { threadId: null }, hold: create.hold });
+  typeIn(ctx, 'first message');
+  await pressSend(ctx);
+  await goTo(ctx, CHAT_A);
+  typeIn(ctx, 'for A');
+  create.open();
+  await idle(ctx);
+  assert.equal(ctx.posted.length, 0, 'nothing was sent');
+  assert.deepEqual([shown(ctx), savedTexts(ctx)], ['for A', { new: 'first message', [CHAT_A]: 'for A' }]);
+  await newChat(ctx);
+  assert.equal(shown(ctx), 'first message');
+});
+
+const POST_A = `/api/ask/threads/${CHAT_A}/messages`;
+
+test('a switch during the send does not keep the sent text as that chat\'s draft', async () => {
+  await checkRows([
+    { name: 'the next chat has loaded', run: async () => {
+      const post = holding('POST', POST_A);
+      const ctx = await draftRig({ hold: post.hold });
+      typeIn(ctx, 'send me');
+      await pressSend(ctx);
+      await goTo(ctx, CHAT_B);
+      typeIn(ctx, 'for B');
+      post.open();
+      await idle(ctx);
+      assert.deepEqual([shown(ctx), savedTexts(ctx)], ['for B', { [CHAT_B]: 'for B' }]);
+      await goTo(ctx, CHAT_A);
+      assert.equal(shown(ctx), '');
+    } },
+    { name: 'the user switched while the 202 body was read', run: async () => {
+      const body = gate();
+      const ctx = await draftRig({ messages: () => ({ ok: true, status: 202, json: async () => { await body.wait; return { userMessageId: 'askm_u0000001', assistantMessageId: MID }; } }) });
+      typeIn(ctx, 'send me');
+      await pressSend(ctx);
+      await goTo(ctx, CHAT_B);
+      typeIn(ctx, 'for B');
+      body.open();
+      await idle(ctx);
+      assert.deepEqual([shown(ctx), savedTexts(ctx)], ['for B', { [CHAT_B]: 'for B' }]);
+    } },
+    { name: 'left and came back before the answer: the composer clears, its quote too', run: async () => {
+      const post = holding('POST', POST_A);
+      const ctx = await draftRig({ hold: post.hold });
+      ctx.panel.setQuote({ text: 'quoted' });
+      await attachFile(ctx, 'a.md');
+      typeIn(ctx, 'send me');
+      await pressSend(ctx);
+      await goTo(ctx, CHAT_B);
+      await goTo(ctx, CHAT_A);
+      assert.equal(shown(ctx), 'send me', 'still unanswered');
+      post.open();
+      await idle(ctx);
+      assert.deepEqual([shown(ctx), quoteShown(ctx), fileNames(ctx), savedTexts(ctx)], ['', null, [], {}]);
+      await goTo(ctx, CHAT_B);
+      await goTo(ctx, CHAT_A);
+      assert.equal(shown(ctx), '');
+    } },
+    { name: 'a resync reloaded the chat before the answer: the composer clears', run: async () => {
+      const post = holding('POST', POST_A);
+      const ctx = await draftRig({ hold: post.hold });
+      typeIn(ctx, 'send me');
+      await pressSend(ctx);
+      ctx.panel.onHello([]);
+      await idle(ctx);
+      post.open();
+      await idle(ctx);
+      assert.deepEqual([shown(ctx), savedTexts(ctx)], ['', {}]);
+    } },
+    { name: 'a refusal leaves the sent chat its draft', run: async () => {
+      const post = holding('POST', POST_A);
+      const ctx = await draftRig({ hold: post.hold, messages: () => reply(429, { error: 'too many turns' }) });
+      typeIn(ctx, 'send me');
+      await pressSend(ctx);
+      await goTo(ctx, CHAT_B);
+      post.open();
+      await idle(ctx);
+      assert.deepEqual([shown(ctx), savedTexts(ctx)], ['', { [CHAT_A]: 'send me' }]);
+    } },
+  ]);
+});
+
+test('a 202 and an echo that land while the next chat is still loading leave the incoming chat\'s draft intact, and drop the sent chat\'s record', async () => {
+  await checkRows(['echo then 202', '202 alone'].map((name) => ({ name, run: async () => {
+    const post = holding('POST', POST_A);
+    const loadB = holding('GET', `/api/ask/threads/${CHAT_B}`);
+    let holdB = false;
+    const ctx = await draftRig({ open: { threadId: CHAT_B }, hold: (m, u) => post.hold(m, u) || (holdB ? loadB.hold(m, u) : undefined) });
+    typeIn(ctx, 'for B');
+    await attachFile(ctx, 'b.md');
+    ctx.panel.setQuote({ text: 'B quote' });
+    await goTo(ctx, CHAT_A);
+    typeIn(ctx, 'send me');
+    await pressSend(ctx);
+    holdB = true;
+    await goTo(ctx, CHAT_B);
+    const incoming = () => [shown(ctx), fileNames(ctx), quoteShown(ctx)];
+    assert.deepEqual(incoming(), ['for B', ['b.md'], 'B quote'], 'B\'s draft shows before its load answers');
+    if (name === 'echo then 202') {
+      const { sendId } = JSON.parse(ctx.fetchCalls.find((c) => c.url === POST_A).opts.body);
+      ctx.panel.pushServerFrame({ type: 'ask-message', threadId: CHAT_A, sendId, message: { id: 'askm_u0000001', threadId: CHAT_A, seq: 1, role: 'user', text: 'send me', blocks: [], status: null, createdAt: 't' } });
+      ctx.flush();
+      assert.deepEqual(incoming(), ['for B', ['b.md'], 'B quote'], 'the echo');
+      assert.deepEqual(savedTexts(ctx), { [CHAT_B]: 'for B' }, 'the echo settled A');
+    }
+    post.open();
+    await idle(ctx);
+    assert.deepEqual(incoming(), ['for B', ['b.md'], 'B quote'], 'the 202');
+    assert.deepEqual(savedTexts(ctx), { [CHAT_B]: 'for B' });
+    loadB.open();
+    await idle(ctx);
+    assert.deepEqual(incoming(), ['for B', ['b.md'], 'B quote'], 'B loaded');
+  } })));
+});
+
+test('text typed into the sent chat after the switch is kept', async () => {
+  const post = holding('POST', POST_A);
+  const ctx = await draftRig({ hold: post.hold });
+  typeIn(ctx, 'send me');
+  await pressSend(ctx);
+  await goTo(ctx, CHAT_B);
+  await goTo(ctx, CHAT_A);
+  typeIn(ctx, 'and the next one');
+  await goTo(ctx, CHAT_B);
+  post.open();
+  await idle(ctx);
+  assert.deepEqual(savedTexts(ctx), { [CHAT_A]: 'and the next one' });
+  await goTo(ctx, CHAT_A);
+  assert.equal(shown(ctx), 'and the next one');
+});
+
+test('a "turn in flight" refusal that lands while the next chat loads queues for the sender and leaves the incoming draft', async () => {
+  const post = holding('POST', POST_A);
+  const loadB = holding('GET', `/api/ask/threads/${CHAT_B}`);
+  let holdB = false;
+  const ctx = await draftRig({ open: { threadId: CHAT_B }, messages: () => reply(409, { error: 'turn in flight' }), hold: (m, u) => post.hold(m, u) || (holdB ? loadB.hold(m, u) : undefined) });
+  typeIn(ctx, 'for B');
+  await goTo(ctx, CHAT_A);
+  typeIn(ctx, 'send me');
+  await pressSend(ctx);
+  holdB = true;
+  await goTo(ctx, CHAT_B);
+  post.open();
+  await idle(ctx);
+  assert.deepEqual([shown(ctx), savedTexts(ctx)], ['for B', { [CHAT_B]: 'for B' }], 'A\'s message is queued, not a draft too');
+  loadB.open();
+  await idle(ctx);
+  assert.equal(shown(ctx), 'for B');
+});
+
+test('a switch while an add-on decides: the incoming chat keeps its draft and gets nothing sent', async (t) => {
+  t.after(() => _resetChatExtensions());
+  await checkRows([true, false].map((answer) => ({ name: answer ? 'the add-on takes it' : 'it does not', run: async () => {
+    _resetChatExtensions();
+    const decide = gate();
+    registerComposerAddon({ id: 'slow', mount: () => ({ beforeSend: async () => { await decide.wait; return answer; } }) });
+    const ctx = await draftRig({ open: { threadId: CHAT_B } });
+    typeIn(ctx, 'for B');
+    await goTo(ctx, CHAT_A);
+    typeIn(ctx, 'for A');
+    await pressSend(ctx);
+    await goTo(ctx, CHAT_B);
+    decide.open();
+    await idle(ctx);
+    assert.equal(ctx.posted.length, 0);
+    assert.equal(shown(ctx), 'for B');
+    assert.deepEqual(savedTexts(ctx), answer ? { [CHAT_B]: 'for B' } : { [CHAT_A]: 'for A', [CHAT_B]: 'for B' });
+  } })));
+});
+
+test('an add-on that takes the send, a voice transcript and sendQuoted update the stored draft', async (t) => {
+  t.after(() => _resetChatExtensions());
+  const reloaded = async (ctx) => shown(await draftRig({ storage: ctx.storage }));
+  await checkRows([
+    { name: 'an add-on took it', run: async () => {
+      _resetChatExtensions();
+      registerComposerAddon({ id: 'take', mount: () => ({ beforeSend: () => true }) });
+      const ctx = await draftRig();
+      typeIn(ctx, 'a direction');
+      await pressSend(ctx);
+      assert.deepEqual([shown(ctx), savedTexts(ctx), await reloaded(ctx)], ['', {}, '']);
+      _resetChatExtensions();
+    } },
+    { name: 'a voice transcript', run: async () => {
+      let hooks = null;
+      const ctx = await draftRig({ deps: { createVoice: (h) => { hooks = h; return { active: () => false, start() {}, stop() {}, preload() {}, destroy() {} }; } } });
+      ctx.doc.querySelector('[data-ask-mic]').click();
+      hooks.onTranscript('spoken words', { autoSend: false });
+      assert.equal(await reloaded(ctx), 'spoken words');
+    } },
+    { name: 'sendQuoted over a draft', run: async () => {
+      const ctx = await draftRig();
+      typeIn(ctx, 'my draft');
+      ctx.panel.sendQuoted({ quote: { text: 'q' }, text: 'go deeper' });
+      assert.equal(await reloaded(ctx), 'my draft\ngo deeper');
+    } },
+    { name: 'sendQuoted into an empty composer, refused', run: async () => {
+      const ctx = await draftRig({ messages: () => reply(429, { error: 'no' }) });
+      ctx.panel.sendQuoted({ quote: { text: 'q' }, text: 'go deeper' });
+      await idle(ctx);
+      assert.equal(await reloaded(ctx), 'go deeper');
+    } },
+  ]);
+});
+
+test('a first open adds what was written to the hidden composer to the stored draft of the chat that opens', async () => {
+  await checkRows([
+    { name: 'New chat', open: undefined, key: 'new' },
+    { name: 'a stored chat', open: { threadId: CHAT_A }, key: CHAT_A },
+  ].map(({ name, open, key: owner }) => ({ name, run: async () => {
+    const before = await draftRig({ open: { threadId: owner === 'new' ? null : owner } });
+    typeIn(before, 'typed before the reload');
+    const ctx = makePanel({ storage: before.storage, fetchHandler: (url) => (url === `/api/ask/threads/${CHAT_A}`
+      ? reply(200, { thread: chatRow(CHAT_A), messages: [], attachments: [], runLinks: [], inFlight: null }) : reply(200)) });
+    ctx.panel.appendToComposer('from a page');
+    ctx.panel.open(open);
+    await idle(ctx);
+    const both = 'typed before the reload\nfrom a page';
+    assert.equal(shown(ctx), both);
+    assert.deepEqual(savedTexts(ctx), { [owner]: both });
+  } })));
+});
+
+test('a first open with only a file added before it keeps the stored text', async () => {
+  const before = await draftRig({ open: { threadId: null } });
+  typeIn(before, 'typed before the reload');
+  const ctx = makePanel({ storage: before.storage, fetchHandler: () => reply(200) });
+  await attachFile(ctx, 'early.md');
+  ctx.panel.open();
+  await idle(ctx);
+  assert.deepEqual([shown(ctx), fileNames(ctx)], ['typed before the reload', ['early.md']]);
+  assert.deepEqual(savedTexts(ctx), { new: 'typed before the reload' });
+});
+
+test('text typed while the next chat loads stays that chat\'s draft when its load fails', async () => {
+  let fails = true;
+  const loadB = holding('GET', `/api/ask/threads/${CHAT_B}`);
+  const ctx = await draftRig({ hold: loadB.hold, load: (id) => {
+    if (id !== CHAT_B || !fails) return null;
+    fails = false;
+    return reply(500);
+  } });
+  typeIn(ctx, 'for A');
+  await goTo(ctx, CHAT_B);
+  typeIn(ctx, 'written under B');
+  loadB.open();
+  await idle(ctx);
+  assert.equal(shown(ctx), 'for A', 'A never shows what was typed for B');
+  assert.deepEqual(savedTexts(ctx), { [CHAT_A]: 'for A', [CHAT_B]: 'written under B' });
+  await goTo(ctx, CHAT_B);
+  assert.equal(shown(ctx), 'written under B');
+});
+
+test('a failed switch gives the draft back', async () => {
+  await checkRows([
+    { name: 'a 500', run: async () => reply(500) },
+    { name: 'offline', run: async () => { throw new TypeError('Failed to fetch'); } },
+  ].map(({ name, run: fail }) => ({ name, run: async () => {
+    const ctx = await draftRig({ load: (id) => (id === CHAT_B ? fail() : null) });
+    typeIn(ctx, 'for A');
+    await goTo(ctx, CHAT_B);
+    assert.equal(shown(ctx), 'for A');
+    assert.deepEqual(savedTexts(ctx), { [CHAT_A]: 'for A' });
+  } })));
+});
+
+test('a resync keeps what is typed', async () => {
+  const ctx = await draftRig();
+  typeIn(ctx, 'half a thought');
+  await attachFile(ctx, 'a.md');
+  const loads = () => ctx.fetchCalls.filter((c) => c.url === `/api/ask/threads/${CHAT_A}`).length;
+  const before = loads();
+  ctx.panel.onHello([]);
+  await idle(ctx);
+  assert.equal(loads(), before + 1);
+  assert.deepEqual([shown(ctx), fileNames(ctx)], ['half a thought', ['a.md']]);
+});
+
+test('switching during a history walk keeps the real draft', async () => {
+  const sent = { id: 'askm_u0000001', threadId: CHAT_A, seq: 1, role: 'user', text: 'earlier message', blocks: [], status: null, createdAt: 't' };
+  const ctx = await draftRig({ load: (id) => (id === CHAT_A ? reply(200, { thread: chatRow(id), messages: [sent], attachments: [], runLinks: [], inFlight: null }) : null) });
+  typeIn(ctx, 'real draft');
+  const walk = () => { box(ctx).selectionStart = box(ctx).selectionEnd = 0; key(ctx.window, box(ctx), 'ArrowUp'); };
+  walk();
+  assert.equal(shown(ctx), 'earlier message');
+  assert.deepEqual(savedTexts(ctx), { [CHAT_A]: 'real draft' }, 'the walked message is never saved');
+  await goTo(ctx, CHAT_B);
+  await goTo(ctx, CHAT_A);
+  assert.equal(shown(ctx), 'real draft');
+  walk();
+  assert.equal(shown(ctx), 'earlier message', 'a walk starts over');
+});
+
+test('a history walk never leaves a stale draft behind', async () => {
+  const sent = { id: 'askm_u0000001', threadId: CHAT_A, seq: 1, role: 'user', text: 'earlier message', blocks: [], status: null, createdAt: 't' };
+  const load = (id) => (id === CHAT_A ? reply(200, { thread: chatRow(id), messages: [sent], attachments: [], runLinks: [], inFlight: null }) : null);
+  const walking = async (o = {}) => {
+    const ctx = await draftRig({ load, ...o });
+    typeIn(ctx, 'real draft');
+    box(ctx).selectionStart = box(ctx).selectionEnd = 0;
+    key(ctx.window, box(ctx), 'ArrowUp');
+    assert.equal(shown(ctx), 'earlier message');
+    return ctx;
+  };
+  await checkRows([
+    { name: 'the walked message is sent: the composer and the draft are empty', run: async () => {
+      const ctx = await walking();
+      await pressSend(ctx);
+      assert.deepEqual([shown(ctx), savedTexts(ctx)], ['', {}]);
+    } },
+    { name: 'an append ends the walk: what shows is the draft', run: async () => {
+      const ctx = await walking();
+      ctx.panel.appendToComposer('and this');
+      assert.deepEqual(savedTexts(ctx), { [CHAT_A]: 'earlier message\nand this' });
+      await goTo(ctx, CHAT_B);
+      await goTo(ctx, CHAT_A);
+      assert.equal(shown(ctx), 'earlier message\nand this');
+    } },
+    { name: 'no walk starts while the next chat loads', run: async () => {
+      const loadB = holding('GET', `/api/ask/threads/${CHAT_B}`);
+      const ctx = await draftRig({ load, hold: loadB.hold });
+      await goTo(ctx, CHAT_B);
+      assert.equal(key(ctx.window, box(ctx), 'ArrowUp').defaultPrevented, false);
+      assert.equal(shown(ctx), '', 'the chat being left lends B none of its messages');
+    } },
+  ]);
+});
+
+test('the next chat\'s empty composer is not offered the suggestion of the chat being left', async () => {
+  const loadB = holding('GET', `/api/ask/threads/${CHAT_B}`);
+  const ctx = await draftRig({ hold: loadB.hold });
+  for (const f of stampFrames([
+    { type: 'ask-start', userMessageId: 'askm_u0000001', model: 'm', effort: 'high', startedAt: 't' },
+    { type: 'ask-done', text: 'Done.', blocks: [], usage: null, costUsd: 0, durationMs: 1, model: 'm', status: 'done' },
+  ], { threadId: CHAT_A, messageId: MID })) ctx.panel.pushServerFrame(f);
+  ctx.panel.pushServerFrame({ type: 'ask-suggestion', threadId: CHAT_A, messageId: MID, text: 'Open a PR' });
+  ctx.flush();
+  assert.equal(box(ctx).placeholder, 'Open a PR', 'precondition');
+  await goTo(ctx, CHAT_B);
+  assert.notEqual(box(ctx).placeholder, 'Open a PR');
+  assert.equal(key(ctx.window, box(ctx), 'Tab').defaultPrevented, false);
+  assert.deepEqual([shown(ctx), savedTexts(ctx)], ['', {}]);
+});
+
+test('a file still being read when the chat changes lands in the draft it was added to', async () => {
+  const read = gate();
+  const ctx = await draftRig({ open: { threadId: CHAT_B } });
+  await attachFile(ctx, 'b.md');
+  await goTo(ctx, CHAT_A);
+  await attachFile(ctx, 'first.md');
+  const slow = mkFile(ctx, 'slow.md', 'x');
+  Object.defineProperty(slow, 'arrayBuffer', { value: () => read.wait.then(() => new Uint8Array([1]).buffer) });
+  injectFiles(ctx, [slow, mkFile(ctx, 'after.md', 'y')]);
+  await goTo(ctx, CHAT_B);
+  read.open();
+  await idle(ctx);
+  assert.deepEqual(fileNames(ctx), ['b.md']);
+  await goTo(ctx, CHAT_A);
+  assert.deepEqual(fileNames(ctx), ['first.md', 'slow.md', 'after.md']);
+});
+
+test('a file still being read when its chat is deleted leaves no draft behind', async () => {
+  await checkRows([
+    { name: 'the chat on screen is deleted', frame: { type: 'ask-history-cleared', threadIds: [CHAT_A] }, then: null, left: {} },
+    { name: 'a chat that is not on screen is deleted', frame: { type: 'ask-history-cleared', threadIds: [CHAT_A] }, then: CHAT_B, left: {} },
+    { name: 'every chat is cleared', frame: { type: 'ask-history-cleared' }, then: CHAT_B, left: {} },
+  ].map(({ name, frame, then, left }) => ({ name, run: async () => {
+    const read = gate();
+    const ctx = await draftRig();
+    const slow = mkFile(ctx, 'slow.md', 'x');
+    Object.defineProperty(slow, 'arrayBuffer', { value: () => read.wait.then(() => new Uint8Array([1]).buffer) });
+    injectFiles(ctx, [slow]);
+    if (then) await goTo(ctx, then);
+    ctx.panel.pushServerFrame(frame);
+    await idle(ctx);
+    read.open();
+    await idle(ctx);
+    assert.deepEqual([fileNames(ctx), savedTexts(ctx)], [[], left]);
+  } })));
+});
+
+test('clearing every chat keeps a file New chat is still reading', async () => {
+  const read = gate();
+  const ctx = await draftRig({ open: { threadId: null } });
+  const slow = mkFile(ctx, 'slow.md', 'x');
+  Object.defineProperty(slow, 'arrayBuffer', { value: () => read.wait.then(() => new Uint8Array([1]).buffer) });
+  injectFiles(ctx, [slow]);
+  ctx.panel.pushServerFrame({ type: 'ask-history-cleared' });
+  await idle(ctx);
+  read.open();
+  await idle(ctx);
+  assert.deepEqual(fileNames(ctx), ['slow.md']);
+});
+
+test('sendQuoted waiting on a loading chat sends nothing once the person has moved on', async () => {
+  const loadB = holding('GET', `/api/ask/threads/${CHAT_B}`);
+  const ctx = await draftRig({ hold: loadB.hold });
+  typeIn(ctx, 'for A');
+  await goTo(ctx, CHAT_B);
+  ctx.panel.sendQuoted({ quote: { text: 'q' }, text: 'go deeper' });
+  await goTo(ctx, CHAT_A);
+  loadB.open();
+  await idle(ctx);
+  assert.equal(ctx.posted.length, 0, 'A\'s draft is never sent for the person');
+  assert.equal(shown(ctx), 'for A');
+  await goTo(ctx, CHAT_B);
+  assert.deepEqual([shown(ctx), quoteShown(ctx)], ['go deeper', 'q']);
+});
+
+test('a throwing storage still switches drafts', async () => {
+  const deny = () => { throw new Error('denied'); };
+  const ctx = await draftRig({ storage: { getItem: deny, setItem: deny, removeItem: deny } });
+  typeIn(ctx, 'for A');
+  await goTo(ctx, CHAT_B);
+  assert.equal(shown(ctx), '');
+  typeIn(ctx, 'for B');
+  await goTo(ctx, CHAT_A);
+  assert.equal(shown(ctx), 'for A');
 });

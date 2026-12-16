@@ -4,14 +4,14 @@
 // model-bridge upstream.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { speechConfig, updateSpeech, updateProvider, allProviders, settingsFile, readSettings } from '../src/core/settings.mjs';
 import { UPSTREAM_PROVIDERS } from '../src/core/model-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 async function withSandbox(fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-speech-'));
+  const home = tmpDir('worca-cc-speech-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try { return await fn(home); } finally {

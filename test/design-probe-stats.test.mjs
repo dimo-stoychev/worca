@@ -4,10 +4,10 @@
 // runs by hand with WORCA_ALLOW_LIVE_CLAUDE=1 (M14); nothing here spawns the real CLI.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { toolInputChunkStats, probeVerdict, selectScenarios, SCENARIOS, runCaptureTurn } from '../tools/ask-capture-fixtures.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const se = (event) => ({ type: 'stream_event', event, parent_tool_use_id: null });
 const start = se({ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 't1', name: 'Write', input: {} } });
@@ -89,7 +89,7 @@ test('each design check reads the frames it is meant to', () => {
 });
 
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixture' } : {};
-const dir = mkdtempSync(join(tmpdir(), 'worca-probe-stats-'));
+const dir = tmpDir('worca-probe-stats-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 test('a capture turn records one arrival time per raw frame, never decreasing', POSIX, async () => {

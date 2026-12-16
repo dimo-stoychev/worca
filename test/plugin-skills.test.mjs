@@ -5,20 +5,20 @@
 // (helper scripts included) into worktrees exactly like bundle skills.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises';
+import { mkdir, writeFile, rm, access } from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
   resolveSkill, collectRequiredSkills, validateSkills, injectSkills, pluginSkillDirs,
 } from '../src/core/skills.mjs';
 import { writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after); // only the pluginSkillDirs test reads the home; harmless for the rest
 
 const dirs = [];
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-pskills-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-pskills-'); dirs.push(d); return d; };
 after(async () => { await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });
 
 async function seedSkill(root, layerRel, name, extraFiles = {}) {

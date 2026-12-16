@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, appendFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile, appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   DIRECTIONS_FILE, appendDirection, appendConsumption, readDirections, pendingDirections, renderDirectionsBlock,
 } from '../src/core/directions.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 async function withDir(fn) {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-dir-'));
+  const dir = tmpDir('worca-dir-');
   try { await fn(dir); } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
@@ -61,7 +61,7 @@ test('missing file reads as empty; the prompt block is "" when nothing is pendin
 // refusal, and every caller already renders RUN_FINISHED.
 test('direct() refuses once the run has settled, even before the row is persisted', async () => {
   const { RunHarness } = await import('../src/core/run-harness.mjs');
-  const dir = await mkdtemp(join(tmpdir(), 'worca-settle-'));
+  const dir = tmpDir('worca-settle-');
   try {
     const harness = Object.create(RunHarness.prototype);
     harness.pipeline = { dir, id: 'pipe-settle01' };

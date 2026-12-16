@@ -5,7 +5,7 @@
 // classifier must do the same, or their spend is hidden behind a $0.
 import { test, after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -14,11 +14,12 @@ import { addGlobalModel, setNightMode, setNightModeToggle } from '../src/core/se
 import { generateTitle } from '../src/core/title.mjs';
 import { classifyTask } from '../src/core/auto/classify.mjs';
 import { recordBridgeCost, bridgeCostFor, _resetBridgeTelemetry } from '../src/core/bridge/telemetry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let home; const prev = {};
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-aux-bridged-'));
+  home = tmpDir('worca-aux-bridged-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   await addGlobalModel({ id: 'or-qwen', upstream: { provider: 'openai', api: 'openai-chat', model: 'qwen/qwen3.8-27b', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'sk-x' } });
@@ -96,7 +97,7 @@ test('a bridged review that ends without a result still books what the upstream 
 
 test('the run title on a bridged model reports the upstream cost', async () => {
   const orch = createOrchestrator({ projectDir: join(tmpdir(), 'aux-bridged-3'), claude: { model: 'or-qwen' } });
-  const opts = orch._titleGenOpts();
+  const opts = await orch._titleGenOpts();
   assert.ok(opts.bridgeTag, 'the run passes a bridge tag');
   const seen = [];
   await generateTitle('add rate limiting', { ...opts, run: bridged('Add rate limiting'), onCost: (c) => seen.push(c.costUsd) });

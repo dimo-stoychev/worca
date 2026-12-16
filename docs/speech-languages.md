@@ -1,4 +1,4 @@
-# Voice mode: languages — where we are and how to expand
+# Voice mode languages: where we are and how to expand
 
 Status and plan for languages other than English in Chat's voice mode
 ([speech.md](speech.md)). **Nothing in the "Plan" section is implemented yet.**
@@ -15,7 +15,7 @@ for now.
 Practical consequences:
 
 - English works end to end in the browser.
-- Another language can be **spoken to** worca (set **Language** explicitly — `auto`
+- Another language can be **spoken to** worca (set **Language** explicitly; `auto`
   misdetects short phrases), but with the built-in voice, set text-to-speech to
   *Off* or point it at a server that has the language.
 - Whisper **base** is accurate for English and large European languages and
@@ -24,7 +24,7 @@ Practical consequences:
 - Sentence splitting (`createSpeechChunker`, `src/shared/speech.mjs`) only ends a
   sentence at `. ! ? …` followed by whitespace. Languages that end sentences with
   `。！？` or `।` and put no space after them are only split by the 280-character
-  fallback, and that fallback cuts at the last space — text with no spaces at all
+  fallback, and that fallback cuts at the last space; text with no spaces at all
   (Chinese, Japanese) comes out as single-character pieces (checked: a Chinese
   reply split into "今", "天", "的", …). Must be fixed before any of those
   languages is voiced. Cyrillic and other space-separated scripts split correctly.
@@ -59,7 +59,7 @@ change.
 | whisper-large-v3-turbo | ~1.6 GB+ | ~1.1 GB | best accuracy; WebGPU only in practice |
 
 Sizes are from the Hugging Face file listings; speed has **not** been measured and
-must be before choosing defaults (the fp16 encoder in particular — fp16 Kokoro was
+must be before choosing defaults (the fp16 encoder in particular; fp16 Kokoro was
 garbled on WebGPU, see speech.md, so fp16 Whisper needs the same round-trip check).
 
 Touches: `SPEECH_MODELS` / `SPEECH_ENGINE_MODELS` in `src/core/speech-assets.mjs`
@@ -71,21 +71,21 @@ choice), the settings field (`src/core/settings.mjs`, `ui/public/bridge-view.mjs
 
 Kokoro stays the English voice (best quality). Every other language uses **Piper**
 (VITS models from `rhasspy/piper-voices`: 177 voices; e.g. Bulgarian has one,
-`bg_BG-dimitar-medium`, 63 MB — the median voice is about the same size).
+`bg_BG-dimitar-medium`, 63 MB; the median voice is about the same size).
 
 Why Piper: broad language coverage, one small model per voice downloaded only when
 that language is used, and fast enough on plain WASM (no WebGPU needed).
 
 What it takes:
 
-- **Licensing — the blocker to solve first.** Piper voices are trained on eSpeak NG
+- **Licensing: the blocker to solve first.** Piper voices are trained on eSpeak NG
   phonemes, and every Piper runtime (piper-phonemize, the `phonemizer` package, the
   browser ports) turns text into phonemes with eSpeak NG, which is **GPL-3.0**.
   Worca deliberately downloads no GPL code (speech.md, *Licences*; the reason
   kokoro-js was dropped). So Piper in the browser needs one of: a legal review that
   clears downloading eSpeak NG on the user's machine; a non-GPL phonemizer per
   language that reproduces eSpeak's phoneme output well enough (dictionary +
-  rules, as done for English — a real effort per language); or leaving other
+  rules, as done for English; a real effort per language); or leaving other
   languages to *Your server* and the OS voices (see below).
 - **Runtime.** Past that: the ONNX part runs on the onnxruntime-web build already
   served for Whisper/Kokoro; the phonemizer comes from whichever option above wins.
@@ -113,7 +113,7 @@ language Kokoro cannot speak, Kokoro for English.
 
 ### 4. Pick the voice from the language
 
-- **Language** set (e.g. `bg`): replies are spoken with that language's voice —
+- **Language** set (e.g. `bg`): replies are spoken with that language's voice:
   Kokoro for `en`, Piper otherwise; no voice for the language → text only, with a
   one-time notice (the existing text-only fallback).
 - **Language** `auto`: use the language Whisper detected for the question (the

@@ -6,14 +6,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, mkdir, rm, writeFile, open } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { recordArtifact } from '../src/core/artifacts.mjs';
 import { downloadFilename, attachmentDisposition } from '../src/core/download-filename.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WS_KEY = 'wks-team-a-00000001';
 // 64 bytes that open like an MP3 (an ID3 header) — the route never sniffs, the extension decides.
@@ -23,11 +23,11 @@ const BIG = 26 * 1024 * 1024;
 let homeDir, srv, base, prevHome, proj, key, id, dir, wsId;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-artdl-'));
+  homeDir = tmpDir('worca-artdl-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-artdl-proj-'));
+  proj = tmpDir('worca-artdl-proj-');
   ({ id, key, dir } = await seedPipeline(proj, { title: 'A', status: 'done' }));
   await mkdir(join(dir, 'deck'), { recursive: true });
   await mkdir(join(dir, 'media'), { recursive: true });

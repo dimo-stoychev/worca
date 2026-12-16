@@ -127,7 +127,7 @@ test('a damaged library.json is never replaced: reads are empty and damaged, eve
   for (const text of [`${good.trimEnd().slice(0, -1)}, }`, 'not json{', '[]', JSON.stringify({ schema: 1, skills: [] })]) {
     writeFileSync(libFile(), text);
     assert.deepEqual(plain(readSkillLibrary()), { newer: false, damaged: true, skills: {} }, text);
-    await rejects(commitImport(stage({ 'SKILL.md': skillMd('b') }), 'b'), 409, /^the skill library file skills\/library.json is damaged — fix it or remove it$/);
+    await rejects(commitImport(stage({ 'SKILL.md': skillMd('b') }), 'b'), 409, /^the skill library file skills\/library.json is damaged; fix it or remove it$/);
     await rejects(removeLibrarySkill('alpha'), 409, /is damaged/);
     assert.equal(readFileSync(libFile(), 'utf8'), text, 'the damaged file is left for the user');
   }

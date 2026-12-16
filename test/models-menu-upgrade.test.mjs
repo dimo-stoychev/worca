@@ -6,13 +6,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { settingsFile } from '../src/core/settings.mjs';
 import { upstreamSettings } from '../src/core/bridge/registry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const OLD = { hideBuiltinModels: true, hideBuiltinModelsChosen: true, runEngine: 'codex',
   providers: { openai: { baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'sk-or-old-7777', maxConcurrent: 6 } },
@@ -30,8 +30,8 @@ const get = async (path) => {
 };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-mmupgrade-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-cc-mmupgrade-whome-'));
+  homeDir = tmpDir('worca-cc-mmupgrade-home-');
+  worcaHomeDir = tmpDir('worca-cc-mmupgrade-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir;
   process.env.WORCA_HOME = worcaHomeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1'; // the readers return defaults under node:test without it

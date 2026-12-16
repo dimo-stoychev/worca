@@ -45,8 +45,8 @@
 
 ## Global Constraints
 
-- **Worktree and branch:** worktree `C:\Users\BRT1BG\worca-cc\worca-cc-tests`, branch `feat/workflow-tests` from `origin/dev` @ `d3fec7530`.
-- **Commits:** one commit per task. Every message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Author email is `tomica.brkovic@yahoo.com`, set once per worktree (Task 0).
+- **Worktree and branch:** worktree `C:\Users\me\worca-cc\worca-cc-tests`, branch `feat/workflow-tests` from `origin/dev` @ `d3fec7530`.
+- **Commits:** one commit per task. Every message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Author email is `user@example.com`, set once per worktree (Task 0).
 - **Upstream rules** (CONTRIBUTING.md:178-190):
   - Target `dev`.
   - Merge commits only. Merge `dev` in, never rebase or force-push.
@@ -88,7 +88,7 @@
 
 Run (PowerShell):
 ```powershell
-cmd /c mklink /J C:\Users\BRT1BG\worca-cc\worca-cc-tests\node_modules C:\Users\BRT1BG\worca-cc\worca-cc-dev\node_modules
+cmd /c mklink /J C:\Users\me\worca-cc\worca-cc-tests\node_modules C:\Users\me\worca-cc\worca-cc-dev\node_modules
 ```
 Expected: `Junction created for …`. When the lane is finished, remove it with `cmd /c rmdir node_modules`, never `rm -rf`.
 
@@ -96,15 +96,15 @@ Expected: `Junction created for …`. When the lane is finished, remove it with 
 
 Run:
 ```powershell
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests config --worktree user.email tomica.brkovic@yahoo.com
-git -C C:\Users\BRT1BG\worca-cc\worca-cc-tests config --worktree user.name "Tomica Brkovic"
+git -C C:\Users\me\worca-cc\worca-cc-tests config --worktree user.email user@example.com
+git -C C:\Users\me\worca-cc\worca-cc-tests config --worktree user.name "Ada Lovelace"
 ```
 
 - [ ] **Step 3: Record a baseline of the files this part touches**
 
 Run:
 ```powershell
-cd C:\Users\BRT1BG\worca-cc\worca-cc-tests; node tools/test.mjs test/workflows-db.test.mjs test/api-workflows.test.mjs test/workflow-share.test.mjs test/orchestrator-no-project.test.mjs test/db-migrate-v76.test.mjs test/flags-registry.test.mjs test/flags-usage.test.mjs test/ui-levels.test.mjs test/ui-workflows-shell.test.mjs test/ui-workflows-library.test.mjs
+cd C:\Users\me\worca-cc\worca-cc-tests; node tools/test.mjs test/workflows-db.test.mjs test/api-workflows.test.mjs test/workflow-share.test.mjs test/orchestrator-no-project.test.mjs test/db-migrate-v76.test.mjs test/flags-registry.test.mjs test/flags-usage.test.mjs test/ui-levels.test.mjs test/ui-workflows-shell.test.mjs test/ui-workflows-library.test.mjs
 ```
 Expected: all pass. Note any failure here: it is a baseline failure, not ours.
 
@@ -1851,11 +1851,11 @@ const overview = () => ({
   workflowId: 'wf_b', name: 'Product brief writer', liveVersionNo: 4,
   draft: { changed: true, changes: ['New step Fact check', 'Draft brief: AI model opus → sonnet'], partsChanged: [] },
   versions: [
-    { id: 30, versionNo: 4, note: 'Shorter briefs', by: 'Tomica Brkovic', createdAt: '2026-10-12T09:00:00Z', inUse: true, runs: 41, changes: ['Removed step Summary'] },
+    { id: 30, versionNo: 4, note: 'Shorter briefs', by: 'Ada Lovelace', createdAt: '2026-10-12T09:00:00Z', inUse: true, runs: 41, changes: ['Removed step Summary'] },
     { id: 20, versionNo: 3, note: null, by: null, createdAt: '2026-10-08T09:00:00Z', inUse: false, runs: 28, changes: ['Review loop: at most 2 rounds → 3'] },
   ],
   history: [{ id: 41, source: 'save', by: null, createdAt: '2026-10-25T10:00:00Z', name: 'Product brief writer' },
-    { id: 40, source: 'restore', by: 'Tomica Brkovic', createdAt: '2026-10-24T10:00:00Z', name: 'Product brief writer' }],
+    { id: 40, source: 'restore', by: 'Ada Lovelace', createdAt: '2026-10-24T10:00:00Z', name: 'Product brief writer' }],
 });
 
 function boot(o = overview()) {
@@ -1895,7 +1895,7 @@ test('history lists every save in plain words with Restore', () => {
   const { root, calls } = boot();
   const items = [...root.querySelectorAll('.wfv-vh-row')];
   assert.match(items[0].textContent, /Saved/);
-  assert.match(items[1].textContent, /Restored by Tomica Brkovic/);
+  assert.match(items[1].textContent, /Restored by Ada Lovelace/);
   click(items[0].querySelector('button'));
   assert.equal(calls.at(-1)[0], 'restore');
 });
@@ -2096,7 +2096,7 @@ Expected: PASS.
 - [ ] **Step 3: Full verification**
   1. **Run every test file touched in this part.** Build the list with `git diff --name-only origin/dev -- test` and run `node tools/test.mjs <those files>`. All of them must pass.
   2. **Run the full suite on the branch and on a `dev` baseline worktree.**
-     - Use the per-file runner `node C:\Users\BRT1BG\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs <repo> <outDir>`.
+     - Use the per-file runner `node C:\Users\me\worca-cc\worca-cc-dev\.superpowers\keep\run-files.mjs <repo> <outDir>`.
      - Compare the failing files. Only a file that fails on the branch and passes on `dev` is ours.
   3. **Smoke run:** `npm run smoke`. Under WSL with portable Node 22 if the engine path needs POSIX.
   4. **Manual check in the browser** with `WORCA_FLAGS=workflowTests`:

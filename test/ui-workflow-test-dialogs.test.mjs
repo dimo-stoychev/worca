@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
 import { openFromRunDialog, openPickRunDialog, canUseAsExample, openTestVersionDialog, defaultPicks, scriptCaution, engineNoteLine, fileServerOffLine,
   defaultExampleName } from '../ui/public/workflows/test-dialogs.mjs';
 import * as serverConnectors from '../src/core/workflow-tests/connectors.mjs';
@@ -213,6 +214,8 @@ const notesOf = (doc) => [...doc.querySelectorAll('.wft-conn-notes li')].map((li
 
 test('board 4: v4 against the draft, v4 reused, the live estimate, Start N tries', async () => {
   const { doc, plans, started } = openTv();
+  assertRunIcon(doc.querySelector('.wft-dlg-ok'), 'Start');   // before the estimate arrives
+  assertNoRunIcon([...doc.querySelectorAll('#mk-dialog .btn')].find((b) => b.textContent === 'Cancel'));
   await tick();
   assert.equal(doc.querySelector('#mk-dialog-title').textContent, 'Test a version');
   assert.deepEqual([doc.querySelector('#wft-tv-a').value, doc.querySelector('#wft-tv-b').value], ['4', 'draft']);
@@ -232,6 +235,7 @@ test('board 4: v4 against the draft, v4 reused, the live estimate, Start N tries
   assert.equal(doc.querySelector('#wft-tv-cap').closest('.field').querySelector('.hint').textContent, 'Tests count in your spending limit. You can close this page: Worca tells you when the results are ready.');
   const ok = doc.querySelector('.wft-dlg-ok');
   assert.deepEqual([ok.textContent, ok.disabled], ['Start 18 tries', false]);
+  assertRunIcon(ok, 'Start 18 tries');   // the estimate relabels the button: the icon stays
   click([...doc.querySelectorAll('.wft-tv-tries .seg button')].find((b) => b.textContent === '1 · quick look'));
   await tick();
   assert.equal(plans.at(-1).tries, '1');
@@ -239,7 +243,7 @@ test('board 4: v4 against the draft, v4 reused, the live estimate, Start N tries
   const reuse = doc.querySelector('#wft-tv-reuse-a');
   reuse.focus();
   reuse.checked = false; change(reuse);
-  assert.equal(ok.textContent, 'Start 12 tries');
+  assertRunIcon(ok, 'Start 12 tries');
   assert.equal(doc.activeElement, reuse, 'the repaint rebuilds the reuse row: the box keeps the focus');
   assert.deepEqual(estRows(doc).slice(0, 2), [['6 tries of v5 draft', 'about $3.12'], ['6 tries of v4', 'about $5.04']]);
   click(ok);

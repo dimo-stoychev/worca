@@ -211,6 +211,8 @@
 .ask-pop-empty{padding:10px 10px 12px;font-size:12px;color:var(--ink-3);}
 .ask-pop-divider{height:1px;margin:6px 11px;background:var(--line);}
 .ask-pop-group { padding: 6px 12px 2px; font-size: 12px; color: var(--ink-2);font-weight:600; }
+/* An engine's heading with its harness mark (ask-panel.mjs withMark); its rows are flex already (.ask-pop-item). */
+.ask-pop-group:has(> .mdl-mark){display:flex;align-items:center;gap:8px;}
 /* A connection inside an engine's section (Claude sign-in, OpenAI-compatible, …): quieter than the section. */
 .ask-pop-subgroup { padding: 6px 12px 2px; font-size: var(--fs-meta); font-weight: 600; color: var(--ink-3); }
 .ask-pop-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;}
@@ -218,6 +220,12 @@
 .ask-model-check{margin-left:auto;color:var(--ink);font-weight:600;}
 .ask-pop-row-value{margin-left:auto;font-weight:400;font-size:var(--fs-meta);color:var(--ink-3);}
 .ask-pop-row-chev{color:var(--ink-3);}
+/* More harnesses: an engine not installed here (ask-panel.mjs missingNow) is quieter than one that is. */
+.ask-harness-row.is-missing{color:var(--ink-3);}
+.ask-harness-row.is-missing .mdl-mark{opacity:.6;}
+.ask-harness-row.is-missing .ask-pop-row-value{flex:0 0 auto;white-space:nowrap;}
+/* A chat on an engine not installed here: the row leading its section opens that engine's setup (ask-panel.mjs setupRow); amber, as the chat's own "not installed". */
+.ask-setup-lead .ask-pop-row-value{flex:0 0 auto;white-space:nowrap;color:var(--amber-ink);}
 /* .ask-pop-model is a fixed 292px panel (256px of row content), so something in the
    row has to give: rigid badges win every negotiation, and measured in Chrome an
    origin badge -- "DS Fast" + "plugin: example-models" + "secret not set" --
@@ -236,6 +244,13 @@
 .ask-model-tag.is-key{flex:0 0 auto;max-width:none;background:var(--green-bg);color:var(--green-ink);}
 .ask-model-item .ask-model-name{flex:0 1 auto;min-width:4.5ch;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap;}
+/* A model the engine's chat cannot take (ask-panel.mjs appendUnavailable): greyed out, its reason under the name. */
+.ask-model-item.is-unavailable{cursor:default;opacity:1;flex-direction:column;align-items:stretch;gap:2px;}
+.ask-model-item.is-unavailable .ask-model-head{display:flex;align-items:center;gap:10px;min-width:0;}
+.ask-model-item.is-unavailable .ask-model-name{flex:1 1 auto;color:var(--ink-3);}
+.ask-model-item.is-unavailable .ask-model-tag{flex:0 0 auto;max-width:none;}   /* never ellipsised to "not…" */
+.ask-model-why{font-size:var(--fs-caption);color:var(--ink-3);white-space:normal;line-height:1.35;overflow:hidden;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;}
 /* The worktree rows' trash (the context popover's Worktrees section). */
 .ask-thread-trash{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
   flex:0 0 26px;margin-right:5px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--seq);

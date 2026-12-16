@@ -5,16 +5,15 @@
 // left-over key (D19), and the credential-broker refusal.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm, readFile } from 'node:fs/promises';
 import { soundConfig, updateSound, updateProvider, updateSpeech, updateImages, readSettings, settingsFile } from '../src/core/settings.mjs';
 import { patchSound } from '../src/core/bridge/provider-ops.mjs';
 import { resetBrokerClient } from '../src/core/broker-client.mjs';
 import { findLocalCredentials } from '../src/core/broker-guard.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 async function withSandbox(fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-sound-'));
+  const home = tmpDir('worca-cc-sound-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try { return await fn(home); } finally {

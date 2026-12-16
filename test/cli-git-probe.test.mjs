@@ -3,13 +3,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRows } from './helpers/rows.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);   // the spawned CLI inherits WORCA_HOME: `worca add` writes into this file's own home
 const CLI = fileURLToPath(new URL('../src/cli/worca-cc.mjs', import.meta.url));
@@ -21,11 +21,13 @@ test('CLI and git', async () => {
   await checkRows([
     { name: 'POSIX: the probe runs first (a fake git first on PATH logs --version before any other git call)', run: () => {
       if (process.platform === 'win32') return;   // POSIX only — checkRows ignores a skip: field
-      const bin = mkdtempSync(join(tmpdir(), 'worca-p0-fakegit-')); const log = join(bin, 'calls.log');
+      const bin = tmpDir('worca-p0-fakegit-'); const log = join(bin, 'calls.log');
       writeFileSync(join(bin, 'git'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$WORCA_FAKE_GIT_LOG"\n[ "$1" = "--version" ] && { echo "git version 2.99.0"; exit 0; }\nexit 128\n');
       chmodSync(join(bin, 'git'), 0o755);
       const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, WORCA_FAKE_GIT_LOG: log }; delete env.WORCA_GIT;
-      const proj = mkdtempSync(join(tmpdir(), 'worca-p0-cliproj-'));
+      // A .git (HEAD only) so git is asked about the folder at all: with no repository above it, nothing starts git.
+      const proj = tmpDir('worca-p0-cliproj-');
+      mkdirSync(join(proj, '.git')); writeFileSync(join(proj, '.git', 'HEAD'), 'ref: refs/heads/main\n');
       const r = run(['add', 'p0cli', '--path', proj], env);
       assert.equal(r.status, 0, r.stderr);
       const lines = readFileSync(log, 'utf8').trim().split('\n');
@@ -33,7 +35,7 @@ test('CLI and git', async () => {
       assert.ok(lines.some((l) => l.startsWith('rev-parse')), lines.join(' | '));
     } },
     { name: 'WORCA_GIT=0: a headless run on a plain folder runs on a copy (exit 0, no .git); resume of a git run refuses (exit 1)', run: async () => {
-      const proj = mkdtempSync(join(tmpdir(), 'worca-p0-runproj-'));   // never the checkout
+      const proj = tmpDir('worca-p0-runproj-');   // never the checkout
       try {
         const r = run(['--mock', '--yes', '--project', proj, '--prompt', 'x'], off());
         assert.equal(r.status, 0, r.stderr); assert.equal(existsSync(join(proj, '.git')), false);
@@ -43,13 +45,13 @@ test('CLI and git', async () => {
       } finally { rmSync(proj, { recursive: true, force: true }); }   // rmSync: Task 5's import line
     } },
     { name: 'WORCA_GIT=0: add --clone refuses before any folder exists', run: () => {
-      const root = mkdtempSync(join(tmpdir(), 'worca-p0-root-'));
+      const root = tmpDir('worca-p0-root-');
       const r = run(['add', '--clone', 'https://github.com/acme/api'], { ...off(), WORCA_PROJECTS_ROOT: root });
       assert.equal(r.status, 1); assert.match(r.stderr, /git is not installed on this machine \(git-missing\)/);
       assert.equal(existsSync(join(root, 'api')), false);
     } },
     { name: 'WORCA_GIT=0: resume of a Folder row passes the git guard (it stops later, at its missing resume point)', run: async () => {
-      const proj = mkdtempSync(join(tmpdir(), 'worca-p1-cliresume-'));
+      const proj = tmpDir('worca-p1-cliresume-');
       try {
         const { id } = await seedPipeline(proj, { status: 'paused', branch: { workMode: 'folder', runRootMode: 'detached' } });
         const s = run(['resume', id, '--mock'], off());

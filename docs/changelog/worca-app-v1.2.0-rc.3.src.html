@@ -1,4 +1,4 @@
-<title>Worca — What's new in 1.2.0-rc.3</title>
+<title>Worca: What's new in 1.2.0-rc.3</title>
 <style>
   :root{
     --bg:#ECEAE4; --card:#FFFFFF; --card-2:#F6F4EF;
@@ -207,13 +207,13 @@
       <div class="sec-head rv in">
         <span class="kicker"><span class="dot"></span>What's new · v1.2.0-rc.3</span>
         <h1>What's new<br>in Worca.</h1>
-        <p class="sub">Since 1.1.1 — pipelines you can export and share, runs that pause instead of dying, Ask Worca that reads your screenshots, and a server its own agents can't kill.</p>
+        <p class="sub">Since 1.1.1: pipelines you can export and share, runs that pause instead of dying, Ask Worca that reads your screenshots, and a server its own agents can't kill.</p>
         <div class="chips">
           <span class="chip acc">workflow export</span><span class="chip">pause, not error</span><span class="chip">ask attachments</span><span class="chip">host guard</span><span class="chip">endpoint routing</span><span class="chip">worca ui</span>
         </div>
       </div>
       <div class="rv d1 in" style="position:relative;z-index:2">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:560px"><img src="docs/changelog/shots/1.2.0-rc.3/s0.png" alt="Composer — Export pipeline dialog with the Claude Code skill format selected" style="width:150%;max-width:none;margin:-16% 0 0 -28%"></div></div>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:560px"><img src="docs/changelog/shots/1.2.0-rc.3/s0.png" alt="Composer: Export pipeline dialog with the Claude Code skill format selected" style="width:150%;max-width:none;margin:-16% 0 0 -28%"></div></div>
         <div class="float-chip" style="right:-8px;top:-16px"><small>New</small><span>Export to Claude Code</span></div>
         <div class="float-chip" style="right:24px;bottom:-18px"><small>New</small><span>Share as plugin</span></div>
       </div>
@@ -225,7 +225,7 @@
     <div class="sec-head rv">
       <span class="kicker"><span class="dot" style="background:var(--ok)"></span>Sharing</span>
       <h2>Your pipeline, in three formats.</h2>
-      <p class="sub">Any saved Composer pipeline now leaves Worca — as a runnable Claude Code skill, as a JSON file another Worca user imports, or as a versioned plugin that bundles the agents and skills it depends on.</p>
+      <p class="sub">Any saved Composer pipeline now leaves Worca: as a runnable Claude Code skill, as a JSON file another Worca user imports, or as a versioned plugin that bundles the agents and skills it depends on.</p>
       <div class="chips">
         <span class="chip"><b>3</b> formats</span><span class="chip">runs without Worca</span><span class="chip">import never overwrites</span><span class="chip">plugin bumps <b>0.1.0 → 0.1.1</b></span>
       </div>
@@ -235,14 +235,14 @@
         <div class="dlabel">What travels, per format</div>
         <div class="cat-demo">
           <div class="cat-row win"><span class="t">Claude Code skill<small>SKILL.md + one agent per node, under .claude/</small></span><span class="badge violet">runs in claude</span></div>
-          <div class="cat-row"><span class="t">JSON file<small>the stored graph — no id, no timestamps</small></span><span class="badge grey">Import…</span></div>
+          <div class="cat-row"><span class="t">JSON file<small>the stored graph: no id, no timestamps</small></span><span class="badge grey">Import…</span></div>
           <div class="cat-row"><span class="t">Worca plugin<small>workflows/ + your agents + their skills</small></span><span class="badge grey">worca plugin link</span></div>
         </div>
         <p class="env-note">Built-in agents are never copied. A name clash on import becomes <span class="mono">Name (2)</span>, never a replacement.</p>
       </div>
       <div class="rv d1">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:470px"><img src="docs/changelog/shots/1.2.0-rc.3/s1.png" alt="Export pipeline dialog — Worca plugin format with folder, name and version bump options" style="width:150%;max-width:none;margin:-14% 0 0 -28%"></div></div>
-        <p class="shot-cap">Export pipeline — the plugin form: a folder, a name, and whether a re-export bumps the version.</p>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:470px"><img src="docs/changelog/shots/1.2.0-rc.3/s1.png" alt="Export pipeline dialog: Worca plugin format with folder, name and version bump options" style="width:150%;max-width:none;margin:-14% 0 0 -28%"></div></div>
+        <p class="shot-cap">Export pipeline, the plugin form: a folder, a name, and whether a re-export bumps the version.</p>
       </div>
     </div>
   </section>
@@ -252,7 +252,7 @@
     <div class="sec-head rv">
       <span class="kicker"><span class="dot" style="background:var(--warn)"></span>Recovery</span>
       <h2>Runs pause. Only you stop them.</h2>
-      <p class="sub">A model-side 500, a rate limit, an expired login — none of them end a run any more. The run pauses with its worktree intact, Resume retries the failed node in place, and the task source hears <span class="mono">needs-human</span>, not <span class="mono">failed</span>.</p>
+      <p class="sub">A model-side 500, a rate limit, an expired login; none of them end a run any more. The run pauses with its worktree intact, Resume retries the failed node in place, and the task source hears <span class="mono">needs-human</span>, not <span class="mono">failed</span>.</p>
       <div class="chips">
         <span class="chip">retry <b>×3</b> → pause</span><span class="chip">auth · quota pause on first hit</span><span class="chip">--yes exits <b>3</b></span><span class="chip">one policy matrix</span>
       </div>
@@ -266,12 +266,12 @@
           <div class="meter-amt"><span id="pLeft">backoff: 1s · 2s · 4s</span><span id="pRight">endpoint: 500</span></div>
         </div>
         <div class="cost-banner" id="pBanner">
-          <span class="msg" id="pMsg">Paused — network error after 3 retries · worktree kept · Resume when it clears</span>
+          <span class="msg" id="pMsg">Paused: network error after 3 retries · worktree kept · Resume when it clears</span>
         </div>
         <ol class="cap-steps" id="pSteps">
           <li><span class="n">1</span>The endpoint answers 500; Worca retries with backoff</li>
-          <li><span class="n">2</span>Budget exhausted — the run pauses, nothing is torn down</li>
-          <li><span class="n">3</span>Resume retries the node in place — the run finishes</li>
+          <li><span class="n">2</span>Budget exhausted: the run pauses, nothing is torn down</li>
+          <li><span class="n">3</span>Resume retries the node in place; the run finishes</li>
         </ol>
       </div>
       <div class="demo rv d1">
@@ -293,15 +293,15 @@
     <div class="sec-head rv">
       <span class="kicker"><span class="dot"></span>Ask Worca</span>
       <h2>Drop in a screenshot. It sees it.</h2>
-      <p class="sub">Images and PDFs attached to an Ask Worca message reach the model — stored raw on disk, read natively, never inlined into the prompt. And a chat can be pinned to a project or workspace, whatever page is behind it.</p>
+      <p class="sub">Images and PDFs attached to an Ask Worca message reach the model, stored raw on disk, read natively, never inlined into the prompt. And a chat can be pinned to a project or workspace, whatever page is behind it.</p>
       <div class="chips">
         <span class="chip">png · jpg · gif · webp · pdf</span><span class="chip"><b>5</b> MB per file · <b>25</b> MB per thread</span><span class="chip">spoofed bodies refused</span><span class="chip">pin a project</span>
       </div>
     </div>
     <div class="grid2 flip">
       <div class="rv">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:230px"><img src="docs/changelog/shots/1.2.0-rc.3/s2.png" alt="Ask Worca composer — a PNG attachment chip, the chat pinned to nimbus-crm, and the question" style="width:172%;max-width:none;margin:-86% 0 0 -57%"></div></div>
-        <p class="shot-cap">The composer: an attached PNG, the scope pinned to <span class="mono">nimbus-crm</span>, and the question — all before sending.</p>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:230px"><img src="docs/changelog/shots/1.2.0-rc.3/s2.png" alt="Ask Worca composer: a PNG attachment chip, the chat pinned to nimbus-crm, and the question" style="width:172%;max-width:none;margin:-86% 0 0 -57%"></div></div>
+        <p class="shot-cap">The composer: an attached PNG, the scope pinned to <span class="mono">nimbus-crm</span>, and the question; all before sending.</p>
       </div>
       <div class="demo rv d1">
         <div class="dlabel">The extension claims a type; the bytes must prove it</div>
@@ -310,7 +310,7 @@
           <div class="cat-row"><span class="t">design-spec.pdf<small>application/pdf · magic ✓ · pages</small></span><span class="badge green">Read</span></div>
           <div class="cat-row dim"><span class="t">notes.png<small>text inside a .png</small></span><span class="badge red">refused</span></div>
         </div>
-        <p class="env-note">A spoofed body is refused before any write. SVG stays off the list — it is scriptable markup.</p>
+        <p class="env-note">A spoofed body is refused before any write. SVG stays off the list; it is scriptable markup.</p>
       </div>
     </div>
   </section>
@@ -335,8 +335,8 @@
         <div class="con-note"><span>The host PID travels in every spawn env</span><span class="mono">WORCA_HOST_PID · survives scrub ✓</span></div>
       </div>
       <div class="rv d1">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:470px"><img src="docs/changelog/shots/1.2.0-rc.3/s4.png" alt="Settings — Title generation set to the run's model, and the Spawn diagnostics toggle" style="width:150%;max-width:none;margin:-4% 0 0 -30%"></div></div>
-        <p class="shot-cap">Settings — Spawn diagnostics logs binary, argv and routing env per spawn, no restart needed.</p>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:470px"><img src="docs/changelog/shots/1.2.0-rc.3/s4.png" alt="Settings: Title generation set to the run's model, and the Spawn diagnostics toggle" style="width:150%;max-width:none;margin:-4% 0 0 -30%"></div></div>
+        <p class="shot-cap">Settings: Spawn diagnostics logs binary, argv and routing env per spawn, no restart needed.</p>
       </div>
     </div>
   </section>
@@ -353,11 +353,11 @@
     </div>
     <div class="grid2 flip">
       <div class="rv">
-        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:500px"><img src="docs/changelog/shots/1.2.0-rc.3/s5.png" alt="Models view — hide built-ins toggle, two endpoint-routed catalog entries, built-in list" style="width:140%;max-width:none;margin:-8% 0 0 -30%"></div></div>
-        <p class="shot-cap">Models — the catalog discloses <span class="mono">endpoint-routed</span> on the card; one checkbox hides built-ins everywhere.</p>
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:500px"><img src="docs/changelog/shots/1.2.0-rc.3/s5.png" alt="Models view: hide built-ins toggle, two endpoint-routed catalog entries, built-in list" style="width:140%;max-width:none;margin:-8% 0 0 -30%"></div></div>
+        <p class="shot-cap">Models: the catalog discloses <span class="mono">endpoint-routed</span> on the card; one checkbox hides built-ins everywhere.</p>
       </div>
       <div class="demo rv d1 dd-demo" id="titleDemo">
-        <div class="dlabel">Which model writes the title — decided per call</div>
+        <div class="dlabel">Which model writes the title, decided per call</div>
         <div class="grp">
           <p class="glabel">First match wins</p>
           <div class="dd-opt skip">explicit <span class="mono">opts.model</span></div>
@@ -366,7 +366,7 @@
           <div class="dd-opt sel">the run's model <span class="sfx">(acme-router-stable)</span></div>
           <div class="dd-opt">built-in <span class="mono">claude-haiku-4-5</span></div>
         </div>
-        <p class="env-note">An install with no first-party model works with zero configuration. Effort stays <span class="mono">low</span> — the cheapest tier.</p>
+        <p class="env-note">An install with no first-party model works with zero configuration. Effort stays <span class="mono">low</span>; the cheapest tier.</p>
       </div>
     </div>
   </section>
@@ -492,13 +492,13 @@
     pSteps.forEach(function (li, i) { li.classList.toggle('on', (phase >= 1 && phase <= 2 && i === 0) || (phase === 3 && i === 1) || (phase >= 4 && i === 2)); });
     if (phase === 0) { pPill.textContent = 'Running'; pPill.className = 'pill run'; pFill.style.width = '12%'; pFill.style.background = 'var(--info)';
       pAttempt.textContent = '1'; pLeft.textContent = 'backoff: 1s · 2s · 4s'; pRight.textContent = 'endpoint: 500'; pBanner.classList.remove('show');
-      pMsg.textContent = 'Paused — network error after 3 retries · worktree kept · Resume when it clears'; }
+      pMsg.textContent = 'Paused: network error after 3 retries · worktree kept · Resume when it clears'; }
     if (phase === 1) { pPill.textContent = 'retrying'; pAttempt.textContent = '2'; pFill.style.width = '40%'; pLeft.textContent = 'waited 1s · 2s'; }
     if (phase === 2) { pAttempt.textContent = '3'; pFill.style.width = '70%'; pLeft.textContent = 'waited 1s · 2s · 4s'; }
     if (phase === 3) { pPill.textContent = 'paused'; pPill.className = 'pill flag'; pFill.style.width = '70%'; pFill.style.background = 'var(--warn)';
       pRight.textContent = 'task source: needs-human'; pBanner.classList.add('show'); }
     if (phase === 4) { pPill.textContent = 'resumed'; pPill.className = 'pill run'; pFill.style.background = 'var(--info)'; pFill.style.width = '86%';
-      pRight.textContent = 'endpoint: 200'; pMsg.textContent = 'Resumed — the failed node retried in place, nothing re-ran'; }
+      pRight.textContent = 'endpoint: 200'; pMsg.textContent = 'Resumed; the failed node retried in place, nothing re-ran'; }
     if (phase === 5) { pPill.textContent = 'done'; pFill.style.width = '100%'; pFill.style.background = 'var(--ok)'; pBanner.classList.remove('show'); }
   }
   setInterval(pauseTick, 1900);

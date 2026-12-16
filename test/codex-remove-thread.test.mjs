@@ -1,13 +1,13 @@
 // removeCodexThread (9c D12): deletes one thread's session file and nothing else.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { removeCodexThread } from '../src/core/engines/codex.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('removes only the matching rollout, reports it, and never throws', () => {
-  const home = mkdtempSync(join(tmpdir(), 'codex-rm-'));
+  const home = tmpDir('codex-rm-');
   try {
     const dir = join(home, 'sessions', '2026', '11', '10');
     mkdirSync(dir, { recursive: true });

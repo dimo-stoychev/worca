@@ -7,9 +7,8 @@
 import { test, describe, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, writeFile, chmod } from 'node:fs/promises';
+import { rm, writeFile, chmod } from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readBrokerConfig } from '../src/broker/config.mjs';
 import { builtinSlots, mergeSlots, validatePluginSlots } from '../src/broker/slots.mjs';
@@ -27,6 +26,7 @@ import { _resetForTests } from '../src/core/db.mjs';
 import { readPluginsLock, writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { writePluginConfig } from '../src/core/plugin-config.mjs';
 import { modelSecretsSchema } from '../src/core/plugin-models.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'the stub CLI is a POSIX script' : false };
 const SECRET = 'q'.repeat(48);
@@ -268,8 +268,8 @@ describe('end to end', () => {
   before(async () => {
     for (const k of KEYS) saved[k] = process.env[k];
     gw = await startGateway();
-    homeDir = await mkdtemp(join(tmpdir(), 'worca-pslots-home-'));
-    worcaHome = await mkdtemp(join(tmpdir(), 'worca-pslots-whome-'));
+    homeDir = tmpDir('worca-pslots-home-');
+    worcaHome = tmpDir('worca-pslots-whome-');
     process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = worcaHome;
     process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
     _resetForTests();
@@ -290,7 +290,7 @@ describe('end to end', () => {
     assert.deepEqual(errors, []);
     broker = await startBroker({ config: { ...config, uiPort: 0 }, slots: builtinSlots(), log: () => {} });
 
-    dir = await mkdtemp(join(tmpdir(), 'worca-pslots-stub-'));
+    dir = tmpDir('worca-pslots-stub-');
     stub = join(dir, 'claude-stub.mjs');
     // Calls ANTHROPIC_BASE_URL like the CLI, and reports any plugin key it can see.
     await writeFile(stub, `#!/usr/bin/env node

@@ -2,13 +2,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const TOOL = fileURLToPath(new URL('../tools/smoke-tree.mjs', import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), 'smoke-tree-test-'));
+const dir = tmpDir('smoke-tree-test-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 function normalise(text) {

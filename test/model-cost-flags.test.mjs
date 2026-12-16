@@ -5,15 +5,14 @@
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import {
   listModels, observeModelCost, modelHasBaseUrlRouting, costUnreliableModelIds,
 } from '../src/core/config.mjs';
 import { addGlobalModel } from '../src/core/settings.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 const prevEnv = {
@@ -21,8 +20,8 @@ const prevEnv = {
   WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK,
 };
 beforeEach(async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-mcf-home-'));
-  const whome = await mkdtemp(join(tmpdir(), 'worca-cc-mcf-whome-'));
+  const home = tmpDir('worca-cc-mcf-home-');
+  const whome = tmpDir('worca-cc-mcf-whome-');
   dirs.push(home, whome);
   _resetForTests();
   process.env.HOME = home; process.env.USERPROFILE = home;

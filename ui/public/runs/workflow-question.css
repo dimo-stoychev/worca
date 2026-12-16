@@ -62,10 +62,9 @@
 .qfree-area{margin-top:12px;min-height:64px;resize:vertical;line-height:1.5;}
 .qfree-area[hidden]{display:none;}
 .qfree.qfree-err{border-color:var(--red);}
-.qcancel{margin-right:auto;height:36px;padding:0 8px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--red-ink);font-family:inherit;font-weight:600;font-size:13px;cursor:pointer;}
-.qcancel:hover{background:var(--red-bg);}
-.qcancel:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
-.qopen[hidden]{display:none;}
+/* The proposal foot: every action is a design-system .btn (one height, one type size); these set layout only. */
+.wf-cancel{margin-right:auto;}
+.wf-send[hidden]{display:none;}   /* .btn's display:inline-flex would otherwise beat [hidden] */
 :is(.rd-questions,.chat-rc-q) .qanswered{font:600 var(--fs-body) var(--sans);color:var(--ink);}   /* the pill bar's lead, not a mono aside */
 .chat-q-text textarea.chat-q-input{width:100%;box-sizing:border-box;}
 .chat-q-err:empty{display:none;}

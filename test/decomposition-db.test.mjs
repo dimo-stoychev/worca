@@ -1,19 +1,18 @@
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { getDb, _resetForTests } from '../src/core/db.mjs';
 import {
   writeDecomposition, listPhases, listTasks, updateTaskStatus, updatePhaseStatus,
 } from '../src/core/artifacts.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home;
 beforeEach(async () => {
   _resetForTests();
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-decomp-'));
+  home = tmpDir('worca-cc-decomp-');
   process.env.WORCA_HOME = home;
   // A pipeline row must exist (FK target).
   getDb().prepare(

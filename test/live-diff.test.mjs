@@ -2,19 +2,19 @@
 // (run-harness.mjs#liveDiff + git-info untrackedFiles/untrackedPatch).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { untrackedFiles, untrackedPatch } from '../src/core/git-info.mjs';
 import { RunHarness } from '../src/core/run-harness.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let repo;
 let base;
 const git = (args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
 
 before(async () => {
-  repo = await mkdtemp(join(tmpdir(), 'worca-cc-livediff-'));
+  repo = tmpDir('worca-cc-livediff-');
   git(['init', '-q']);
   git(['config', 'user.email', 't@t']); git(['config', 'user.name', 't']);
   await writeFile(join(repo, 'keep.txt'), 'one\n');

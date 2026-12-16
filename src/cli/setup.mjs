@@ -2,8 +2,8 @@
 // `worca setup --from FILE` (plans/setup-assistant-design.md D16, AC-5.8): applies a team setup file with the
 // setup backend's own validator and one settings write, then asks only for the questions the file leaves out. Network
 // and model access are never asked here: they stay in the setup assistant and `worca proxy` (D12). The one exception is
-// the secret vault (the secretVault flag, docs/secrets.md): on a native install with a usable key store and keys still
-// in their files, it asks once whether to move them into the vault, as the assistant's Model access step does.
+// the secret vault (docs/secrets.md): on a native install with a usable key store and keys still
+// in their files, it asks once whether to move them into the vault, as the assistant's Models step does.
 import { createInterface } from 'node:readline';
 import { readTeamSetupFile, teamValues } from '../core/setup/team-file.mjs';
 import { planSetupApply, commitSetupPlan, runSetupSteps, sameValue } from '../core/setup/apply.mjs';
@@ -64,7 +64,7 @@ export async function cmdSetup(argv, {
   if (!read.ok) { err(`worca setup: ${read.error}`); return 2; }
   for (const w of read.warnings) err(`worca setup: ${w}`);
   const team = teamValues(read.doc.fields, { catalog: await catalog(), claudeAuth: await claudeAuth() });
-  for (const u of team.unmapped) out(`${ROLE_LABELS[u.role] || u.role}: ${u.upstream} — ${u.line} Your pick is kept.`);
+  for (const u of team.unmapped) out(`${ROLE_LABELS[u.role] || u.role}: ${u.upstream}; ${u.line} Your pick is kept.`);
 
   const current = settings();
   const body = structuredClone(team.values);

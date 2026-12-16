@@ -47,7 +47,7 @@ export function upstreamMessage(text) {
     if (e && typeof e === 'object') {
       const base = e.message || e.msg || e.code || '';
       const raw = rawProviderText(e.metadata && e.metadata.raw);
-      const joined = raw && raw !== base ? (base ? `${base} — ${raw}` : raw) : String(base);
+      const joined = raw && raw !== base ? (base ? `${base}: ${raw}` : raw) : String(base);
       return (joined || JSON.stringify(e)).slice(0, MESSAGE_MAX);
     }
     if (typeof e === 'string') return e.slice(0, MESSAGE_MAX);
@@ -145,10 +145,10 @@ export function mapUpstreamError(status, text, { provider = 'upstream', retryAft
   // ("Failed to authenticate" / "Not logged in · Please run /login") and buries
   // the reason under it.
   if (status === 403 && /[a-z]{3}/i.test(msg) && !AUTH_403_RE.test(msg)) {
-    return anthropicError(400, 'invalid_request_error', `${who}: refused (403) — ${msg}`);
+    return anthropicError(400, 'invalid_request_error', `${who}: refused (403): ${msg}`);
   }
   if (status === 401 || status === 403) {
-    return anthropicError(401, 'authentication_error', `${who}: authentication failed (${status})${msg ? ` — ${msg}` : ''}`);
+    return anthropicError(401, 'authentication_error', `${who}: authentication failed (${status})${msg ? `: ${msg}` : ''}`);
   }
   if (status === 429) {
     // A router's 429 can come from a pool every one of its users shares
@@ -160,7 +160,7 @@ export function mapUpstreamError(status, text, { provider = 'upstream', retryAft
     const source = limitSource ? ` [${limitSource}]` : '';
     // When the limit lifts, if the router said: a daily allowance pauses the run until then.
     const reset = resetAt ? ` resets ${resetAt}` : '';
-    const e = anthropicError(429, 'rate_limit_error', `${who}: rate limited (429)${via}${msg ? ` — ${msg}` : ''}${source}${reset}`);
+    const e = anthropicError(429, 'rate_limit_error', `${who}: rate limited (429)${via}${msg ? `: ${msg}` : ''}${source}${reset}`);
     if (retryAfter) e.headers = { 'retry-after': String(retryAfter) };
     return e;
   }
@@ -168,18 +168,18 @@ export function mapUpstreamError(status, text, { provider = 'upstream', retryAft
     return anthropicError(400, 'invalid_request_error', PROMPT_TOO_LONG);
   }
   if (status >= 400 && status < 500 && (upstreamCode(text) === 'unsupported_api_for_model' || UNSUPPORTED_API_RE.test(msg))) {
-    return anthropicError(400, 'invalid_request_error', `${who}: ${msg || 'the model is not served through this API'} — ${unsupportedApiFix(who)}`);
+    return anthropicError(400, 'invalid_request_error', `${who}: ${(msg || 'the model is not served through this API').replace(/\.\s*$/, '')}; ${unsupportedApiFix(who)}`);
   }
   if (status === 404) {
-    return anthropicError(400, 'invalid_request_error', `${who}: model or endpoint not found (404)${msg ? ` — ${msg}` : ''}`);
+    return anthropicError(400, 'invalid_request_error', `${who}: model or endpoint not found (404)${msg ? `: ${msg}` : ''}`);
   }
   if (status >= 400 && status < 500) {
-    return anthropicError(400, 'invalid_request_error', `${who}: request rejected (${status})${msg ? ` — ${msg}` : ''}`);
+    return anthropicError(400, 'invalid_request_error', `${who}: request rejected (${status})${msg ? `: ${msg}` : ''}`);
   }
   if (status === 503 || status === 529) {
-    return anthropicError(529, 'overloaded_error', `${who}: overloaded (${status})${msg ? ` — ${msg}` : ''}`);
+    return anthropicError(529, 'overloaded_error', `${who}: overloaded (${status})${msg ? `: ${msg}` : ''}`);
   }
-  return anthropicError(502, 'api_error', `${who}: upstream error (${status})${msg ? ` — ${msg}` : ''}`);
+  return anthropicError(502, 'api_error', `${who}: upstream error (${status})${msg ? `: ${msg}` : ''}`);
 }
 
 /** A network-level failure (fetch threw) -> envelope. */
@@ -188,14 +188,14 @@ export function mapNetworkError(err, { provider = 'upstream' } = {}) {
   if (name === 'AbortError') return anthropicError(499, 'api_error', `${provider}: request aborted`);
   if (name === 'TimeoutError') return anthropicError(504, 'api_error', `${provider}: upstream timed out`);
   const detail = err && (err.cause && err.cause.message || err.message) || String(err);
-  return anthropicError(502, 'api_error', `${provider}: endpoint unreachable — ${detail}`);
+  return anthropicError(502, 'api_error', `${provider}: endpoint unreachable: ${detail}`);
 }
 
 /** The bridge's own refusals (bad bearer, unknown model, feature gaps). */
 export const bridgeErrors = {
   unauthorized: () => anthropicError(401, 'authentication_error', 'bridge: invalid bearer token'),
   unknownModel: (id) => anthropicError(404, 'not_found_error', `bridge: no bridged model ${JSON.stringify(id)} in the catalog`),
-  notSignedIn: (provider, hint) => anthropicError(401, 'authentication_error', `provider ${provider}: not signed in — ${hint}`),
+  notSignedIn: (provider, hint) => anthropicError(401, 'authentication_error', `provider ${provider}: not signed in: ${hint}`),
   tooLarge: () => anthropicError(400, 'invalid_request_error', PROMPT_TOO_LONG),
   badJson: () => anthropicError(400, 'invalid_request_error', 'bridge: request body is not JSON'),
   unsupported: (message) => anthropicError(400, 'invalid_request_error', message),

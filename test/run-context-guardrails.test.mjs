@@ -1,13 +1,13 @@
 // test/run-context-guardrails.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { discoverProjectSettings } from '../src/core/run-context.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-rcg-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-rcg-'); dirs.push(d); return d; };
 after(async () => { await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });
 
 async function writeSettings(dir, obj) {

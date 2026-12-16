@@ -10,6 +10,7 @@ import { readPipelineExtras, newestPlanPath } from './artifacts.mjs';
 import { readRegularText } from './folder-copy.mjs';
 import { OVERVIEW_FILE } from './results.mjs';
 import { scanSecrets } from './secret-scan.mjs';
+import { inertClosingRefs } from '../shared/closing-refs.mjs';
 
 export const RUN_TRAILER = 'Worca-Run';
 export const WRAP_WIDTH = 72;
@@ -19,8 +20,6 @@ export const FILE_ROWS_MAX = 20;
 const CONTROL = /[\x00-\x1f\x7f]/g;
 // Best first. A heading must START with the word ("1. Goal and scope"): "Task 3: Overview page" and "Non-goals" do not.
 const GOAL_HEADINGS = [/^(goals?|objectives?|purpose)\b/i, /^(summary|overview)\b/i, /^(problem|motivation)\b/i];
-// What GitHub reads as "close this issue on merge": "fixes #8", "Closes: GH-8", "resolved acme/app#8".
-const CLOSING_REF = /(\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+)((?:[\w.-]+\/[\w.-]+)?)(?:#|GH-)(\d+)\b/gi;
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const oneLine = (v) => String(v ?? '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
@@ -101,7 +100,7 @@ export function cleanSummary(text) {
     .replace(/\s+/g, ' ')
     .trim();
   if (!s || scanSecrets(s).length) return '';
-  const inert = s.replace(CLOSING_REF, (_, keyword, repo, n) => `${keyword}${repo ? `${repo} ` : ''}issue ${n}`);
+  const inert = inertClosingRefs(s);
   if (inert.length <= SUMMARY_MAX) return inert;
   const cut = inert.slice(0, SUMMARY_MAX);
   const end = cut.lastIndexOf('. ');

@@ -3,19 +3,19 @@
 // key leaves settings.json when it goes back to the default.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   settingsFile, autoGeneratePrDescription, setAutoGeneratePrDescription,
   assertAutoGeneratePrDescriptionInput, DEFAULT_AUTO_GENERATE_PR_DESCRIPTION,
 } from '../src/core/settings.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, prevProfile;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-auto-pr-desc-'));
+  home = tmpDir('worca-auto-pr-desc-');
   prevHome = process.env.HOME; prevProfile = process.env.USERPROFILE;
   process.env.HOME = home; process.env.USERPROFILE = home;
   await mkdir(join(home, '.worca-cc'), { recursive: true });

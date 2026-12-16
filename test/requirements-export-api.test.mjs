@@ -3,9 +3,7 @@
 // an export turn never hiding the error line or changing what Try again runs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -17,6 +15,7 @@ import { createFeature, updateFeature, appendTurn, setPendingExport } from '../s
 import { settled } from '../src/core/requirements/interview.mjs';
 import { registerRequirementsRoutes, REQUIREMENTS_ROUTES } from '../src/core/requirements/routes.mjs';
 import { _resetExportCaches } from '../src/core/requirements/export.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-req-export-api-');
 const prev = { flags: process.env.WORCA_FLAGS, mock: process.env.WORCA_MOCK };
@@ -28,7 +27,7 @@ let srv; let base; let projKey; let projDir;
 
 before(async () => {
   const { addProject } = await import('../src/core/projects.mjs');
-  projDir = mkdtempSync(join(tmpdir(), 'req-export-api-shop-'));
+  projDir = tmpDir('req-export-api-shop-');
   projKey = (await addProject({ name: 'shop', path: projDir })).find((p) => p.name === 'shop').key;
   await linkPlugin('jira-source', fileURLToPath(new URL('../plugins/jira-source', import.meta.url)));
   createProfile('jira-source', 'acme', 'acme.atlassian.net (Cloud)');

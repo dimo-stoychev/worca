@@ -4,10 +4,8 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
   setNightMode, setNightModeToggle, nightModeToggle, nightModeToggleFor, nightModeHereSinceFor,
@@ -15,12 +13,13 @@ import {
 } from '../src/core/settings.mjs';
 import { effectiveNightConfig } from '../src/core/night/effective.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let home; const prev = {};
 const ENV = ['HOME', 'USERPROFILE', 'WORCA_AWAY_PER_PERSON', 'WORCA_IDENTITY_HEADER', 'WORCA_MOCK'];
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-away-pp-'));
+  home = tmpDir('worca-away-pp-');
   for (const k of ENV) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home;
 });

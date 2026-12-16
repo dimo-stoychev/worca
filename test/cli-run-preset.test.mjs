@@ -52,7 +52,7 @@ test("worca run --preset 'Quick fix' --prompt x posts the same body as New run a
   assert.deepEqual(srv.posts[0], { ...QUICK.setup, projectDir: DIR, prompt: 'x', presetId: QUICK.id });
   assert.deepEqual(srv.posts[0], presetRunBody(QUICK, { projectDir: DIR, prompt: 'x' }));
   // `worca logs` resolves pipeline ids (what `worca runs list` shows), not the runs-map id /api/run answers.
-  assert.match(lines.out.join('\n'), /Started run 44599ed6 from preset "Quick fix" — follow it with: worca logs 44599ed6/);
+  assert.match(lines.out.join('\n'), /Started run 44599ed6 from preset "Quick fix"; follow it with: worca logs 44599ed6/);
   assert.equal(srv.runLists[0].get('projectDir'), DIR);
 });
 
@@ -61,7 +61,7 @@ test('a run whose pipeline id does not show in time points at worca runs list, n
   const { lines, opts } = io(srv.base);
   assert.equal(await cmdRun(['--preset', 'Quick fix', '--prompt', 'x'], opts), 0);
   assert.ok(srv.runLists.length > 1, 'it polls while the id is not known yet');
-  assert.match(lines.out.join('\n'), /Started a run from preset "Quick fix" — find it with: worca runs list/);
+  assert.match(lines.out.join('\n'), /Started a run from preset "Quick fix"; find it with: worca runs list/);
   assert.doesNotMatch(lines.out.join('\n'), /worca logs run_1/);
 });
 
@@ -101,7 +101,7 @@ test('a broken preset exits 1 with one line per broken item', async () => {
 test('no server, a lost server, and usage errors', async () => {
   const none = io(null);
   assert.equal(await cmdRun(['--preset', 'Quick fix', '--prompt', 'x'], none.opts), 1);
-  assert.match(none.lines.err.join('\n'), /none is running — start it with: worca ui/);
+  assert.match(none.lines.err.join('\n'), /none is running; start it with: worca ui/);
   const o = io((await fakeServer()).base);
   const dead = io('http://127.0.0.1:9');   // nothing listens on the discard port: the request is refused
   assert.equal(await cmdRun(['--preset', 'Quick fix', '--prompt', 'x'], dead.opts), 1);
@@ -110,4 +110,34 @@ test('no server, a lost server, and usage errors', async () => {
   await assert.rejects(cmdRun(['--preset', 'Quick fix'], o.opts), /worca run needs --prompt/);
   await assert.rejects(cmdRun(['--preset', '--prompt', 'x'], o.opts), /--preset needs a value/);
   await assert.rejects(cmdRun(['--preset', 'Quick fix', '--prompt', 'x', '--model', 'opus'], o.opts), /unknown option/);
+});
+
+// 03-6 Δ1: --plan and --plan-run go to the server as the body's `plan` (C12); a plan stands in for --prompt.
+test('worca run --preset sends plan', async () => {
+  const srv = await fakeServer();
+  const { lines, opts } = io(srv.base);
+  // A plan alone: no prompt in the body.
+  assert.equal(await cmdRun(['--preset', 'Quick fix', '--plan', 'plans/billing.md'], opts), 0, lines.err.join('\n'));
+  assert.deepEqual(srv.posts[0], presetRunBody(QUICK, { projectDir: DIR, plan: { file: 'plans/billing.md' } }));
+  assert.equal('prompt' in srv.posts[0], false);
+  // With --prompt, the prompt is the request; --plan resolves against the shell's folder, then the project.
+  const sub = io(srv.base);
+  sub.opts.cwd = `${DIR}/docs`;
+  assert.equal(await cmdRun(['--preset', 'Quick fix', '--project', '..', '--prompt', 'and the tests', '--plan', 'billing.md'], sub.opts), 0);
+  assert.deepEqual(srv.posts[1], presetRunBody(QUICK, { projectDir: DIR, prompt: 'and the tests', plan: { file: 'docs/billing.md' } }));
+  // --plan-run: the run id, then the path in that run; a workspace takes it too.
+  assert.equal(await cmdRun(['--preset', 'Docs pass', '--plan-run=ab12cd34:plans/x.md', '--workspace', 'ws_1'], opts), 0);
+  assert.deepEqual(srv.posts[2], presetRunBody(DOCS, { workspaceId: 'ws_1', plan: { artifact: { run: 'ab12cd34', path: 'plans/x.md' } } }));
+  assert.equal(srv.posts.length, 3);
+});
+
+test('worca run --preset: a plan\'s usage errors post nothing', async () => {
+  const srv = await fakeServer();
+  const { opts } = io(srv.base);
+  await assert.rejects(cmdRun(['--preset', 'Quick fix', '--plan', 'a.md', '--plan-run', 'ab12cd34:a.md'], opts), /^Error: Give --plan or --plan-run, not both\.$/);
+  await assert.rejects(cmdRun(['--preset', 'Quick fix', '--plan', '../outside.md'], opts), /A plan file must be a path inside the project/);
+  await assert.rejects(cmdRun(['--preset', 'Quick fix', '--plan-run', 'ab12cd34'], opts), /plan\.artifact needs run/);
+  await assert.rejects(cmdRun(['--preset', 'Docs pass', '--plan', 'a.md', '--workspace', 'ws_1'], opts), /--plan reads a file of one project/);
+  await assert.rejects(cmdRun(['--preset', 'Quick fix', '--plan'], opts), /--plan needs a value/);
+  assert.equal(srv.posts.length, 0);
 });

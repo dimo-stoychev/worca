@@ -5,32 +5,30 @@
 // Design tab holds its stage (stage.mjs: the preview, the HUD and agents, the deck rail or film bar, Export). The two
 // halves share one picture log and one plan list. The stage lives only while its tab is on screen: `attachStage` builds
 // it into the tab and opens it from a fresh GET, `detachStage` destroys it, as the Design page's studio did on a leave.
-// Nothing runs when this file loads.
+// Only the person's view settings (viewport, zoom and scroll, slide, film time, HUD) come back, from design-memory.mjs,
+// after a version check; never the design's data. Nothing runs when this file loads.
 import { LIVE_BUILD, pinLabel } from './stage-model.mjs';
 import { createStage } from './stage.mjs';
 import { createPlanList } from './plan-list.mjs';
-import { createKindRow, designMoreMenu, keepStart, kindWord, makeDesign, startModelsUrl, takeStart, titleFromBrief } from './library.mjs';
-import { createDesignsGrid } from './designs-grid.mjs';
-import { createComposerSettings, createPicturesRow } from './composer-settings.mjs';
-import { createModelPills } from './model-pills.mjs';
-import { makeSwitch } from '../switch.mjs';
-import { DESIGN_FAST_DEFAULT, DESIGN_FAST_LABEL } from '../../../src/shared/design-names.mjs';
+import { designMoreMenu, kindWord, takeStart } from './library.mjs';
 import { createDesignExport } from './export-dialog.mjs';
 import { createPictureLog } from './pictures.mjs';
 import { iconSvg } from '../icons.mjs';
+import { closeMenus, toggleMenu } from '../workflows/menu.mjs';
 
 /** The store's OPEN_BUILD_STATUSES: a build in one is open (a paused one too), and the store refuses a delete. */
 const OPEN_BUILD = Object.freeze([...LIVE_BUILD, 'paused']);
 const isObject = (v) => typeof v === 'object' && v !== null;
 const enc = encodeURIComponent;
-/** The server's Build fast caps (P8, M6): `{fast, calm}`. */
-const LIMITS_URL = '/api/design/limits';
 
 /**
  * @param {{doc: Document, win: Window, host: HTMLElement, designId: string, fetch: Function, sendWs?: Function,
  *   renderMarkdown?: Function, confirm?: Function, prompt?: Function, navigate?: (hash: string) => void,
  *   createChat: (o: object) => object, showStage?: () => Promise<unknown>, setTitle?: (title: string) => void,
- *   headSlot?: HTMLElement, setComposer?: (ext: object) => ({refresh: () => void, restore: (text: string) => void}|null)}} deps
+ *   headSlot?: HTMLElement, setComposer?: (ext: object) => ({refresh: () => void, restore: (text: string) => void}|null),
+ *   designs?: {id: string, title: string, kind: string}[], onSwitch?: (designId: string) => void}} deps
+ *   `designs` are the chat's designs (oldest first); with two or more and `onSwitch`, the head's title of the design is a
+ *   switch whose menu lists them, and picking another calls `onSwitch(id)`.
  *   `host` is the chat column's slot; `headSlot` sits beside the chat's title in its head and takes the design's kind and
  *   its ⋯ (All designs, Rename, Delete), so the chat keeps one head row; `showStage()` opens the tool panel's Design tab
  *   (it resolves once the stage is attached, or when it cannot be); `setTitle` repaints the Chat head after a Rename;
@@ -39,7 +37,7 @@ const LIMITS_URL = '/api/design/limits';
  */
 export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, sendWs = () => {}, renderMarkdown = null,
   confirm = null, prompt = null, navigate = () => {}, createChat, showStage = () => Promise.resolve(), setTitle = () => {}, headSlot = null,
-  setComposer = null, onCards = () => {}, onDeleted = null }) {
+  setComposer = null, onCards = () => {}, onDeleted = null, designs: designList = [], onSwitch = null, memory = null }) {
   const send = (msg) => { try { sendWs(msg); } catch { /* the socket is down: a hello re-subscribes */ } };
   const make = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (cls, text, attrs) => { const b = make('button', cls, text); b.type = 'button'; for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v); return b; };
@@ -50,7 +48,8 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
     onDetails: (agentId) => { void withStage().then((stage) => stage?.showAgent(agentId)); },
   });
   const st = { destroyed: false, design: null, status: '', chat: null, more: null, stage: null, exp: null, stageHost: null,
-    busy: false, opening: null, composer: null };
+    busy: false, opening: null, composer: null, designs: Array.isArray(designList) ? designList.slice() : [], kindEl: null, moreBtn: null,
+    switchMenu: null, onPageHide: null };
   const root = make('div', 'dz-chat dz-chat-in-chat');
   host.replaceChildren(root);
 
@@ -83,6 +82,7 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
   }
 
   function paintMissing(status) {
+    if (status === 404) memory?.forget(designId);
     const line = make('div', 'empty-line is-err');   // docs/design-system.md: the error line
     line.setAttribute('role', 'alert');
     const acts = make('span', 'el-acts');
@@ -98,13 +98,37 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
     root.replaceChildren(line);
   }
 
-  /** The head's design facts: its kind as a quiet word, then ⋯ (All designs, Rename, Delete). */
+  /** The head's design facts: with two or more designs in the chat, a switch named after this design (its menu lists
+   *  the chat's designs), then its kind as a quiet word, then ⋯ (All designs, Rename, Delete). */
   function paintHead(design) {
-    const kindEl = make('span', 'chat-head-kind', kindWord(design.kind));
-    const moreBtn = btn('btn btn-sm btn-quiet btn-icon chat-head-btn', null, { 'aria-label': 'More', title: 'More', 'data-dz-more': '' });
-    moreBtn.innerHTML = iconSvg('more', 16);
-    headSlot?.replaceChildren(kindEl, moreBtn);
-    return moreBtn;
+    st.kindEl = make('span', 'chat-head-kind', kindWord(design.kind));
+    st.moreBtn = btn('btn btn-sm btn-quiet btn-icon chat-head-btn', null, { 'aria-label': 'More', title: 'More', 'data-dz-more': '' });
+    st.moreBtn.innerHTML = iconSvg('more', 16);
+    repaintHead();
+    return st.moreBtn;
+  }
+  /** The head again: only the switch is new. The kind word and ⋯ (whose menu is bound to that button) stay in place. */
+  function repaintHead() {
+    if (!st.kindEl || st.destroyed || !headSlot) return;
+    const sw = switchButton();
+    if (st.kindEl.parentNode !== headSlot) { headSlot.replaceChildren(...(sw ? [sw] : []), st.kindEl, st.moreBtn); return; }
+    for (const old of [...headSlot.querySelectorAll(':scope > [data-dz-switch]')]) old.remove();
+    if (sw) headSlot.insertBefore(sw, st.kindEl);
+  }
+  /** The switch between the chat's designs, or null with fewer than two (a one-design chat's head is as before). */
+  function switchButton() {
+    if (st.designs.length < 2 || typeof onSwitch !== 'function' || !st.design) return null;
+    const title = st.design.title || 'Untitled design';
+    const b = btn('btn btn-sm btn-quiet chat-head-switch', null, { 'data-dz-switch': '', 'aria-haspopup': 'menu', 'aria-label': `Switch design: ${title}` });
+    const icon = make('span', 'chat-head-switch-icon');
+    icon.innerHTML = iconSvg('chevron-down', 14);
+    b.append(make('span', 'chat-head-switch-label', title), icon);
+    b.addEventListener('click', () => {
+      const items = st.designs.map((d) => ({ label: d.title || 'Untitled design', hint: kindWord(d.kind), checked: d.id === designId,
+        onSelect: () => { if (d.id !== designId) onSwitch(d.id); } }));
+      st.switchMenu = toggleMenu({ doc, anchor: b, label: 'Designs in this chat', items });
+    });
+    return b;
   }
 
   async function open() {
@@ -124,7 +148,7 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
       unpin: (pinId, path) => st.stage?.unpin(pinId, path),
       // An empty stage says the chat is reading the request, instead of showing a blank page.
       onBusy: (on) => { st.busy = !!on; st.stage?.setChatBusy(on); },
-      // The design start's first message goes through the dock's own send, once.
+      // The first message a new design was made with (library.mjs startDesign) goes through the dock's own send, once.
       initial: takeStart(designId),
       pictures,
       // The Chat page draws the chat and sends (setComposer): the dock keeps the plan, the build, its live line and note.
@@ -139,11 +163,13 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
     try { onCards(); } catch { /* the Chat page's own trouble */ }   // the transcript's design cards, drawn before the dock was up
     st.more = designMoreMenu({
       doc, win, button: moreBtn, getDesign: () => st.design, fetch: fetchFn, confirm, prompt, navigate, library: true,
-      buildLive: () => OPEN_BUILD.includes(st.status), onDeleted,
+      buildLive: () => OPEN_BUILD.includes(st.status), onDeleted, onForget: (id) => memory?.forget(id),
       onRenamed: (row) => {
         if (typeof row.title !== 'string' || !row.title) return;
         st.design.title = row.title;
+        st.designs = st.designs.map((d) => (d.id === designId ? { ...d, title: row.title } : d));
         setTitle(row.title);
+        repaintHead();
       },
     });
     void loadPictures();
@@ -170,6 +196,14 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
     if (st.stage !== stage) return;
     if (design) { st.design = { ...st.design, ...design }; st.status = typeof design.status === 'string' ? design.status : st.status; st.exp.setReady(st.status === 'done'); }
     await stage.open(detail || { design: st.design });
+    if (st.stage !== stage) return;
+    // The view the person left, put back on the freshly opened stage; one for a design that changed since is dropped.
+    const saved = memory?.viewOf(designId);
+    if (saved && stage.restoreView(saved) === 'dropped') memory.dropView(designId);
+    if (memory) {
+      st.onPageHide = () => memory.saveView(designId, stage.viewState());
+      win.addEventListener('pagehide', st.onPageHide);
+    }
   }
 
   const ready = open();
@@ -180,6 +214,9 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
     const { stage, exp } = st;
     st.stage = null;
     st.exp = null;
+    // A stage that never opened has no view (null): a quick switch cannot wipe a good saved one.
+    if (stage) memory?.saveView(designId, stage.viewState());
+    if (st.onPageHide) { win.removeEventListener('pagehide', st.onPageHide); st.onPageHide = null; }
     exp?.destroy();
     stage?.destroy();
   }
@@ -211,8 +248,14 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
       else if (f.type === 'design-restored') st.exp?.setReady(true);
     },
     pushAskFrame(f) { st.chat?.pushAskFrame?.(f); },
-    /** A design card of the chat's transcript: drawn by the dock once it is open, else false (the caller's fallback). */
-    paintCard(host, block) { if (!st.chat?.paintCard) return false; st.chat.paintCard(host, block); return true; },
+    /** A design card of the chat's transcript: drawn by the dock once it is open, else false (the caller's fallback), as
+     *  is a card of another design of the chat (the dock declines it). */
+    paintCard(host, block) { if (!st.chat?.paintCard) return false; return st.chat.paintCard(host, block) !== false; },
+    /** The chat's designs changed (a new one, a rename elsewhere): only the head's switch repaints. */
+    setDesigns(list) {
+      st.designs = Array.isArray(list) ? list.slice() : [];
+      repaintHead();
+    },
     dropCard(id) { st.chat?.dropCard?.(id); },
     repaintChat() { st.chat?.repaint?.(); },
     onHello(opts) {
@@ -223,113 +266,13 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
     },
     destroy() {
       if (st.destroyed) return;
+      if (st.switchMenu?.el?.isConnected) closeMenus();
       st.destroyed = true;
       detachStage();
       st.chat?.destroy?.();
       st.more?.destroy();
       planList.destroy();
       headSlot?.replaceChildren();
-      root.remove();
-    },
-  };
-}
-
-/**
- * A new design chat (#chat/new/design, the sidebar's Design): what to design over the Chat page's own composer, which
- * `setComposer` lends the design's controls (ask-panel setComposerExt): the kind as a pill beside the project (the
- * chat's scope pill), the gear with the Lead and Builders models, Build fast and Pictures, and the send, which makes
- * the design (makeDesign: the engine gate's dialog included), keeps the message for its chat (keepStart) and opens it
- * through `navigate('#design/<id>')`. Under the kinds sit the designs (designs-grid.mjs): the newest nine, Show all
- * designs and a search; there is no All designs button. `all` starts with every design shown (`#design`), and
- * `onAll(all)` hears Show all designs and Show fewer. The Build fast label reads the server's cap.
- * @param {{doc: Document, win: Window, host: HTMLElement, fetch: Function, navigate: (hash: string) => void,
- *   setComposer?: (ext: object) => object|null, all?: boolean, onAll?: (all: boolean) => void}} deps
- */
-export function createDesignStartPage({ doc, win, host, fetch: fetchFn, navigate, setComposer = null, all = false, onAll = () => {} }) {
-  const make = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-  // The chat home's own layout (chat-shell.css .chat-home, .chat-hero-slot), so a new design starts as a new chat does.
-  const root = make('div', 'chat-home dz-start-in-chat');
-  const hero = make('div', 'chat-hero-slot dz-start-hero');
-  const slot = make('div', 'dz-start-composer');
-  // The kind: the Design page's own row of buttons, under the composer (picked before the first send).
-  const kindRow = createKindRow(doc, { value: 'web', onPick: (k) => { kind = k; } });
-  hero.append(make('h1', 'chat-home-title', 'What should we design?'), slot, kindRow.el);
-  // The designs under the hero: what is below it cannot move the heading (.chat-home is a top-aligned column).
-  const grid = createDesignsGrid({ doc, win, fetch: fetchFn, navigate, all, onAll });
-  root.append(hero, grid.el);
-  host.replaceChildren(root);
-
-  let destroyed = false;
-  let kind = 'web';
-  let projectKey = null;
-  let gate = null;
-  // The gear: the models on the engine a design made now would build on (the project's or the Default engine), Build
-  // fast (on for a new design) and Pictures.
-  const settings = createComposerSettings({ doc, win, mode: 'up-end', onOpen: () => { void pics.load().then((c) => { if (c) settings.reposition(); }); } });
-  const pills = createModelPills({ doc, win, fetch: fetchFn, mode: 'beside', parent: settings.panel,
-    url: () => startModelsUrl(projectKey) });
-  const sw = makeSwitch(doc, { label: 'Build fast', checked: DESIGN_FAST_DEFAULT, rowClass: 'dz-fast', inputClass: 'dz-fast-input' });
-  const capEl = make('span', 'dz-fast-cap dz-fast-n', DESIGN_FAST_LABEL);
-  sw.row.append(capEl);
-  sw.input.addEventListener('change', () => { capEl.hidden = !sw.input.checked; });
-  const pics = createPicturesRow({ doc, fetch: fetchFn });
-  settings.fill(pills.el, settings.divider(), sw.row, pics.el);
-  void pills.load();
-  void pics.load();
-  void grid.open();
-
-  /** P8 (M6): the crew Build fast allows on this server, asked once per start. An answer without whole `fast` and
-   *  `calm` numbers, or none, leaves DESIGN_FAST_LABEL. */
-  async function loadLimits() {
-    let body = null;
-    try {
-      const res = await fetchFn(LIMITS_URL);
-      body = res.ok ? await res.json() : null;
-    } catch {
-      body = null;
-    }
-    if (destroyed || !isObject(body) || !Number.isInteger(body.fast) || !Number.isInteger(body.calm)) return;
-    capEl.textContent = `up to ${body.fast}`;
-  }
-  void loadLimits();
-
-  const composer = setComposer ? setComposer({
-    composerSlot: slot,
-    placeholder: 'A landing page, a report, a deck, a pitch, a film',
-    sets: false,
-    endNodes: [settings.el],
-    onScope: (key) => {
-      if ((key || null) === projectKey) return;
-      projectKey = key || null;
-      void pills.load();
-    },
-    async send({ text, files = [], projectKey: key = null }) {
-      const models = pills.picks();
-      const body = { kind, fast: sw.input.checked, title: titleFromBrief(text), ...(key ? { projectKey: key } : {}),
-        ...(Object.keys(models).length ? { models } : {}), ...(pics.ready() ? { pictures: pics.input.checked } : {}) };
-      const r = await makeDesign({ doc, fetch: fetchFn, body, engine: () => pills.engine(), onGate: (g) => { gate = g; } });
-      if (destroyed) return { ok: false, quiet: true };
-      if (!r.ok) return { ok: false, error: r.error, quiet: !!r.canceled };
-      keepStart(r.id, { text, files });
-      navigate(`#design/${encodeURIComponent(r.id)}`);
-      return { ok: true };
-    },
-  }) : null;
-  void composer;
-  return {
-    /** A design-* frame: the designs' tiles take it (a status or a picture in place, a round's end loads them again). */
-    pushFrame(f) { grid.pushFrame(f); },
-    pushAskFrame() {}, repaintChat() {},
-    /** A hello (the socket came back): the designs load again. */
-    onHello() { void grid.open(); },
-    attachStage() { return Promise.resolve(); }, detachStage() {}, hasStage: () => false, stage: () => null,
-    destroy() {
-      if (destroyed) return;
-      destroyed = true;
-      gate?.close();
-      grid.destroy();
-      pills.destroy();
-      settings.destroy();
       root.remove();
     },
   };

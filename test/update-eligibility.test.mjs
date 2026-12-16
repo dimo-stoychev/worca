@@ -3,11 +3,11 @@
 // supervisor, the npm global folder, mock mode and the dry run. No real npm: exec is a fake.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { detectDeployment } from '../src/core/deployment.mjs';
 import { isSharedInstall, updateEligibility, probeNpmGlobal, UPDATE_MESSAGES } from '../src/core/update-eligibility.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const okNpm = { root: '/g/lib/node_modules', underRoot: true, writable: true, unwritable: [] };
 const base = { deployment: 'local', env: {}, sourceBuild: false, supervised: true, npm: okNpm, mock: false };
@@ -52,7 +52,7 @@ test('dry run skips the npm checks but never the shared / source / supervisor ch
 });
 
 test('probeNpmGlobal: under npm root -g and writable; pnpm/volta/npx path is not; read-only root is not writable', async (t) => {
-  const g = mkdtempSync(join(tmpdir(), 'npmg-'));
+  const g = tmpDir('npmg-');
   const root = join(g, 'lib', 'node_modules'); const pkg = join(root, '@worca', 'app'); const bin = join(g, 'bin');
   mkdirSync(pkg, { recursive: true }); mkdirSync(bin);
   const exec = async (cmd, args) => ({ stdout: args[0] === 'root' ? `${root}\n` : `${g}\n` });

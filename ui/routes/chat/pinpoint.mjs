@@ -5,11 +5,14 @@ import { mockEnabled } from '../../../src/core/claude-runner.mjs';
 import { budgetStatus } from '../../../src/core/cost-budget.mjs';
 import { demoChunks, demoPinpointReply } from '../../../src/core/demo-scenario.mjs';
 import { mockSlowMs } from '../../../src/core/engines/mock.mjs';
-import { pinpointCwd, runPinpoint, validatePinpointInput } from '../../../src/core/pinpoint.mjs';
+import { pinpointCwd, pinpointModel, runPinpoint, validatePinpointInput } from '../../../src/core/pinpoint.mjs';
+import { JobModelRefusal } from '../../../src/core/model-roles.mjs';
 import { CLAUDE_SIGNED_OUT_MESSAGE } from '../../../src/core/preflight.mjs';
 import { worcaHome } from '../../../src/core/projects.mjs';
-import { resolveSetting } from '../../../src/core/settings-cascade.mjs';
 import { badRequest, brokerStartRefusal } from '../../server.mjs';
+
+/** The route's seams, read only inside the handler (tests swap them): mock mode, the model pick, the spawn. */
+export const pinpointDeps = { mock: () => mockEnabled({}), model: pinpointModel, run: undefined };
 
 export function register(app) {
 
@@ -17,7 +20,8 @@ export function register(app) {
 // POST /api/pinpoint  -> Pinpoint (#669): Explain / Alternatives on a selected span.
 // Body {action:'explain'|'alternatives', quote, context?, surface?, source?}. 200 is NDJSON, one object per line:
 // {type:'delta', text} (Explain, streamed) · {type:'alternatives', alternatives} · {type:'done'} · {type:'error', error}.
-// A one-shot, no-tools call on the Ask slot's Claude model; the request closing aborts it. Nothing is stored.
+// A one-shot, no-tools call on Pinpoint's job model (the Ask slot's Claude model, else the Everyday role); the request
+// closing aborts it. Nothing is stored. No model: 409 {code:'model-role-unset', error, role} before any NDJSON header.
 // ---------------------------------------------------------------------------
 const PINPOINT_MAX_IN_FLIGHT = 4;
 let pinpointInFlight = 0;
@@ -45,11 +49,14 @@ app.post('/api/pinpoint', async (req, res) => {
   const budget = budgetStatus();
   if (budget.blocked) return res.status(403).json({ error: 'total cost limit reached', budget });
   if (pinpointInFlight >= PINPOINT_MAX_IN_FLIGHT) return res.status(429).json({ error: `at most ${PINPOINT_MAX_IN_FLIGHT} Pinpoint answers may run at once` });
-  const mock = mockEnabled({});
-  let model;
-  try { model = resolveSetting('models.claude.ask').value?.model || undefined; } catch { model = undefined; }
+  const mock = pinpointDeps.mock();
+  let pick = null;
   if (!mock) {
-    const refusal = await brokerStartRefusal(req, [String(model || '')]);
+    try { pick = await pinpointDeps.model(); } catch (err) {
+      if (err instanceof JobModelRefusal) return res.status(409).json({ code: err.code, error: err.message, role: err.role });
+      return res.status(500).json({ error: err && err.message ? err.message : String(err) });
+    }
+    const refusal = await brokerStartRefusal(req, [pick.model || '']);
     if (refusal) return res.status(409).json({ error: refusal, code: 'credential-missing' });
   }
   res.status(200);
@@ -99,8 +106,10 @@ app.post('/api/pinpoint', async (req, res) => {
   try {
     const out = await runPinpoint(v.value, {
       cwd: pinpointCwd(worcaHome()),
-      model,
+      model: pick.model || undefined,
+      effort: pick.effort,
       signal: ac.signal,
+      run: pinpointDeps.run,
       onDelta: (text) => send({ type: 'delta', text }),
     });
     if (out.alternatives) send({ type: 'alternatives', alternatives: out.alternatives });

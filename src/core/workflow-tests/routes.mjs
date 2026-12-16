@@ -101,7 +101,7 @@ export function registerWorkflowTestRoutes(app, { broadcast = () => {}, deps = {
     const out = await service.exampleFromRun(wid(req), { pipelineId: String(b.pipelineId || ''), name: b.name,
       keepRequest: b.keepRequest !== false, keepAnswers: b.keepAnswers !== false, verdict: b.verdict ?? null,
       note: typeof b.note === 'string' ? b.note : null, setupCmd: typeof b.setupCmd === 'string' ? b.setupCmd : null,
-      criteria: crit.criteria.map(({ text }) => ({ text })) }, { by: by(req) });   // with the suggested checking model (D87), in the one create (M10)
+      criteria: crit.criteria.map(({ text }) => ({ text })) }, { by: by(req) });   // in the one create (M10)
     if (b.liked === true && out.example) {
       const pid = out.example.from.pipelineId;
       await likedFromPipeline(out.example, pid, { readMain: async () => main, at: (findPipelineRowById(pid) || {}).started_at });

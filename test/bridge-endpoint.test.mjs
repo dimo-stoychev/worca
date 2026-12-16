@@ -75,7 +75,7 @@ test('Ollama: /api/tags carries capabilities and the TRAINED window; /api/ps the
   assert.equal(by['glm-4.7-flash:latest'].servedContext, null, 'not loaded: no served window to pin');
   assert.equal(by['glm-4.7-flash:latest'].reasoning, true, 'capability "thinking"');
   assert.equal(by['nomic-embed-text:latest'].kind, 'embedding');
-  assert.deepEqual(importableModel(by['nomic-embed-text:latest']), { ok: false, why: 'an embedding model — not a chat model' });
+  assert.deepEqual(importableModel(by['nomic-embed-text:latest']), { ok: false, why: 'an embedding model, not a chat model' });
   assert.deepEqual(importableModel(by['qwen3-coder:30b']), { ok: true });
   assert.match(r.warnings[0], /Ollama serves a 4096-token window by default/);
   assert.equal(r.models[r.models.length - 1].kind, 'embedding', 'chat models sort first');
@@ -118,7 +118,7 @@ test('a key is sent when the provider has one, and a dead endpoint is an error t
 });
 
 test('a model with no tool calls is blocked: a pipeline agent cannot run without them', () => {
-  assert.deepEqual(importableModel({ kind: 'llm', toolCalls: false }), { ok: false, why: 'no tool calls — a pipeline agent cannot run without them' });
+  assert.deepEqual(importableModel({ kind: 'llm', toolCalls: false }), { ok: false, why: 'no tool calls, and a pipeline agent cannot run without them' });
   assert.equal(importableModel({ kind: 'llm', toolCalls: true }).ok, true);
   assert.equal(importableModel(null).ok, false);
 });

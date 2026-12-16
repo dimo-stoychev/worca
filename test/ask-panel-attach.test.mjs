@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { makePanel, key } from './helpers/ask-panel-harness.mjs';
+import { makePanel, openChat, key } from './helpers/ask-panel-harness.mjs';
 import { applyFlags } from '../ui/public/flags.mjs';
 
 const TID = 'ask_00000001';
@@ -46,6 +46,42 @@ const typeText = (ctx, input, text) => {
   input.dispatchEvent(new ctx.window.Event('input', { bubbles: true }));
 };
 
+const seqs = (ctx) => strip(ctx).map((c) => c.dataset.seq);
+const scopeLabel = (ctx) => ctx.doc.querySelector('.ask-scope-label').textContent;
+const savedFeatures = (ctx) => Object.fromEntries(Object.entries(JSON.parse(ctx.storage.getItem('worca-cc.ask.drafts') || '{}')).map(([k, v]) => [k, v.features]));
+const newChat = async (ctx) => { ctx.doc.querySelector('.chat-head [data-ask-new-btn]').click(); await settle(ctx); };
+const goTo = async (ctx, id) => { await openChat(ctx, id); await settle(ctx); };
+const CHAT_A = 'ask_0000000a';
+const CHAT_B = 'ask_0000000b';
+
+/** Two stored chats, A in project p1 and B in p2, opened on `open` (null = a bare open). `state.hold`: a promise the
+ *  attach/resolve answer waits on. */
+async function twoChats({ storage, open = { threadId: CHAT_A } } = {}) {
+  const state = { posted: [], features: [FEATURE], hold: null };
+  const json = (body, status = 200) => ({ ok: true, status, json: async () => body });
+  const ctx = makePanel({ storage, fetchHandler: async (url, opts) => {
+    const method = (opts.method || 'GET').toUpperCase();
+    const id = url.match(/^\/api\/ask\/threads\/(ask_[0-9a-f]{8})$/)?.[1];
+    if (id && method === 'GET') {
+      const context = { pinned: true, projectKey: id === CHAT_A ? 'p1' : 'p2' };
+      return json({ thread: { id, title: id, createdAt: 't', updatedAt: 't', model: null, effort: null, sessionId: null, context, totals: {} }, messages: [], attachments: [], runLinks: [], inFlight: null });
+    }
+    if (url === '/api/ask/threads' && method === 'POST') return json({ thread: { id: TID, title: null, createdAt: 't', updatedAt: 't', model: null, effort: null, sessionId: null, context: null, totals: {} } }, 201);
+    if (/\/messages$/.test(url) && method === 'POST') { state.posted.push(JSON.parse(opts.body)); return json({ userMessageId: 'askm_u0000001', assistantMessageId: MID }, 202); }
+    if (url.startsWith('/api/requirements/search')) return json({ features: state.features });
+    if (url === '/api/requirements/attach/resolve') {
+      await state.hold;
+      return json({ items: JSON.parse(opts.body).seqs.map((seq) => ({ seq, status: 'ok' })) });
+    }
+    if (url === '/api/projects') return json({ projects: [{ key: 'p1', name: 'P1' }, { key: 'p2', name: 'P2' }] });
+    return json({});
+  } });
+  applyFlags({ requirements: true }, ctx.doc);
+  ctx.panel.open(open || undefined);
+  await settle(ctx);
+  return { ctx, state };
+}
+
 /** Attach FEATURE the way a person does: `#`, the popover lists it, Enter attaches the highlighted row. */
 async function attachViaHash(ctx, input) {
   typeText(ctx, input, '#');
@@ -67,9 +103,18 @@ test('Enter via onComposerKeydown does not send: with the popover open it attach
   assert.equal(ctx.doc.querySelector('[data-ui="attach-hash-popup"]'), null, 'the popover closed');
 });
 
-test('the attach button sits right after the scope pill and says how many are attached', async () => {
+test('the scope pill comes first, then "+", then the Requirements button', () => {
+  const { ctx } = rig();
+  const row = ctx.doc.querySelector('.ask-composer-row');
+  const kids = [...row.children];
+  assert.ok(kids.indexOf(row.querySelector('[data-ask-scope-btn]')) < kids.indexOf(row.querySelector('[data-ask-attach-btn]')), 'scope precedes +');
+  assert.equal(row.querySelector('[data-ask-scope-btn]').nextElementSibling, row.querySelector('[data-ask-attach-btn]'), '+ right after the scope pill');
+  assert.equal(row.querySelector('[data-ask-attach-btn]').nextElementSibling, row.querySelector('.ask-pull-btn'), 'Requirements right after +');
+});
+
+test('the Requirements button sits right after "+" and says how many are attached', async () => {
   const { ctx, input } = rig();
-  const btn = ctx.doc.querySelector('.ask-composer-row .ask-scope-btn').nextElementSibling;
+  const btn = ctx.doc.querySelector('.ask-composer-row [data-ask-attach-btn]').nextElementSibling;
   assert.equal(btn.hidden, false);
   assert.equal(btn.getAttribute('aria-label'), 'Pull from Requirements');
   await attachViaHash(ctx, input);
@@ -80,7 +125,7 @@ test('the attach button sits right after the scope pill and says how many are at
 test('flag off: the button is hidden and # opens nothing', async () => {
   const { ctx, input } = rig();
   applyFlags({ requirements: false }, ctx.doc);
-  assert.equal(ctx.doc.querySelector('.ask-composer-row .ask-scope-btn').nextElementSibling.hidden, true);
+  assert.equal(ctx.doc.querySelector('.ask-composer-row [data-ask-attach-btn]').nextElementSibling.hidden, true);
   typeText(ctx, input, '#');
   await settle(ctx);
   assert.equal(ctx.doc.querySelector('[data-ui="attach-hash-popup"]'), null);
@@ -264,7 +309,7 @@ async function openWithFeatureCard(card, runBodies, runReply = () => ({ ok: true
       if (url === '/api/projects') return json({ projects: [{ name: 'proj', path: '/repos/proj', exists: true }] });
       if (url === '/api/workflows') return json({ workflows: [{ id: 'wf_default', name: 'Default' }] });
       if (url === '/api/guardrails') return json({ guardrails: [{ id: 'normal', name: 'Normal' }] });
-      // Chat runs: source branch: Current (checked out), so a branchless card starts as today.
+      // Chat runs: source branch: Auto (HEAD), so a branchless card starts as today.
       if (url.startsWith('/api/run-defaults')) return json({ chatSourceBranch: { mode: 'current', source: 'default', needs: [] } });
       return json({});
     },
@@ -292,13 +337,13 @@ test('a feature block in a user message renders as a sent card that opens in pla
 test('shaped card start composes requirements; a card with a source omits them', async () => {
   const runBodies = [];
   const ctx = await openWithFeatureCard(PROJECT_CARD, runBodies);
-  ctx.doc.querySelector('[data-ask-card-start]').click();
+  ctx.doc.querySelector('.rpc-start').click();
   for (let i = 0; i < 8; i += 1) await ctx.tick();
   assert.deepEqual(runBodies[0]?.requirements, [{ seq: 5 }]);
 
   const sourced = [];
   const ctx2 = await openWithFeatureCard({ ...PROJECT_CARD, source: { plugin: 'p', sourceId: 's', taskId: 't' } }, sourced);
-  ctx2.doc.querySelector('[data-ask-card-start]').click();
+  ctx2.doc.querySelector('.rpc-start').click();
   for (let i = 0; i < 8; i += 1) await ctx2.tick();
   assert.equal(sourced.length, 1);
   assert.equal(Object.hasOwn(sourced[0], 'requirements'), false);
@@ -308,7 +353,7 @@ test('a proposal card Start refused for a live run asks, then resends with confi
   const runBodies = [];
   const busy = { ok: false, status: 409, json: async () => ({ code: 'RUN_IN_PROGRESS', runId: 'run-9', error: 'FEAT-5 "Login flow" already has a run in progress. Start another run anyway?' }) };
   const ctx = await openWithFeatureCard(PROJECT_CARD, runBodies, (n) => (n === 1 ? busy : { ok: true, status: 200, json: async () => ({ runId: 'run-2' }) }));
-  ctx.doc.querySelector('[data-ask-card-start]').click();
+  ctx.doc.querySelector('.rpc-start').click();
   for (let i = 0; i < 8; i += 1) await ctx.tick();
   const dialog = ctx.doc.querySelector('.viewer-modal');
   assert.ok(dialog, 'the person is asked');
@@ -326,31 +371,134 @@ test('Cancel on the live-run question sends nothing more', async () => {
   const runBodies = [];
   const busy = { ok: false, status: 409, json: async () => ({ code: 'RUN_IN_PROGRESS', runId: 'run-9', error: 'busy' }) };
   const ctx = await openWithFeatureCard(PROJECT_CARD, runBodies, () => busy);
-  ctx.doc.querySelector('[data-ask-card-start]').click();
+  ctx.doc.querySelector('.rpc-start').click();
   for (let i = 0; i < 8; i += 1) await ctx.tick();
   [...ctx.doc.querySelectorAll('.viewer-modal button')].find((b) => b.textContent === 'Cancel').click();
   for (let i = 0; i < 8; i += 1) await ctx.tick();
   assert.equal(runBodies.length, 1);
-  assert.match(ctx.doc.querySelector('.ask-card-err').textContent, /cancelled/i);
+  assert.match(ctx.doc.querySelector('.rpc-extra[role="status"]').textContent, /cancelled/i);
 });
 
-test('a new chat starts in the scope of the attached features, so they can be sent', async () => {
+// Moved from test/ask-panel-card.test.mjs (05-7, G5): the only pin of collectCardExtras' refusals, now through the card.
+test('a card Start refuses the attachments inline and starts nothing: over 100 MB, or a file that cannot be read', async () => {
+  const runBodies = [];
+  const ctx = await openWithFeatureCard({ ...PROJECT_CARD, attachments: [{ id: 'att_00000001', name: 'big.pdf', bytes: 100 * 1024 * 1024 + 1, kind: 'binary' }] }, runBodies);
+  ctx.doc.querySelector('.rpc-start').click();
+  for (let i = 0; i < 8; i += 1) await ctx.tick();
+  assert.equal(ctx.doc.querySelector('.rpc-extra[role="status"]').textContent, 'attachments exceed 100 MB: remove one');
+  assert.equal(runBodies.length, 0);
+  assert.equal(ctx.doc.querySelector('.rpc-start').getAttribute('aria-disabled'), null, 'the card can be pressed again');
+
+  const runBodies2 = [];
+  const ctx2 = await openWithFeatureCard({ ...PROJECT_CARD, attachments: [{ id: 'att_deadbeef', name: 'gone.md', bytes: 1, kind: 'text' }] }, runBodies2);
+  ctx2.doc.querySelector('.rpc-start').click();
+  for (let i = 0; i < 8; i += 1) await ctx2.tick();
+  assert.equal(ctx2.doc.querySelector('.rpc-extra[role="status"]').textContent, 'could not read attachment gone.md');
+  assert.equal(runBodies2.length, 0);
+});
+
+// ---- one set of features per chat (and New chat), saved with its draft -----------------------------------------
+test('New chat starts without the current chat\'s features; New chat\'s own features keep their scope', async () => {
   const { ctx, state, input } = rig();
   typeText(ctx, input, 'first');
   key(ctx.window, input, 'Enter');
   await settle(ctx);
   await attachViaHash(ctx, input);
-  ctx.doc.querySelector('.chat-head [data-ask-new-btn]').click();
+  await newChat(ctx);
+  assert.equal(strip(ctx).length, 0, 'the chat\'s features stay with the chat');
+  assert.equal(scopeLabel(ctx), 'No project');
+  ctx.panel.setScope({ pinned: true, projectKey: 'p2', label: 'P2' });
+  state.features = [OTHER];
+  await attachViaHash(ctx, input);
+  await openChat(ctx, TID);
   await settle(ctx);
+  assert.deepEqual(seqs(ctx), ['5']);
+  await newChat(ctx);
+  assert.deepEqual(seqs(ctx), ['6']);
+  assert.match(scopeLabel(ctx), /P2/, 'New chat is in its own features\' project');
   state.posted.length = 0;
-  assert.match(ctx.doc.querySelector('.ask-scope-label').textContent, /P1/, 'the new chat is in the features\' project');
-  assert.equal(strip(ctx).length, 1);
   typeText(ctx, input, 'go');
   key(ctx.window, input, 'Enter');
   await settle(ctx);
-  assert.equal(state.posted.length, 1);
-  assert.deepEqual(state.posted[0].requirements, [{ seq: 5 }]);
-  assert.equal(state.posted[0].context.projectKey, 'p1');
+  assert.deepEqual(state.posted[0].requirements, [{ seq: 6 }]);
+  assert.equal(state.posted[0].context.projectKey, 'p2');
+});
+
+test('attached features are per chat, each keeping its own scope; a switch makes no scope PATCH', async () => {
+  const { ctx, state } = await twoChats();
+  const input = ctx.doc.querySelector('textarea.ask-input');
+  await attachViaHash(ctx, input);
+  const patches = () => ctx.fetchCalls.filter((c) => c.opts.method === 'PATCH').length;
+  await goTo(ctx, CHAT_B);
+  assert.equal(strip(ctx).length, 0, 'B has none');
+  // Back from a chat with fewer features: loading A's set is not an attach, so B's scope is not pinned onto it.
+  const quiet = patches();
+  await goTo(ctx, CHAT_A);
+  assert.equal(savedFeatures(ctx)[CHAT_A].scope.projectKey, 'p1');
+  assert.equal(patches(), quiet, 'nor is the chat being left given a scope');
+  await goTo(ctx, CHAT_B);
+  state.features = [OTHER];
+  await attachViaHash(ctx, input);
+  const before = patches();
+  for (const [id, seq, project, label] of [[CHAT_A, '5', 'p1', /P1/], [CHAT_B, '6', 'p2', /P2/], [CHAT_A, '5', 'p1', /P1/]]) {
+    await goTo(ctx, id);
+    assert.deepEqual(seqs(ctx), [seq], id);
+    assert.match(scopeLabel(ctx), label, id);
+    assert.equal(savedFeatures(ctx)[id].scope.projectKey, project, `${id}: the features keep their scope`);
+  }
+  assert.deepEqual([savedFeatures(ctx)[CHAT_A].scope.projectKey, savedFeatures(ctx)[CHAT_B].scope.projectKey], ['p1', 'p2']);
+  assert.equal(patches(), before, 'switching changes no chat\'s scope');
+});
+
+test('features survive a reload per chat; New chat\'s come back in their project', async () => {
+  const { ctx, state } = await twoChats();
+  const input = ctx.doc.querySelector('textarea.ask-input');
+  await attachViaHash(ctx, input);
+  await newChat(ctx);
+  ctx.panel.setScope({ pinned: true, projectKey: 'p2', label: 'P2' });
+  state.features = [OTHER];
+  await attachViaHash(ctx, input);
+  assert.equal(ctx.window.sessionStorage.getItem('worca-cc.attach.chat'), null, 'one place keeps them');
+  const inChat = await twoChats({ storage: ctx.storage });
+  assert.deepEqual(seqs(inChat.ctx), ['5']);
+  assert.match(scopeLabel(inChat.ctx), /P1/);
+  for (const open of [{ threadId: null }, null]) {
+    ctx.storage.removeItem('worca-cc.ask.thread');
+    const home = await twoChats({ storage: ctx.storage, open });
+    assert.deepEqual(seqs(home.ctx), ['6'], JSON.stringify(open));
+    assert.match(scopeLabel(home.ctx), /P2/, 'sendable: New chat is in its features\' project');
+    const box = home.ctx.doc.querySelector('textarea.ask-input');
+    typeText(home.ctx, box, 'go');
+    key(home.ctx.window, box, 'Enter');
+    await settle(home.ctx);
+    assert.deepEqual(home.state.posted[0].requirements, [{ seq: 6 }]);
+    assert.equal(home.state.posted[0].context.projectKey, 'p2');
+    // put New chat's draft back for the next row (the send above took it)
+    await newChat(home.ctx);
+    home.ctx.panel.setScope({ pinned: true, projectKey: 'p2', label: 'P2' });
+    home.state.features = [OTHER];
+    await attachViaHash(home.ctx, box);
+  }
+});
+
+test('a switch while the features are checked sends nothing; both chats keep their own', async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const { ctx, state } = await twoChats();
+  const input = ctx.doc.querySelector('textarea.ask-input');
+  await attachViaHash(ctx, input);
+  typeText(ctx, input, 'build it');
+  state.hold = held;
+  key(ctx.window, input, 'Enter');
+  await settle(ctx);
+  state.hold = null;
+  await goTo(ctx, CHAT_B);
+  release();
+  await settle(ctx);
+  assert.equal(state.posted.length, 0, 'A\'s words never go out from B');
+  assert.deepEqual([input.value, seqs(ctx)], ['', []]);
+  await goTo(ctx, CHAT_A);
+  assert.deepEqual([input.value, seqs(ctx)], ['build it', ['5']]);
 });
 
 test('picking the features\' own scope again asks nothing', async () => {

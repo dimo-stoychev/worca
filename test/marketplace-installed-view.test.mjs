@@ -233,7 +233,7 @@ const foot = (parts) => parts.foot.map((b) => [b.className, b.dataset.dlg, b.tex
 test('Remove dialog (board 3.4): tile + "Remove {plugin}?" + Close; Goes away; Changes; the purge box + Cannot be undone.; Cancel / Remove', () => {
   const parts = renderRemoveDialog(doc, { name: 'atlassian-mcp', iconKind: 'mcpServers',
     goesAway: [{ kind: 'mcpServers', text: 'MCP server', id: 'atlassian' }, { kind: 'models', text: '2 models', id: null }],
-    changes: [{ set: 'Havn', text: 'loses the atlassian server with its values and secrets' }] });
+    changes: [{ set: 'Shop', text: 'loses the atlassian server with its values and secrets' }] });
   const [tile, title, close] = parts.head;
   assert.ok(tile.matches('.mk-mt.mk-mt-md.mk-t-mcp'));
   assert.deepEqual([title.tagName, title.id, title.className, title.textContent], ['H2', 'mk-dialog-title', 'section-title', 'Remove atlassian-mcp?']);
@@ -244,7 +244,7 @@ test('Remove dialog (board 3.4): tile + "Remove {plugin}?" + Close; Goes away; C
     [['MCP server', 'atlassian'], ['2 models', null]]);
   assert.deepEqual([goes[0].querySelector('.mk-mt.mk-mt-sm.mk-t-mcp') !== null, goes[1].querySelector('.mk-mt.mk-mt-sm.mk-t-model') !== null], [true, true]);
   assert.deepEqual([...parts.body.querySelectorAll('ul.mk-changes > li')].map((li) => [li.querySelector('.badge.mk-chip-n').textContent, li.querySelector('.mk-meta').textContent]),
-    [['Havn', 'loses the atlassian server with its values and secrets']]);
+    [['Shop', 'loses the atlassian server with its values and secrets']]);
   const box = parts.body.querySelector('.mk-purge-opt > label.mk-check > input[type="checkbox"].mk-purge-box');
   assert.equal(box.checked, false);
   assert.equal(box.parentElement.textContent, 'Also delete its config, secrets and state');

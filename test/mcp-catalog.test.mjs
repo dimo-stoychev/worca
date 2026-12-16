@@ -2,9 +2,8 @@
 // §4.1 plugin paths, §4.4 bases + provisional names, §4.6 disabled plugins).
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, realpathSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, realpathSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -15,9 +14,10 @@ import { pluginDir, readPluginsLock, writePluginsLock } from '../src/core/plugin
 import { worcaHome } from '../src/core/projects.mjs';
 import { readMcpStore } from '../src/core/mcp/store.mjs';
 import { loadCatalog, reconcileMcpStore } from '../src/core/mcp/catalog.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const home = useTempHome(after);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-mcp-cat-'));
+const scratch = tmpDir('worca-cc-mcp-cat-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const serversFile = () => join(worcaHome(), 'mcp', 'servers.json');
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli', 'worca-cc.mjs');

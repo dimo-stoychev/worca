@@ -8,6 +8,7 @@ import { renderChecker, renderByCriterion } from '../ui/public/workflows/criteri
 import { renderCriteriaSection } from '../ui/public/workflows/criteria-editor.mjs';
 import { testsAddress, TESTS_ROUTE_RE } from '../ui/public/workflows/tests-view.mjs';
 import { NO_SOURCE_TEXT, NO_PASSED_TRY_TEXT, LIMIT_TEXT } from '../src/shared/workflow-tests/criteria-text.mjs';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
 
 const view = (answers = [true, true, null, null]) => ({ round: { id: 7, criterionId: 'k_1', status: answers.every((a) => a !== null) ? 'done' : 'ready' },
   exampleName: 'Bulk invoice export',
@@ -104,6 +105,8 @@ test('P4-M3: no good result yet, and the spending limit reached (no round): the 
   assert.equal(box.querySelector('h2').textContent, 'Worca needs a good result first');
   assert.equal(box.getAttribute('aria-labelledby'), box.querySelector('h2').id);
   assert.match(box.textContent, /Try this example once first, so Worca has a good result to break\./);
+  assertRunIcon(btnByText(box, 'Try your draft once now'), 'Try your draft once now');
+  assertNoRunIcon(btnByText(box, 'Back'));
   btnByText(box, 'Try your draft once now').click();
   btnByText(box, 'Back').click();
   assert.deepEqual(asked, ['try', 'back']);

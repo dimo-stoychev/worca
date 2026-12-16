@@ -15,11 +15,12 @@ import { listPipelines } from '../src/core/artifacts.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home;
 async function freshProj(prefix) {
   if (!home) {
-    home = await mkdtemp(join(tmpdir(), 'worca-cc-cost-home-'));
+    home = tmpDir('worca-cc-cost-home-');
     process.env.WORCA_HOME = home;
     _resetForTests(); // reopen the DB singleton against this temp home
   }

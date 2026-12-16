@@ -1,9 +1,7 @@
 // test/run-config.test.mjs
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import {
   readConfig, setStep,
@@ -11,20 +9,21 @@ import {
 } from '../src/core/config.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
 import { projectKey } from '../src/core/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // node:sqlite migration: run-config now lives in normalized DB tables. Each test
 // isolates the DB under a throwaway WORCA_HOME and resets the singleton.
 const homes = [];
 const dirs = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-rc-home-'));
+  const dir = tmpDir('worca-cc-rc-home-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
   return dir;
 }
 async function freshProject() {
-  const d = await mkdtemp(join(tmpdir(), 'worca-cc-proj-'));
+  const d = tmpDir('worca-cc-proj-');
   dirs.push(d);
   return d;
 }

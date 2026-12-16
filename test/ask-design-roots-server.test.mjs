@@ -4,17 +4,17 @@
 // test/ask-design-roots.test.mjs so the server boot (and its WORCA_HOME) stays away from those unit rows' temp home.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bootDesignChat } from './helpers/design-chat-boot.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const { call, settled, mod } = await bootDesignChat(after);
 const CODEX = { model: 'gpt-5.5', effort: 'low' };
 const CLAUDE = { model: 'claude-opus-5-5', effort: 'high' };
 const { designWorkDir } = await import('../src/core/design/paths.mjs');
 const { addProject, listProjects } = await import('../src/core/projects.mjs');
-const projDir = mkdtempSync(join(tmpdir(), 'worca-design-roots-proj-'));
+const projDir = tmpDir('worca-design-roots-proj-');
 after(() => rmSync(projDir, { recursive: true, force: true }));
 const projKey = (await addProject({ name: 'roots-shop', path: projDir })).find((p) => p.name === 'roots-shop').key;
 const projPath = (await listProjects()).find((p) => p.key === projKey).path;

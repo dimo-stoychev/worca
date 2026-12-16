@@ -2,14 +2,14 @@
 // every CLI and server start, leftover temp copies included.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, chmodSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, statSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readServerSource } from '../src/core/read-server-source.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const HOME = mkdtempSync(join(tmpdir(), 'worca-settings-mode-'));
+const HOME = tmpDir('worca-settings-mode-');
 process.env.HOME = HOME;
 process.env.USERPROFILE = HOME;
 process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';

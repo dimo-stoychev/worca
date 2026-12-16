@@ -225,6 +225,8 @@ export function glanceCopy(run, { pill = null, checks = null, lastLine = '', pr 
       if (p === 'OPEN') return fin('pr-open', 'In review', 'The pull request is open');
       if (p === 'CLOSED') return fin('pr-closed', 'PR closed', 'Closed without merging');
       if (gitChrome === false) return fin('finished', 'Finished', files === 0 ? 'No files changed' : files ? nFiles(files) : '');
+      // A pull request could exist and its status was never read: never "Ready to ship", never "no PR".
+      if (p === 'UNKNOWN') return fin('unknown', 'PR status unknown', files === 0 ? 'No files changed' : files ? nFiles(files) : 'Review the changes in Diff');
       if (files === 0) return fin('finished', 'Finished', 'No files changed');
       if (p === 'PENDING') return fin('finished', 'Finished', 'Checking for a pull request…');
       if (p === 'UNAVAILABLE') return fin('finished', 'Finished', files ? nFiles(files) : 'Review the changes in Diff');
@@ -308,8 +310,11 @@ const DONE_GLYPHS = {
  * headline's own icon (glanceCopy's `icon`). Colours come from classes (style.css tokens).
  */
 export function renderOrb(doc, state, size = 44) {
-  const s = svg(doc, 'svg', { viewBox: '0 0 44 44', width: size, height: size, class: `rg-orb rg-orb-${state}`, 'aria-hidden': 'true' });
+  // 'unknown' wears the muted finished orb, with no mark.
+  const look = state === 'unknown' ? 'finished' : state;
+  const s = svg(doc, 'svg', { viewBox: '0 0 44 44', width: size, height: size, class: `rg-orb rg-orb-${look}`, 'aria-hidden': 'true' });
   s.appendChild(svg(doc, 'circle', { cx: 22, cy: 22, r: 20, class: 'rg-orb-bg' }));
+  if (state === 'unknown') return s;
   if (DONE_GLYPHS[state]) {
     for (const [tag, attrs] of DONE_GLYPHS[state]) s.appendChild(svg(doc, tag, { ...attrs, class: 'rg-orb-line', fill: 'none' }));
   } else if (state === 'done' || state === 'finished') {

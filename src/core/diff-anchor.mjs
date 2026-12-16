@@ -104,10 +104,10 @@ export function resolveAnchor(patchText, {
   const members = patchMembers(text);
   const member = typeof project === 'string' ? project.trim() : '';
   if (members.length) {
-    if (!member) throw new AnchorError(`this is a workspace run — name the member project (one of: ${members.join(', ')})`);
+    if (!member) throw new AnchorError(`this is a workspace run; name the member project (one of: ${members.join(', ')})`);
     if (!members.includes(member)) throw new AnchorError(`unknown member project "${member}" (members: ${members.join(', ')})`);
   } else if (member) {
-    throw new AnchorError('this run has a single project — do not name a member project');
+    throw new AnchorError('this run has a single project; do not name a member project');
   }
   const scope = members.length ? member : null;
 
@@ -141,10 +141,10 @@ export function resolveAnchor(patchText, {
   // one side onto the other, so both fields are always populated for a section that
   // reached patchIndex.
   if (unreadablePath(section.path) || unreadablePath(section.oldPath)) {
-    throw new AnchorError(`"${wantPath}" has a git-quoted name this run's patch cannot resolve — it cannot be checked against the protected-path rules, so no comment is stored for it`);
+    throw new AnchorError(`"${wantPath}" has a git-quoted name this run's patch cannot resolve; it cannot be checked against the protected-path rules, so no comment is stored for it`);
   }
   if (guarded(section.path) || guarded(section.oldPath)) {
-    throw new AnchorError(`"${wantPath}" is a protected path — comments are not stored for credential files`);
+    throw new AnchorError(`"${wantPath}" is a protected path; comments are not stored for credential files`);
   }
   const parsed = parseFileSection(section.raw);
   if (parsed.binary || !parsed.hunks.length) throw new AnchorError(`"${wantPath}" has no textual diff to anchor to`);
@@ -163,7 +163,7 @@ export function resolveAnchor(patchText, {
     }
   }
   throw new AnchorError(parsed.truncated && lineNo > lastNo
-    ? `"${wantPath}" has no ${side}-side line ${lineNo} in the first ${MAX_FILE_SECTION_CODE_UNITS} characters of its diff — that is as far as this file's section is read here (it stops at ${side}-side line ${lastNo}), so a line beyond the cap cannot be anchored even though get_run_diff can page to it`
+    ? `"${wantPath}" has no ${side}-side line ${lineNo} in the first ${MAX_FILE_SECTION_CODE_UNITS} characters of its diff; that is as far as this file's section is read here (it stops at ${side}-side line ${lastNo}), so a line beyond the cap cannot be anchored even though get_run_diff can page to it`
     : `"${wantPath}" has no ${side}-side line ${lineNo} in this run's diff`);
 }
 

@@ -38,7 +38,7 @@ export function resumeBlocker(row, { budget = () => budgetStatus(), override = r
   if (b && b.blocked) return 'the total cost limit is reached — no Resume gets past it until the user raises or clears it in Settings';
   const cap = b ? b.pipelineLimitUsd : null;
   const spent = Number((row && row.total_cost_usd) || 0);
-  if (cap != null && spent >= cap && !override(row.id)) return `the run reached its cost limit ($${Number(cap).toFixed(2)}) — ask the user to press Resume on the run card to confirm`;
+  if (cap != null && spent >= cap && !override(row.id)) return `the run reached its cost limit ($${Number(cap).toFixed(2)}) — ask the user to press Resume on the run's card beside the chat to confirm`;
   return null;
 }
 

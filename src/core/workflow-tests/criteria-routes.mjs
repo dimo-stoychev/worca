@@ -165,7 +165,7 @@ export function registerCriteriaRoutes(app, { runner = null, criteriaJudge = nul
     if (!workflowId || note.length < 20) throw store.testError('write at least 20 characters about what a good result has', 'BAD_REQUEST');
     workflowRowOf(workflowId);   // final review M9: never a paid call booked to a workflow that does not exist (404)
     const view = await (deps.judgeModelsView || judgeModelsView)(workflowId);
-    if (!view.suggested) throw store.testError('no AI model can check criteria here', 'NOT_READY');
+    if (!view.suggested) throw store.testError(view.refusal?.message || 'no AI model can check criteria here', 'NOT_READY');
     // M17: only a past run of this workflow that can become its example is read and sent to the model (as from-run checks it).
     let past = null;
     if (b.pipelineId != null && b.pipelineId !== '' && typeof b.pipelineId !== 'string') throw store.testError('pipelineId must be a run id', 'BAD_REQUEST');

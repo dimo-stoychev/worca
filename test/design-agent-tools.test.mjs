@@ -49,7 +49,7 @@ test('the lead and every builder may read the picked project', () => {
 });
 
 test('starting the product and shooting it takes turns: the lead\'s plan stage has them', () => {
-  assert.deepEqual(DESIGN_MAX_TURNS, { 'lead:plan': 80, 'builder:first': 25, 'lead:integrate': 40, 'lead:change': 20, 'builder:change': 15 });
+  assert.deepEqual(DESIGN_MAX_TURNS, { 'lead:plan': 150, 'builder:first': 60, 'lead:integrate': 120, 'lead:change': 100, 'builder:change': 50 });
 });
 
 test('the lead prompt: real pictures from the project, the product started when none fits, nothing from the web', () => {
@@ -124,7 +124,7 @@ test('the engine gate no longer names the shell or the tools: only what worca ca
   const adapterOf = () => ({ capabilities: { allowedTools: false }, unenforcedRules: () => [], partialRules: () => [] });
   const r = designEngineGate({ engine: 'gemini', adapterOf, broker: () => null });
   assert.deepEqual([r.ok, r.overridable], [false, true]);
-  assert.match(r.reasons[0], /^Gemini CLI cannot be held to worca's guardrails/);
+  assert.match(r.reasons[0], /^Antigravity \(AGY\) cannot be held to worca's guardrails/);
   assert.doesNotMatch(r.reasons.join(' '), /shell|web tools|tools Design allows/);
   const codex = designEngineGate({ engine: 'codex', adapterOf, broker: () => null });
   assert.match(codex.reasons[0], /^OpenAI Codex runs in its own sandbox/);

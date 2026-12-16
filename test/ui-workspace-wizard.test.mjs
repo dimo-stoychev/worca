@@ -9,6 +9,7 @@ import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { pressEscape } from './helpers/popups.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import { engineLabel } from '../src/shared/engine-switch.mjs';
 
 // Release each booted window after its test (see test/helpers/jsdom-release.mjs).
 const trackDom = useDomRelease(afterEach);
@@ -211,7 +212,7 @@ test('a refused scan (409) stays in the wizard with the error as TEXT and Scan r
       assert.ok(hint.classList.contains('err'), 'red');
       assert.doesNotMatch(hint.textContent, /Scan error/);
       assert.equal(doc.querySelector('#wiz-start-scan').disabled, false, 'Scan re-enabled');
-      const setup = doc.getElementById('claude-setup-modal');
+      const setup = doc.getElementById('engine-setup-modal');
       assert.equal(setup.classList.contains('hidden'), true);
       click(window, hint.querySelector('a'));
       assert.equal(setup.classList.contains('hidden'), false, 'Sign in… opens the dialog');
@@ -487,7 +488,7 @@ test('Escape over a pop-up on the wizard closes only that pop-up and the wizard 
       click(window, doc.querySelector('#wiz-start-scan'));
       await tick(); await tick();
       click(window, doc.querySelector('#wiz-step1-hint a'));
-      const setup = doc.getElementById('claude-setup-modal');
+      const setup = doc.getElementById('engine-setup-modal');
       assert.equal(setup.classList.contains('hidden'), false, 'Sign in… opens it');
       pressEscape(window);
       assert.equal(setup.classList.contains('hidden'), true, 'the pop-up took the Escape');
@@ -898,10 +899,10 @@ test('Escape in the Connect Claude Code dialog closes the dialog, not the wizard
   click(window, doc.querySelector('#wiz-start-scan'));
   await settle();
   click(window, doc.querySelector('#wiz-step1-hint a'));          // Sign in… opens it the way a person does
-  assert.ok(!doc.querySelector('#claude-setup-modal').classList.contains('hidden'), 'the dialog is open');
+  assert.ok(!doc.querySelector('#engine-setup-modal').classList.contains('hidden'), 'the dialog is open');
   doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   await settle();
-  assert.ok(doc.querySelector('#claude-setup-modal').classList.contains('hidden'), 'the dialog closed');
+  assert.ok(doc.querySelector('#engine-setup-modal').classList.contains('hidden'), 'the dialog closed');
   assert.ok(viewShown(doc, 'workspace-create'), 'the wizard stayed');
   assert.equal(doc.querySelector('#wiz-name').value, 'Keep me');
 });
@@ -973,4 +974,180 @@ test('with an Everyday tasks role covering the scan, Scan sends no pick (re-scan
   click(second.window, d2.querySelector('#wiz-start-scan'));
   await tick(); await tick();
   assert.deepEqual(posts2.at(-1).models, { scanModel: 'claude-opus-5-5', scanEffort: 'high', agentModel: 'opus', agentEffort: 'medium' }, 'a changed picker is a choice: it is sent');
+});
+
+// The Engine select (issue #1690): the wizard shows the engine the scan runs on, sends an engine only once it is
+// picked, and handles the scan's 428 (no model on that engine) and 409 (the guardrail consent).
+const ENGINE_CATALOG = [
+  { id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['medium', 'high', 'xhigh', 'max'], harnesses: ['claude'] },
+  { id: 'claude-sonnet-5', label: 'Sonnet 5', efforts: ['medium', 'high', 'xhigh', 'max'], harnesses: ['claude'] },
+  { id: 'gpt-5.5', label: 'GPT-5.5', efforts: [], harnesses: ['codex'] },
+];
+const CODEX_SENT = { scanModel: 'gpt-5.5', scanEffort: null, agentModel: null, agentEffort: null, engine: 'codex' };
+const CODEX_REFUSAL = { code: 'engine-refused', overridable: true, error: 'engine codex: guardrail set "normal" has permission rules this engine cannot enforce' };
+// `answers(i)`: the i-th scan POST's { status, body }, else the run starts.
+const withEngine = (posts, settings, answers = () => null) => (u, opts) => {
+  if (u.includes('/api/settings')) return Promise.resolve({ ok: true, status: 200, json: async () => settings });
+  if (u.includes('/api/config')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: ENGINE_CATALOG, efforts: [] }) });
+  if (u.endsWith('/api/workspaces/scan') && opts.method === 'POST') {
+    const a = answers(posts.length);
+    if (a) { posts.push(JSON.parse(opts.body)); return Promise.resolve({ ok: false, status: a.status, json: async () => a.body }); }
+  }
+  return scanOk(posts)(u, opts);
+};
+const CLAUDE_SETTINGS = { workspaceScan: null, workspaceScanDefault: WS_SETTINGS.workspaceScanDefault };
+const confirmShown = (doc) => !doc.getElementById('confirm-modal').classList.contains('hidden');
+async function startScan(window, name = 'Eng WS') {
+  const doc = window.document;
+  doc.querySelector('#wiz-name').value = name;
+  pick(window, ['/a/svc-iam', '/a/svc-ui']);
+  click(window, doc.querySelector('#wiz-start-scan'));
+  for (let i = 0; i < 6; i += 1) await tick();
+}
+const pickEngine = (window, value) => {
+  const sel = window.document.querySelector('#wiz-scan-engine');
+  sel.value = value; sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+
+test('with run engine codex the wizard shows codex, sends no models and no engine when untouched', async () => {
+  const posts = [];
+  const { window } = await boot({ fetchHandler: withEngine(posts, { ...CLAUDE_SETTINGS, runEngine: 'codex' }) });
+  goCreate(window);
+  await tick(); await tick(); await tick();
+  const doc = window.document;
+  assert.equal(doc.querySelector('#wiz-scan-engine').value, 'codex');
+  assert.equal(doc.querySelector('#wiz-scan-model').value, 'gpt-5.5');
+  assert.equal(doc.querySelector('#wiz-agent-model').closest('.field').hidden, true, 'no project-agent row off Claude');
+  await startScan(window);
+  assert.equal('models' in posts.at(-1), false);
+  assert.equal('engine' in posts.at(-1), false);
+});
+
+test('an engine picked in a wizard that was left is forgotten: the re-entered wizard sends no engine when untouched', async () => {
+  const posts = [];
+  const { window } = await boot({ fetchHandler: withEngine(posts, CLAUDE_SETTINGS) });
+  goCreate(window);
+  await tick(); await tick(); await tick();
+  const doc = window.document;
+  pickEngine(window, 'codex');
+  window.location.hash = 'new';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await tick();
+  goCreate(window);
+  await tick(); await tick(); await tick();
+  assert.equal(doc.querySelector('#wiz-scan-engine').value, 'claude', 'the repaint shows the default engine again');
+  await startScan(window);
+  assert.equal('engine' in posts.at(-1), false, 'no engine: the stored pick keeps following the run engine');
+  assert.ok(posts.at(-1).models, 'a Claude wizard with no role sends its pick');
+  assert.equal('engine' in posts.at(-1).models, false, 'the pick is today\'s 4-key Claude shape');
+});
+
+test('switching the engine drops a Claude model and posts engine + the codex pick', async () => {
+  const posts = [];
+  const { window } = await boot({ fetchHandler: withEngine(posts, CLAUDE_SETTINGS) });
+  goCreate(window);
+  await tick(); await tick(); await tick();
+  const doc = window.document;
+  assert.equal(doc.querySelector('#wiz-scan-engine').value, 'claude');
+  pickEngine(window, 'codex');
+  assert.equal(doc.querySelector('#wiz-scan-model').value, 'gpt-5.5');
+  await startScan(window);
+  assert.equal(posts.at(-1).engine, 'codex');
+  assert.deepEqual(posts.at(-1).models, CODEX_SENT);
+});
+
+test('a 428 marks the pick needed: the next Scan sends the pickers', async () => {
+  const posts = [];
+  const required = { status: 428, body: { code: 'SCAN_MODEL_REQUIRED', engine: 'codex', error: `No scan model is set for ${engineLabel('codex')}; choose one to scan.` } };
+  const { window } = await boot({ fetchHandler: withEngine(posts, { ...CLAUDE_SETTINGS, runEngine: 'codex' }, (i) => (i === 0 ? required : null)) });
+  goCreate(window);
+  await tick(); await tick(); await tick();
+  const doc = window.document;
+  await startScan(window);
+  assert.equal('models' in posts[0], false);
+  assert.equal(doc.querySelector('#wiz-step1-hint').textContent, required.body.error, 'the error, with no "Scan error:" prefix');
+  assert.equal(doc.activeElement, doc.querySelector('#wiz-scan-model'), 'the model picker takes the focus');
+  assert.equal(doc.querySelector('#wiz-start-scan').disabled, false);
+  click(window, doc.querySelector('#wiz-start-scan'));
+  for (let i = 0; i < 6; i += 1) await tick();
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1].models, CODEX_SENT);
+});
+
+test('a 409 overridable opens the consent; ticked OK posts again with allowUnguardedEngine:true', async () => {
+  const posts = [];
+  const { window } = await boot({ fetchHandler: withEngine(posts, CLAUDE_SETTINGS, (i) => (i === 0 ? { status: 409, body: CODEX_REFUSAL } : null)) });
+  goCreate(window);
+  await tick(); await tick(); await tick();
+  const doc = window.document;
+  pickEngine(window, 'codex');
+  await startScan(window);
+  assert.ok(confirmShown(doc), 'the consent dialog is open');
+  assert.equal(doc.getElementById('confirm-title').textContent, `Not scanned on ${engineLabel('codex')}`);
+  assert.equal(doc.getElementById('confirm-ok').textContent, `Scan on ${engineLabel('codex')}`);
+  doc.getElementById('confirm-checkbox').checked = true;
+  doc.getElementById('confirm-ok').click();
+  for (let i = 0; i < 8; i += 1) await tick();
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].allowUnguardedEngine, true);
+  const { allowUnguardedEngine, ...again } = posts[1];
+  assert.deepEqual(again, posts[0], 'the same body, once more');
+  assert.ok(viewShown(doc, 'runs'), 'the run started');
+});
+
+test('a copilot-only install: engine untouched, a 409 overridable opens the consent; ticked, the same body is posted with allowUnguardedEngine', async () => {
+  const posts = [];
+  const refusal = { code: 'engine-refused', overridable: true, engines: ['copilot'], error: 'engine copilot: guardrail set "normal" has permission rules this engine cannot enforce: run it with the Permissive set, or tick Allow unguarded to run it without them' };
+  const { window } = await boot({ fetchHandler: withEngine(posts, { ...CLAUDE_SETTINGS, runEngine: 'copilot' }, (i) => (i === 0 ? { status: 409, body: refusal } : null)) });
+  goCreate(window);
+  await tick(); await tick(); await tick();
+  const doc = window.document;
+  await startScan(window);
+  assert.ok(confirmShown(doc), 'the consent dialog is open');
+  assert.equal(doc.getElementById('confirm-title').textContent, `Not scanned on ${engineLabel('copilot')}`);
+  assert.equal('engine' in posts[0], false, 'the untouched engine is not sent');
+  doc.getElementById('confirm-checkbox').checked = true;
+  doc.getElementById('confirm-ok').click();
+  for (let i = 0; i < 8; i += 1) await tick();
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].allowUnguardedEngine, true);
+  const { allowUnguardedEngine, ...again } = posts[1];
+  assert.deepEqual(again, posts[0], 'the same body, once more');
+  assert.ok(viewShown(doc, 'runs'), 'the run started');
+});
+
+test('… unticked or Cancel posts nothing more, shows the error, re-enables Scan', async () => {
+  for (const how of ['unticked', 'cancel']) {
+    const posts = [];
+    const { window } = await boot({ fetchHandler: withEngine(posts, CLAUDE_SETTINGS, () => ({ status: 409, body: CODEX_REFUSAL })) });
+    goCreate(window);
+    await tick(); await tick(); await tick();
+    const doc = window.document;
+    pickEngine(window, 'codex');
+    await startScan(window);
+    assert.ok(confirmShown(doc), how);
+    doc.getElementById(how === 'cancel' ? 'confirm-cancel' : 'confirm-ok').click();
+    for (let i = 0; i < 8; i += 1) await tick();
+    assert.equal(posts.length, 1, how);
+    assert.equal(doc.querySelector('#wiz-step1-hint').textContent, `Scan error: ${CODEX_REFUSAL.error}`, how);
+    assert.equal(doc.querySelector('#wiz-start-scan').disabled, false, how);
+  }
+});
+
+test('a 409 not overridable shows the error and posts once', async () => {
+  const posts = [];
+  const refusal = { code: 'engine-refused', overridable: false, error: 'engine codex: codex is not signed in; run `codex login`' };
+  const { window } = await boot({ fetchHandler: withEngine(posts, CLAUDE_SETTINGS, () => ({ status: 409, body: refusal })) });
+  goCreate(window);
+  await tick(); await tick(); await tick();
+  const doc = window.document;
+  pickEngine(window, 'codex');
+  await startScan(window);
+  assert.ok(confirmShown(doc));
+  assert.equal(doc.getElementById('confirm-checkbox-wrap').classList.contains('hidden'), true, 'no consent to give');
+  doc.getElementById('confirm-ok').click();
+  for (let i = 0; i < 8; i += 1) await tick();
+  assert.equal(posts.length, 1);
+  assert.equal(doc.querySelector('#wiz-step1-hint').textContent, `Scan error: ${refusal.error}`);
+  assert.equal(doc.querySelector('#wiz-start-scan').disabled, false);
 });

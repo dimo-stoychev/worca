@@ -1,12 +1,11 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; let C; let store;
 before(async () => {
-  home = mkdtempSync(join(tmpdir(), 'worca-chatconv-'));
+  home = tmpDir('worca-chatconv-');
   process.env.WORCA_HOME = home;
   store = await import('../src/core/ask/store.mjs');
   C = await import('../src/core/chat/conversations.mjs');

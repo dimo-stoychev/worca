@@ -8,12 +8,11 @@ import { join } from 'node:path';
 import { runClaude } from './claude-runner.mjs';
 import { normalizingOnEvent } from './engines/claude-events.mjs';
 import { resolveModelEnv, resolveModelCost, modelForEngine } from './config.mjs';
-import { utilityModelFor, scopeForRunKey } from './settings-cascade.mjs';
-import { withRole, jobSlot } from './model-roles.mjs';
+import { modelForJob, JobModelRefusal } from './model-roles.mjs';
 import { safeParseJson } from './protocol.mjs';
-import { helperEngineFor } from './model-env.mjs';
+import { helperEngineFor, AUX_EFFORT } from './model-env.mjs';
 import {
-  lookupPipelineRow, runDirForRow, upsertSubAgent, readPipelineExtras, runEngineOfRow,
+  lookupPipelineRow, runDirForRow, upsertSubAgent, readPipelineExtras, runEngineOfRow, projectDirOfRow,
 } from './artifacts.mjs';
 import { RESULTS_FILE, DIFF_PATCH_FILE, OVERVIEW_FILE } from './results.mjs';
 
@@ -81,24 +80,25 @@ export function normalizeOverview(parsed) {
 /**
  * On-demand: read persisted artifacts, run a one-shot agent, persist + return
  * the overview. Idempotent — returns the cached overview.json unless force.
- * `runClaudeImpl` is injectable for tests.
+ * `runClaudeImpl` and `pickModel` (modelForJob) are injectable for tests. A job with no model throws a
+ * JobModelRefusal (status 409).
  */
-export async function generateOverview(key, id, { model, signal, force = false, runClaudeImpl = runClaude } = {}) {
+export async function generateOverview(key, id, { model, signal, force = false, runClaudeImpl = runClaude, pickModel = modelForJob } = {}) {
   const row = lookupPipelineRow(key, id);
   if (!row) throw new Error('pipeline not found');
   const dir = await runDirForRow(row);
   const engine = helperEngineFor(runEngineOfRow(row));   // a Cursor run's overview runs on Claude
   const onClaude = engine === 'claude';
-  // Model roles (D3): an unset overview slot takes the quick role.
-  const slot = withRole(utilityModelFor(engine, 'overview', scopeForRunKey(key)), engine, jobSlot(engine, 'overview'));
-  // The caller's model, else the engine's overview slot; else none — a Claude overview keeps the
-  // CLI default it always had (cascading-settings-design.md: a Claude run is unchanged).
-  const runModel = modelForEngine(model, engine) || slot.model || undefined;
-  const slotEffort = slot.effort && runModel === slot.model ? slot.effort : undefined;
-
   if (!force) {
     try { return JSON.parse(await readFile(join(dir, OVERVIEW_FILE), 'utf8')); } catch { /* none cached */ }
   }
+  // The overview job (model-jobs.mjs `overview`): the caller's model, the engine's overview slot, the Quick role (the
+  // project's team roles; none for a workspace run), Worca's Quick default.
+  const explicit = modelForEngine(model, engine) || '';
+  const scope = String(key).startsWith('workspaces/') ? { workspace: true } : { projectKey: key, projectDir: projectDirOfRow(row) };
+  const pick = await pickModel('overview', { engine, scope, ...(explicit ? { explicit: { model: explicit } } : {}) });
+  if (pick.refusal) throw new JobModelRefusal(pick.refusal);
+  const runModel = pick.model || undefined;
 
   const patch = await readFile(join(dir, DIFF_PATCH_FILE), 'utf8').catch(() => '');
   const results = await readFile(join(dir, RESULTS_FILE), 'utf8').then(JSON.parse).catch(() => null);
@@ -117,7 +117,7 @@ export async function generateOverview(key, id, { model, signal, force = false, 
     // default tool set (Bash, Edit, Task…) under acceptEdits could act on the prompt's text.
     ...(onClaude ? { tools: [], strictMcpConfig: true } : {}),
     model: runModel,
-    ...(slotEffort ? { effort: slotEffort } : {}),
+    effort: pick.effort ?? AUX_EFFORT,
     modelEnv: onClaude ? resolveModelEnv(runModel) : undefined,
     ...(onClaude ? {} : { engine, sandbox: 'read-only' }),
     signal,

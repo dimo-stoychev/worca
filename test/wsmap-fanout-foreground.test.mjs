@@ -8,9 +8,8 @@
 // Agent tool's schema, so the scan bodies must not name that parameter.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, chmod } from 'node:fs/promises';
+import { rm, writeFile, readFile, chmod } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +18,7 @@ import { _runOptsForTests as runOpts, fanOutSpawnEnv } from '../src/core/phases.
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { resolveGraph } from '../src/core/workflows.mjs';
 import { loadAgentRegistry, DEFAULT_AGENTS_DIR } from '../src/core/agent-registry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // The host guard adds WORCA_HOST_PID and a --settings hook to every real spawn: off, so the dump below
@@ -32,7 +32,7 @@ const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a
 
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-fg-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-fg-'); dirs.push(d); return d; };
 const CALL = { role: 'r', prompt: 'p', systemPrompt: 's', allowedTools: ['Read'] };
 const CAP_ONLY = { CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY: '8' };
 const FOREGROUND = { CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY: '8', [FLAG]: '1' };

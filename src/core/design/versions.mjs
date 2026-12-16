@@ -11,8 +11,8 @@
 // temp (written again when an agent removes it first), and what worca cannot remove is set aside.
 
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { lstat, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join, sep } from 'node:path';
 import { assembleDesign, readConfined } from './assemble.mjs';
 import { copyTreeOut, designWorkDir, inWorkFolder, placeWorkFile, removeWorkEntry, versionDir, versionsDir } from './paths.mjs';
 import { validatePlan } from './plan.mjs';
@@ -121,6 +121,69 @@ function copyVersionIn(designId, from, parts, plainIn) {
   for (const name of dirs) copyVersionIn(designId, join(from, name), [...parts, name], plainIn);
 }
 
+/**
+ * A kept version's folder as a copy source (P8): `from`, and `plainIn(src)`, which answers a plain file or folder inside
+ * the real `versions/<n>` checked here (its lstat), null for a link, FIFO or socket, and throws `ELOOP` for an entry
+ * that resolves outside it (swapped for a link meanwhile). With a `budget {files, bytes}` it counts files only (a folder
+ * always passes): a file past either cap is null and counted in `tally.skipped`; a copied one adds to `tally.files` and
+ * `tally.bytes`. Synchronous, so a caller can check and copy with no await between.
+ * @returns {{ from: string, plainIn: (src: string) => import('node:fs').Stats|null, tally: {files:number, bytes:number, skipped:number} }}
+ *   throws with `.status = 404` when `versions/<n>` is gone
+ */
+function versionReader(designId, n, budget = null) {
+  const from = versionDir(designId, n);
+  let st = null;
+  try { st = lstatSync(from); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  const realFrom = st?.isDirectory() ? realpathSync(from) : null;
+  if (!realFrom || realFrom !== join(realpathSync(versionsDir(designId)), String(n))) {
+    const err = new Error(`version ${n} is no longer kept`);
+    err.status = 404;
+    throw err;
+  }
+  const tally = { files: 0, bytes: 0, skipped: 0 };
+  const plainIn = (src) => {
+    const entry = lstatSync(src);
+    if (!entry.isFile() && !entry.isDirectory()) return null;
+    const real = realpathSync(src);
+    if (real !== realFrom && !real.startsWith(`${realFrom}${sep}`)) {
+      throw Object.assign(new Error(`version ${n} was replaced while it was restored`), { code: 'ELOOP' });
+    }
+    if (!budget || entry.isDirectory()) return entry;
+    if (tally.files + 1 > budget.files || tally.bytes + entry.size > budget.bytes) {
+      tally.skipped += 1;
+      return null;
+    }
+    tally.files += 1;
+    tally.bytes += entry.size;
+    return entry;
+  };
+  return { from, plainIn, tally };
+}
+
+/**
+ * Copies design `sourceId`'s newest kept version into design `targetId`'s `work/<parts...>` (a new design made from an
+ * earlier one: from-design.mjs), synchronously, through the same guarded copy a restore uses (copyVersionIn): only
+ * plain files and folders inside the real version folder, never a link, within `limits {files, bytes}` (the rest is
+ * skipped and counted). The destination is never cleared.
+ * @param {{ sourceId: string, targetId: string, parts: string[], limits: {files:number, bytes:number} }} opts
+ * @returns {{ entries: string[], files: number, bytes: number, skipped: number } | null} null when the source keeps no
+ *   version; `entries` are the version's top-level names copied, sorted, folders ending in `/`. Throws `ELOOP` on an
+ *   entry swapped for a link, and with `.status = 404` when the version is pruned meanwhile.
+ */
+export function copyLatestVersionInto({ sourceId, targetId, parts, limits } = {}) {
+  const kept = versionNumbers(sourceId);
+  if (!kept.length) return null;
+  const { from, plainIn, tally } = versionReader(sourceId, kept.at(-1), limits);
+  const entries = [];
+  const listed = (src) => {
+    const st = plainIn(src);
+    if (st && dirname(src) === from) entries.push(st.isDirectory() ? `${basename(src)}/` : basename(src));
+    return st;
+  };
+  copyVersionIn(targetId, from, parts, listed);
+  return { entries: entries.sort(), files: tally.files, bytes: tally.bytes, skipped: tally.skipped };
+}
+
 /** Removes the top-level entry `name` of work/ through work/ held open, never by path (P8: rm walks by path); what
  *  worca cannot remove (an agent's 0555 folder) is set aside, never a restore stopped part-way. */
 const clearWork = (designId, name) => inWorkFolder(designId, [], {}, (w) => removeWorkEntry(designId, w, name, { aside: true }));
@@ -138,23 +201,7 @@ const clearWork = (designId, name) => inWorkFolder(designId, [], {}, (w) => remo
  */
 export async function restoreVersion({ designId, n } = {}) {
   const design = requireDesign(designId);
-  const from = versionDir(designId, n);
-  let st = null;
-  try { st = await lstat(from); } catch (err) { if (err.code !== 'ENOENT') throw err; }
-  const realFrom = st?.isDirectory() ? await realpath(from) : null;
-  if (!realFrom || realFrom !== join(await realpath(versionsDir(designId)), String(n))) {
-    const err = new Error(`version ${n} is no longer kept`);
-    err.status = 404;
-    throw err;
-  }
-  /** A plain file or folder inside the real `versions/<n>`: its lstat; null for a link, FIFO or socket. */
-  const plainIn = (src) => {
-    const entry = lstatSync(src);
-    if (!entry.isFile() && !entry.isDirectory()) return null;
-    const real = realpathSync(src);
-    if (real === realFrom || real.startsWith(`${realFrom}${sep}`)) return entry;
-    throw Object.assign(new Error(`version ${n} was replaced while it was restored`), { code: 'ELOOP' });
-  };
+  const { from, plainIn } = versionReader(designId, n);
   const work = designWorkDir(designId);
   await checkWork(work, { missing: true });
   await mkdir(work, { recursive: true });

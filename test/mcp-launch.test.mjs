@@ -5,17 +5,17 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keepListNames } from '../src/core/mcp/keep-list.mjs';
 import { childEnv, parseLaunchArgs, spawnPlan, winShimLine, scopeLauncherEnv } from '../src/core/mcp/launch.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const LAUNCH = fileURLToPath(new URL('../src/core/mcp/launch.mjs', import.meta.url));
 const POSIX = { skip: process.platform === 'win32' ? 'POSIX signals and env casing' : false };
-const dir = mkdtempSync(join(tmpdir(), 'worca-mcp-launch-'));
+const dir = tmpDir('worca-mcp-launch-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** Run the launcher with exactly `env`; resolves { code, stdout, stderr }. `onStdout` sees each chunk. */
@@ -37,7 +37,7 @@ test('keepListNames (win32): compared case-insensitively, kept in the casing the
 });
 
 test('keepListNames: exactly the §5.5.1 names, per platform', () => {
-  const POSIX_NAMES = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER', 'TMPDIR', 'LANG'];
+  const POSIX_NAMES = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER', 'TMPDIR', 'PWTEST_SOCKETS_DIR', 'LANG'];
   const WIN32_NAMES = ['APPDATA', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'PATH', 'PATHEXT', 'COMSPEC', 'PROCESSOR_ARCHITECTURE',
     'SYSTEMDRIVE', 'SYSTEMROOT', 'TEMP', 'TMP', 'USERNAME', 'USERPROFILE', 'PROGRAMFILES'];
   const NET_NAMES = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',

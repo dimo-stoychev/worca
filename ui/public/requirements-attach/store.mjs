@@ -10,6 +10,23 @@ const isItem = (v) => v !== null && typeof v === 'object' && Number.isInteger(v.
 const cloneItems = (items) => items.map((i) => ({ ...i }));
 const cloneScope = (s) => ({ ...s });
 
+/** A stored or handed-in `{items, scope}` made safe: valid items only, one per seq, at most MAX_ATTACHED, and a
+ *  whole scope. Anything else gives the empty list. */
+export function normalizeAttached(value) {
+  const seen = new Set();
+  const items = [];
+  for (const it of Array.isArray(value?.items) ? value.items : []) {
+    if (!isItem(it) || seen.has(it.seq)) continue;
+    seen.add(it.seq);
+    items.push({ ...it });
+  }
+  const scope =
+    value?.scope && typeof value.scope === 'object'
+      ? { ...EMPTY_SCOPE, ...value.scope }
+      : cloneScope(EMPTY_SCOPE);
+  return { items: items.slice(0, MAX_ATTACHED), scope };
+}
+
 function restore(storage, key) {
   const empty = { items: [], scope: cloneScope(EMPTY_SCOPE) };
   let raw;
@@ -22,18 +39,7 @@ function restore(storage, key) {
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) return empty;
-    const seen = new Set();
-    const items = [];
-    for (const it of parsed.items) {
-      if (!isItem(it) || seen.has(it.seq)) continue;
-      seen.add(it.seq);
-      items.push({ ...it });
-    }
-    const scope =
-      parsed.scope && typeof parsed.scope === 'object'
-        ? { ...EMPTY_SCOPE, ...parsed.scope }
-        : cloneScope(EMPTY_SCOPE);
-    return { items: items.slice(0, MAX_ATTACHED), scope };
+    return normalizeAttached(parsed);
   } catch {
     return empty;
   }
@@ -94,6 +100,11 @@ export function createAttachStore({ storage, key }) {
 
     setScope(scope) {
       commit({ ...state, scope: { ...EMPTY_SCOPE, ...scope } });
+    },
+
+    /** Another composer's set takes this one's place: items and scope together, in one notification. */
+    replace(next) {
+      commit(normalizeAttached(next));
     },
 
     subscribe(fn) {

@@ -76,7 +76,8 @@ const FRAMES = /^evaluate .*requestAnimationFrame.*requestAnimationFrame/s;
 const SETTLE = [/^style /, FRAMES, /^evaluate .*activeElement.*blur/, /^mouse 0,0$/, FRAMES];
 
 test('steady: pin style, two frames (a pending autofocus runs), then blur, the mouse to (0,0), and two more frames', async () => {
-  assert.equal(PIN_STYLE, '*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}');
+  assert.equal(PIN_STYLE, '*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}'
+    + '.run-state-facts{flex:none!important;width:240px!important}');
   const page = fakePage();
   await steady(page);
   assert.equal(page.calls.length, SETTLE.length);
@@ -110,4 +111,23 @@ test('steady in Chrome: transitions are off and the focused field is blurred', a
     transition: getComputedStyle(document.querySelector('input')).transitionDuration,
     caret: getComputedStyle(document.querySelector('input')).caretColor }));
   assert.deepEqual(r, { active: 'BODY', transition: '0s', caret: 'rgba(0, 0, 0, 0)' });
+});
+
+test('steady in Chrome: the state line\'s facts keep one width, whatever the day and clock in them say', async (t) => {
+  const { chromePath, openBrowser } = await import('../tools/parity/flows.mjs');
+  try { chromePath(); } catch { t.skip('no Chrome (set CHROME_BIN)'); return; }
+  const browser = await openBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  // The product's own rule, so the pin is proved against what it overrides.
+  const rule = readFileSync(new URL('../ui/public/runs/run-chrome.css', import.meta.url), 'utf8').match(/^\.run-state-facts\{[^}]*\}/m)[0];
+  const line = (when) => `<div style="display:flex;width:700px;font:14px sans-serif"><span>Needs you</span><span class="run-state-facts"> · sandbox · started ${when}</span><span>chip</span></div>`;
+  await page.setContent(`<style>${rule}</style>${line('12:26')}${line('Yesterday, 23:59')}`);
+  const boxes = () => page.evaluate(() => [...document.querySelectorAll('.run-state-facts')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.width]; }));
+  const [[, a], [, b]] = await boxes();
+  assert.notEqual(a, b, 'as wide as its text: a mask over it follows the clock');
+  await steady(page);
+  const [[la, wa], [lb, wb]] = await boxes();
+  assert.deepEqual([wa, wb], [240, 240], 'one box for a mask, on both sides');
+  assert.equal(la, lb);
 });

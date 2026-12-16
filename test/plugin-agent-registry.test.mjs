@@ -6,18 +6,18 @@
 // plugin/agent names so earlier installs never leak into later assertions.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { loadAgentRegistry, pluginAgentLayers } from '../src/core/agent-registry.mjs';
 import { readPluginsLock, writePluginsLock, pluginDir, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 const scratch = [];
-function tmp(prefix) { const d = mkdtempSync(join(tmpdir(), prefix)); scratch.push(d); return d; }
+function tmp(prefix) { const d = tmpDir(prefix); scratch.push(d); return d; }
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
 
 function writeAgent(dir, key, extra = {}) {
@@ -201,7 +201,7 @@ test('a sidecar whose agentFile escapes its layer dir is DROPPED with a warning 
   try { reg = loadAgentRegistry(builtin, { userAgentsDir: user }); } finally { console.warn = orig; }
   assert.equal(reg.escaper, undefined, 'the escaping sidecar never reaches the registry');
   assert.ok(reg.honest, 'its neighbours in the same layer still load');
-  assert.ok(warned.some((w) => w === '[agent-registry] user/escaper.meta.json: agentFile "../../../../etc/passwd" resolves outside the agents dir \u2014 ignored'),
+  assert.ok(warned.some((w) => w === '[agent-registry] user/escaper.meta.json: agentFile "../../../../etc/passwd" resolves outside the agents dir; ignored'),
     warned.join('; '));
   // an absolute agentFile is refused the same way, even when it happens to
   // point back inside the layer

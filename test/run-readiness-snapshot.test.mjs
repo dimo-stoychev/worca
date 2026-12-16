@@ -1,7 +1,6 @@
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpdir } from 'node:os';
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -10,19 +9,20 @@ import { readRunManifest } from '../src/core/run-manifest.mjs';
 import { writeReadinessSnapshot, SNAPSHOT_TIMEOUT_MS } from '../src/core/repo-readiness/snapshot.mjs';
 import { getCachedOrEvaluate, readinessSummary } from '../src/core/repo-readiness/cache.mjs';
 import { writeProjectSettings } from '../src/core/settings-cascade.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 const HARNESS = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'src', 'core', 'run-harness.mjs');
 
 function gitProject() {
-  const dir = mkdtempSync(join(tmpdir(), 'proj-'));
+  const dir = tmpDir('proj-');
   execSync('git init -q && git config user.email "t@t" && git config user.name "T" && git commit --allow-empty -m "init" -q', { cwd: dir, stdio: 'ignore' });
   return dir;
 }
 
 function runRootWith(manifest) {
-  const runRoot = mkdtempSync(join(tmpdir(), 'run-'));
+  const runRoot = tmpDir('run-');
   writeFileSync(join(runRoot, 'run.json'), JSON.stringify(manifest));
   return runRoot;
 }
@@ -178,9 +178,9 @@ describe('writeReadinessSnapshot', () => {
   });
 
   it('the snapshot never holds a run start past its cap', { skip: process.platform === 'win32' ? 'the git shim is a POSIX shell script' : false }, async () => {
-    const shim = mkdtempSync(join(tmpdir(), 'snap-gitshim-'));
+    const shim = tmpDir('snap-gitshim-');
     writeFileSync(join(shim, 'git'), '#!/bin/sh\nexec sleep 10\n', { mode: 0o755 });
-    const projectDir = mkdtempSync(join(tmpdir(), 'proj-'));
+    const projectDir = tmpDir('proj-');
     const runRoot = runRootWith({ pipelineId: 'p-cap' });
     const prev = process.env.PATH;
     process.env.PATH = `${shim}:${prev}`;

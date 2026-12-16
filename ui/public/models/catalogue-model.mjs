@@ -8,9 +8,17 @@ import { providerRowOf, TRANSLATED_APIS } from '../bridge-view.mjs';
 import { costSummary } from '../models-view.mjs';
 import { credentialBadge } from '../credential-badges.mjs';
 import { providerState } from './provider-state.mjs';
+import { notReadyWord } from './harness-state.mjs';
 import { vendorOf, CONNECTION_SUFFIX_RE } from './brand-marks.mjs';
 
-export const CATALOGUE_VIEW_DEFAULT = Object.freeze({ query: '', filter: 'all', source: 'any', fold: Object.freeze({ claude: false }), open: null });
+export const CATALOGUE_VIEW_DEFAULT = Object.freeze({ query: '', filter: 'all', source: 'any', fold: Object.freeze({}), open: null });
+
+/** Whether a harness group is folded: the person's own choice (`fold[engine]`), else every harness but the default for
+ *  new runs (`runEngine`, null reads as Claude Code) starts folded. The page's toggle flips this same answer. */
+export function catalogueFolded(fold, engine, runEngine) {
+  const own = fold && typeof fold === 'object' ? fold[engine] : undefined;
+  return !!(own ?? engine !== (runEngine || 'claude'));
+}
 
 /** The built-in lists and the harness each one runs on: the lists carry no `engine`, and untagged every row would
  *  land in Claude Code. */
@@ -110,15 +118,18 @@ function hiddenNote(finding, k) {
 /** The harness's state, and whether it can become the default for new runs. `engines` null claims nothing. */
 function harnessFacts(data, engine) {
   const engines = Array.isArray(data.engines) ? data.engines : null;
-  const ready = !engines || !!engines.find((e) => e && e.name === engine)?.ready;
+  const row = engines ? engines.find((e) => e && e.name === engine) || null : null;
+  const ready = !engines || !!row?.ready;
   const isDefault = (data.runEngine || 'claude') === engine;
   const lock = (Array.isArray(data.engineLocks) ? data.engineLocks : []).find((l) => l && l.name === engine);
+  // Not ready says why in short (Not installed, Not signed in, Locked, …: harness-state.mjs).
+  const word = notReadyWord(row, { locked: !!lock });
   return {
-    state: engines ? (ready ? { tone: 'ok', text: 'Ready' } : { tone: 'off', text: 'Not ready' }) : null,
+    state: engines ? (ready ? { tone: 'ok', text: 'Ready' } : { tone: 'off', text: word }) : null,
     isDefault,
     canDefault: !isDefault && ready && !lock,
     // A broker-locked harness also reports not ready: the lock says why.
-    defaultHint: isDefault ? '' : lock ? String(lock.reason || '') : !ready ? 'Not ready' : '',
+    defaultHint: isDefault ? '' : lock ? String(lock.reason || '') : !ready ? word : '',
   };
 }
 
@@ -129,7 +140,8 @@ function harnessFacts(data, engine) {
  * view = { query, filter: 'all'|'used'|'setup'|'imported', source: 'any'|'yours'|'plugin'|'team'|'project',
  *          fold: { [engine]: boolean }, open: string|null }
  * → { count, chips: { all, used, setup, imported (null when justImported is null) }, groups, noMatch }
- * Group = { engine, name, beta, state, isDefault, canDefault, defaultHint, nBuilt, customText, hiddenText, open, subs }
+ * Group = { engine, name, beta, state, isDefault, canDefault, defaultHint, nBuilt, customText, hiddenText, emptyText, open, subs }
+ *         (emptyText: '' unless the harness has no models and is listed only because it is ready)
  * Sub   = { key, name, builtIn, count (a number, or 'N hidden'), state, fixRow, hide: { on, ariaLabel }|null, note, rows }
  * Row   = { id, name, source, chip, mark: { kind, key }, plugin, used, usedText, state, selected }
  */
@@ -159,10 +171,19 @@ export function buildCatalogue(data, view) {
     return { key, name, builtIn: false, count: 0, state, fixRow: state && state.fix ? key : null, hide: null, note: '', rows: [], ...extra };
   };
 
+  // A harness with no models is listed only while its readiness row says ready (its CLI runs here): one that ships no
+  // built-in list (OpenCode, …) then shows before its first model. Never while a search or filter narrows the list.
+  // A harness whose row says not ready is left out while it holds only unused built-ins, as the model picker leaves it
+  // out (model-columns.mjs harnessTree): kept when it is the default, holds a model of the person's, a used one, or
+  // while a search or filter looks for one. No row (readiness not read yet): nothing is known and it is listed.
+  const rowOf = (engine) => (Array.isArray(d.engines) ? d.engines.find((e) => e && e.name === engine) : null);
+  const defaultEngine = d.runEngine || 'claude';
   const groups = [];
   for (const engine of MODEL_ENGINE_NAMES) {
     const members = rows.filter((r) => r.harnesses.includes(engine));
-    if (!members.length) continue;
+    if (!members.length && (finding || !rowOf(engine)?.ready)) continue;
+    if (rowOf(engine)?.ready === false && !finding && engine !== defaultEngine
+      && !members.some((r) => r.source !== 'builtin' || r.used)) continue;
     const custom = new Map();
     for (const r of members) {
       if (r.key === 'builtin' || !matches(r)) continue;
@@ -189,12 +210,13 @@ export function buildCatalogue(data, view) {
     }
     if (finding && !(nBuilt + nCustom + (hid ? hit.length : 0))) continue;
 
-    const folded = !!(fold[engine] ?? (engine !== 'claude'));
+    const folded = catalogueFolded(fold, engine, defaultEngine);
     groups.push({
       engine, name: engineLabel(engine), beta: isBetaEngine(engine), ...harnessFacts(d, engine),
       nBuilt,
       customText: nCustom ? `${nBuilt ? '+' : ''}${nCustom} custom` : '',
       hiddenText: hid ? `${built.length} built-in hidden` : '',
+      emptyText: members.length ? '' : `No ${engineLabel(engine)} models yet. Add one with Add model.`,
       open: finding || !folded,
       subs,
     });

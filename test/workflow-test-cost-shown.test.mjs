@@ -2,16 +2,15 @@
 // so a page closed mid-test leaves nothing behind that grows with the number of tests.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import { progressOf, costShownSize } from '../src/core/workflow-tests/service.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 beforeEach(async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-wftcost-'));
+  const home = tmpDir('worca-cc-wftcost-');
   homes.push(home); _resetForTests(); process.env.WORCA_HOME = home;
 });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });

@@ -3,12 +3,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { gitDir } from './helpers/git-dir.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { graphResumePoint } from './helpers/graph-templates.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, prevHome, prevEnv, srv, base, runs, schedulerTick, _testing, repo;
 let getDb, projectKey, readRunTags, readTagEvents, insertRunTags, writeProjectDefaultTags;
@@ -40,7 +39,7 @@ async function untilSettled(runId, ms = 90000) {
 const startTagged = async (body) => untilSettled((await (await post('/api/run', { projectDir: repo, prompt: 'x', mock: true, ...body })).json()).runId);
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-run-tags-'));
+  homeDir = tmpDir('worca-cc-run-tags-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   // Settings (tag dimensions) live under HOME, not WORCA_HOME: sandbox it so no POST reaches the real ~/.worca-cc.
@@ -217,7 +216,7 @@ test('an after-chained run without tags inherits its predecessor\'s; tags: [] op
 });
 
 test('a resumed run\'s live entry carries the run\'s tags', async () => {
-  const wt = await mkdtemp(join(tmpdir(), 'run-tags-wt-'));
+  const wt = tmpDir('run-tags-wt-');
   const branch = { source: 'main', feature: 'feat/x', worktreeDir: wt, reusedExisting: false };
   const { id } = await seedPipeline(repo, { title: 'Paused', status: 'paused', branch, resumePoint: graphResumePoint({ pipelineDir: repo }) });
   insertRunTags(id, ['client:acme']);

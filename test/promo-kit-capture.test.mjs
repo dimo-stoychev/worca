@@ -4,12 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir, userInfo, homedir } from 'node:os';
+import { rmSync, readFileSync, existsSync } from 'node:fs';
+import { userInfo, homedir } from 'node:os';
 import { join } from 'node:path';
 import { open, Plate, startApp, leakGuard, freePort, spawnArgv, defaultDeny } from '../assets/promo-kit/capture/lib.mjs';
 import { decodePNG, encodePNG } from '../assets/promo-kit/tools/analyze.mjs';
 import { findChrome } from '../assets/promo-kit/tools/find-tools.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CHROME = findChrome();
 const noChrome = CHROME ? false : 'no Chrome-family browser on this host (set WORCA_CHROME)';
@@ -78,7 +79,7 @@ test('startApp.stop() kills the whole tree: a grandchild server (like npm → no
 test('startApp keeps a HOME the caller provides and fails fast when the app exits early', async () => {
   await assert.rejects(startApp({ cmd: process.execPath, args: ['-e', 'console.error("boom"); process.exit(3)'], timeoutMs: 20000 }),
     /exited.*3[\s\S]*boom/);
-  const home = mkdtempSync(join(tmpdir(), 'promo-own-home-'));
+  const home = tmpDir('promo-own-home-');
   const port = await freePort();
   const app = await startApp({ cmd: process.execPath, args: ['-e', "require('http').createServer((q,s)=>s.end(process.env.HOME)).listen(+process.env.PORT,'127.0.0.1')"],
     env: { HOME: home }, port, timeoutMs: 20000 });
@@ -94,7 +95,7 @@ test('Plate.begin(...).shot() writes a transparent PNG of one component and merg
         <b class="title">Demo card</b><button class="go">Go</button></div></body></html>`);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const promo = mkdtempSync(join(tmpdir(), 'promo-kit-plates-'));
+  const promo = tmpDir('promo-kit-plates-');
   const { page, close } = await open({ url: `http://127.0.0.1:${server.address().port}/`, dsf: 2, width: 900, height: 600, promoDir: promo });
   try {
     const p = await Plate.begin(page, 'hook-card', { target: '.card', pad: 20, dsf: 2, desc: 'Demo card', anchors: { go: '.go' } });

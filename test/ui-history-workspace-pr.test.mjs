@@ -428,7 +428,7 @@ const memberChecks = (watch) => ({ checks: { state: 'passing', total: 3, failed:
 const ovRows = (w) => [...w.document.querySelectorAll('#hist-detail .hd-ov-pr')];
 const prMenuOf = (w) => w.document.querySelector('#hist-detail .rd-pr-menu');
 const openPrMenu = async (ctx) => {
-  click(ctx.window, ctx.window.document.querySelector('#hist-detail .rd-head-acts .rd-pr-split .rd-pr-more'));
+  click(ctx.window, ctx.window.document.querySelector('#hist-detail .rd-bar-result .rd-pr-split .rd-pr-more'));
   await settle(ctx.window, 6);
   return prMenuOf(ctx.window);
 };

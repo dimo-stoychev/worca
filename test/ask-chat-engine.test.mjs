@@ -1,18 +1,17 @@
 // test/ask-chat-engine.test.mjs — the chat's engine and the Ask catalog per engine (cascading-settings-design.md D12, D17, §8 test 14).
 import { test, after } from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createAskModels, chatEngine, eventFallbackNotice } from '../src/core/ask/models.mjs';
 import { createAskTurn } from '../src/core/ask/turn.mjs';
 import { CODEX_EFFORTS } from '../src/core/model-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // settings.json lives under $HOME/.worca-cc: askEngine / models.<engine>.ask are user keys, so HOME is a scratch dir too.
 const prevHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const scratchHome = mkdtempSync(join(tmpdir(), 'worca-2b-home-'));
+const scratchHome = tmpDir('worca-2b-home-');
 process.env.HOME = scratchHome; process.env.USERPROFILE = scratchHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {
   for (const [k, v] of [['HOME', prevHome.HOME], ['USERPROFILE', prevHome.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prevHome.ALLOW]]) {
@@ -28,7 +27,7 @@ const ROWS = [
 ];
 // Task 0 (a) was NOT CONFIRMED (plans/ask-on-codex-spike.md): CODEX_ASK_LOCKDOWN is null, so by default the catalog hides
 // Codex. These tests inject codexAvailable to cover the catalog a lockable codex gets.
-const mk = (prefs = { engine: 'claude', slots: {} }, { codexAvailable = () => true } = {}) => createAskModels({ listModels: async () => ROWS, pluginModels: () => [], secretStatus: () => [], effortless: () => new Set(), askPrefs: () => prefs, codexAvailable });
+const mk = (prefs = { engine: 'claude', slots: {} }, { codexAvailable = () => true } = {}) => createAskModels({ listModels: async () => ROWS, pluginModels: () => [], secretStatus: () => [], effortless: () => new Set(), askPrefs: () => prefs, codexAvailable, notInstalled: () => null });   // every engine installed: CI has no codex
 
 test('askCatalog: no Codex rows while this codex cannot be locked down; askEngine codex falls back to claude', async () => {
   const cat = await mk({ engine: 'codex', slots: {} }, { codexAvailable: () => false }).askCatalog();
@@ -67,10 +66,19 @@ test('askCatalog: both engines; a Codex row says so, a Claude row carries no eng
   assert.equal('engine' in cat.models[0], false);
   assert.equal(cat.models[3].engine, 'codex');
   assert.deepEqual(cat.models[3].efforts, CODEX_EFFORTS);
-  assert.deepEqual(cat.defaults, { claude: { model: 'claude-opus-5-5', effort: 'high' }, codex: { model: 'gpt-6-astra', effort: 'medium' }, copilot: null, gemini: null, goose: null, opencode: null, qwen: null },
-    'no Copilot, Gemini or Qwen row in this catalog: no default there');
+  assert.deepEqual(cat.defaults, { claude: { model: 'claude-opus-5-5', effort: 'high' }, codex: { model: 'gpt-6-astra', effort: 'medium' }, copilot: null, goose: null, opencode: null, qwen: null },
+    'no Copilot, Goose, OpenCode or Qwen row in this catalog: no default there');
   assert.equal(cat.askEngine, 'claude');
   assert.deepEqual(cat.default, cat.defaults.claude);
+});
+
+test('askCatalog: a Codex model codex lists with no effort takes none in the chat (no effort offered)', async () => {
+  const rows = [...ROWS, { id: 'gpt-empty', label: 'GPT Empty', efforts: [], custom: false, hasEnv: false, engine: 'codex', builtin: true }];
+  const cat = await createAskModels({ listModels: async () => rows, pluginModels: () => [], secretStatus: () => [], effortless: () => new Set(), askPrefs: () => ({ engine: 'claude', slots: {} }), codexAvailable: () => true, notInstalled: () => null }).askCatalog();
+  const row = cat.models.find((m) => m.id === 'gpt-empty');
+  assert.equal(row.noEffort, true, 'the picker skips the effort');
+  assert.deepEqual(row.efforts, ['medium'], 'the placeholder effort an effortless row carries (the spawn sends none: codexEffortFor)');
+  assert.deepEqual(cat.models.find((m) => m.id === 'gpt-5.5').efforts, CODEX_EFFORTS, 'a row with efforts keeps them');
 });
 
 test('askEngine codex and the Ask slots pick the new-chat default', async () => {
@@ -87,7 +95,7 @@ test('validateModelEffort: any engine before the first turn; inside a chat only 
     { ok: false, error: 'this chat runs on OpenAI Codex; switch it to Claude Code from the Chat model picker first' });
   assert.deepEqual(await m.validateModelEffort('gpt-5.5', 'low', { engine: 'claude' }),
     { ok: false, error: 'this chat runs on Claude Code; switch it to OpenAI Codex from the Chat model picker first' });
-  assert.deepEqual(await m.validateModelEffort('gpt-5.5', 'max'), { ok: false, error: 'effort "max" is not available for model "gpt-5.5"' });
+  assert.deepEqual(await m.validateModelEffort('gpt-5.5', 'none'), { ok: false, error: 'effort "none" is not available for model "gpt-5.5"' });
 });
 
 test('the event-turn fallback stays on the chat\'s engine', async () => {

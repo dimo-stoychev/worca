@@ -1,7 +1,7 @@
 // test/git-info.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -31,7 +31,7 @@ test('pure parsers: parseShortstat shapes and normalizeMergeable states', async 
 });
 
 test('branchExists + diffShortstat against a real throwaway repo', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'gi-'));
+  const dir = tmpDir('gi-');
   const g = (a) => spawnSync('git', a, { cwd: dir });
   g(['init', '-q', '-b', 'main']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
   await writeFile(join(dir, 'a.txt'), 'one\n'); g(['add', '-A']); g(['commit', '-qm', 'init']);
@@ -285,6 +285,7 @@ test('readPrBody / editPrBody use gh pr view --json body / gh pr edit --body', a
 // ── commitFilesSince (Requirements A7: files changed since a brief's commit) ──────────────
 import { commitFilesSince } from '../src/core/git-info.mjs';
 import { mkdtempSync as mkTmp, rmSync as rmTmp, writeFileSync as wf } from 'node:fs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('commitFilesSince parses the log through the runner; bad input → null without a call; failure/timeout → null', async () => {
   const calls = [];

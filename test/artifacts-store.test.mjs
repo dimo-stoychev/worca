@@ -1,17 +1,17 @@
 // test/artifacts-store.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { artifactPaths, ensureArtifactDirs, createPipeline, planPath, reviewPath, readStoreMeta } from '../src/core/artifacts.mjs';
 import { projectKey, storeRoot, workspaceStorePath } from '../src/core/store.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { posix } from './helpers/posix-path.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('createPipeline stamps projectKey + projectName into the pipelines row', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-ah3-'));
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-proj3-'));
+  const home = tmpDir('worca-cc-ah3-');
+  const proj = tmpDir('worca-cc-proj3-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();
@@ -37,8 +37,8 @@ test('createPipeline stamps projectKey + projectName into the pipelines row', as
 const WKEY = 'wks-demo-12345678';
 
 test('artifactPaths: project store by default (never under the project dir), workspace store with a workspaceKey', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-wsp-'));
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-wsp-proj-'));
+  const home = tmpDir('worca-cc-wsp-');
+  const proj = tmpDir('worca-cc-wsp-proj-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   try {
@@ -58,8 +58,8 @@ test('artifactPaths: project store by default (never under the project dir), wor
 });
 
 test('planPath/reviewPath thread the optional workspaceKey into the workspace store', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-wpp-'));
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-wpp-proj-'));
+  const home = tmpDir('worca-cc-wpp-');
+  const proj = tmpDir('worca-cc-wpp-proj-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   try {
@@ -76,9 +76,9 @@ test('planPath/reviewPath thread the optional workspaceKey into the workspace st
 });
 
 test('ensureArtifactDirs writes the workspace meta shape under store/workspaces/<key> (store_meta)', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-wmeta-'));
-  const a = await mkdtemp(join(tmpdir(), 'worca-cc-wmeta-a-'));
-  const b = await mkdtemp(join(tmpdir(), 'worca-cc-wmeta-b-'));
+  const home = tmpDir('worca-cc-wmeta-');
+  const a = tmpDir('worca-cc-wmeta-a-');
+  const b = tmpDir('worca-cc-wmeta-b-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests(); // reopen the DB singleton against this temp home
@@ -110,9 +110,9 @@ test('ensureArtifactDirs writes the workspace meta shape under store/workspaces/
 });
 
 test('createPipeline (workspace) stamps the workspace_meta superset and freezes the full description', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-wpipe-'));
-  const a = await mkdtemp(join(tmpdir(), 'worca-cc-wpipe-a-'));
-  const b = await mkdtemp(join(tmpdir(), 'worca-cc-wpipe-b-'));
+  const home = tmpDir('worca-cc-wpipe-');
+  const a = tmpDir('worca-cc-wpipe-a-');
+  const b = tmpDir('worca-cc-wpipe-b-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   _resetForTests();

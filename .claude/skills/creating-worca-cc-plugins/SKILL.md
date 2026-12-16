@@ -71,6 +71,7 @@ Only `name` is required. Unknown fields are warnings (errors under `--strict`).
 | `taskSources[].module` | must start `./`, no `..`, no backslashes |
 | `taskSources[].configSchema[]` | persistent config — `text` \| `select`, plus `secret`/`required`/`default`/`help`/`options`/`advanced` (`advanced: true` folds an optional tuning field under **More options**; hosts older than this ignore it with an unknown-field warning) |
 | `taskSources[].multiProfile` | `true` → one install holds several independent configurations (two Jira servers, two orgs), each with its own config/secrets/state. Users create profiles in the UI and bind each project/workspace to one. Omit it and the source uses a single implicit `default` profile — identical to before profiles existed |
+| `taskSources[].timeoutMs` | optional integer, 5000–120000 ms: the time one op may run before its child is killed (default 30000), for ops such as a headless-browser sign-in renewal. Out of range gives a warning and the default (an error under `--strict`). Host limits of their own: Chat task lookups 20 s, the Requirements capability probe 10 s (keep `capabilities` fast and sign-in-free), attachment downloads 2 min; Requirements import/export and the Ticket updates project list use 60 s or your longer value. A hosted Worca behind Cloudflare ends a request at 100 s (HTTP 524) while the op runs on (docs/remote-access.md "Limits"). Older hosts ignore the key with an unknown-field warning |
 | `taskSources[].inputs[]` | per-run UI — see next table. **Exactly one `task-browser` required** |
 | `models[]` | catalog entries: `id`, `label`, `efforts`, `env` (literal or `{"secret": "<key>"}`), `cost` (`{free:true}` \| `{perMtok:{…}}`), and `upstream` for a bridged model — `{provider: "copilot"\|"openai"\|"anthropic", api: "anthropic"\|"openai-chat"\|"openai-responses", model, baseUrl?, apiKey? (a `${VAR}` ref only, never a literal), headers?, capabilities? (toolCalls, vision, reasoning, maxPromptTokens, maxOutputTokens, reasoningEfforts)}`. A `copilot` entry resolves against each user's own sign-in |
 | `modelSecrets[]` | `{key, label}` — the secrets `models[].env` may reference; prompted for at install. With the credential broker on, each person adds the key on the key page instead (a per-person `p-<plugin>-<key>` slot): keep `ANTHROPIC_BASE_URL` a literal URL and put the secret only in `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` (docs/credential-broker.md "Plugin slots") |
@@ -130,7 +131,7 @@ export default function createTaskSource(ctx) {
 | Op | Signature | Returns |
 |---|---|---|
 | `validateConfig` | `()` | `{ok:true, identity?}` \| `{ok:false, errors:[{field,message}]}` — gates the whole pane |
-| `listTasks` | `({inputs, search, cursor})` | `{tasks:[{id,title,url,state,labels,updatedAt}], cursor?}` |
+| `listTasks` | `({inputs, search, cursor})` | `{tasks:[{id,title,url,state,labels,updatedAt,key?}], cursor?}`; the list shows `key` before the title instead of `id` (a mail's sender when the id is an opaque handle); `''` shows none |
 | `getTask` | `(id)` — **positional** | `{...summary, body /* markdown */, meta}` |
 | `reportResult` | `(id, {status, summary, links, inputs, move?})` — **positional**; `status` ∈ `started` \| `needs-human` \| `failed` \| `completed` \| `pr-opened` (more may be added). Apply a legacy close or transition only on `completed`; treat any other or unknown status as comment-only | anything; with `move` (Ticket updates): `{moved: {from, to} \| null, note}` |
 | `capabilities` | `({inputs})` — optional | `{writeBack, incrementalSync, export?, import?, ticketUpdates?}`; missing → `writeBack: true`; `export: true` turns on the export ops below, `import: true` the import ops, `ticketUpdates: true` the Ticket updates ops |
@@ -165,8 +166,8 @@ The export ops (Requirements' **Export to a tracker**) receive a tool-neutral ti
 create (Worca finds a ticket whose create answer was lost by it), add labels on an update without removing any, and return
 `fingerprint`: a hash of the description as your tracker stores it (read it back), normalised so the same stored text
 always gives the same string. Worca compares fingerprints only. A field the tracker refuses and a ticket that is gone are
-results (`refused`, `gone`), not throws; every call runs in the host, never from the browser, with a 60 s limit. The
-reference implementation is `plugins/jira-source`.
+results (`refused`, `gone`), not throws; every call runs in the host, never from the browser, with a 60 s limit (or your
+longer `timeoutMs`). The reference implementation is `plugins/jira-source`.
 
 The import ops (Requirements' **New feature › From a ticket…**) only read. `importTicket` answers the ticket tool-neutrally:
 `description` and comment bodies as Markdown (never HTML), `criteria` only from a field (`{field:{id,name}, items}`, else
@@ -194,7 +195,7 @@ Throw `Object.assign(new Error(msg), { kind })` to pick the error kind:
 ## Runtime model — design around it
 
 One `node` child process **per op**. No daemon, no reuse. Env is scrubbed to `{PATH, HOME}` only.
-Payload arrives on stdin, one JSON frame leaves on stdout, process exits. 30s timeout → SIGKILL.
+Payload arrives on stdin, one JSON frame leaves on stdout, process exits. 30 s timeout (or the source's `timeoutMs`) → SIGKILL.
 
 ## Agents & templates (API 3)
 
@@ -715,7 +716,7 @@ Copy its shape for a plain HTTP-API source.
 Patterns it doesn't show, for connectors that need them: with `multiProfile`, key any
 self-managed on-disk storage by `ctx.profile`. When wrapping an **external CLI** as the
 backend, keep a single subprocess seam with error-kind mapping, detach anything interactive
-(e.g. a browser login) so it outlives the 30s op timeout, and pin the CLI's config via an
+(e.g. a browser login) so it outlives the op timeout (30 s, or `timeoutMs`), and pin the CLI's config via an
 env var so nothing depends on the server's cwd. For **per-run write-back**, add a
 `writeBack` select to `inputs` (default `no`); the host pins the run's inputs on the row and
 passes them to `capabilities({inputs})` / `reportResult`, so only runs that opted in are

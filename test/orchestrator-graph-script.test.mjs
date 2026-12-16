@@ -5,8 +5,7 @@
 // from scratch (D22). The script is a real `node` program; the agents are mock.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -14,6 +13,7 @@ import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { readPipelineForResume, listArtifacts, readPipelineExtras } from '../src/core/artifacts.mjs';
 import { probePython, resetPythonProbe } from '../src/core/graph/python-probe.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const scratch = [];
@@ -22,7 +22,7 @@ after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true 
 /** A script layer with one node program: passes unless a `failUntilMarker` file is absent — it creates the
  *  marker and throws, so the SECOND run (the resume) passes. Safe to run twice against the same paths (D22). */
 function scriptLayer(extra = () => {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-og-scripts-'));
+  const dir = tmpDir('worca-og-scripts-');
   scratch.push(dir);
   extra(dir);
   writeFileSync(join(dir, 'runTests.mjs'), `import { writeFileSync, existsSync } from 'node:fs';
@@ -167,22 +167,22 @@ test('a script failure pauses the run as an error (never retried), and resume re
 test('preflight: a script key missing from the registry refuses the run with the script sentence', { timeout: 60000 }, async () => {
   const { id: workflowId } = await gateWorkflow('wf_script_missing', {});
   const dir = gitDir('gscript-missing');
-  const empty = mkdtempSync(join(tmpdir(), 'worca-og-empty-'));
+  const empty = tmpDir('worca-og-empty-');
   scratch.push(empty);
   const orch = createOrchestrator({ projectDir: dir, workflowId, prompt: 'demo', claude: { mock: true }, auto: true, scriptsDir: empty });
   const res = await orch.run();
   assert.equal(res.status, 'error');
-  assert.match(String(res.error), /unknown script "runTests" — no such key in the registry/);
+  assert.match(String(res.error), /unknown script "runTests"; no such key in the registry/);
 });
 
 // ── python cards (workbench spec §7 / W4) ─────────────────────────────────────
 const PROBE = await probePython();
 const pySkip = PROBE.ok ? false : `no python on this host: ${PROBE.reason}`;
-const NO_PYTHON = 'script "runTests" needs python 3.8 or newer — none found on this machine (set WORCA_PYTHON)';
+const NO_PYTHON = 'script "runTests" needs python 3.8 or newer; none found on this machine (set WORCA_PYTHON)';
 
 /** The same gate card, as a PYTHON program. */
 function pythonScriptLayer() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-og-py-'));
+  const dir = tmpDir('worca-og-py-');
   scratch.push(dir);
   writeFileSync(join(dir, 'runTests.py'), `def main(api):
     with open(api.outputs.log.path, 'w', encoding='utf-8') as f:

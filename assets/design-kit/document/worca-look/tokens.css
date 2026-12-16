@@ -12,11 +12,11 @@
   color-scheme:light dark;
 
   /* Grounds, text, lines and the one accent. */
-  --doc-bg:light-dark(#F1F1EF,#161614);
-  --doc-surface:light-dark(#FFFFFF,#222220);
-  --doc-ink:light-dark(#19191B,#ECECE8);
-  --doc-ink-2:light-dark(#5C5C63,#B4B4AE);
-  --doc-line:light-dark(#E3E3E0,#494944);
+  --doc-bg:light-dark(#F1F1EF,#000000);
+  --doc-surface:light-dark(#FFFFFF,#151515);
+  --doc-ink:light-dark(#19191B,#EDEDED);
+  --doc-ink-2:light-dark(#5C5C63,#B4B4B4);
+  --doc-line:light-dark(#E3E3E0,#3A3A3A);
   --doc-accent:light-dark(#2B6A8C,#86C4E3);
 
   /* Type. */
@@ -52,7 +52,7 @@
   --chart-4:light-dark(#E6962A,#F0B45A);
   --chart-5:light-dark(#E27BA8,#F0A2C3);
   --chart-6:light-dark(#5BAE5B,#8FD48F);
-  --chart-ink:light-dark(#5C5C63,#B4B4AE);
+  --chart-ink:light-dark(#5C5C63,#B4B4B4);
 
   /* Callout tones: a ground and the ink that reads on it. */
   --tone-info-bg:light-dark(#DEEFF7,#1A2A33);

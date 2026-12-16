@@ -4,9 +4,7 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import { createTestRunner } from '../src/core/workflow-tests/runner.mjs';
@@ -17,11 +15,12 @@ import { diskPlanOf, projectStateOf, readinessText, DISK_MARGIN } from '../src/c
 import { WORKTREE_STAGE } from '../src/core/run-harness.mjs';
 import { PLUGINS_OFF_STAGE } from '../src/core/workflow-tests/project-claude-settings.mjs';
 import { holdCopy, releaseCopy, _testing as copyTesting } from '../src/core/workflow-tests/project-copy.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WF = 'wf_prun';
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wftprun-'));
+  const dir = tmpDir('worca-cc-wftprun-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
 });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });

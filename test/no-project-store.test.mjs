@@ -2,13 +2,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createPipeline, newPipelineId, findPipelineRowById, readStoreMeta, readPipelineByKey, listAllPipelines } from '../src/core/artifacts.mjs';
 import { NO_PROJECT_KEY, noProjectWorkDir } from '../src/core/store.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 import { createTicket, createSchedule, resolveAfterRef } from '../src/core/scheduler.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-np-store-');
 const nightly = { freq: 'daily', time: '02:00', tz: 'Europe/Berlin', anchor: '2026-09-18' };
@@ -39,7 +39,7 @@ test('schedules refuse a run without a project; a resume ticket for one is allow
   assert.throws(() => createSchedule({ projectDir: noProjectWorkDir(id), request: {}, rule: nightly }), { message: 'a run without a project cannot be scheduled yet' });
   assert.equal(createTicket({ projectDir: noProjectWorkDir(id), runAtMs, request: {}, resumePipelineId: id }).resumePipelineId, id);
   assert.deepEqual(resolveAfterRef({ kind: 'pipeline', id }, { projectDir: '/some/project' }), { ok: false, error: 'a run without a project cannot be scheduled yet' });
-  const proj = mkdtempSync(join(tmpdir(), 'worca-np-proj-'));
+  const proj = tmpDir('worca-np-proj-');
   const plain = await createPipeline(proj, { prompt: 'a project run' });
   assert.deepEqual(resolveAfterRef({ kind: 'pipeline', id: plain.id }, { projectDir: noProjectWorkDir(id) }), { ok: false, error: 'a run without a project cannot be scheduled yet' });
   rmSync(proj, { recursive: true, force: true });

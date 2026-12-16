@@ -5,8 +5,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { addGlobalModel, updateProvider } from '../src/core/settings.mjs';
@@ -17,6 +16,7 @@ import { createFakeE2b } from '../src/core/exec-env/e2b-fake.mjs';
 import { E2bExecEnv } from '../src/core/exec-env/e2b-env.mjs';
 import { scratchDirs, fixture, makeEnvOpts } from './helpers/e2b-fixture.mjs';
 import { startFakeUpstream } from './helpers/fake-model-upstream.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'e2b mode is POSIX-only' : false, timeout: 60_000 };
 const OPENAI_KEY = 'sk-openai-bridge-test-0123456789';
@@ -49,8 +49,8 @@ const { tmp, cleanup } = scratchDirs();
 
 before(async () => {
   for (const k of KEYS) saved[k] = process.env[k];
-  home = await mkdtemp(join(tmpdir(), 'worca-relay-bridge-home-'));
-  worcaHome = await mkdtemp(join(tmpdir(), 'worca-relay-bridge-whome-'));
+  home = tmpDir('worca-relay-bridge-home-');
+  worcaHome = tmpDir('worca-relay-bridge-whome-');
   Object.assign(process.env, { HOME: home, USERPROFILE: home, WORCA_HOME: worcaHome, WORCA_TEST_ALLOW_HOME_FALLBACK: '1' });
   for (const k of KEYS.slice(4)) delete process.env[k];
   _resetForTests();

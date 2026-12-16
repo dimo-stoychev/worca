@@ -3,7 +3,6 @@ import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { addProject } from '../src/core/projects.mjs';
@@ -21,13 +20,14 @@ import { withEnv } from './helpers/with-env.mjs';
 import { createWorkspace } from '../src/core/workspaces.mjs';
 import { fakeHarness } from './helpers/metrics-git.mjs';
 import { BITBUCKET_NEEDS_GIT } from '../src/core/git-available.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const gh = await fakeGithub();
 ghTesting.setFetch(gh.fetch);
 after(() => { ghTesting.reset(); gh.close(); });
 afterEach(() => { syncTesting.reset(); readTesting.reset(); });
-const root = mkdtempSync(join(tmpdir(), 'worca-gf-tm-'));   // every fixture folder of this file, removed at the end
+const root = tmpDir('worca-gf-tm-');   // every fixture folder of this file, removed at the end
 after(() => rmSync(root, { recursive: true, force: true }));
 function folder(files = {}) {
   const d = mkdtempSync(join(root, 'f-'));

@@ -5,7 +5,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
@@ -14,9 +13,10 @@ import { defaultMemoryDeps, refreshAskMemoryMount } from '../src/core/ask/memory
 import { defaultToolDeps } from '../src/core/ask/tool-deps.mjs';
 import { createAskTools } from '../src/core/ask/tools.mjs';
 import { withBillTo } from '../src/core/billing.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const dir = mkdtempSync(join(tmpdir(), 'worca-askown-'));
+const dir = tmpDir('worca-askown-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 const POSIX = { skip: process.platform === 'win32' ? 'POSIX modes' : false };
 

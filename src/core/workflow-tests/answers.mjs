@@ -6,7 +6,7 @@
 // pick is listed in `asked` (how: 'picked'|'unusable') but is not help (2026-11-10, supersedes D24). Gates are the workflow's own stops and continue; a recovery prompt or a plan approval needs a person, so the
 // try stops.
 import { autoAnswerPayload, autoChoice } from '../run-harness.mjs';
-import { PLAN_ASK_KIND } from '../shape/run.mjs';
+import { PLAN_ASK_KIND } from '../../shared/ask-kinds.mjs';
 
 export const TRY_ANSWERED_BY = 'workflow-test';
 

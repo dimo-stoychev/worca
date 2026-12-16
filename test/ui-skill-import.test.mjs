@@ -45,7 +45,7 @@ function harness({ over = {}, home = [{ name: 'graphify', description: 'Any inpu
     calls.push([method, path, body]);
     const key = `${method} ${path}`;
     if (Object.hasOwn(over, key)) return typeof over[key] === 'function' ? over[key](body) : over[key];
-    if (key === 'POST /api/fs/pick-folder') return { ok: true, status: 200, data: { status: 'picked', path: '/Users/me/havn/.claude/skills/db-migrations' } };
+    if (key === 'POST /api/fs/pick-folder') return { ok: true, status: 200, data: { status: 'picked', path: '/Users/me/shop/.claude/skills/db-migrations' } };
     if (key === 'POST /api/skills/import/preview') return { ok: true, status: 200, data: { stage: STAGE, name: 'db-migrations', inspection: INS } };
     if (key === 'POST /api/skills/import') return { ok: true, status: 200, data: { ok: true, id: `skill:library:${body.name}` } };
     if (key === 'GET /api/skills/home') return { ok: true, status: 200, data: { skills: home } };
@@ -66,10 +66,10 @@ test('Folder: Browse fills the path, Preview stages { kind: dir }; the preview s
     [['Folder', 'true'], ['Git URL', 'false'], ['Paste', 'false'], ['From your Claude Code skills', 'false']]);
   click(body(m.modal).querySelector('[data-imp-browse]'));
   await settle();
-  assert.equal(body(m.modal).querySelector('[data-imp="path"]').value, '/Users/me/havn/.claude/skills/db-migrations');
+  assert.equal(body(m.modal).querySelector('[data-imp="path"]').value, '/Users/me/shop/.claude/skills/db-migrations');
   await act(m.modal, 'Preview');
   await settle();
-  assert.deepEqual(sourceSent(m), { source: { kind: 'dir', path: '/Users/me/havn/.claude/skills/db-migrations' } });
+  assert.deepEqual(sourceSent(m), { source: { kind: 'dir', path: '/Users/me/shop/.claude/skills/db-migrations' } });
   assert.equal(m.modal.opened.title, 'Import skill · db-migrations');
   const b = body(m.modal);
   const name = b.querySelector('[data-imp="name"]');
@@ -109,7 +109,7 @@ test('a skill that declares hooks: the library\'s hooks finding becomes a red ba
   await act(m.modal, 'Preview');
   assert.equal(body(m.modal).querySelector('.pl-head .badge.red').textContent, 'declares hooks');
   assert.deepEqual([...body(m.modal).querySelectorAll('.sk-consent-note')].map((p) => [p.textContent, p.classList.contains('err')]),
-    [["This skill declares hooks — they run shell commands outside Worca's guardrails when the skill is used.", true]]);
+    [["This skill declares hooks; they run shell commands outside Worca's guardrails when the skill is used.", true]]);
   const row = [...body(m.modal).querySelectorAll('.sk-tree-row')].find((r) => r.querySelector('.mono').textContent === 'SKILL.md');
   assert.deepEqual([...row.querySelectorAll('.sk-flag')].map((f) => [f.textContent, f.title]), [['declares hooks', SKILL_HOOKS_TEXT]]);
   const plain = harness({ over: { 'POST /api/skills/import/preview': { ok: true, status: 200, data: { stage: STAGE, name: 'x', inspection: { ...INS, shellBlocks: 0 } } } } });
@@ -125,10 +125,10 @@ test('Git URL, Paste and your Claude Code skills build their sources; Paste\'s N
   await act(m.modal, 'Preview');
   assert.equal(msgOf(m.modal).textContent, 'type the repository URL');
   assert.equal(sourceSent(m), undefined);
-  type(body(m.modal).querySelector('[data-imp="url"]'), ' https://github.com/havn/skills ');
+  type(body(m.modal).querySelector('[data-imp="url"]'), ' https://github.com/shop/skills ');
   type(body(m.modal).querySelector('[data-imp="subdir"]'), 'release-notes');
   await act(m.modal, 'Preview');
-  assert.deepEqual(sourceSent(m), { source: { kind: 'git', url: 'https://github.com/havn/skills', subdir: 'release-notes' } }, 'an empty ref is left out');
+  assert.deepEqual(sourceSent(m), { source: { kind: 'git', url: 'https://github.com/shop/skills', subdir: 'release-notes' } }, 'an empty ref is left out');
   const p = harness();
   click(body(p.modal).querySelector('[data-imp-src="paste"]'));
   assert.equal(body(p.modal).querySelector('[data-imp="pname"]').placeholder, 'used when the SKILL.md has no name');
@@ -171,31 +171,31 @@ test('Git URL, Paste and your Claude Code skills build their sources; Paste\'s N
 });
 
 test('a git repository holding several skills: its folders are offered as a pick, and the pick previews again', async () => {
-  const error = "pick the skill's folder in https://github.com/havn/skills at 4c1e9a7: skills/db-migrations, skills/release-notes";
+  const error = "pick the skill's folder in https://github.com/shop/skills at 4c1e9a7: skills/db-migrations, skills/release-notes";
   const m = harness({ over: { 'POST /api/skills/import/preview': (b) => (b.source.subdir
     ? { ok: true, status: 200, data: { stage: STAGE, name: 'release-notes', inspection: { ...INS, name: 'release-notes' } } }
     : { ok: false, status: 400, data: { error, candidates: ['skills/db-migrations', 'skills/release-notes'] } }) } });
   click(body(m.modal).querySelector('[data-imp-src="git"]'));
-  type(body(m.modal).querySelector('[data-imp="url"]'), 'https://github.com/havn/skills');
+  type(body(m.modal).querySelector('[data-imp="url"]'), 'https://github.com/shop/skills');
   await act(m.modal, 'Preview');
   assert.equal(m.modal.opened.title, 'Import skill');
   assert.equal(msgOf(m.modal).textContent, error);
   const sel = body(m.modal).querySelector('[data-imp-candidate]');
   assert.deepEqual([...sel.options].map((o) => o.value), ['', 'skills/db-migrations', 'skills/release-notes']);
-  assert.equal(body(m.modal).querySelector('[data-imp="url"]').value, 'https://github.com/havn/skills', 'what was typed is kept');
+  assert.equal(body(m.modal).querySelector('[data-imp="url"]').value, 'https://github.com/shop/skills', 'what was typed is kept');
   sel.value = 'skills/release-notes';
   sel.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
   await settle();
-  assert.deepEqual(sourceSent(m), { source: { kind: 'git', url: 'https://github.com/havn/skills', subdir: 'skills/release-notes' } });
+  assert.deepEqual(sourceSent(m), { source: { kind: 'git', url: 'https://github.com/shop/skills', subdir: 'skills/release-notes' } });
   assert.equal(m.modal.opened.title, 'Import skill · release-notes');
 });
 
 test('a wrong folder in a repository whose root holds a SKILL.md: "the repository root" is offered, and picking it previews without a folder', async () => {
   const m = harness({ over: { 'POST /api/skills/import/preview': (b) => (b.source.subdir === 'nope'
-    ? { ok: false, status: 400, data: { error: 'no SKILL.md in folder "nope" of https://github.com/havn/skills at 4c1e9a7', candidates: ['', 'skills/release-notes'] } }
+    ? { ok: false, status: 400, data: { error: 'no SKILL.md in folder "nope" of https://github.com/shop/skills at 4c1e9a7', candidates: ['', 'skills/release-notes'] } }
     : { ok: true, status: 200, data: { stage: STAGE, name: 'skills', inspection: { ...INS, name: 'skills' } } }) } });
   click(body(m.modal).querySelector('[data-imp-src="git"]'));
-  type(body(m.modal).querySelector('[data-imp="url"]'), 'https://github.com/havn/skills');
+  type(body(m.modal).querySelector('[data-imp="url"]'), 'https://github.com/shop/skills');
   type(body(m.modal).querySelector('[data-imp="subdir"]'), 'nope');
   await act(m.modal, 'Preview');
   const sel = body(m.modal).querySelector('[data-imp-candidate]');
@@ -204,7 +204,7 @@ test('a wrong folder in a repository whose root holds a SKILL.md: "the repositor
   sel.value = '/';
   sel.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
   await settle();
-  assert.deepEqual(sourceSent(m), { source: { kind: 'git', url: 'https://github.com/havn/skills' } });
+  assert.deepEqual(sourceSent(m), { source: { kind: 'git', url: 'https://github.com/shop/skills' } });
   assert.equal(m.modal.opened.title, 'Import skill · skills');
 });
 
@@ -233,11 +233,11 @@ test('Back and Cancel discard the stage; refusals show in the modal (a taken nam
   assert.ok(taken.modal.opened);
   assert.deepEqual(taken.done, []);
   const damaged = harness({ over: { 'POST /api/skills/import': { ok: false, status: 409,
-    data: { error: 'the skill library file skills/library.json is damaged — fix it or remove it' } } } });
+    data: { error: 'the skill library file skills/library.json is damaged; fix it or remove it' } } } });
   type(body(damaged.modal).querySelector('[data-imp="path"]'), '/src/db-migrations');
   await act(damaged.modal, 'Preview');
   await act(damaged.modal, 'Import');
-  assert.equal(msgOf(damaged.modal).textContent, 'the skill library file skills/library.json is damaged — fix it or remove it',
+  assert.equal(msgOf(damaged.modal).textContent, 'the skill library file skills/library.json is damaged; fix it or remove it',
     'the name advice only for a taken name');
   const bad = harness({ over: { 'POST /api/skills/import/preview': { ok: true, status: 200, data: { stage: STAGE, name: 'db-migrations', inspection: LINKED } } } });
   type(body(bad.modal).querySelector('[data-imp="path"]'), '/src/db-migrations');

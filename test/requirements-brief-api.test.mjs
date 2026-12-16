@@ -7,11 +7,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 import express from 'express';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home; let srv; let base; let prev; let shop; let cart; let bare; let mall; let hold;
 let briefJob; let store;
@@ -32,7 +32,7 @@ async function repo(name) {
 }
 
 before(async () => {
-  home = realpathSync(await mkdtemp(join(tmpdir(), 'worca-req-brief-api-')));
+  home = realpathSync(tmpDir('worca-req-brief-api-'));
   prev = {};
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_FLAGS', 'WORCA_MOCK', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prev[k] = process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_HOME = join(home, 'worca-home');

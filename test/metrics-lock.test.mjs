@@ -1,14 +1,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireLock } from '../src/core/metrics/lock.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CHILD = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/team-metrics/lock-child.mjs');
-const dir = mkdtempSync(join(tmpdir(), 'worca-lock-'));
+const dir = tmpDir('worca-lock-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 // The holder's heartbeat is a plain writeFile — truncate, then write — so a read can land on an

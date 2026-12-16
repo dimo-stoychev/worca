@@ -3,7 +3,7 @@
 // the spawn argv.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync, readFileSync, readdirSync, chmodSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync, readFileSync, readdirSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,12 +12,13 @@ import { evaluateFileRead, readGuardHookEntry, guardDecisionsCover, readGuardDec
 import { buildSettingsPayload, buildClaudeArgs, planClaudeInvocation, runClaude } from '../src/core/claude-runner.mjs';
 import { stageClaudeInvocation } from '../src/core/engines/claude.mjs';
 import { REQUIREMENTS_READ_DENY_RULES, ASK_DENY_RULES, askPathDenied } from '../src/core/ask/deny-rules.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'symlinks and the fake claude shim are POSIX' : false };
 const WIN = { skip: process.platform === 'win32' ? false : '8.3 names, \\\\?\\ and UNC forms are Windows' };
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'att-read-guard-'))); dirs.push(d); return d; };
+const tmp = () => { const d = realpathSync.native(tmpDir('att-read-guard-')); dirs.push(d); return d; };
 const same = (p) => p;
 /** A realpath that records every path it is handed: the proof that a refused path never reached the file system. */
 const spy = (impl = same) => { const calls = []; const f = (p) => { calls.push(p); return impl(p); }; f.calls = calls; return f; };

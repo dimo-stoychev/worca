@@ -5,8 +5,7 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -28,12 +27,13 @@ import { acquireSandboxSlot, _resetSlotsForTests } from '../src/core/exec-env/sl
 import { E2bExecEnv } from '../src/core/exec-env/e2b-env.mjs';
 import { fixture, makeEnvOpts } from './helpers/e2b-fixture.mjs';
 import http from 'node:http';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'e2b mode is POSIX-only' : false, timeout: 180_000 };
 const CLI = resolve(fileURLToPath(import.meta.url), '..', '..', 'src', 'cli', 'worca-cc.mjs');
 const home = useTempHome(after, 'worca-e2b-pipeline-home-');
 // Settings live under $HOME/.worca-cc: never the developer's real file.
-const userHome = mkdtempSync(join(tmpdir(), 'worca-e2b-pipeline-user-'));
+const userHome = tmpDir('worca-e2b-pipeline-user-');
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
 const realGitConfig = join(process.env.HOME || '', '.gitconfig');
 before(() => {
@@ -46,7 +46,7 @@ after(() => {
   rmSync(userHome, { recursive: true, force: true });
 });
 const scratch = []; after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 
 function freshRepo() {
   const dir = templateRepo('e2b-pipeline-repo', { branch: 'main', user: true, files: { 'seed.txt': 'seed\n' } });

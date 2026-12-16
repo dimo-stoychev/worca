@@ -1,10 +1,12 @@
-// test/ui-ship-group-dialog.test.mjs — one ship flow, slice 2: the Create PR dialog's Pull requests zone for a Shaper
-// feature or a Run-after chain (ui/public/ship-group-dialog.mjs), painted over the real #shipit-modal in index.html.
+// test/ui-ship-group-dialog.test.mjs — one ship flow, slice 2: the Create PR dialog's Pull requests zone for a
+// Run-after chain or a user group (ui/public/ship-group-dialog.mjs), painted over the real #shipit-modal in index.html.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { paintGroupShip, groupShipChoice, resetGroupShip, PER_RUN_NOTE, CHECKING_COMBINE, ONE_GROUP_NOTE, ONE_RUN_GROUP, ONE_LOOSE_REASON } from '../ui/public/ship-group-dialog.mjs';
+import * as DIALOG from '../ui/public/ship-group-dialog.mjs';
+import * as WORDS from '../ui/public/ship-words.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 
 const trackDom = useDomRelease(afterEach);
@@ -13,25 +15,24 @@ const modalOf = () => trackDom(new JSDOM(html)).window.document.getElementById('
 const setLabel = (modal) => (l) => { modal.querySelector('.shipit-title').textContent = l; modal.querySelector('.shipit-ok').textContent = l; };
 const pick = (modal, v) => { const r = modal.querySelector(`.shipit-prs input[value="${v}"]`); r.checked = true; r.dispatchEvent(new modal.ownerDocument.defaultView.Event('change')); };
 const zones = (modal) => [...modal.querySelectorAll('.shipit-zone')].filter((z) => !z.hidden).map((z) => z.querySelector('.shipit-zone-label').textContent);
-const FEATURE = { kind: 'feature', suggested: 'one', hint: 'This feature adds 840 lines: one PR is easier to review.',
-  members: [1, 2, 3].map((position) => ({ position, pr: null })) };
+const CHAIN3 = { kind: 'chain', members: [1, 2, 3].map((position) => ({ position, pr: null })) };
 
-test('a 3-run feature: One under the suggestion reads Create PR; 3 stacked reads Create 3 PRs', () => {
+test('a 3-run chain opens on 3 stacked, Create 3 PRs, with no suggestion; One reads Create PR', () => {
   const modal = modalOf();
-  paintGroupShip(modal, FEATURE, { setLabel: setLabel(modal) });
+  paintGroupShip(modal, CHAIN3, { setLabel: setLabel(modal) });
   assert.deepEqual(zones(modal), ['Into', 'Pull requests', 'After it opens']);
-  assert.equal(modal.querySelector('.shipit-prs input[value="one"]').checked, true);
-  assert.equal(modal.querySelector('.shipit-prs-hint').textContent, FEATURE.hint);
+  assert.equal(modal.querySelector('.shipit-prs input[value="stacked"]').checked, true);
+  assert.equal(modal.querySelector('.shipit-prs-hint').hidden, true);
   assert.equal(modal.querySelector('.shipit-prs-stacked-label').textContent, '3 stacked');
-  assert.equal(modal.querySelector('.shipit-title').textContent, 'Create PR');
-  assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create PR');
-  pick(modal, 'stacked');
   assert.equal(modal.querySelector('.shipit-title').textContent, 'Create 3 PRs');
   assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create 3 PRs');
   assert.equal(modal.querySelector('.shipit-slice-note').textContent, PER_RUN_NOTE);
+  pick(modal, 'one');
+  assert.equal(modal.querySelector('.shipit-title').textContent, 'Create PR');
+  assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create PR');
 });
 
-test('a member with a PR: One disabled with its reason, N counts the rest; a feature\'s slice draft does not count', () => {
+test('a member with a PR: One disabled with its reason, N counts the rest; a draft PR counts as a PR', () => {
   const chain = { kind: 'chain', members: [{ position: 1, pr: { url: 'u1', state: 'OPEN' } }, { position: 2, pr: null }, { position: 3, pr: null }] };
   assert.deepEqual(groupShipChoice(chain), { n: 2, oneOff: 'A run already has a PR', mode: 'stacked' });
   const modal = modalOf();
@@ -42,8 +43,8 @@ test('a member with a PR: One disabled with its reason, N counts the rest; a fea
   assert.equal(why.hidden, false);
   assert.equal(one.getAttribute('aria-describedby'), why.id);
   assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create 2 PRs');
-  const drafts = { ...FEATURE, members: FEATURE.members.map((m) => ({ ...m, pr: { url: `d${m.position}`, state: 'OPEN', draft: true } })) };
-  assert.deepEqual(groupShipChoice(drafts), { n: 3, oneOff: '', mode: 'one' });
+  const drafts = { ...CHAIN3, members: CHAIN3.members.map((m) => ({ ...m, pr: m.position === 1 ? { url: 'd1', state: 'OPEN', draft: true } : null })) };
+  assert.deepEqual(groupShipChoice(drafts), { n: 2, oneOff: 'A run already has a PR', mode: 'stacked' });
 });
 
 test('a chain run that did not start from the previous run\'s branch disables One with its reason', () => {
@@ -65,9 +66,9 @@ test('a chain\'s One shows Title and description with Draft and without Generate
   assert.equal(ctl.count(), 1);
 });
 
-test('the radiogroup is described by the suggestion; one run left reads "1 more"', () => {
+test('the radiogroup is described by the check line; one run left reads "1 more"', () => {
   const modal = modalOf();
-  paintGroupShip(modal, FEATURE, { setLabel: setLabel(modal) });
+  paintGroupShip(modal, CHAIN3, { setLabel: setLabel(modal) });
   const group = modal.querySelector('.shipit-prs-opts');
   assert.equal(group.getAttribute('aria-describedby'), modal.querySelector('.shipit-prs-hint').id);
   const chain = { kind: 'chain', members: [{ position: 1, pr: { url: 'u1', state: 'OPEN' } }, { position: 2, pr: null }] };
@@ -78,8 +79,7 @@ test('the radiogroup is described by the suggestion; one run left reads "1 more"
 
 test('markCreated after a partly failed stacked ship: N drops, One turns disabled, the labels follow', () => {
   const modal = modalOf();
-  const ctl = paintGroupShip(modal, FEATURE, { setLabel: setLabel(modal) });
-  pick(modal, 'stacked');
+  const ctl = paintGroupShip(modal, CHAIN3, { setLabel: setLabel(modal) });
   ctl.markCreated(1);                                      // the server created run 1's PR, then run 2 failed
   assert.equal(modal.querySelector('.shipit-prs input[value="one"]').disabled, true);
   assert.equal(modal.querySelector('.shipit-prs-one-why').hidden, false);
@@ -89,7 +89,7 @@ test('markCreated after a partly failed stacked ship: N drops, One turns disable
 
 test('resetGroupShip: after a group paint the single-run zones, note and Generate are back', () => {
   const modal = modalOf();
-  paintGroupShip(modal, FEATURE, { setLabel: setLabel(modal) });
+  paintGroupShip(modal, CHAIN3, { setLabel: setLabel(modal) });
   resetGroupShip(modal);
   assert.deepEqual(zones(modal), ['Into', 'Title and description', 'After it opens']);
   assert.equal(modal.querySelector('.shipit-slice-note').hidden, true);
@@ -174,9 +174,16 @@ test('a check that lands after the dialog was reset for another open is ignored'
   assert.equal(modal.querySelector('.shipit-prs input[value="one"]').disabled, true);
 });
 
-test('D1: a small-runs feature disables One with its reason and picks stacked, whatever the suggestion', () => {
-  const members = [{ position: 1, pr: null }, { position: 2, pr: null }, { position: 3, pr: { url: 'u', state: 'OPEN' } }];
-  assert.deepEqual(groupShipChoice({ kind: 'feature', members, suggested: 'one', smallRuns: true }),
-    { n: 2, oneOff: 'small runs ship a PR per run', mode: 'stacked' });
-  assert.equal(groupShipChoice({ kind: 'feature', members: members.slice(0, 2), suggested: 'one' }).mode, 'one', 'unmarked unchanged');
+// ── The ship's toast ──
+const notice = (out) => {
+  assert.equal(typeof DIALOG.shipNotice, 'function', 'ship-group-dialog.mjs exports shipNotice');
+  return DIALOG.shipNotice(out);
+};
+
+test('a ship\'s toast reads PR created, whatever warnings it carries', () => {
+  for (const out of [{ ok: true }, { ok: true, warnings: [] }, { ok: true, warnings: ['slice 2: links not refreshed'] },
+    { ok: true, warnings: ['could not close slice 1\'s draft: boom'] }, null]) {
+    assert.deepEqual(notice(out), { tone: 'ok', title: WORDS.PR_CREATED }, JSON.stringify(out));
+  }
 });
+

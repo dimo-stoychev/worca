@@ -1,18 +1,17 @@
 // test/skill-persist.test.mjs
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { upsertSubAgent, listSubAgents, readPipeline } from '../src/core/artifacts.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-skill-persist-'));
+  const dir = tmpDir('worca-cc-skill-persist-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -26,7 +25,7 @@ after(async () => {
 test('sub_agents.skills round-trips verbatim (legacy, three-part, 64 labels + sentinel); NULL -> []', async () => {
   await checkRows([
     { name: 'sub_agents.skills round-trips as a JSON array; NULL -> []', run: async () => {
-      const proj = await mkdtemp(join(tmpdir(), 'worca-cc-skill-proj-'));
+      const proj = tmpDir('worca-cc-skill-proj-');
       const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
 
       upsertSubAgent(pid, { id: 'a1', label: 'AR sheet', nodeId: 'n1', stepIndex: 0, cycle: 1,
@@ -42,7 +41,7 @@ test('sub_agents.skills round-trips verbatim (legacy, three-part, 64 labels + se
       // §7.2: the new label shapes are just more opaque strings in the same V6 column —
       // three-part MCP tags AND §7.1's overflow sentinel round-trip beside legacy
       // two-part rows, with no migration.
-      const proj = await mkdtemp(join(tmpdir(), 'worca-cc-skill-proj-'));
+      const proj = tmpDir('worca-cc-skill-proj-');
       const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
       const skills = ['skill:graphify', 'mcp:playwright:browser_navigate', 'mcp:playwright', 'overflow:6'];
       upsertSubAgent(pid, { id: 'a1', status: 'finished', startedAt: '2026-06-20T00:00:00Z', skills });
@@ -50,7 +49,7 @@ test('sub_agents.skills round-trips verbatim (legacy, three-part, 64 labels + se
     } },
     { name: '§7.1 (b) a 64-label + overflow:6 array survives listSubAgents intact (65 entries)', run: async () => {
       // The brief's assertion (b), sub-agent half: 64 pills + a `+6 more` that SURVIVES a reload.
-      const proj = await mkdtemp(join(tmpdir(), 'worca-cc-skill-proj-'));
+      const proj = tmpDir('worca-cc-skill-proj-');
       const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
       const skills = [...Array.from({ length: 64 }, (_, i) => `mcp:srv:tool_${i}`), 'overflow:6'];
       upsertSubAgent(pid, { id: 'a1', status: 'finished', startedAt: '2026-06-20T00:00:00Z', skills });
@@ -66,7 +65,7 @@ test('sub_agents.skills round-trips verbatim (legacy, three-part, 64 labels + se
 // real capture path (70 distinct MCP tools in one turn), persisted through the
 // production writer, and read back by the reload path — 64 labels + `+6 more`.
 test('§7.1 (b) 70 captured labels persist as 64 + overflow:6 and survive a reload', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-skill-proj-'));
+  const proj = tmpDir('worca-cc-skill-proj-');
 
   // Capture: one turn, 70 distinct mcp__srv__tool_N blocks.
   const orch = createOrchestrator({ projectDir: proj });
@@ -87,7 +86,7 @@ test('§7.1 (b) 70 captured labels persist as 64 + overflow:6 and survive a relo
 });
 
 test('a skills update never nulls the COALESCE-guarded skills (grows monotonically)', async () => {
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-skill-proj-'));
+  const proj = tmpDir('worca-cc-skill-proj-');
   const { id: pid } = await seedPipeline(proj, { title: 'Run', status: 'running' });
   upsertSubAgent(pid, { id: 'a1', status: 'running', startedAt: '2026-06-20T00:00:00Z', skills: ['skill:graphify'] });
   // A later status-only upsert (no skills) must NOT wipe the stored array (COALESCE guard).

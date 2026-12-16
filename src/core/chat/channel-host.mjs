@@ -195,7 +195,7 @@ export function createChannelHost({ logger, onInbound, onInteraction, onStatus, 
         const dropped = w.outQueue.shift();
         w.dropped += 1;
         const p = dropped?.id ? w.pending.get(dropped.id) : null;
-        if (p) { w.pending.delete(dropped.id); clearTimeout(p.timer); p.reject(new PluginOpError('rate-limit', 'outbound queue overflow — frame dropped')); }
+        if (p) { w.pending.delete(dropped.id); clearTimeout(p.timer); p.reject(new PluginOpError('rate-limit', 'outbound queue overflow; frame dropped')); }
       }
       return;
     }
@@ -297,7 +297,7 @@ export function createChannelHost({ logger, onInbound, onInteraction, onStatus, 
     const rl = createInterface({ input: proc.stdout, crlfDelay: Infinity });
     rl.on('line', (line) => {
       if (Buffer.byteLength(line, 'utf8') > MAX_FRAME_BYTES) {
-        log('error', `[chat:${w.key}] oversize frame — protocol violation, restarting worker`);
+        log('error', `[chat:${w.key}] oversize frame; protocol violation, restarting worker`);
         kill();
         return;
       }
@@ -310,7 +310,7 @@ export function createChannelHost({ logger, onInbound, onInteraction, onStatus, 
       if (!w.proc || w.proc.killed) return;
       w.missedPongs += 1;
       if (w.missedPongs > 2) {
-        log('warn', `[chat:${w.key}] unresponsive (missed pongs) — restarting worker`);
+        log('warn', `[chat:${w.key}] unresponsive (missed pongs); restarting worker`);
         kill();
         return;
       }
@@ -339,7 +339,7 @@ export function createChannelHost({ logger, onInbound, onInteraction, onStatus, 
         return;
       }
       const delay = _backoffMs[Math.min(w.consecutiveFailures - 1, _backoffMs.length - 1)];
-      log('warn', `[chat:${w.key}] worker exited (${signal || code}) — restart in ${delay}ms`);
+      log('warn', `[chat:${w.key}] worker exited (${signal || code}); restart in ${delay}ms`);
       setStatus(w, 'disconnected', detail);
       w.restartTimer = setTimeout(() => spawnWorker(w), delay);
       w.restartTimer.unref?.();

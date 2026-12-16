@@ -3,13 +3,13 @@
 // a warning, the hash only follows the Setup fields, and a shared draft passes the same reader.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const home = mkdtempSync(join(tmpdir(), 'worca-team-file-'));
+const home = tmpDir('worca-team-file-');
 const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, T: process.env.WORCA_TEAM_SETUP };
 process.env.HOME = home; process.env.USERPROFILE = home; delete process.env.WORCA_TEAM_SETUP;
 after(() => {
@@ -72,7 +72,7 @@ test('whole-word matching: a key that only contains a forbidden word is not refu
   for (const k of ['keyboardLayout', 'tokenizer', 'passthrough', 'monkey', 'bloggingTheme']) {
     const r = checkTeamSetup({ ...FILE, [k]: 'x' });
     assert.equal(r.ok, true, k);
-    assert.ok(r.warnings.includes(`${k}: a team setup file cannot carry it — dropped`), k);
+    assert.ok(r.warnings.includes(`${k}: a team setup file cannot carry it; dropped`), k);
   }
   // A registry field key is a known name: "setup.networkWait" is not a network setting.
   const nw = checkTeamSetup({ ...FILE, fields: { ...FILE.fields, 'setup.networkWait': { kind: 'default', value: { enabled: true, maxWaitMin: 60 } } } });
@@ -103,15 +103,15 @@ test('a non-setup field drops with a warning; a malformed Setup field drops with
   const r = checkTeamSetup({ ...FILE, fields: { ...FILE.fields, 'models.allowed': { kind: 'soft', value: ['x'] }, 'setup.runEngine': { kind: 'default', value: 'emacs' } } });
   assert.equal(r.ok, true);
   assert.equal('models.allowed' in r.doc.fields, false); assert.equal('setup.runEngine' in r.doc.fields, false);
-  assert.ok(r.warnings.includes('models.allowed: not a team setup field — dropped'), r.warnings.join('\n'));
+  assert.ok(r.warnings.includes('models.allowed: not a team setup field; dropped'), r.warnings.join('\n'));
   assert.ok(r.warnings.some((w) => w.startsWith('setup.runEngine: ')));
 });
 
 test('tags drop with a pointer to the team policy (T2)', () => {
   const r = checkTeamSetup({ ...FILE, fields: { ...FILE.fields, 'runs.tagDimensions': { kind: 'soft', value: [] }, 'runs.enforceTags': { kind: 'soft', value: true } } });
   assert.equal(r.ok, true);
-  assert.ok(r.warnings.includes("runs.tagDimensions: tags come from the project's team policy, not a team setup file — dropped"));
-  assert.ok(r.warnings.includes("runs.enforceTags: tags come from the project's team policy, not a team setup file — dropped"));
+  assert.ok(r.warnings.includes("runs.tagDimensions: tags come from the project's team policy, not a team setup file; dropped"));
+  assert.ok(r.warnings.includes("runs.enforceTags: tags come from the project's team policy, not a team setup file; dropped"));
 });
 
 test('bad JSON, oversize files and non-files are refused in plain words', () => {
@@ -162,7 +162,7 @@ test('AC-5.6: a shared draft has no network, provider or secret field and names 
   const { doc, text, warnings } = buildTeamSetup({ settings, catalog });
   assert.equal(checkTeamSetup(JSON.parse(text)).ok, true);
   assert.deepEqual(doc.fields['models.roles'].value, { claude: { deep: { model: 'claude-opus-5-5', effort: 'high' } } });
-  assert.deepEqual(warnings, ['models.roles.claude.quick: my-local-model is not a model every machine knows — left out']);
+  assert.deepEqual(warnings, ['models.roles.claude.quick: my-local-model is not a model every machine knows; left out']);
   assert.deepEqual(doc.fields['setup.smartNaming'].value, settings.smartNaming);   // every stored key survives
   assert.ok(Object.keys(doc.fields).every((k) => TEAM_SETUP_KEYS.includes(k)));
   assert.doesNotMatch(text, /networkProxy|providers|githubToken|gho_|p:8080|theme|my-local-model/);

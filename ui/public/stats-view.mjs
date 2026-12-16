@@ -1,16 +1,16 @@
 // ui/public/stats-view.mjs
-// Pure DOM renderers for the Statistics view, the Settings budget readout and
-// the cost-pause banners (the account menu's spend card is account-menu.mjs). Every function
+// Pure DOM renderers for the Statistics view and the Settings budget readout, and
+// the cost-pause words (the account menu's spend card is account-menu.mjs). Every function
 // takes the target `document` via opts (defaults to the browser global) and
 // returns DETACHED elements — no fetch, no listeners outside the returned
 // tree. app.js owns endpoint calls and mounting; node:test drives these via
-// jsdom. Interactive elements carry data-* + routing classes (cb-override,
-// cb-settings, ch-hit, data-nav) so app.js wires delegated listeners.
+// jsdom. Interactive elements carry data-* + routing classes (ch-hit,
+// data-nav) so app.js wires delegated listeners.
 // Formatters are injected via opts.fmt = { usd, usd4, duration, hours, estTitle };
 // DEFAULT_FMT keeps pure tests standalone.
 
 import { flagOn } from './flags.mjs';
-import { renderTeamCapPauseBanner, POLICY_PAUSE_REASONS } from './team-policy-view.mjs';
+import { teamCapPauseWords, POLICY_PAUSE_REASONS } from './team-policy-view.mjs';
 import { rowsToCsv } from '../../src/shared/csv.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -327,49 +327,21 @@ export function renderBudgetReadout(budget, { doc = globalThis.document, fmt = D
   return wrap;
 }
 
-/** Cost-pause banner for run/history cards. rec = {pauseReason, pipelineId,
- *  totalCostUsd}; opts.budget supplies limits + window figures. */
-export function renderCostPauseBanner(rec, { doc = globalThis.document, fmt = DEFAULT_FMT, budget = null } = {}) {
-  // Team policy (team-policy design board 9): a pause on a TEAM cap is the blue variant with
-  // "continue past" — every existing caller keeps calling this one function.
-  if (POLICY_PAUSE_REASONS.includes(rec.pauseReason)) return renderTeamCapPauseBanner(rec, { doc, budget });
+/** A cost pause in words, for all four `cost_` reasons (run page restyle plan 2, the row that needs you): `title` the
+ *  pause's headline, `text` its sentence as plain text, figures formatted with `fmt`. The team reasons are
+ *  teamCapPauseWords'. Reads the record's pause reason and cost and the budget's limits and window. Pure. */
+export function costPauseWords(rec, { budget = null, fmt = DEFAULT_FMT } = {}) {
+  const r = rec || {};
+  if (POLICY_PAUSE_REASONS.includes(r.pauseReason)) return teamCapPauseWords(r, { budget });
   const b = budget || {};
-  const kind = rec.pauseReason === 'cost_total' ? 'cb-total' : 'cb-pipeline';
-  const el = h(doc, 'div', `cost-banner ${kind}`);
-  const text = h(doc, 'div', 'cb-text');
-  const actions = h(doc, 'div', 'cb-actions');
-  const settingsBtn = h(doc, 'button', 'btn btn-sm cb-settings', 'Open Settings');
-  settingsBtn.type = 'button';
-
-  if (kind === 'cb-pipeline') {
-    el.appendChild(h(doc, 'b', null, 'Paused: pipeline cost limit reached'));
-    text.appendChild(doc.createTextNode("This pipeline's estimated cost hit "));
-    text.appendChild(h(doc, 'span', 'mono', fmt.usd(rec.totalCostUsd || 0)));
-    text.appendChild(doc.createTextNode(' of its '));
-    text.appendChild(h(doc, 'span', 'mono', fmt.usd(b.pipelineLimitUsd || 0)));
-    text.appendChild(doc.createTextNode(
-      ' limit. Raise or clear the limit in Settings, or continue without a cap.'));
-    el.appendChild(text);
-    const override = h(doc, 'button', 'btn btn-primary btn-sm cb-override',
-      'Continue without cap (this pipeline)');
-    override.type = 'button';
-    override.dataset.pipelineId = rec.pipelineId || '';
-    actions.appendChild(settingsBtn);
-    actions.appendChild(override);
-  } else {
-    el.appendChild(h(doc, 'b', null, 'Paused: total budget reached'));
-    text.appendChild(doc.createTextNode('Estimated spend is '));
-    text.appendChild(h(doc, 'span', 'mono', fmt.usd(b.windowSpendUsd || 0)));
-    text.appendChild(doc.createTextNode(' of the '));
-    text.appendChild(h(doc, 'span', 'mono', fmt.usd(b.totalLimitUsd || 0)));
-    text.appendChild(doc.createTextNode(
-      ` total limit this ${periodWord(b)}. Resumes are blocked until the budget resets ` +
-      `${fmtResetAt(b.windowEndMs)}, or until you raise the total limit in Settings.`));
-    el.appendChild(text);
-    actions.appendChild(settingsBtn);
+  if (r.pauseReason === 'cost_total') {
+    return { title: 'Total budget reached',
+      text: `Estimated spend is ${fmt.usd(b.windowSpendUsd || 0)} of the ${fmt.usd(b.totalLimitUsd || 0)} total limit this ${periodWord(b)}. `
+        + `Resumes are blocked until the budget resets ${fmtResetAt(b.windowEndMs)}, or until you raise the total limit in Settings.` };
   }
-  el.appendChild(actions);
-  return el;
+  return { title: 'Pipeline cost limit reached',
+    text: `This pipeline's estimated cost hit ${fmt.usd(r.totalCostUsd || 0)} of its ${fmt.usd(b.pipelineLimitUsd || 0)} limit. `
+      + 'Raise or clear the limit in Settings, or continue without a cap.' };
 }
 
 // ---------------------------------------------------------------------------
@@ -748,42 +720,6 @@ export function renderStatsView(model, view, opts = {}) {
   return g;
 }
 
-const SIZE_LABELS = { small: 'Small', medium: 'Medium', large: 'Large' };
-
-/** Shaper (D28): finished runs of the same size, planned with the person vs not. */
-export function renderShapingCard(shaping, rangeLabel, { doc = globalThis.document, fmt = DEFAULT_FMT } = {}) {
-  const card = chartCard(doc, 'Shaper', rangeLabel);
-  card.classList.add('shaping-card');
-  const groups = shaping?.groups || [];
-  if (!groups.length) {
-    card.appendChild(h(doc, 'p', 'chart-empty hint', 'No finished runs with a recorded size in this period.'));
-    return card;
-  }
-  const table = h(doc, 'table', 'table people-table');
-  const head = h(doc, 'tr', null);
-  const heads = ['Size', 'Planned', 'Runs', 'Average cost', 'Average active time', 'Average review cycles'];
-  for (const t of heads) head.appendChild(h(doc, 'th', null, t));
-  const thead = h(doc, 'thead', null); thead.appendChild(head); table.appendChild(thead);
-  const tbody = h(doc, 'tbody', null);
-  const dash = (v, f) => (v == null ? '–' : f(v));
-  for (const g of groups) {
-    for (const [i, [label, c]] of [['With Shaper', g.shaped], ['Without', g.unshaped]].entries()) {
-      const tr = h(doc, 'tr', null);
-      if (i === 0) { const size = h(doc, 'td', 'people-name table-main', SIZE_LABELS[g.size] || g.size); size.rowSpan = 2; tr.appendChild(size); }
-      // The size cell spans both rows, so the second row starts at Planned: label by name, not by index.
-      const cells = [label, String(c.runs), dash(c.avgCostUsd, fmt.usd), dash(c.avgActiveMs, fmt.duration), dash(c.avgReviewCycles, String)];
-      cells.forEach((text, k) => { tr.appendChild(h(doc, 'td', k ? 'num' : null, text)).dataset.label = heads[k + 1]; });
-      tbody.appendChild(tr);
-    }
-  }
-  table.appendChild(tbody);
-  const wrap = h(doc, 'div', 'table-wrap');
-  wrap.appendChild(table);
-  card.appendChild(wrap);
-  card.appendChild(h(doc, 'small', 'hint', 'Finished runs started in this period. Size comes from the lines and files each run changed: small is up to 150 lines and 5 files, medium up to 800 lines and 20 files.'));
-  return card;
-}
-
 export function renderStatsBody(model, opts = {}) {
   const { doc = globalThis.document } = opts;
   const wrap = h(doc, 'div', null);
@@ -817,12 +753,6 @@ export function renderStatsBody(model, opts = {}) {
     const people = h(doc, 'div', 'charts-grid people-grid');
     people.appendChild(renderPeopleCard(model.byPerson, rangeLabel, opts));
     wrap.appendChild(people);
-  }
-  if (model.shaping) {
-    const shapingGrid = h(doc, 'div', 'charts-grid people-grid');
-    // the server counts all time for `all` (Decision 14); rangeLabel says "last 12 months" there, which is the charts' span
-    shapingGrid.appendChild(renderShapingCard(model.shaping, model.range === 'all' ? 'all time' : rangeLabel, opts));
-    wrap.appendChild(shapingGrid);
   }
   return wrap;
 }

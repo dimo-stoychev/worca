@@ -4,15 +4,15 @@
 // boot-time AGENT_STEPS snapshot stays import-compatible.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { agentSteps, AGENT_STEPS, setStep, resolveStepModels } from '../src/core/config.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const proj = mkdtempSync(join(tmpdir(), 'worca-cc-cfg-proj-'));
+const proj = tmpDir('worca-cc-cfg-proj-');
 after(() => rmSync(proj, { recursive: true, force: true }));
 
 function writeUserAgent(key) {

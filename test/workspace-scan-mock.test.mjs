@@ -5,15 +5,15 @@
 // missing reference or garbage JSON degrades to an empty valid document; nothing throws.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { briefMarker, writeMockSurvey, writeMockUsage, writeMockSynthesis } from '../src/core/workspace-scan-mock.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-cc-wsmock-')); scratch.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-cc-wsmock-'); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 const read = (p) => JSON.parse(readFileSync(p, 'utf8'));
 /** A brief with P1's exact first three lines. */

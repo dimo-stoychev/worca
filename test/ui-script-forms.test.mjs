@@ -218,12 +218,12 @@ test('param editors: a command param gets gutter, grip, expand and a shell lint;
       assert.deepEqual(ed.getWarnings(), []);
       assert.deepEqual(lints, ['command'], 'onLint names the param, once, for the changed result');
     } },
-    { name: 'the large window title is "<subject> — <field>" and its caption is the privileges note', run: () => {
+    { name: 'the large window title is "<subject>: <field>" and its caption is the privileges note', run: () => {
       const host = mount(renderParamsForm(CMD_META, { params: { command: 'ls' } }, { doc, editorFor, subject: 'Shell · n1' }));
       doc.body.appendChild(host);
       host.querySelector('.code-editor-expand').click();
       const root = doc.querySelector('body > .code-editor-modal');
-      assert.equal(root.querySelector('h2').textContent, 'Shell · n1 — Command');
+      assert.equal(root.querySelector('h2').textContent, 'Shell · n1: Command');
       assert.equal(root.querySelector('.code-editor-modal-caption').textContent, PARAMS_CAPTION);
       editors.at(-1).collapse();
       host.remove();

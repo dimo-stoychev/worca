@@ -3,18 +3,17 @@
 // review Minor 1); any other failure stays 'failed' ("the check did not run"); criteria never reached read "Not checked yet". Fakes only.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
 import * as cs from '../src/core/workflow-tests/criteria-store.mjs';
 import { createCriteriaJudge } from '../src/core/workflow-tests/criteria-runner.mjs';
 import { withCriteriaFor, reasonOfCriterion } from '../src/core/workflow-tests/criteria-read.mjs';
 import { criterionResult, RETRY_ERRORS } from '../src/shared/workflow-tests/criteria-verdicts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
-beforeEach(async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-wftcut-')); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
+beforeEach(async () => { const d = tmpDir('worca-cc-wftcut-'); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))); });
 
 const WF = 'wf_cut';

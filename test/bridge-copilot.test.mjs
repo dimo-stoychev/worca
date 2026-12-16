@@ -13,12 +13,12 @@ import {
   readGithubRefusal, githubReasonText, copilotRefusalText,
 } from '../src/core/bridge/providers/copilot.mjs';
 import { checkRows } from './helpers/rows.mjs';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { handleMessages, _resetBridgeWarnings } from '../src/core/bridge/upstream.mjs';
 import { _resetBridgeTelemetry } from '../src/core/bridge/telemetry.mjs';
 import { updateProvider, settingsFile } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const jsonRes = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body), headers: new Map() });
 function stub(routes) {
@@ -322,7 +322,7 @@ test('listCopilotModels on a tenant calls the tenant gateway\'s /models', async 
 });
 
 test('copilot entry on a tenant: exchange on api.acme.ghe.com, request to the trusted endpoints.api; an untrusted endpoints.api goes to copilot-api.acme.ghe.com; no host never reaches github.com', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-copilot-tenant-'));
+  const home = tmpDir('worca-cc-copilot-tenant-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try {
@@ -389,8 +389,8 @@ test('readGithubRefusal: message, url, notification id, SSO header; never throws
     { name: 'no text / no headers', run: async () => assert.deepEqual(await readGithubRefusal({ status: 403 }), empty) },
     { name: 'text() rejects', run: async () => assert.deepEqual(await readGithubRefusal({ status: 403, text: async () => { throw new Error('boom'); } }), empty) },
     { name: 'SSO header', run: async () => {
-      const g = await readGithubRefusal(refusalRes(403, {}, { 'x-github-sso': 'required; url=https://bosch.ghe.com/orgs/x/sso?authorization_request=1' }));
-      assert.deepEqual(g.sso, { required: true, url: 'https://bosch.ghe.com/orgs/x/sso?authorization_request=1' });
+      const g = await readGithubRefusal(refusalRes(403, {}, { 'x-github-sso': 'required; url=https://acme.ghe.com/orgs/x/sso?authorization_request=1' }));
+      assert.deepEqual(g.sso, { required: true, url: 'https://acme.ghe.com/orgs/x/sso?authorization_request=1' });
     } },
     { name: 'SSO header with a non-https url', run: async () => {
       const g = await readGithubRefusal(refusalRes(403, {}, { 'x-github-sso': 'required; url=javascript:alert(1)' }));
@@ -416,7 +416,7 @@ test('githubReasonText: message+url, message, url, SSO and empty', () => {
   assert.equal(githubReasonText(g({ message: 'No seat', url: 'https://a.example/x' })), 'GitHub says: "No seat" (https://a.example/x)');
   assert.equal(githubReasonText(g({ message: 'No seat' })), 'GitHub says: "No seat"');
   assert.equal(githubReasonText(g({ url: 'https://a.example/x' })), 'GitHub gave a link: https://a.example/x');
-  assert.equal(githubReasonText(g({ sso: { required: true, url: 'https://a.example/sso' } })), 'single sign-on authorization is required — https://a.example/sso');
+  assert.equal(githubReasonText(g({ sso: { required: true, url: 'https://a.example/sso' } })), 'single sign-on authorization is required: https://a.example/sso');
   assert.equal(githubReasonText(g({ message: 'No seat', sso: { required: true, url: null } })), 'GitHub says: "No seat"; single sign-on authorization is required');
 });
 
@@ -442,7 +442,7 @@ test('copilotToken 401/403: stored-token text (reason appended), structured fiel
     { name: 'bare 401 is byte-identical', run: async () => {
       const f = stub([[/v2\/token$/, () => refusalRes(401, '')]]);
       await assert.rejects(copilotToken('gho_a', { fetch: f, log: () => {} }), (e) => {
-        assert.equal(e.message, 'GitHub rejected the stored token (401) — sign in again');
+        assert.equal(e.message, 'GitHub rejected the stored token (401); sign in again');
         assert.equal(e.code, 'AUTH'); assert.equal(e.status, 401); assert.equal(e.host, 'github.com');
         return true;
       });
@@ -450,7 +450,7 @@ test('copilotToken 401/403: stored-token text (reason appended), structured fiel
     { name: '403 with error_details on a tenant', run: async () => {
       const f = stub([[/v2\/token$/, () => refusalRes(403, { error_details: { message: 'No seat', url: 'https://acme.ghe.com/s' } })]]);
       await assert.rejects(copilotToken('gho_b', { fetch: f, enterpriseHost: 'acme.ghe.com', log: () => {} }), (e) => {
-        assert.ok(e.message.startsWith('GitHub rejected the stored token (403) — sign in again'));
+        assert.ok(e.message.startsWith('GitHub rejected the stored token (403); sign in again'));
         assert.match(e.message, /GitHub says: "No seat"/);
         assert.equal(e.github.message, 'No seat'); assert.equal(e.host, 'acme.ghe.com');
         return true;

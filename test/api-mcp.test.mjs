@@ -8,6 +8,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { fileURLToPath } from 'node:url';
 import { readMcpStore, putPolicyServer, putMember } from '../src/core/mcp/store.mjs';
 import { teamRecord } from '../src/core/mcp/identity.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -217,17 +218,19 @@ test('background Test: a complete Save and a manual Edit definition each re-test
   assert.equal(added.ok, true, 'a membership a Save adds starts on (P1 putMember), so it is tested');
 });
 
-test('flag on: a pasted foreign vault reference is refused 400 VAULT_REF_REFUSED and secrets.json is unchanged', async () => {
+test('vault on: a pasted foreign vault reference is refused 400 VAULT_REF_REFUSED and secrets.json is unchanged', async () => {
   const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { writeFakeState } = await import('./helpers/os-store-fake.mjs');
   const { newVaultRef } = await import('../src/core/secrets/refs.mjs');
   const { mcpDir } = await import('../src/core/mcp/store.mjs');
-  const dir = mkdtempSync(join(tmpdir(), 'worca-api-mcp-vault-'));
+  const dir = tmpDir('worca-api-mcp-vault-');
   writeFakeState(join(dir, 'state.json'), { state: 'available' });
   const keep = { WORCA_FLAGS: process.env.WORCA_FLAGS, WORCA_TEST_OS_STORE: process.env.WORCA_TEST_OS_STORE };
-  Object.assign(process.env, { WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: join(dir, 'state.json') });
+  delete process.env.WORCA_FLAGS;
+  Object.assign(process.env, { WORCA_TEST_OS_STORE: join(dir, 'state.json') });
+  (await import('../src/core/secrets/settings-vault.mjs'))._resetSettingsVaultForTests();
   try {
     let r = await call('POST', '/api/mcp/servers', { name: 'vref', ...PG });
     assert.equal(r.status, 200, r.text);

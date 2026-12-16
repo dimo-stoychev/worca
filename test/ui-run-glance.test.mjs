@@ -8,6 +8,7 @@ import {
   trailColumns, nowRows, earlierRows, glanceState, glanceCopy, renderTrail, renderOrb, nodeLabel, TRAIL_STACK_CAP,
 } from '../ui/public/run-glance.mjs';
 import { histRowState } from '../ui/public/runs-list.mjs';
+import { headModel } from '../ui/public/run-head.mjs';
 
 const stepper = {
   version: 2,
@@ -170,6 +171,24 @@ test('a finished row in the Runs list says what the glance headline says (D12): 
   assert.deepEqual([...new Set(leads)].sort(), ['Finished', 'In review', 'Merged', 'PR closed', 'Ready to review', 'Ready to ship']);
   // History's synonyms for done read the same headline.
   assert.equal(histRowState({ status: 'completed', pr: 'MERGED' }).word, glanceCopy({ status: 'done' }, { pr: 'MERGED' }).lead);
+});
+
+test('UNKNOWN reads PR status unknown and keeps Create PR', async () => {
+  const c = glanceCopy({ status: 'done' }, { pr: 'UNKNOWN', checks: 0, files: 2 });
+  assert.deepEqual([c.title, c.icon, c.sub], ['PR status unknown', 'unknown', '2 files changed']);
+  assert.equal(glanceCopy({ status: 'done' }, { pr: 'UNKNOWN', files: 0 }).title, 'PR status unknown');
+  assert.equal(histRowState({ status: 'done', pr: 'UNKNOWN', checks: 3 }).word, c.lead, 'the list word is the glance lead');
+  assert.equal(glanceCopy({ status: 'done' }, { pr: 'UNKNOWN', gitChrome: false }).title, 'Finished', 'no git chrome: no PR words');
+  const doc = new JSDOM('<!doctype html><body></body>').window.document;
+  const orb = renderOrb(doc, c.icon);
+  assert.equal(orb.getAttribute('class'), 'rg-orb rg-orb-finished', 'the muted orb');
+  assert.equal(orb.children.length, 1, 'no mark: nothing is claimed');
+  const facts = (over = {}) => ({ m: { state: 'ready', word: 'Finished', line: 'PR status unknown', prUnknown: true, actions: ['ship'], pr: null },
+    mode: 'git', gitChrome: true, level: 'expert', workspace: null, base: 'dev', source: 'main', pr: null, prInput: 'UNKNOWN',
+    prStatus: null, watch: null, canCreatePr: true, push: false, notMergedBack: false, kept: null, folder: null, canTry: false, ...over });
+  const head = headModel(facts());
+  assert.deepEqual([head.key, head.status, head.cta], ['ready', null, { state: 'create' }], 'the model\'s line stays; Create PR is offered');
+  assert.equal(headModel(facts({ push: true })).status, null, 'a push head claims nothing either');
 });
 
 test('DOM: trail stacks and the orb carries its state class', () => {

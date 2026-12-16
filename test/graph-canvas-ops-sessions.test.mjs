@@ -63,5 +63,5 @@ test('the summary names sessions only when there is one, and shows their warning
   assert.doesNotMatch(summarizeCanvas(seed('wf_quick-fix'), portsFn), /sessions \(|session=/);
   const lone = seed('wf_quick-fix');
   lone.nodes.find((n) => n.id === 'n_impl').config.session = S;
-  assert.match(summarizeCanvas(lone, portsFn), /\n- V26 session 's_aaaaaaaa' has one step \('n_impl'\) — it runs as its own session/);
+  assert.match(summarizeCanvas(lone, portsFn), /\n- V26 session 's_aaaaaaaa' has one step \('n_impl'\); it runs as its own session/);
 });

@@ -3,11 +3,11 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, symlinkSync, rmSync, existsSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { run } from '../tools/readiness/proc.mjs';
 import { assemble } from '../src/core/public-assets.mjs';
 import { MARKER, cloneAt, hasSplitter, assertScratch, applySplit, treeHash, resetTree, commitMigration, rehearseRollback, servedEquivalence, docsAndPackage } from '../tools/readiness/trees.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HEAD = run('git', ['-C', ROOT, 'rev-parse', 'HEAD']).stdout.trim();
@@ -15,7 +15,7 @@ const HEAD = run('git', ['-C', ROOT, 'rev-parse', 'HEAD']).stdout.trim();
 // the suite runs inside a marked scratch clone; the tests below check those cases instead of failing on them.
 const SPLIT = existsSync(join(ROOT, 'ui/public/parts.json'));
 const IN_SCRATCH = existsSync(join(ROOT, '.git', MARKER));
-const tmp = mkdtempSync(join(tmpdir(), 'readiness-trees-'));
+const tmp = tmpDir('readiness-trees-');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 // each clone is removed by the test that made it: a full checkout takes ~1 s to delete, which would otherwise run after
 // the last test and keep the file's process up outside its tests

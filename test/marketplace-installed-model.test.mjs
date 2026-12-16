@@ -125,8 +125,8 @@ test('goesAway: one row per contribution of the installed inventory; counted row
 });
 
 test('removeChanges: one row per MCP set and per skill set, naming what each loses', () => {
-  assert.deepEqual(removeChanges(row('a', { mcpSets: ['Havn'], skillSets: ['Billing', 'Team · acme/platform'] }), { mcpServers: [{ name: 'atlassian' }], skills: ['deploy', 'grows'] }), [
-    { set: 'Havn', text: 'loses the atlassian server with its values and secrets' },
+  assert.deepEqual(removeChanges(row('a', { mcpSets: ['Shop'], skillSets: ['Billing', 'Team · acme/platform'] }), { mcpServers: [{ name: 'atlassian' }], skills: ['deploy', 'grows'] }), [
+    { set: 'Shop', text: 'loses the atlassian server with its values and secrets' },
     { set: 'Billing', text: 'loses the deploy, grows skills' },
     { set: 'Team · acme/platform', text: 'loses the deploy, grows skills' },
   ]);

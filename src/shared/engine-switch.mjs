@@ -30,7 +30,7 @@ export const ENGINES = Object.freeze({
   codex: Object.freeze({ label: 'OpenAI Codex', models: true, cost: true, subagents: true, helpers: true, beta: true, signin: false, chat: Object.freeze({ images: true, pdfs: false }), sandbox: true }),
   copilot: Object.freeze({ label: 'GitHub Copilot', models: true, cost: false, subagents: true, helpers: true, beta: true, signin: false, chat: Object.freeze({ images: true, pdfs: true }), sandbox: true }),
   cursor: Object.freeze({ label: 'Cursor', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: false, pdfs: false, verified: false }), sandbox: true }),
-  gemini: Object.freeze({ label: 'Gemini CLI', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
+  gemini: Object.freeze({ label: 'Antigravity (AGY)', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: false, sandbox: false }),
   goose: Object.freeze({ label: 'Goose', models: true, cost: true, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: false }), sandbox: false }),
   opencode: Object.freeze({ label: 'OpenCode', models: true, cost: true, subagents: true, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
   qwen: Object.freeze({ label: 'Qwen Code', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
@@ -89,6 +89,15 @@ export function chatSwitchChanges(from, to) {
   return out;
 }
 
+/** The engines whose run path pins a project-agent (sub-agent) model different from the node's: Claude, through the Task
+ *  tool's aliases. Every other engine runs its sub-agents on the node's model. */
+export const SUBAGENT_MODEL_ENGINES = Object.freeze(['claude']);
+
+/** Can a run on `engine` pin a distinct sub-agent model? A missing engine is Claude. */
+export function pinsSubagentModel(engine) {
+  return SUBAGENT_MODEL_ENGINES.includes(engine || 'claude');
+}
+
 /** The engines still in beta: every engine picker marks them. */
 export const BETA_ENGINES = Object.freeze(ENGINE_NAMES.filter((e) => ENGINES[e].beta));
 
@@ -130,11 +139,22 @@ export function sessionSupport(engine, { verified = SESSION_SUBAGENTS_VERIFIED }
   return { subagents: capable && verified?.[e] === true, shared: true, label: engineLabel(e) };
 }
 
+/** Whether a run's cost is known: every harness it used reports one ('all'), none does ('none'), or some do ('part').
+ *  No runEngines: the run used runEngine alone. Run-level labels only; a step's cost is judged by its own harness. */
+export function runCostKnown(runEngine, runEngines = null) {
+  const list = Array.isArray(runEngines) && runEngines.length ? runEngines : [runEngine || 'claude'];
+  const known = list.filter((e) => engineReportsCost(e)).length;
+  return known === list.length ? 'all' : known === 0 ? 'none' : 'part';
+}
+
 /** A run's cost as text for the CLI and chat: `fmt(costUsd)`, or "cost unknown" on an engine that reports none. A
- *  total above 0 on such a run is worca's own calls alone (helper jobs on Claude), named as that. */
-export function runCostLabel(engine, costUsd, fmt) {
+ *  total above 0 on such a run is worca's own calls alone (helper jobs on Claude), named as that. A run whose steps
+ *  used a harness that reports no cost beside one that does reads "cost partly unknown" (runCostKnown). */
+export function runCostLabel(engine, costUsd, fmt, runEngines = null) {
   const n = Number(costUsd) || 0;
-  if (engineReportsCost(engine)) return fmt(n);
+  const known = runCostKnown(engine, runEngines);
+  if (known === 'all') return fmt(n);
+  if (known === 'part') return n > 0 ? `${fmt(n)} (cost partly unknown)` : 'cost partly unknown';
   return n > 0 ? `cost unknown (worca's own calls: ${fmt(n)})` : 'cost unknown';
 }
 
@@ -159,9 +179,13 @@ export function usageLimitSwitches({ reason = null, limitEngine = null } = {}, r
   return reason === 'usage_limit' && limitEngine ? otherEngines(limitEngine, ready ?? SWITCH_ENGINES) : [];
 }
 
-/** What switching a paused run to `engine` does, in one line. */
-export function engineSwitchNote(engine) {
-  return `Starts the paused step fresh; a model ${engineLabel(engine)} cannot run falls back to its default.`;
+/** What switching a paused run to `engine` does, in one line. `mixed`: a run whose steps use several harnesses, where
+ *  every step moves, the ones set to another harness included. */
+export function engineSwitchNote(engine, { mixed = false } = {}) {
+  const E = engineLabel(engine);
+  return mixed
+    ? `Starts the paused step fresh; every step runs on ${E} from here, steps set to another harness included; a model ${E} cannot run falls back to its default.`
+    : `Starts the paused step fresh; a model ${E} cannot run falls back to its default.`;
 }
 
 /** The engine gate's refusal worded for where it is read. The run writes it for the CLI ("run it with

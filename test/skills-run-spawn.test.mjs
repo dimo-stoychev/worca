@@ -3,16 +3,16 @@
 // dispatched once more without the set skills). No claude spawn: the executor's runClaude seam.
 import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { _runOptsForTests as runOpts } from '../src/core/phases.mjs';
 import { runAgentExecution, _testing } from '../src/core/graph/executor.mjs';
 import { renderContextAudit, renderSkillAudit } from '../src/core/run-context.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-skills-spawn-'));
+const scratch = tmpDir('worca-skills-spawn-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 afterEach(() => { _testing.runClaude = null; });
 

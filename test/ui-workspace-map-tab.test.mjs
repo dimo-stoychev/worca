@@ -12,6 +12,7 @@ import { edgeId, manualEdgeId } from '../src/shared/workspace-map/ids.mjs';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import { assertRunIcon } from './helpers/run-icon.mjs';
 
 // Release each booted window after its test (see test/helpers/jsdom-release.mjs).
 const trackDom = useDomRelease(afterEach);
@@ -225,7 +226,7 @@ test('no map yet says so; a failed load shows the error alone, never the empty s
       const { window, doc } = await boot({ payload: payloadOf({ map: null }) });
       await go(window, `workspaces/${ID}/map`);
       assert.equal(mapSec(doc).querySelector('.wm-empty b').textContent, 'No map yet');
-      assert.ok(mapSec(doc).querySelector('.wm-empty .wm-rescan'));
+      assertRunIcon(mapSec(doc).querySelector('.wm-empty .wm-rescan'), 'Re-scan');
     } },
     { name: 'a failed load shows the error alone, never the empty state', run: async () => {
       const { window, doc } = await boot({ route: (u) => (u === `/api/workspaces/${ID}/map` ? ok({ error: 'boom' }, 500) : null) });

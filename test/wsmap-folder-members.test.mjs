@@ -1,9 +1,8 @@
 // test/wsmap-folder-members.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -12,6 +11,7 @@ import { extractWorkspace, failedExtract } from '../src/core/workspace-map/extra
 import { buildCatalog } from '../src/core/workspace-map/catalog.mjs';
 import { workspaceEnvelope } from '../src/core/graph/script-runner.mjs';
 import { workspaceOf } from '../scripts/workspace-map-io.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const created = [];
 after(() => { for (const d of created) rmSync(d, { recursive: true, force: true }); });
@@ -31,7 +31,7 @@ test('a Folder member is listed by walking, never through an enclosing repositor
   writeFileSync(join(copy, 'src', 'index.js'), "export {};\nexport const w = '/invoices/' + 1;\n");
   // A graph copied along with the folder, stamped with the enclosing repository's HEAD.
   writeFileSync(join(copy, 'graphify-out', 'graph.json'), JSON.stringify({ nodes: [], links: [], built_at_commit: outerHead }));
-  const api = mkdtempSync(join(tmpdir(), 'worca-wsmapf-api-'));
+  const api = tmpDir('worca-wsmapf-api-');
   created.push(api);
   mkdirSync(join(api, 'src'));
   writeFileSync(join(api, 'src', 'r.ts'), "router.get('/invoices/:id', h)\n");
@@ -42,7 +42,7 @@ test('a Folder member is listed by walking, never through an enclosing repositor
     } },
     { name: 'extractWorkspace: a Folder member gets no git-remote alias and no graph head', run: async () => {
       // Every git spawn of the extraction writes to GIT_TRACE: a Folder member's extraction makes none.
-      const trace = join(mkdtempSync(join(tmpdir(), 'worca-wsmapf-trace-')), 'git.log');
+      const trace = join(tmpDir('worca-wsmapf-trace-'), 'git.log');
       created.push(dirname(trace));
       const prev = process.env.GIT_TRACE;
       process.env.GIT_TRACE = trace;

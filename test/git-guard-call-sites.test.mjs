@@ -3,18 +3,18 @@
 // retained-run snapshot diff, which must never run an external diff driver (GIT_EXTERNAL_DIFF in worca's env too).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, existsSync, rmSync, readFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, existsSync, rmSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitState } from '../src/core/git-available.mjs';
 import { writeCursorProjectFiles } from '../src/core/engines/cursor.mjs';
 import { snapshotWorktreePatch } from '../src/core/worktree.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const POSIX = { skip: process.platform === 'win32' ? 'the planted commands are POSIX shell' : false };
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'worca-g2-sites-')));
+const root = realpathSync(tmpDir('worca-g2-sites-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
 function repo(name) {

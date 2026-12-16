@@ -5,12 +5,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, basename } from 'node:path';
+import { rm, realpath } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ENV_KEYS = ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_TERMINAL_PTY', 'SHELL', 'WORCA_MOCK', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME'];
 const prev = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -46,11 +46,11 @@ async function newThread() {
 const userRows = async (tid) => (await getJson(`/api/ask/threads/${tid}`)).messages.filter((m) => m.role === 'user');
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askcmd-home-'));
+  homeDir = tmpDir('worca-cc-askcmd-home-');
   Object.assign(process.env, { WORCA_HOME: homeDir, HOME: homeDir, USERPROFILE: homeDir, WORCA_TERMINAL_PTY: '0', SHELL: '/bin/bash', WORCA_MOCK: '1' });
   delete process.env.WORCA_AGENT_USER; delete process.env.WORCA_AGENT_HOME;
   _resetForTests();
-  repo = await realpath(await mkdtemp(join(tmpdir(), 'askcmd-repo-')));
+  repo = await realpath(tmpDir('askcmd-repo-'));
   const git = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' });
   git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't'); git('commit', '-q', '--allow-empty', '-m', 'init');
   const { addProject } = await import('../src/core/projects.mjs');

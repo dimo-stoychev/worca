@@ -7,7 +7,7 @@
 // Sandboxing mirrors test/model-cost-override.test.mjs.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,6 +15,7 @@ import { addGlobalModel } from '../src/core/settings.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { recordBridgeCall, recordBridgeCost, bridgeCostFor, _resetBridgeTelemetry } from '../src/core/bridge/telemetry.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 const prevEnv = {
@@ -22,8 +23,8 @@ const prevEnv = {
   WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK,
 };
 beforeEach(async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-buc-home-'));
-  const whome = await mkdtemp(join(tmpdir(), 'worca-cc-buc-whome-'));
+  const home = tmpDir('worca-cc-buc-home-');
+  const whome = tmpDir('worca-cc-buc-whome-');
   dirs.push(home, whome);
   _resetForTests();
   _resetBridgeTelemetry();

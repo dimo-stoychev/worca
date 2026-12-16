@@ -30,7 +30,10 @@ const PLAN_ASKS = Object.freeze({
   requirements: 'Requirements', attached: 'Attached requirements', outline: 'Slice outline', plan: 'Plan approval', concern: 'Plan concern',
 });
 /** The answers list's caption for one stored answer: the Shaper stop it answered, else its kind (kindShort). */
-export const askShort = (d) => (d && d.kind === 'plan' && PLAN_ASKS[d.meta?.ask]) || kindShort(d && d.kind);
+// Slice 12 (D17): `criteria` (live flag AND a marked feature) names the Shaper's own items; attached ones stay. The
+// module keeps zero imports, so the name is written here (stored-words.mjs NEW_WORDS.name holds the same words).
+export const askShort = (d, { criteria = false } = {}) => (d && d.kind === 'plan'
+  && (criteria && d.meta?.ask === 'requirements' ? 'Story criteria' : PLAN_ASKS[d.meta?.ask])) || kindShort(d && d.kind);
 
 // What a rule-based answer did, in words (the stored choice is the payload's value).
 const OUTCOMES = Object.freeze({
@@ -245,5 +248,5 @@ export function awayAnswersSummary(night) {
   const n = Math.max(0, Number(night && (perQuestion ? night.answers : night.decisions)) || 0);
   if (!n) return null;
   const m = Math.min(n, Math.max(0, Number(perQuestion ? night.checks : night.flagged) || 0));
-  return `${n} answer${n === 1 ? '' : 's'} while you were away — ${m ? `${m} to check` : 'nothing to check'}`;
+  return `${n} answer${n === 1 ? '' : 's'} while you were away, ${m ? `${m} to check` : 'nothing to check'}`;
 }

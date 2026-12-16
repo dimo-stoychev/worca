@@ -3,11 +3,11 @@
 // (PATH resolves .exe only; Node refuses .cmd/.bat shims without a shell).
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { explainUnspawnableClaude } from '../src/core/preflight.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_ONLY = { skip: process.platform === 'win32' ? 'exercises the POSIX branch of a platform switch' : false };
 
@@ -55,7 +55,7 @@ beforeEach(() => {
   prevMock = process.env.WORCA_MOCK; prevOrch = process.env.ORCH_MOCK; prevPath = process.env.PATH;
   delete process.env.WORCA_MOCK; delete process.env.ORCH_MOCK;
   platformDesc = Object.getOwnPropertyDescriptor(process, 'platform');
-  dir = mkdtempSync(join(tmpdir(), 'worca-cc-shim-'));
+  dir = tmpDir('worca-cc-shim-');
 });
 afterEach(() => {
   if (prevMock !== undefined) process.env.WORCA_MOCK = prevMock;

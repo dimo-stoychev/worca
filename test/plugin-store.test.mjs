@@ -6,11 +6,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import {
-  mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readdirSync,
-  readlinkSync, lstatSync, readFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, existsSync, readdirSync, readlinkSync, lstatSync, readFileSync } from 'node:fs';
 import { join, dirname, isAbsolute, resolve } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -25,6 +21,7 @@ import {
   listOrphanPluginData, purgePluginData, pluginReferences,
   pythonNoticeFor, pythonProbeOrNull, PYTHON_MISSING_NOTICE,
 } from '../src/core/plugin-store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // plugin-shim.mjs (Task 11) may or may not exist while this file runs. When it
@@ -41,7 +38,7 @@ const curTarget = (name, sha7) =>
   process.platform === 'win32'
     ? resolve(pluginDir(name), 'versions', sha7)
     : join('versions', sha7);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-store-'));
+const scratch = tmpDir('worca-cc-store-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 async function git(cwd, ...args) {
@@ -450,7 +447,7 @@ test('doctorPlugin: a multiProfile source with an EMPTY roster is unhealthy, not
   assert.equal(empty.ok, false);
   const gap = empty.checks.find((c) => c.id === 'config:src');
   assert.equal(gap.ok, false);
-  assert.match(gap.detail, /no profiles yet — create one on the Marketplace page/);
+  assert.match(gap.detail, /no profiles yet; create one on the Marketplace page/);
 
   // With a roster the check runs per profile (WORCA_MOCK cans validateConfig ok).
   createProfile('profiled-plugin', 'work', 'Work');
@@ -477,7 +474,7 @@ test('v1-shaped data: listInstalledPlugins reports apiMismatch (null when clean)
       const p = listInstalledPlugins().find((x) => x.name === 'legacy-data');
       assert.deepEqual(p.apiMismatch, {
         builtFor: 1, host: 5, agents: 1, workflows: 1,
-        message: 'built for plugin API 1; this version of worca requires plugin API 3 for agents and pipeline templates \u2014 update or reinstall the plugin (1 agent(s), 1 template(s) ignored)',
+        message: 'built for plugin API 1; this version of worca requires plugin API 3 for agents and pipeline templates; update or reinstall the plugin (1 agent(s), 1 template(s) ignored)',
       });
       assert.equal(p.broken, false, 'an outdated data contract is not a broken install');
 
@@ -630,7 +627,7 @@ test('dropped contributions (agents, templates, scripts) reach the card and the 
       const check = report.checks.find((c) => c.id === 'contributions');
       assert.ok(check, 'the doctor names dropped contributions');
       assert.equal(check.ok, false);
-      assert.match(check.detail, /^3 ignored: agents\/badOrder\.meta\.json — sidecar "badOrder" has a non-numeric order "soon"; skipped; agents\/planner\.meta\.json — collides with an existing agent; workflows\/coll-flow\.json — invalid template \(V5: /);
+      assert.match(check.detail, /^3 ignored: agents\/badOrder\.meta\.json: sidecar "badOrder" has a non-numeric order "soon"; skipped; agents\/planner\.meta\.json: collides with an existing agent; workflows\/coll-flow\.json: invalid template \(V5: /);
       assert.equal(report.ok, false, 'a plugin whose contributions were dropped is not healthy');
 
       // …and a plugin with nothing dropped reports an empty list + a green check.
@@ -778,7 +775,7 @@ test('uninstall guard: scripts-only, agents-only and both kinds (one row per wor
       await assert.rejects(() => uninstallPlugin('scriptonly-plugin'), (err) => {
         assert.equal(err.code, 'REFERENCED');
         assert.equal(err.message,
-          'plugin "scriptonly-plugin" scripts are referenced by: Script Only — remove those references first');
+          'plugin "scriptonly-plugin" scripts are referenced by: Script Only; remove those references first');
         assert.deepEqual(err.references, [{ workflowId: 'wf_so', name: 'Script Only', keys: ['soloScript'] }]);
         return true;
       });
@@ -799,7 +796,7 @@ test('uninstall guard: scripts-only, agents-only and both kinds (one row per wor
       });
       await assert.rejects(() => uninstallPlugin('guarded-plugin'), (err) => {
         assert.equal(err.message,
-          'plugin "guarded-plugin" agents are referenced by: Agent Only — remove those references first');
+          'plugin "guarded-plugin" agents are referenced by: Agent Only; remove those references first');
         return true;
       });
 
@@ -872,8 +869,8 @@ test('updatePlugin: swapping an existing `current` link (junction on Windows) le
   assert.equal(existsSync(oldManifest), true, 'old version files survive the swap (target not deleted through the link)');
 });
 
-// ── secretVault on: plain uninstall keeps data/ and its vault entries; purge and orphan purge release them ─────────
-test('flag on: plain uninstall keeps the entries and a reinstall reads them; purge and purgePluginData leave none', async () => {
+// ── vault on: plain uninstall keeps data/ and its vault entries; purge and orphan purge release them ─────────
+test('vault on: plain uninstall keeps the entries and a reinstall reads them; purge and purgePluginData leave none', async () => {
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const { readPluginConfig } = await import('../src/core/plugin-config.mjs');
   const { isVaultRef } = await import('../src/core/secrets/refs.mjs');

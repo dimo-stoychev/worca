@@ -2,17 +2,17 @@
 // the command check, and text checks that read a file of the project.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { normaliseCheck, checkLabel, commandSummary, CHECK_KIND_LABELS, PROJECT_FILE_KIND_LABEL } from '../src/shared/workflow-tests/checks.mjs';
 import { projectChanges, checkTry, readCheckFile, runCommandCheck, isProjectRow } from '../src/core/workflow-tests/result.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 let home;
-beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'worca-cc-wftpchk-')); dirs.push(home); _resetForTests(); process.env.WORCA_HOME = home; });
+beforeEach(() => { home = tmpDir('worca-cc-wftpchk-'); dirs.push(home); _resetForTests(); process.env.WORCA_HOME = home; });
 after(() => { _resetForTests(); delete process.env.WORCA_HOME; for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 const check = (raw) => normaliseCheck(raw).check;
 

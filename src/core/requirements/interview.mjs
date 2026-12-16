@@ -10,8 +10,8 @@ import { helperCall } from '../helper-call/index.mjs';
 import { capabilities, stepNotices } from '../helper-call/profiles.mjs';
 import { addCost } from '../helper-call/cost.mjs';
 import { featureModel } from './feature-model.mjs';
-import { requirementsModel, interviewModel, DEFAULT_INTERVIEW_EFFORT } from './interview-model.mjs';
-export { requirementsModel, interviewModel, DEFAULT_INTERVIEW_EFFORT };
+import { interviewModel, DEFAULT_INTERVIEW_EFFORT } from './interview-model.mjs';
+export { interviewModel, DEFAULT_INTERVIEW_EFFORT };
 import { resolveModelEnv, listModels } from '../config.mjs';
 import { safeParseJson } from '../protocol.mjs';
 import { budgetStatus, recordRequirementsCostDelta } from '../cost-budget.mjs';
@@ -20,8 +20,6 @@ import { gitAvailable } from '../git-available.mjs';
 import { tx } from '../db.mjs';
 import { REPO_LOOK_TOOLS, REPO_LOOK_MAX_TURNS, REPO_LOOK_TIMEOUT_MS } from '../auto/classify.mjs';
 import { worcaHome, listProjects } from '../projects.mjs';
-import { utilityModelFor } from '../settings-cascade.mjs';
-import { withRole } from '../model-roles.mjs';
 import { workspaceTarget } from '../ask/workflow-deps.mjs';
 import { RequirementsError, MAX_ROUNDS, LIMITS, clip } from './spec.mjs';
 import { unaskedRejections, unaskedFiles } from './ready.mjs';
@@ -41,8 +39,6 @@ const DEFAULTS = Object.freeze({
   runClaudeImpl: runClaude, listModels, listProjects, workspaceTarget,
   openLook: openRepoLook, openWorkspaceLook: openWorkspaceRepoLook, budget: () => budgetStatus(), onChange: () => {},
   userSignIn: () => userSignInLogged(),
-  // Model roles (D3): an unset interview slot takes the everyday role; with none stored, D8's Opus (never a Worca default, #1450).
-  interviewSlot: () => withRole(utilityModelFor('claude', 'requirementsInterview'), 'claude', 'requirementsInterview', { floor: false }),
 });
 
 // Keys of the user settings' `env` block that sign Claude Code in or route its traffic (A1.1 D6).

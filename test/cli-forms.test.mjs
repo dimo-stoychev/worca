@@ -145,9 +145,9 @@ test('form arm: the projection renders, fields prompt in layout order, `when` ga
   assert.equal(r.sent, 3, `only ${r.sent} prompt(s) rendered:\n${r.stdout}`);
   assert.equal(r.code, 0, r.stderr);
 
-  // P1's projectForm output: `<title> — <agent>`, the markdown display widget, then
+  // P1's projectForm output: `<title> (<agent>)`, the markdown display widget, then
   // one numbered two-line block per input field.
-  assert.match(r.stdout, /\? Review mockups — /);
+  assert.match(r.stdout, /\? Review mockups \(Form Asker\)/);
   assert.match(r.stdout, /Two directions\./);
   assert.match(r.stdout, /^1\. Verdict \{verdict\}$/m);
   assert.match(r.stdout, /one of: 1\) approve {2}2\) changes/);
@@ -208,14 +208,14 @@ test('surface:"web": the CLI prints the projection, names the web UI, and stops 
   assert.notEqual(r.code, 0, `a declined form is not a successful run\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
 
   // The projection still prints — the user sees what was asked.
-  assert.match(r.stdout, /\? Pick a mockup — /);
+  assert.match(r.stdout, /\? Pick a mockup \(/);
   assert.match(r.stdout, /Two directions\./);
   // Exactly one line names the web UI, and NO prompt is ever opened.
   assert.match(r.stdout, /^This form is answered in the worca web UI\.$/m);
   assert.equal(/Choose \[/.test(r.stdout), false, 'no prompt is opened for a web-only form');
 
   // The existing abandon ladder owns the outcome: the row is never left running.
-  assert.match(r.stderr, /worca: cannot continue without an answer — stopping the run\./);
+  assert.match(r.stderr, /worca: cannot continue without an answer; stopping the run\./);
   const rows = pipelineStatuses();
   assert.equal(rows.filter((p) => p.status === 'running').length, 0, JSON.stringify(rows));
 });

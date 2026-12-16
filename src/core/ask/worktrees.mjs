@@ -14,7 +14,8 @@ import { getDb, prepare } from '../db.mjs';
 import { listProjects } from '../projects.mjs';
 import { readStoreMeta, findPipelineRowById } from '../artifacts.mjs';
 import { branchExists } from '../git-info.mjs';
-import { createDetachedWorktree, removeWorktree, worktreeHead, isValidSourceRef } from '../worktree.mjs';
+import { liveFeature } from '../workspace-prs.mjs';
+import { createDetachedWorktree, removeWorktree, worktreeHead, isValidSourceRef, runGitCapture } from '../worktree.mjs';
 import { resolveSourceRef, fetchRemote, INTERACTIVE_TTL_MS } from '../git-sync.mjs';
 import { effectiveSyncSettings } from '../project-sync.mjs';
 import { ASK_ID_RE, askRoot } from './store.mjs';
@@ -96,35 +97,35 @@ async function resolveTarget({ projectKey, ref, runId }) {
       const meta = parse(row.workspace_meta, {}) || {};
       const members = Array.isArray(meta.projects) ? meta.projects : [];
       if (!projectKey) {
-        throw new AskWorktreeError(`run ${runId} is a workspace run — pass projectKey to pick the member (one of: ${members.map((m) => m.projectKey).join(', ') || 'none'})`);
+        throw new AskWorktreeError(`run ${runId} is a workspace run; pass projectKey to pick the member (one of: ${members.map((m) => m.projectKey).join(', ') || 'none'})`);
       }
       const member = members.find((m) => m.projectKey === projectKey);
       const b = (meta.branches || {})[projectKey];
-      if (!member || !b || !b.feature) throw new AskWorktreeError(`run ${runId} has no member ${projectKey} with a feature branch`);
+      if (!member || !b || !liveFeature(b)) throw new AskWorktreeError(`run ${runId} has no member ${projectKey} with a feature branch`);
       if (!(await branchExists(member.projectDir, b.feature))) {
-        throw new AskWorktreeError(`branch ${b.feature} no longer exists — use get_run_diff for the recorded diff`);
+        throw new AskWorktreeError(`branch ${b.feature} no longer exists; use get_run_diff for the recorded diff`);
       }
       return { projectKey, projectDir: member.projectDir, ref: b.feature, runId };
     }
     const branch = parse(row.branch, {}) || {};
-    if (!branch.feature) throw new AskWorktreeError(`run ${runId} has no feature branch`);
+    if (!liveFeature(branch)) throw new AskWorktreeError(`run ${runId} has no feature branch`);
     const meta = readStoreMeta(row.project_key);
     const projectDir = meta && meta.path;
     if (!projectDir) throw new AskWorktreeError(`run ${runId}: project directory unknown`);
     if (!(await branchExists(projectDir, branch.feature))) {
-      throw new AskWorktreeError(`branch ${branch.feature} no longer exists — use get_run_diff for the recorded diff`);
+      throw new AskWorktreeError(`branch ${branch.feature} no longer exists; use get_run_diff for the recorded diff`);
     }
     return { projectKey: row.project_key, projectDir, ref: branch.feature, runId };
   }
   if (!projectKey || !ref) throw new AskWorktreeError('open_worktree: give (projectKey and ref) or runId');
   const projects = await listProjects();
   const p = projects.find((x) => x.key === projectKey);
-  if (!p) throw new AskWorktreeError(`unknown projectKey: ${projectKey} — see list_projects`);
+  if (!p) throw new AskWorktreeError(`unknown projectKey: ${projectKey}; see list_projects`);
   return { projectKey, projectDir: p.path, ref, runId: null };
 }
 
-/** The chats holding checkout slots, most first, for the global-cap error. Read-only: the MCP child that raises
- *  it cannot see the server's live turns, so it never removes anything (worktree-idle.mjs frees, in the server). */
+/** The chats holding checkout slots, most first, for the global-cap error. By id, never by title: the model reads
+ *  this error, and on a shared install the holder can be another person's chat. */
 function describeCapHolders() {
   const MAX_CHATS = 5;
   const holders = prepare(`SELECT w.thread_id AS id, count(*) AS n
@@ -143,11 +144,11 @@ export async function openAskWorktree({ threadId, projectKey, ref, runId, signal
   }
   const perThread = prepare('SELECT count(*) AS n FROM ask_worktrees WHERE thread_id = ?').get(threadId).n;
   if (perThread >= ASK_LIMITS.worktreesPerThread) {
-    throw new AskWorktreeError(`worktree cap reached (${ASK_LIMITS.worktreesPerThread} per chat) — remove one with remove_worktree, or reuse one from list_worktrees`);
+    throw new AskWorktreeError(`worktree cap reached (${ASK_LIMITS.worktreesPerThread} per chat); remove one with remove_worktree, or reuse one from list_worktrees`);
   }
   const globalCount = prepare('SELECT count(*) AS n FROM ask_worktrees').get().n;
-  if (globalCount >= ASK_LIMITS.worktreesGlobal) {
-    throw new AskWorktreeError(`global worktree cap reached (${ASK_LIMITS.worktreesGlobal}). Held by: ${describeCapHolders()}. Free slots in Settings › Chat › Chat checkouts (safe ones are listed), or remove one with remove_worktree in the chat that holds it.`);
+  if (globalCount >= ASK_LIMITS.worktreesGlobal && !(await freeIdleAskWorktree(threadId))) {
+    throw new AskWorktreeError(`global worktree cap reached (${ASK_LIMITS.worktreesGlobal}): every checkout belongs to a chat active in the last hour or has changes or commits of its own. Held by: ${describeCapHolders()}. Remove one in Settings › Chat › Chat checkouts, or with remove_worktree in the chat that holds it.`);
   }
   const t = await resolveTarget({
     projectKey: projectKey || undefined, ref: ref || undefined, runId: runId || undefined,
@@ -159,7 +160,7 @@ export async function openAskWorktree({ threadId, projectKey, ref, runId, signal
   if (!(await isValidSourceRef(t.projectDir, t.ref))) {
     // #527: a bare branch name that only the remote has — fetch once (shared TTL) and use <remote>/<ref>.
     const remote = effectiveSyncSettings(t.projectKey).remote;
-    const STALE_NOTE = ' (the remote could not be fetched — the branch may exist; try again or check list_branches)';
+    const STALE_NOTE = ' (the remote could not be fetched, the branch may exist; try again or check list_branches)';
     if (!t.runId && t.ref.startsWith(`${remote}/`)) {
       // <remote>/<name> for a branch pushed since the last fetch: resolveSourceRef would look up
       // refs/remotes/<remote>/<remote>/<name>, so fetch and re-check the ref as given.
@@ -206,6 +207,34 @@ export async function openAskWorktree({ threadId, projectKey, ref, runId, signal
   }
   const wt = getAskWorktree(threadId, wtId);
   return wt && resolvedFrom ? { ...wt, resolvedFrom, ...(refStale || {}) } : wt;
+}
+
+/**
+ * At the global cap: remove the oldest checkout of ANOTHER chat that is idle (neither the chat nor the checkout
+ * changed within ASK_LIMITS.worktreeCapIdleMs), clean (`git status --porcelain` empty, untracked files included:
+ * a person can edit in it from the chat's terminal) and holds no commit that no branch, remote branch or tag has.
+ * A git check that fails keeps it. Nothing else is lost: the chat's history is in the database. Returns the freed
+ * worktree, or null when none qualifies. This runs in the chat's MCP child, which cannot see the server's live turns
+ * or terminals; the server's own cleanup (worktree-idle.mjs) can, and waits ASK_LIMITS.worktreeIdleMs.
+ */
+async function freeIdleAskWorktree(exceptThreadId) {
+  const cutoff = new Date(Date.now() - ASK_LIMITS.worktreeCapIdleMs).toISOString();
+  const rows = prepare(`SELECT w.* FROM ask_worktrees w JOIN ask_threads t ON t.id = w.thread_id
+                        WHERE w.thread_id != ? AND w.updated_at < ? AND t.updated_at < ?
+                        ORDER BY max(w.updated_at, t.updated_at), w.created_at`).all(exceptThreadId, cutoff, cutoff);
+  for (const wt of rows.map(rowToWorktree)) {
+    if (existsSync(wt.path)) {
+      const st = await runGitCapture(wt.path, ['status', '--porcelain']);
+      if (!st.ok || st.stdout.trim()) continue;
+      const own = await runGitCapture(wt.path, ['log', '-n', '1', '--format=%H', 'HEAD', '--not', '--branches', '--remotes', '--tags']);
+      if (!own.ok || own.stdout.trim()) continue;
+    }
+    try {
+      await removeAskWorktree({ threadId: wt.threadId, wtId: wt.worktreeId });
+      return wt;
+    } catch { /* raced away or could not be removed — try the next one */ }
+  }
+  return null;
 }
 
 export async function removeAskWorktree({ threadId, wtId } = {}) {
@@ -269,7 +298,7 @@ export async function sweepAskWorktrees({ log = () => {} } = {}) {
     rows = prepare('SELECT * FROM ask_worktrees').all().map(rowToWorktree);
   } catch (err) {
     summary.failed += 1;
-    log('warn', `ask-worktrees: row scan failed — nothing swept (${err.message})`);
+    log('warn', `ask-worktrees: row scan failed; nothing swept (${err.message})`);
     return summary;
   }
   const live = new Set();

@@ -267,7 +267,7 @@ export async function stopUi({ host = DEFAULT_UI_HOST, port = DEFAULT_UI_PORT, t
   if (probe.state === 'free') { removeUiInstance(); return { status: 'not-running' }; }
   if (probe.state === 'busy') return { status: 'busy' };
   if (probe.info.legacy) {
-    return { status: 'failed', pid: null, reason: 'it is an older Worca UI without shutdown support — stop it from its own terminal (Ctrl+C) and start again' };
+    return { status: 'failed', pid: null, reason: 'it is an older Worca UI without shutdown support; stop it from its own terminal (Ctrl+C) and start again' };
   }
   const pid = Number(probe.info.pid) || null;
 
@@ -297,7 +297,7 @@ export async function stopUi({ host = DEFAULT_UI_HOST, port = DEFAULT_UI_PORT, t
     return {
       status: 'failed', pid,
       reason: owned ? 'it refused the shutdown request and could not be signalled'
-        : `${uiInstanceFile()} does not name this server${pid ? ` (pid ${pid})` : ''} — it was started with another WORCA_HOME, or its instance file is missing; stop it from its own terminal (Ctrl+C)`,
+        : `${uiInstanceFile()} does not name this server${pid ? ` (pid ${pid})` : ''}; it was started with another WORCA_HOME, or its instance file is missing; stop it from its own terminal (Ctrl+C)`,
     };
   }
 

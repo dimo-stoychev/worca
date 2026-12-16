@@ -2,15 +2,15 @@
 // no-tools spawn (an injected runner stands in for the Claude CLI).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   validatePinpointInput, buildExplainPrompt, buildAlternativesPrompt, parseAlternatives, runPinpoint, PINPOINT_QUOTE_MAX,
   PINPOINT_CONTEXT_MAX, pinpointCwd,
 } from '../src/core/pinpoint.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const scratch = await mkdtemp(join(tmpdir(), 'pinpoint-'));
+const scratch = tmpDir('pinpoint-');
 after(() => rm(scratch, { recursive: true, force: true }));
 
 test('validatePinpointInput', () => {

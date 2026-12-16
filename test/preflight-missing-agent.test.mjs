@@ -5,9 +5,8 @@
 // empty-prompt degradation. Mock mode, per-test temp home + throwaway git repo.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -16,14 +15,15 @@ import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { readPluginsLock, writePluginsLock, pluginDir } from '../src/core/plugins-lock.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const prevHome = process.env.WORCA_HOME;
 let home, proj;
 beforeEach(async () => {
   _resetForTests();
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-preflight-home-'));
+  home = tmpDir('worca-cc-preflight-home-');
   process.env.WORCA_HOME = home;
-  proj = await mkdtemp(join(tmpdir(), 'worca-cc-preflight-proj-'));
+  proj = tmpDir('worca-cc-preflight-proj-');
   await writeFile(join(proj, 'README.md'), '# demo\n', 'utf8');
   execFileSync('git', ['init', '-q'], { cwd: proj });
   execFileSync('git', ['add', '-A'], { cwd: proj });
@@ -56,7 +56,7 @@ test('an unknown agent key errors the run BEFORE any pipeline/node work (was: em
   // On the graph engine resolveGraph (workflows.mjs:547) rejects the unknown key
   // BEFORE the harness's _preflightAgentKeys gate can run, so the message is the
   // resolver's. The gate's own two messages are pinned directly below.
-  assert.match(res.error, /unknown agent "ghostAgent" — no such key in the registry/);
+  assert.match(res.error, /unknown agent "ghostAgent"; no such key in the registry/);
   assert.equal(res.pipelineDir, null, 'failed BEFORE createPipeline — no pipeline dir, no node ran');
   assert.equal(execs.length, 0, 'not one execution — not even the preflight bookend');
 });
@@ -84,7 +84,7 @@ test('_preflightAgentKeys: a disabled plugin\'s key says "enable it"; an unknown
       const gate = createOrchestrator({ projectDir: proj, prompt: 'demo', claude: { mock: true } });
       gate.registry = {};
       assert.throws(() => gate._preflightAgentKeys(['ghostAgent']),
-        /agent "ghostAgent" comes from disabled plugin "sleepy-source" — enable it/);
+        /agent "ghostAgent" comes from disabled plugin "sleepy-source"; enable it/);
     } },
     { name: '_preflightAgentKeys: an unknown key with no plugin gets the "not installed" hint', run: () => {
       const gate = createOrchestrator({ projectDir: proj, prompt: 'demo', claude: { mock: true } });

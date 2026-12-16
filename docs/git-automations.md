@@ -1,8 +1,7 @@
 # Git event automations and Auto-handle
 
-> Experimental: turn on **Git event automations** in Settings › Labs (flag `gitAutomations`), or run
-> `worca flags on gitAutomations`. While it is off nothing polls GitHub or Azure DevOps, every
-> `/api/automations` route and both webhooks answer 404, and rules you already made stay stored but do nothing.
+> Upgrading: an install that had Git event automations switched off keeps its rules and Auto-handle switches, turned off,
+> and nothing polls or starts a run until you turn them on in the Automations tab.
 
 Worca can start a run when something happens on GitHub or Azure DevOps, without anyone opening New run. An automation
 works like a hook: **when an event happens in a project and matches a filter, Worca runs a workflow.** A workspace
@@ -14,6 +13,7 @@ Two events are supported today:
 |---|---|
 | Issue opened | A new issue is opened. If Worca skipped it because its author is not a collaborator, it looks again when a label is added (see [Who can start a run](#who-can-start-a-run)). |
 | PR created or ready | A pull request is created, or a draft is marked ready for review. A review rule also looks at every new head commit pushed to the PR. |
+| Issue comment | A trusted author comments on an issue a rule that **re-runs on comments** has already handled: another round of that rule (see [Comments and debounce](#comments-and-debounce)). |
 
 Editing an issue or a PR never starts a run. Neither do Worca's own comments or Worca's own PRs.
 
@@ -64,14 +64,25 @@ stands in for the model.
 
 ## Rules
 
-**Add rule** makes a rule of your own: the event, what to do (propose a fix, full fix, review, or run any
-workflow), and optionally:
+**Add rule** makes a rule of your own: the event, what to do (propose a fix, full fix, review, run any
+workflow, or run a workflow that answers with one comment and labels, see [Comment and labels](#comment-and-labels)),
+and optionally:
 
-- **Only with these labels** — the issue or PR must carry one of them.
-- **Trigger label** (default `worca`) — see below.
-- **Also trust these logins** — people who are not collaborators but may start runs.
-- **Limits** — runs per day (default 10), a cost cap per run (default $5) and how many event runs may
+- **Only with these labels**: the issue or PR must carry one of them.
+- **Skip issues with these labels** (`filter.excludeLabels`, up to 20): any one of them stops the rule, for example an
+  "in progress" status label a person sets while they work on the issue.
+- **Trigger label** (default `worca`): see below.
+- **Also trust these logins**: people who are not collaborators but may start runs.
+- **Only with the trigger label when labelled** (`filter.untrustedLabels`, up to 20): an issue or PR with one of these
+  labels counts as from an outsider, whoever opened it, so it starts only once a maintainer adds the trigger label. For
+  reports a sync files under a maintainer's account, for example a `source: users` label. See
+  [Who can start a run](#who-can-start-a-run).
+- **Limits**: runs per day (default 10), a cost cap per run (default $5) and how many event runs may
   run at once in the project (default 1).
+- **Re-run on comments** (`options.comments`, "Issue opened" rules that run a workflow): a trusted author's new comment
+  starts another round. See [Comments and debounce](#comments-and-debounce).
+- **Wait for quiet** (`options.debounceMinutes`, 0 to 60): an issue starts only after that many minutes without new
+  activity. The default is 3 minutes for a rule that re-runs on comments and none for any other rule.
 
 Each switch and each rule shows its limits on a line of their own. **Edit limits** changes them: on every rule, and
 on a switch once it has been turned on (before that it shows the defaults it starts with). Runs per day accepts 1 to
@@ -93,6 +104,133 @@ skipped as "too many waiting". Waiting items are kept by the automation, not as 
 when they start, with the issue or PR read fresh.
 
 A rule that is turned off and on again does not pick up what was opened while it was off.
+
+### Comment and labels
+
+A rule of the kind **run a workflow → one comment and labels** (`action: "triage"`) answers a new issue with exactly one
+comment and a set of labels, nothing else: no branch is pushed, no pull request is opened, and `/worca approve` does
+nothing on its issues (there is no plan waiting). With **Re-run on comments** each round is one more comment.
+
+- **The workflow** is the rule's own, or, when it names none, the ready-made **Issue → triage comment and labels**. The
+  run's result is its newest plan document: that text becomes the comment. Its last fenced block named `worca-triage`
+  holds abstract values, one `field: value` per line (or a JSON object), and is removed from the comment:
+
+  ````
+  Thanks for the report. Which version do you run, and what did you expect?
+
+  ```worca-triage
+  status: needs-info
+  size: M
+  ```
+  ````
+
+  The task tells the workflow which values the rule understands.
+- **The rule maps values to label names** (`options.labelMap`), so no repository's label names are written into a
+  workflow or into Worca. A key is a value, or `field=value` when one value means different things in two fields:
+
+  ```json
+  {
+    "event": "issue.opened", "action": "triage",
+    "filter": { "excludeLabels": ["status: in progress"] },
+    "options": {
+      "comments": true,
+      "labelMap": {
+        "needs-info": "status: needs clarification",
+        "ready-for-dev": "status: ready",
+        "size=S": "size: S", "size=M": "size: M", "size=L": "size: L"
+      },
+      "labelGroups": ["status: ", "size: "],
+      "createLabels": true
+    }
+  }
+  ```
+
+  A value with no mapping adds no label (Activity names it). Up to 50 entries; a label name is at most 50 characters.
+- **Label groups** (`options.labelGroups`, prefixes, case does not matter): an issue keeps one label per group. Setting
+  `status: needs clarification` removes `status: ready` from the issue; labels outside the groups are never removed.
+- **Missing labels** are created first when `createLabels` is on (the default) and Worca's credential may manage
+  labels. With it off, a label the repository lacks is never set (Activity names it), and nor is one whose existence
+  cannot be checked: adding a missing label to an issue would create it. On Azure DevOps labels are tags, which need no
+  creating.
+- **Skip labels** are the rule's **Skip issues with these labels**: a person setting `status: in progress` stops the rule
+  on that issue, including later comment rounds.
+
+The comment is posted first and the labels after it. The new labels are added before the other labels of their groups
+are removed, so a failed add never leaves a group without its label. A label change that fails is tried again on the
+next ticks, up to 5 times, then given up with a note in Activity; the comment is never posted twice.
+
+### Pictures in issues
+
+When Worca reads an issue for a run, it also reads the issue and its comments in GitHub's `full` form
+(`Accept: application/vnd.github.full+json`): in a private repository only that form's `body_html` carries the
+pictures' links, signed for a few minutes. Worca downloads them at once, before the run starts, and attaches them to
+the run as files; the task lists them, and names those it could not attach and why.
+
+- Pictures come only from where a run may come from: the issue body when its author is trusted (or a maintainer's
+  trigger label let the issue in) and comments by trusted commenters, among the newest 50. Never from Worca's own
+  comments (Worca uploads no pictures, so one there was copied from someone else's text) or a bot's. A picture anywhere else
+  is never downloaded; the task names it as from an untrusted commenter, not loaded.
+- Only GitHub's attachment hosts over https are fetched (`private-user-images.githubusercontent.com`,
+  `user-images.githubusercontent.com`, `objects.githubusercontent.com`, `camo.githubusercontent.com` and
+  `github.com/user-attachments/…`); a picture linked from anywhere else is never fetched. The instance's outbound policy
+  (`WORCA_EGRESS_MODE`, `WORCA_EGRESS_ALLOW`, `WORCA_EGRESS_DENY`) applies to each host, redirects included.
+- At most 10 pictures, 5 MB each and 20 MB together; PNG, JPEG, GIF and WebP only, checked by their first bytes.
+- **Limits.** A picture whose link has already expired cannot be attached: the run starts without it. An issue opened
+  from the command line or the API carries no uploaded pictures at all, since only GitHub's web editor uploads them.
+  Azure DevOps work items' pictures are not read yet.
+
+### Comments and debounce
+
+A rule that re-runs on comments treats the conversation on an issue as part of the issue:
+
+- **What counts.** A new comment by a trusted author: OWNER, MEMBER or COLLABORATOR, or a login on the rule's
+  **Also trust these logins**. Worca's own comments (written by Worca's own login), comments by anyone else, and
+  `/worca approve` never count, and neither do comments by bots or GitHub Apps. Whose comment it is comes from its
+  author, never from its text: a person who pastes Worca's marker into a comment is still that person. Worca knows its
+  own comments by the ids of the comments it posted, and its identities per repository: the login behind each
+  credential it uses (the read and the write token, or the `gh`
+  login), or its GitHub App's `<slug>[bot]`; on Azure DevOps the Code and the Boards token's accounts. They are looked
+  up with Worca's own credentials only, never a person's, once an hour per repository (every five minutes while one of
+  them could not be read, and at once after a credential changes). A comment carrying Worca's marker starts a round
+  only while every one of those identities is known, so a reply of Worca's can never start the next round. On Azure
+  DevOps, where a work item comment may not keep the marker and every commenter is a member, no comment starts a round
+  until both of Worca's accounts are known. With
+  **push as me** on, Worca may write as a person, so a comment carrying the marker never starts a round; that person's
+  own comments still count as theirs. The trigger label vouches for the issue, not for whoever comments on
+  it. On Azure DevOps every commenter is a project member.
+- **Which issues.** Only an issue the rule has already **run** (or has let in and is still waiting on). A comment never
+  turns an issue the rule skipped before any run into a run: one from an author who is not trusted, one opened before
+  the rule or while Worca was off, or one stopped by a skip label. For those the go-ahead is still the trigger label
+  added by someone with triage access, which goes through the normal first look (for an issue from before the rule,
+  see [Start an earlier issue with the trigger label](#delivery)). A comment on an issue the rule never
+  saw starts nothing either.
+- **Wait for quiet.** A new issue, and the round a comment asks for, start only once the issue has had no new activity
+  (the issue opened, or a trusted comment) for the rule's debounce time, 3 minutes by default. Each trusted comment in
+  that time moves the start back. Activity shows the item as **Waiting for quiet** meanwhile. When it is due, Worca
+  reads the issue again: a closed issue, one that now carries a skip label (`excludeLabels`), or one whose author is not
+  trusted and whose trigger label was removed meanwhile, is skipped, so a skip label always wins and a removed trigger
+  label takes its go-ahead back. Then the rule's limits apply as for any event, and an item that waits over a limit is
+  judged the same way again when it starts.
+- **One run at a time, one follow-up.** A comment while the issue's run is in progress never starts a second run. It
+  owes exactly **one** follow-up round, however many comments arrive during the run; the follow-up waits for quiet from
+  the newest of them. A comment the run read owes nothing; one written while the run starts owes the follow-up (what a run has seen is the newest
+  comment it read).
+- **The run reads the conversation.** Worca reads the issue's newest comments (up to 30, from the last pages of a long
+  thread, each cut at 3,000 characters,
+  about 20,000 in all) and puts them in the task, oldest first, quoted as untrusted text with who wrote them. Worca's own
+  answers from earlier rounds (comments it posted, known by their ids, or by its bot or App login) are named as such;
+  when Worca writes with a person's own account, that person's own comments keep their name; every other comment shows its real
+  author and association, an author the rule does not trust is called an untrusted commenter, and a marker pasted into
+  a comment shows as `[marker removed]`, the comment named as carrying Worca's marker but not confirmed as written by Worca. Agents still never get a GitHub credential.
+- **Each round is its own row** in Activity ("round 2", "round 3"), counts toward the rule's runs per day, and names the
+  commenter as who started it.
+
+Once a comment has started a round, comments drive the issue: a label added or a reopen does not start a first look
+again. A rule with a debounce but without comment rounds only waits for quiet before its first run.
+
+Restarts and missed polls start nothing twice: the waiting time, the newest activity each row accounts for and the
+owed follow-up are stored with the item, a comment no newer than that activity is ignored (so a webhook and a poll
+that both see it change nothing), and every start claims its row on the exact due time it read.
 
 ## Workspaces
 
@@ -133,6 +271,7 @@ needs it; open it in the Workflows view and edit it like any other. Worca never 
 |---|---|
 | Bug → reproduce and root-cause | Triage and propose, for a bug |
 | Issue → plan only | Triage and propose, for a feature request; or pick it in a "run a workflow" rule |
+| Issue → triage comment and labels | A comment and labels rule that names no workflow of its own |
 | Issue → fix and open a draft PR | Full fix |
 | Approved plan → implement and open a draft PR | The fix after an approval: Implement ⇄ Review on the approved plan, no planner |
 | PR → review | Automatic review |
@@ -142,7 +281,9 @@ None of them has a Clarify step: nobody is watching an event run.
 ## Delivery
 
 - **Local install (polling).** Worca checks each repository that has an enabled rule once a minute, using
-  conditional requests and a stored cursor; a workspace rule adds every member's repository, each with its own
+  conditional requests and a stored cursor (and, for rules that re-run on comments, the repository's new issue
+  comments from a cursor of their own, which also starts where it is and stays at "now" while no comment rule has anything
+  to watch: old comments are never replayed, also after a rule is turned on again); a workspace rule adds every member's repository, each with its own
   cursor, and a repository is read once however many rules watch it. A project with no rules polls nothing.
 - **Hosted (webhooks).** Set `WORCA_GH_WEBHOOK_SECRET` and point a GitHub webhook at
   `https://<your worca>/api/ingress/github` with the same secret (content type `application/json`;
@@ -152,7 +293,7 @@ None of them has a Clarify step: nobody is watching an event run.
   ([remote access](remote-access.md)); the rest of the API stays behind Access.
 
 The webhook answers **404** to anything that is not signed with the secret (the body is never logged),
-and to everything while the flag is off or no secret is set. A delivery GitHub sends again (same
+and to everything while no secret is set. A delivery GitHub sends again (same
 `X-GitHub-Delivery`) is acknowledged and dropped.
 
 `WORCA_AUTOMATIONS_POLL=0` turns polling off.
@@ -167,10 +308,19 @@ gets 404, and a notification sent again (same `id`) is dropped.
 
 ### Nothing twice, no backlog
 
-Each rule records one decision per issue or PR (per head commit for a review). A restart, a missed poll,
+Each rule records one decision per issue or PR (per head commit for a review, per round for a comment). A restart, a missed poll,
 or a webhook and a poll seeing the same issue never start it twice. The first poll of a repository only
 stores where it is; an item opened before its rule was turned on, or more than 6 hours before Worca first
 saw it (Worca was not running), is never replayed: the same rule missed schedule slots follow.
+
+**Start an earlier issue with the trigger label.** An issue rule starts such an issue when someone with triage access
+adds the rule's trigger label after the rule was turned on. Labelling an issue updates it, so the next poll (or the
+`labeled` webhook) sees it and Worca reads the issue's label events for when the label was added. A label that was
+already on the issue when the rule was turned on starts nothing. The issue then goes through the normal first look:
+closed issues, Worca's own and skip labels (`excludeLabels`) still win, a debounce counts from now, and the rule's
+limits apply, so labelling many old issues queues them under the daily cap. It starts once: later edits with the
+label still on change nothing, and a second look is a comment, as for any issue the rule has run. Pull requests are
+not started this way.
 
 ## Who can start a run
 
@@ -178,6 +328,14 @@ Only trusted authors start runs: OWNER, MEMBER or COLLABORATOR on the repository
 applies to review comments), plus the logins a rule adds. An issue from anyone else starts nothing and
 costs nothing; it shows in Activity as skipped. A maintainer starts it by adding the rule's trigger label
 (only people with triage access can label).
+
+A rule can also hold back items by label, whoever opened them: with **Only with the trigger label when labelled**
+(`filter.untrustedLabels`), an item carrying one of those labels is treated as from an outsider. The author's role
+and the rule's extra logins do not count for it; it is skipped as "needs the trigger label" until a maintainer adds
+the trigger label, and then it starts like any other. Use it for issues a tool files under a maintainer's account,
+such as reports synced from a support inbox, that should run only when someone picks them. While the trigger label
+is on the item, trusted comments start rounds as usual; once it is removed, they do not. Skip labels
+(`excludeLabels`) still win over the trigger label.
 
 Watch PR (the run's own watcher on a created PR) trusts the same authors for its inline review triggers, plus
 the logins in the project's **Pull requests › Reviewers that may trigger a fix** setting; PR-level comments count
@@ -214,9 +372,9 @@ in the rule list). What changes:
 
 ## Activity and chat
 
-Every start, skip, queue, approval request, finish and failure goes to the Activity feed (Schedules ›
-Activity) and to your chat channels, with its reason. A run started by an automation names who triggered
-it ("issue #42, opened by @alice") in its started-by field and its audit log.
+Every start, skip, queue, approval request, finish and failure goes to the activity feed (Schedules ›
+Earlier, and Needs you when it is a problem) and to your chat channels, with its reason. A run started by
+an automation names who triggered it ("issue #42, opened by @alice") in its started-by field and its audit log.
 
 ## Credentials
 
@@ -227,7 +385,8 @@ GitHub App). Per-project GitHub identities (#705) will be used once they exist.
 
 - GitHub Enterprise Server and Azure DevOps Server (on-premises).
 - More events: label added as its own event, `/worca` comment commands besides `approve`, PR review
-  comments, pushes to a branch, and CI failing on the default branch.
+  comments, pushes to a branch, and CI failing on the default branch. Comment rounds work on "run a workflow" rules
+  only, not on triage and propose, full fix or reviews.
 - An Automations step in Add project (use the project page's **Automations** tab).
 - Assignee filters (start only for issues assigned to someone).
 - Cross-linking the PRs of a workspace fix on Azure DevOps (their descriptions do not list each other yet).
@@ -235,15 +394,13 @@ GitHub App). Per-project GitHub identities (#705) will be used once they exist.
 
 ## API
 
-All routes need the flag; they answer 404 while it is off.
-
 | Route | |
 |---|---|
 | `GET /api/automations?projectDir=` | `{ scope: 'project', rules, events, queue, autoHandle, repo, forge, overriddenBy, switches, templates, defaultLimits, webhook, azureWebhook, polling }`; `overriddenBy` is `[{ workspaceId, name, events }]`, the workspaces whose rules take this repository's events over |
 | `GET /api/automations?workspaceId=` | `{ scope: 'workspace', workspaceId, name, repos: [{ name, projectKey, repo, forge }], rules, events, autoHandle, … }` |
 | `GET /api/automations` | Every rule and the latest events (the overview); a workspace's are keyed `workspaces/<id>` |
-| `POST /api/automations/rules` | `{ projectDir \| workspaceId, event, action, workflowId?, filter?, limits?, guardrailsId?, enabled? }` → 201 `{ rule }` (`rule.scope` is `project` or `workspace`) |
-| `PATCH /api/automations/rules/:id` | `{ enabled?, filter?, limits?, workflowId?, guardrailsId? }` (an Auto-handle switch's rule too); a limit outside its range → 400 |
+| `POST /api/automations/rules` | `{ projectDir \| workspaceId, event, action, workflowId?, filter?, limits?, options?, guardrailsId?, enabled? }` → 201 `{ rule }` (`rule.scope` is `project` or `workspace`); `action` is `run`, `triage`, `propose`, `fix` or `review`; `options` is `{ comments?, debounceMinutes?, labelMap?, labelGroups?, createLabels? }` |
+| `PATCH /api/automations/rules/:id` | `{ enabled?, filter?, limits?, options?, workflowId?, guardrailsId? }` (an Auto-handle switch's rule too); a limit or option outside its range → 400; `options` merge into the rule's |
 | `DELETE /api/automations/rules/:id` | |
 | `PUT /api/automations/auto-handle` | `{ projectDir \| workspaceId, key: propose \| fix \| review, on }` → `{ autoHandle }` |
 | `POST /api/automations/events/:id/approve` | Start the fix of a proposed plan |

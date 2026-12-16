@@ -112,7 +112,7 @@ Set `cycle = 1`.
    checkpoint ref (`CHECKPOINT`), the review markdown path
    (`ai-artifacts/reviews/$PREFIX-$NAME-impl-review.md`), the review JSON path
    `<pipelineDir>/impl-review-cycle{cycle}.json`, the cycle number, the graph
-   instruction. It runs `git diff $CHECKPOINT` (+ `git status`), writes the review
+   instruction, the user's task (its Reach check reads the request's goal). It runs `git diff $CHECKPOINT` (+ `git status`), writes the review
    markdown + JSON.
 2. Read `<pipelineDir>/impl-review-cycle{cycle}.json`. Blocking = critical|major (as
    above).
@@ -121,7 +121,7 @@ Set `cycle = 1`.
    - Blocking and `cycle < 3`:
      a. Spawn **worca-cc-implementer** in `fix` mode. Task prompt: `MODE: fix`, the
         plan path, the review markdown + JSON paths, the graph instruction. It fixes
-        ONLY the flagged critical/major issues with TDD.
+        the flagged critical/major issues and every site with the same shape, with TDD.
      b. `git add -A -N`
      c. `cycle += 1`, go to 1.
    - Blocking and `cycle == 3` -> **AskUserQuestion gate** ("Continue (accept open

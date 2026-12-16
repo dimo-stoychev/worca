@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 
 import { worcaHome, normalizeProjectPath, getProjectByPath, enclosingRepoOf, nestedInRepoMessage } from './projects.mjs';
 import { workModeForStart, normalizeVcs, effectiveWorkMode } from './project-kind.mjs';
-import { canonicalProjectRoot, projectKey, workspaceStorePath, isNoProjectWorkDir } from './store.mjs';
+import { canonicalProjectRoot, projectKey, workspaceStorePath, isNoProjectWorkDir, gitMarker, noRepoFrom, primeGitFacts, canonicalRootKnown, gitMarkerTargetOk } from './store.mjs';
 import { NO_PROJECT_ERRORS } from '../shared/no-project.mjs';
 import { gitAvailable } from './git-available.mjs';
 import { teamOverHttps, teamRepoState } from './git-free/team-repo.mjs';
@@ -93,18 +93,77 @@ function isDir(p) {
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 
+// isGitRepo's answers: resolve(p) -> { marker, ok, at }. A yes holds while the nearest .git marker is unchanged
+// (store.mjs gitMarker: created, removed or replaced re-asks git) and, for a .git file, the repository it points to is
+// still there (gitMarkerTargetOk); a no that git gave with a marker present
+// (an unusable .git file, a dubious-ownership refusal that safe.directory may lift) holds only IS_GIT_NO_MS.
+const _isGitRepoCache = new Map();
+const IS_GIT_REPO_MAX = 512;
+const IS_GIT_NO_MS = 5_000;
+let _isGitRepoSpawns = 0;
+/** Test seams: forget every cached isGitRepo answer; count the git calls it made. */
+export const _isGitRepoTesting = { reset() { _isGitRepoCache.clear(); _isGitRepoSpawns = 0; }, spawns: () => _isGitRepoSpawns };
+
 /**
  * True when `p` is inside a git work tree (and a directory). Never throws.
  * Exported so the server's run-target loop can reject a member that exists but is
  * no longer a git repo (§2.6 step 3) using the SAME check createWorkspace applies.
+ * Asks git (`rev-parse --is-inside-work-tree`) once per path while its .git marker is unchanged, and not at
+ * all where no repository sits at or above `p`: on Windows each git call costs ~100 ms of a blocked event loop.
  */
 export function isGitRepo(p) {
   if (!isDir(p) || !gitAvailable()) return false;
+  const dir = resolve(p);
+  const marker = gitMarker(dir);
+  if (noRepoFrom(dir, marker)) { _isGitRepoCache.delete(dir); return false; }
+  const hit = _isGitRepoCache.get(dir);
+  if (hit && hit.marker === marker && (hit.ok ? gitMarkerTargetOk(marker) : Date.now() - hit.at < IS_GIT_NO_MS)) return hit.ok;
+  let ok;
+  let answered = true;
+  _isGitRepoSpawns += 1;
   try {
     execFileSync('git', ['rev-parse', '--is-inside-work-tree'],
-      { cwd: p, stdio: ['ignore', 'pipe', 'ignore'] });
-    return true;
-  } catch { return false; }
+      { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    ok = true;
+  } catch (err) {
+    ok = false;
+    answered = typeof err?.status === 'number';   // git exited saying no; a spawn failure (EAGAIN) is remembered not at all
+  }
+  if (!answered) { _isGitRepoCache.delete(dir); return false; }
+  if (_isGitRepoCache.size >= IS_GIT_REPO_MAX && !_isGitRepoCache.has(dir)) _isGitRepoCache.delete(_isGitRepoCache.keys().next().value);
+  _isGitRepoCache.set(dir, { marker, ok, at: Date.now() });
+  return ok;
+}
+
+/**
+ * Fill isGitRepo's and canonicalProjectRoot's memos for `paths` with async git calls (a few at a time), so the sync
+ * checks a read-only route makes next answer without starting a process: one `git rev-parse` per path whose answers
+ * are not known yet, none for one already known. Never rejects.
+ * @param {string[]} paths
+ */
+export async function primeGitRepoFacts(paths, { concurrency = 4 } = {}) {
+  const want = [...new Set((Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p).map((p) => resolve(p)))]
+    .filter((dir) => {
+      if (!isDir(dir) || !gitAvailable()) return false;
+      const marker = gitMarker(dir);
+      if (noRepoFrom(dir, marker)) return false;
+      const hit = _isGitRepoCache.get(dir);
+      const known = hit && hit.marker === marker && (hit.ok ? gitMarkerTargetOk(marker) : Date.now() - hit.at < IS_GIT_NO_MS);
+      return !known || !canonicalRootKnown(dir);
+    });
+  let next = 0;
+  const worker = async () => {
+    while (next < want.length) {
+      const dir = want[next++];
+      let r = null;
+      try { r = await primeGitFacts(dir); } catch { r = null; }
+      if (!r || r.marker !== gitMarker(dir)) continue;   // changed while git ran: the sync check asks again
+      _isGitRepoSpawns += 1;
+      if (_isGitRepoCache.size >= IS_GIT_REPO_MAX && !_isGitRepoCache.has(dir)) _isGitRepoCache.delete(_isGitRepoCache.keys().next().value);
+      _isGitRepoCache.set(dir, { marker: r.marker, ok: r.ok, at: Date.now() });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, want.length) }, worker));
 }
 
 /**
@@ -528,7 +587,11 @@ export function checkNewWorkspace(input = {}) {
 export function scanModelsPick(input) {
   const raw = input && typeof input === 'object' ? input : null;
   return raw
-    ? { scanModel: raw.scanModel, scanEffort: raw.scanEffort ?? null, agentModel: raw.agentModel, agentEffort: raw.agentEffort }
+    ? {
+      scanModel: raw.scanModel, scanEffort: raw.scanEffort ?? null, agentModel: raw.agentModel, agentEffort: raw.agentEffort,
+      ...(typeof raw.engine === 'string' && raw.engine ? { engine: raw.engine } : {}),
+      ...(raw.allowUnguardedEngine === true ? { allowUnguardedEngine: true } : {}),
+    }
     : null;
 }
 
@@ -861,7 +924,7 @@ export function memberRemoveImpact(mapDoc, overrides, key, { name = '', now = Da
 
   if (sharedNames.length) return raise('full', lead, '. A full re-scan is recommended so those uses get re-attributed.', true, signals);
   if (inCycle) return raise('full', lead, '. A full re-scan is recommended so uses that matched more than one member get matched again.', true, signals);
-  if (provider) return raise('full', `${lead}; ${andList(consumers)} used it`, '. A full re-scan is recommended so what they used from it is matched again — another member may provide it.', true, signals);
+  if (provider) return raise('full', `${lead}; ${andList(consumers)} used it`, '. A full re-scan is recommended so what they used from it is matched again; another member may provide it.', true, signals);
   if (hub) return raise('full', lead, '. A full re-scan is recommended so the map and its notes are rebuilt around the members left.', true, signals);
   if (live.length && ageDays !== null && ageDays > limits.staleDays) {
     return raise('full', `${lead}, and the map is ${ageDays} days old`, '. A full re-scan is recommended over re-writing notes from old edges.', true, signals);
@@ -1004,11 +1067,12 @@ export async function readWorkspaceMap(id) {
  * redacts every string it keeps (D21 — the synthesizer is an LLM that may quote a credential it
  * read in a checkout), so every writer, finalize or a direct caller, stores the same safe shape.
  * @param {string} id
- * @param {{description?:string, map?:object|null, synthesis?:object|null, scanModels?:object|null}} result
+ * @param {{description?:string, map?:object|null, synthesis?:object|null, scanModels?:object|null, replaceScanModels?:object|null}} result
+ * (`replaceScanModels`: the stored pick a re-scan passed over because it ran on another engine; `scanModels` replaces it only if it is still stored)
  * @returns {Promise<object>} the annotated workspace
  * @throws err(code: NOT_FOUND)
  */
-export async function saveWorkspaceScanResult(id, { description = '', map = null, synthesis = null, scanModels = null } = {}) {
+export async function saveWorkspaceScanResult(id, { description = '', map = null, synthesis = null, scanModels = null, replaceScanModels = null } = {}) {
   getDb();
   // Member keys are computed before the write lock is taken (projectKey may spawn git). A member
   // change blocks while a scan owns the workspace (the server's live-run guard), so they hold for
@@ -1027,14 +1091,15 @@ export async function saveWorkspaceScanResult(id, { description = '', map = null
     prepare('UPDATE workspaces SET description = ?, map_json = ?, description_origin = ?, updated_at = ? WHERE id = ?')
       .run(text, mapDoc ? JSON.stringify(mapDoc) : null, 'generated', now, id);
     if (overrides !== cur.overrides) prepare('UPDATE workspaces SET map_overrides_json = ? WHERE id = ?').run(JSON.stringify(overrides), id);
-    // Lazily establish the pick of an EXISTING workspace that has none — finalize feeds this ONLY
-    // an explicitly-chosen pick (scan source 'explicit': the create wizard or the pick-a-model
+    // Lazily establish the pick of an EXISTING workspace that has none — finalize feeds this an explicitly-chosen or consented pick
+    // (scan source 'explicit': the create wizard or the pick-a-model
     // window), never a settings/default resolved snapshot, so a legacy (pre-v57) workspace never
     // silently locks the deployment default in. A stored pick is never overwritten; the CREATE path
     // keeps its own write (createWorkspace) — this param is simply not passed there. cur is re-read
     // inside this write lock, so a pick landing mid-finalize is respected, never clobbered.
     let savedScanModels = cur.scanModels;
-    if (!cur.scanModels && pick) {
+    // Replace only while the stored pick is still the one the scan skipped: a pick saved mid-scan is respected.
+    if (pick && (!cur.scanModels || (replaceScanModels && JSON.stringify(cur.scanModels) === JSON.stringify(scanModelsPick(replaceScanModels))))) {
       prepare('UPDATE workspaces SET scan_models_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(pick), now, id);
       savedScanModels = pick;
     }
@@ -1066,6 +1131,33 @@ export async function setWorkspaceScanPick(id, pick) {
     return { ...cur, scanModels: stored, updatedAt: now };
   });
   return annotate(entry);
+}
+
+/**
+ * Record a re-scan's guardrail consent on the workspace's pick, once the start answered 200. The pick is
+ * re-read inside the write: the consent is stored only while the current pick is still the non-Claude pick
+ * the scan used (same engine, same fields), so a pick saved while the scan started keeps its own value and
+ * never inherits a consent given for another one.
+ * @param {string} id
+ * @param {{engine:string, pick:object}} scan the engine the scan ran on and the pick it read
+ * @returns {Promise<{recorded:boolean, workspace:object}>}
+ * @throws err(code: NOT_FOUND)
+ */
+export async function recordScanConsent(id, { engine, pick } = {}) {
+  getDb();
+  const bare = (x) => JSON.stringify(scanModelsPick(x && { ...x, allowUnguardedEngine: undefined }));
+  const now = new Date().toISOString();
+  const out = tx(() => {
+    const cur = readEntry(id);
+    if (!cur) throw err(`workspace not found: ${id}`, 'NOT_FOUND');
+    const recorded = typeof engine === 'string' && engine !== 'claude'
+      && !!cur.scanModels && cur.scanModels.engine === engine && bare(cur.scanModels) === bare(pick);
+    if (!recorded) return { recorded, entry: cur };
+    const stored = scanModelsPick({ ...cur.scanModels, allowUnguardedEngine: true });
+    prepare('UPDATE workspaces SET scan_models_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(stored), now, id);
+    return { recorded, entry: { ...cur, scanModels: stored, updatedAt: now } };
+  });
+  return { recorded: out.recorded, workspace: annotate(out.entry) };
 }
 
 /**
@@ -1284,7 +1376,7 @@ export async function deleteWorkspace(id) {
   for (const memberRow of memberRows) {
     if (retainedWorkFor(memberRow)) {
       throw err(
-        `workspace has retained uncommitted work (pipeline ${memberRow.id}); recover or discard it first — ` +
+        `workspace has retained uncommitted work (pipeline ${memberRow.id}); recover or discard it first; ` +
         'and copy any retained-work*.patch out of the workspace store before deleting, deletion removes it',
         'RETAINED_WORKTREE',
       );

@@ -267,6 +267,11 @@ if [ -n "${WORCA_BB_READ_TOKEN:-}${WORCA_BB_WRITE_TOKEN:-}" ]; then
 elif [ -n "${WORCA_BB_TOKEN:-}" ]; then
   log "Bitbucket: one token for clone, push and PRs, per call"
 fi
+if [ -n "${WORCA_BB_SERVER_READ_TOKEN:-}${WORCA_BB_SERVER_WRITE_TOKEN:-}" ]; then
+  log "Bitbucket Server: split read/write tokens, per call (host allowlist WORCA_BB_SERVER_HOSTS)"
+elif [ -n "${WORCA_BB_SERVER_TOKEN:-}" ]; then
+  log "Bitbucket Server: one token for clone, push and PRs, per call (host allowlist WORCA_BB_SERVER_HOSTS)"
+fi
 if [ -z "${GIT_AUTHOR_NAME:-}" ] && ! git config --global user.name >/dev/null 2>&1; then
   log "no git identity: set GIT_AUTHOR_NAME/GIT_AUTHOR_EMAIL in .env or agents cannot commit"
 fi

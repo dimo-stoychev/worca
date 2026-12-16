@@ -22,9 +22,3 @@ export function runHeadlineMs(run, opts) {
   const total = run?.totalActiveMs;
   return typeof total === 'number' && Number.isFinite(total) ? total : null;
 }
-
-/** Agent time earns its own tile only when it is larger than the run time AND reads differently. */
-export function showAgentTime(agentMs, elapsedMs, fmt) {
-  if (!Number.isFinite(agentMs) || !Number.isFinite(elapsedMs)) return false;
-  return agentMs > elapsedMs && fmt(agentMs) !== fmt(elapsedMs);
-}

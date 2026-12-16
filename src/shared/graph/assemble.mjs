@@ -152,7 +152,7 @@ export function normalizeShape(raw) {
     if (flat.some((s) => s.id === v)) return v;
     const byKey = flat.filter((s) => s.agent === v);
     if (byKey.length === 1) return byKey[0].id;
-    issues.push({ code: 'LOOP_ENDPOINT', message: byKey.length > 1 ? `${where}: "${v}" names ${byKey.length} stages — use a stage id` : `${where}: unknown stage "${v}"` });
+    issues.push({ code: 'LOOP_ENDPOINT', message: byKey.length > 1 ? `${where}: "${v}" names ${byKey.length} stages; use a stage id` : `${where}: unknown stage "${v}"` });
     return null;
   };
   const loops = [];
@@ -391,7 +391,7 @@ export function assembleShape(rawShape, { registry = {}, portsFn = null, humanIn
     const i = to ? loopInputs(to).find((p) => typeOk(b.type, p.type)) : null;
     if (!i) { issues.push({ code: 'LOOP_TARGET', message: `loop to "${l.to}": no loop input of type ${b.type}` }); continue; }
     if (!loopTargetOk(from, to)) {
-      issues.push({ code: 'LOOP_INTO_GROUP', message: `loop to "${l.to}": ${to.agent} runs inside a parallel group and "${l.from}" (${from.agent}) reads none of its outputs — the group's AND gate would never re-fire; place ${to.agent} before the group, or loop into a stage outside it`, stageId: to.id });
+      issues.push({ code: 'LOOP_INTO_GROUP', message: `loop to "${l.to}": ${to.agent} runs inside a parallel group and "${l.from}" (${from.agent}) reads none of its outputs, so the group's AND gate would never re-fire; place ${to.agent} before the group, or loop into a stage outside it`, stageId: to.id });
       continue;
     }
     loopWires.push({ from: { node: nodeOf.get(from.id).id, port: b.id }, to: { node: nodeOf.get(to.id).id, port: i.id }, maxCycles: l.maxCycles });

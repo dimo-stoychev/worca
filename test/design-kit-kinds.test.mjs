@@ -3,17 +3,17 @@
 // and gsap), and the two CONTRACTs pin what the assembler, the lint and the player enforce.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stageDesignKit, stageWorcaLook, WORCA_FONTS } from '../src/core/design/kit.mjs';
 import { gsapPath } from '../assets/promo-kit/tools/init-film.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const R = new URL('../', import.meta.url);
 const text = (p) => readFileSync(new URL(p, R), 'utf8');
 const bytes = (p) => readFileSync(new URL(p, R));
 const dirs = []; after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), "dkit 'q-")); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir("dkit 'q-"); dirs.push(d); return d; };
 test('presentation and pitch stage the deck kit, byte for byte, and nothing else of it', async () => {
   for (const kind of ['presentation', 'pitch']) {
     const w = tmp();

@@ -77,11 +77,11 @@ export function createChatActionHost({
       let r;
       // baseCheck: like every Resume button (app.js resumeBody) — a moved or missing base needs the user's say-so.
       try { r = await resumeRun(run.pipelineId, { by: actor, baseCheck: true }); }
-      catch (err) { return notice(`Could not resume ${run.title}: ${msg(err)}${needsUser(err) ? ' — press Resume on the run card to confirm.' : ''}`); }
+      catch (err) { return notice(`Could not resume ${run.title}: ${msg(err)}${needsUser(err) ? '; press Resume on the run\'s card beside the chat to confirm.' : ''}`); }
       return applied(runReceipt('resume', run, run.status, 'running', r && r.runId));
     }
     if (kind === 'stop') {
-      if (run.row && run.row.archived_at) return notice(`${run.title} is archived — restore it from History first`);
+      if (run.row && run.row.archived_at) return notice(`${run.title} is archived; restore it from History first`);
       if (run.status === 'interrupted') return notice(`${run.title} is interrupted: it stays resumable and can't be stopped`);
       if (FINISHED.has(run.status)) return notice(`${run.title} is already ${run.status}`);
       // stop() can end a live run here or a paused one from its row — never a run another process is driving.
@@ -102,16 +102,16 @@ export function createChatActionHost({
           : await postDirection(run.pipelineId, text, 'chat');
       } catch (err) {
         // run-harness.mjs direct() before createPipeline returned: the run has nowhere to keep it yet.
-        if (/no pipeline dir yet/.test(msg(err))) return notice(`Could not send the direction to ${run.title}: it has no saved record yet — try again in a moment`);
+        if (/no pipeline dir yet/.test(msg(err))) return notice(`Could not send the direction to ${run.title}: it has no saved record yet; try again in a moment`);
         return notice(`Could not send the direction to ${run.title}: ${msg(err)}`);
       }
-      if (!rec) return notice(`Could not send the direction to ${run.title}: it has no saved record yet — try again in a moment`);
+      if (!rec) return notice(`Could not send the direction to ${run.title}: it has no saved record yet; try again in a moment`);
       return applied(receiptCard({ kind: 'direction', label: 'Direction', target: { runId: run.live ? run.live.id : null, pipelineId: run.pipelineId, title: run.title },
         before: '', after: clip(text, 280), raw: { before: null, after: { id: rec.id || null } }, revertible: false }));
     }
     if (kind === 'pull-request') {
       if (!run.row) return notice(`Could not offer a pull request for ${run.title}: it has no saved record yet`);
-      if (run.row.archived_at) return notice(`${run.title} is archived — restore it from History first`);
+      if (run.row.archived_at) return notice(`${run.title} is archived; restore it from History first`);
       if (!FINISHED.has(run.status)) return notice(`${run.title} is ${run.status}: a pull request is for a finished run`);
       const pr = run.row.target !== 'workspace' ? prState(run.row.id) : null;
       if (pr && pr.url) return notice(`${run.title} already has a pull request: ${pr.url}`);
@@ -149,7 +149,7 @@ export function createChatActionHost({
     return sw(req, { actor });
   }
 
-  const changed = () => ({ ok: false, code: 'CHANGED_SINCE', error: 'Changed since — not reverted' });
+  const changed = () => ({ ok: false, code: 'CHANGED_SINCE', error: 'Changed since: not reverted' });
   const failed = (error) => ({ ok: false, code: 'REVERT_FAILED', error });
   const reverted = (card, to = card.before) => ({ ok: true, notice: `Reverted: ${card.label}${card.target && card.target.title ? ` (${card.target.title})` : ''} back to ${to}` });
 
@@ -162,15 +162,15 @@ export function createChatActionHost({
       case 'setting': return settings.revert(card);
       case 'pause': {
         const run = runOf(t.pipelineId || t.runId);
-        if (run.status === 'pausing') return failed('The run is still pausing — try again in a moment');
+        if (run.status === 'pausing') return failed('The run is still pausing; try again in a moment');
         if (run.status !== 'paused') return changed();
         try { await resumeRun(run.pipelineId, { by: actor, baseCheck: true }); }
-        catch (err) { return failed(`${msg(err)}${needsUser(err) ? ' — press Resume on the run card to confirm' : ''}`); }
+        catch (err) { return failed(`${msg(err)}${needsUser(err) ? '; press Resume on the run\'s card beside the chat to confirm' : ''}`); }
         return reverted(card);
       }
       case 'resume': {
         const run = runOf(t.pipelineId || t.runId);
-        if (run.status === 'starting') return failed('The run is still starting — try again in a moment');
+        if (run.status === 'starting') return failed('The run is still starting; try again in a moment');
         if (run.status !== 'running' || !run.live) return changed();
         try { await pauseRun(run.live.id, actor); } catch (err) { return failed(msg(err)); }
         return reverted(card, STATUS_WORDS.paused);           // an interrupted run, resumed then paused, is Paused now
@@ -205,7 +205,7 @@ export function createChatActionHost({
    *  run settles from its saved row; an interrupted one is never stopped. */
   async function stop(card, { actor = 'local' } = {}) {
     const run = runOf(card && (card.pipelineId || card.runId));
-    if (run.status === 'interrupted') return { ok: false, code: 'INTERRUPTED', error: "An interrupted run can't be stopped — it stays resumable" };
+    if (run.status === 'interrupted') return { ok: false, code: 'INTERRUPTED', error: "An interrupted run can't be stopped; it stays resumable" };
     if (FINISHED.has(run.status)) return { ok: false, code: 'FINISHED', error: `The run is already ${run.status}` };
     try {
       if (run.live && (!SETTLED.has(run.status) || run.status === 'paused')) await stopRun(run.live.id, actor);

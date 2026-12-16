@@ -2,13 +2,12 @@
 // The cases share state in file order (TH1 from case 2, TH2 from case 7, …): always run the whole file.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
-import { seedCurrentSourceBranch } from './helpers/source-branch-current.mjs';
+import { setCurrentSourceBranch } from './helpers/source-branch-current.mjs';
 import { writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { writePluginConfig } from '../src/core/plugin-config.mjs';
 import { setMockChannelBehavior, mockInteractionReplies, clearMockInteractionReplies } from '../src/core/chat/channel-host.mjs';
@@ -17,6 +16,7 @@ import { getDb, _resetForTests as closeDbForTests } from '../src/core/db.mjs';
 import { MARK } from '../src/core/chat/receipts.mjs';
 import { SAY } from '../src/core/chat/conversation-bridge.mjs';
 import { readServerSource } from '../src/core/read-server-source.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 process.env.WORCA_MOCK = '1';
 useTempHome(after);
@@ -65,12 +65,11 @@ const behavior = {
 };
 
 before(async () => {
-  cwdSandbox = mkdtempSync(join(tmpdir(), 'worca-cc-ff-cwd-'));
+  cwdSandbox = tmpDir('worca-cc-ff-cwd-');
   gitInit(cwdSandbox);
   process.chdir(cwdSandbox);
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-ff-home-'));
+  home = tmpDir('worca-cc-ff-home-');
   process.env.HOME = home; process.env.USERPROFILE = home;
-  seedCurrentSourceBranch(home);   // branchless chat cards on git repos keep today's path (Current (checked out))
   const cur = pluginCurrentDir(NAME);
   mkdirSync(join(cur, 'channel'), { recursive: true });
   writeFileSync(join(cur, 'worca-cc-plugin.json'), JSON.stringify({
@@ -129,10 +128,11 @@ before(async () => {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;
   channelHost.start();
-  projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-ff-proj-'));
+  projectDir = tmpDir('worca-cc-ff-proj-');
   gitInit(projectDir);
   const { addProject, listProjects } = await import('../src/core/projects.mjs');
   await addProject({ name: 'demo', path: projectDir });
+  await setCurrentSourceBranch(projectDir);   // branchless chat cards on git repos keep today's path (Auto (HEAD))
   projectKey = (await listProjects()).find((p) => p.path === projectDir).key;
 });
 
@@ -529,13 +529,14 @@ test('6. header scope pin, proposal, Start run, status notices', async () => {
   const pipelineRow = await waitFor(() => getDb().prepare('SELECT started_by FROM pipelines WHERE id = ?').get(pid));
   assert.equal(pipelineRow.started_by, 'ada@example.com');   // the bound identity starts the run
   assert.equal(mod.runs.size, runsBefore + 1);
-  assert.ok(listMessages(b.askThreadId).some((m) => m.role === 'system' && /^Run started: /.test(m.text)));
+  // Plan 05 (D8, 05-3): no "Run started" system row; the card's own edit below says it.
+  assert.ok(!listMessages(b.askThreadId).some((m) => m.role === 'system' && /^Run started: /.test(m.text)));
   const mid = deliveredId(blk.id);
   const edit = await waitFor(() => posts.filter((p) => p.options?.edit?.messageId === mid && /Run started/.test(textOf(p))).at(-1));
   assert.ok(!controlsOf(edit).includes('Start run'), controlsOf(edit).join());
-  await waitFor(() => postsMatching('TH1', /Run started: /).length);
   const stop = autoAnswerRun(started.runId);
   try { await waitFor(() => postsMatching('TH1', /Run finished/).length, 30000); } finally { stop(); }
+  assert.equal(postsMatching('TH1', /Run started: /).length, 0, 'no "Run started" row reaches the channel');
 });
 
 // 6b: a No-project card from the real validator starts a no-project run in its own thread (TH3).
@@ -915,7 +916,7 @@ test('15. budget blocked', async () => {
     const n = newPostsIn().length;
     say('hi');
     await waitFor(() => newPostsIn().length > n);
-    assert.equal(textOf(newPostsIn().at(-1)), 'Total cost limit reached — nothing was sent to the model. Raise the limit in worca Settings.');
+    assert.equal(textOf(newPostsIn().at(-1)), 'Total cost limit reached; nothing was sent to the model. Raise the limit in worca Settings.');
     await settle();
     assert.equal(asstRows(b.askThreadId), a);
     assert.equal(userRowCount(b.askThreadId), u);

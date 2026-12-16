@@ -19,19 +19,19 @@ import { runDirForRow } from '../core/artifacts.mjs';
 import { RUN_LOG_FILE } from '../core/run-log.mjs';
 import { resolveRunRef } from './runs.mjs';
 
-export const LOGS_HELP = `worca logs — read a run's live log
+export const LOGS_HELP = `worca logs: read a run's live log
 
 Usage:
   worca logs <id>                 Last 50 lines (any unique id prefix)
   worca logs <id> --tail 200      More history
-  worca logs <id> -f              Follow — new lines as they land; Ctrl-C
+  worca logs <id> -f              Follow: new lines as they land, Ctrl-C
                                   detaches and the run keeps going
   worca logs <id> --component <s> Only one log source (repeatable)
   worca logs <id> --level <l>     Minimum level: debug | info | warn | error
                                   (that level and above)
   worca logs <id> --json          Raw NDJSON lines, untouched
 
-Reads come straight from the run's log file — no Worca server needs to be up.
+Reads come straight from the run's log file; no Worca server needs to be up.
 `;
 
 /** The severity ladder (index = rank): a record at or above the --level
@@ -78,7 +78,7 @@ function parseOptions(rest, fail) {
       if (!LEVELS.includes(String(v).toLowerCase())) fail(`--level must be one of ${LEVELS.join(', ')}, got: ${v}`);
       opts.level = String(v).toLowerCase(); // a threshold, not a category: last one wins
     } else if (a.startsWith('-')) {
-      fail(`unknown option: ${a} — see: worca logs help`);
+      fail(`unknown option: ${a}; see: worca logs help`);
     } else {
       refs.push(a);
     }
@@ -168,7 +168,7 @@ async function follow(row, path, opts, startOffset, { out, c }) {
   // Ctrl-C detaches: exit 0, print where to look later — never touch the run.
   const onInt = () => {
     out('');
-    out(c('gray', `detached — the run keeps going (check: worca runs ${row.id})`));
+    out(c('gray', `detached; the run keeps going (check: worca runs ${row.id})`));
     process.exit(0);
   };
   process.on('SIGINT', onInt);
@@ -242,7 +242,7 @@ export async function cmdLogs(rest, { out, c, fail }) {
 
   if (opts.follow) {
     if (text == null) {
-      out(c('gray', `No log yet for run ${id} — waiting for the first lines (Ctrl-C detaches).`));
+      out(c('gray', `No log yet for run ${id}; waiting for the first lines (Ctrl-C detaches).`));
       return follow(row, path, opts, 0, { out, c });
     }
     // Tail only the complete lines; a last line still mid-append is left for
@@ -253,7 +253,7 @@ export async function cmdLogs(rest, { out, c, fail }) {
   }
 
   if (text == null) {
-    out(`No log yet for run ${id} — the run may not have started (check: worca runs ${id}).`);
+    out(`No log yet for run ${id}; the run may not have started (check: worca runs ${id}).`);
     return 0;
   }
   const hits = emitTail(text, opts, { out, c });

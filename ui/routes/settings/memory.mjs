@@ -52,11 +52,11 @@ app.delete('/api/memory/team/:key/notes/:name', async (req, res) => {
     if (!teamOriginOk(req, res)) return;
     const p = await teamProject(req, res); if (!p) return;
     const name = String(req.params.name || '');
-    if (!isValidMemoryName(name)) return badRequest(res, `invalid memory name — ${MEMORY_NAME_HELP}`);
+    if (!isValidMemoryName(name)) return badRequest(res, `invalid memory name: ${MEMORY_NAME_HELP}`);
     if (!isTeamMemoryOn(p.key)) return teamOff(res);
     // B23, like every memory write: a live defragment run's final sync wins over a store write to a note it changed.
     const live = liveDefragRun(`projects/${p.key}`);
-    if (live) return res.status(409).json({ error: 'a defragment run is live on this memory scope — wait for it to finish', runId: live.id });
+    if (live) return res.status(409).json({ error: 'a defragment run is live on this memory scope; wait for it to finish', runId: live.id });
     await deleteTeamNote(p.key, name);
     res.json({ ok: true, status: await teamMemoryStatus(p.key) });
   } catch (err) { return err?.code === 'DISABLED' ? teamOff(res) : memoryError(res, err); }   // switched off meanwhile
@@ -75,7 +75,7 @@ function teamRouteError(res, err) {
 function teamDefragLocked(res, key) {
   const live = liveDefragRun(`projects/${key}`);
   if (!live) return false;
-  res.status(409).json({ error: 'a defragment run is live on this memory scope — wait for it to finish', runId: live.id });
+  res.status(409).json({ error: 'a defragment run is live on this memory scope; wait for it to finish', runId: live.id });
   return true;
 }
 app.get('/api/memory/team/:key/seed', async (req, res) => {
@@ -83,7 +83,7 @@ app.get('/api/memory/team/:key/seed', async (req, res) => {
     if (!teamOriginOk(req, res)) return;   // it fetches and follows (previewTeamSeed), and its hashes feed a share
     const p = await teamProject(req, res); if (!p) return;
     const name = typeof req.query.name === 'string' && req.query.name !== '' ? req.query.name : null;
-    if (name !== null && !isValidMemoryName(name)) return badRequest(res, `invalid memory name — ${MEMORY_NAME_HELP}`);
+    if (name !== null && !isValidMemoryName(name)) return badRequest(res, `invalid memory name: ${MEMORY_NAME_HELP}`);
     res.json(await previewTeamSeed(p.key, { projectDir: p.path, name }));
   } catch (err) { return teamRouteError(res, err); }
 });

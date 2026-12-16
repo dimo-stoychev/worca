@@ -1,8 +1,7 @@
 // test/workspaces-folder-members.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
@@ -13,12 +12,13 @@ import { getDb } from '../src/core/db.mjs';
 import {
   createWorkspace, readWorkspace, addWorkspaceMembers, checkNewWorkspace, memberWorkMode, scanMemberProblems,
 } from '../src/core/workspaces.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const created = [];
 after(() => { for (const d of created) rmSync(d, { recursive: true, force: true }); });
 const folder = (tag) => {
-  const d = mkdtempSync(join(tmpdir(), `worca-wsf-${tag}-`));
+  const d = tmpDir(`worca-wsf-${tag}-`);
   writeFileSync(join(d, 'notes.txt'), 'n\n');
   created.push(d);
   return d;

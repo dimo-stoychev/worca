@@ -5,22 +5,22 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { recordArtifact } from '../src/core/artifacts.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, srv, base, prevHome, proj, id, dir;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-run-artifacts-'));
+  homeDir = tmpDir('worca-run-artifacts-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-run-artifacts-proj-'));
+  proj = tmpDir('worca-run-artifacts-proj-');
   ({ id, dir } = await seedPipeline(proj, { title: 'A', status: 'done' }));
   await writeFile(join(dir, 'plan.md'), 'hi', 'utf8');
   recordArtifact(id, 'plan', 'plan.md', { stepKey: 'exec-1', nodeId: 'planner', cycle: 0 });

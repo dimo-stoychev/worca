@@ -15,12 +15,13 @@ export const NOTICE_EVERY_MS = 10 * 60 * 1000;
 /** Card actions whose success leaves the card open (D8): their refs are reusable and nothing is retired. */
 const REUSABLE_CARD_ACTIONS = new Set(['changes']);
 /** Run-start refusals that ask the browser user to confirm something (D4 row 1): never answered from chat. */
-const BROWSER_CONFIRM_CODES = new Set(['sync-diverged', 'sync-fetch-failed', 'reason_required', 'team_total', 'engine-refused', 'preset-broken', 'source-branch-required']);
+const BROWSER_CONFIRM_CODES = new Set(['sync-diverged', 'sync-fetch-failed', 'reason_required', 'team_total', 'engine-refused', 'preset-broken']);
 const BOT_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 const MENTION_PLATFORMS = new Set(['discord', 'slack']);
 
 export const SAY = {
+  askBranch: 'Which branch should this run start from? Reply with its name. Nothing was started.',
   notMember: 'You are not set up for worca chat here. Ask the worca operator to add your chat user ID under Freeform chat members.',
   /** `<@id>` is the mention syntax of Discord and Slack; other platforms (Telegram, Teams) would show it raw, so they
    *  get the plain sentence. */
@@ -30,14 +31,14 @@ export const SAY = {
   stale: 'This control is no longer valid. Use the newest message.',
   busy: 'Chat is still replying. Try again once the answer lands.',
   rate: 'Slow down a little: too many messages in a minute. Nothing was sent to the model.',
-  budget: 'Total cost limit reached — nothing was sent to the model. Raise the limit in worca Settings.',
+  budget: 'Total cost limit reached; nothing was sent to the model. Raise the limit in worca Settings.',
   off: 'Freeform chat is turned off for this channel.',
   /** `url` = the conversation's Open in worca link (null when no worcaUrl is configured: say how to get there). */
-  confirmInWorca: (url) => `This needs a confirmation in worca (branch sync, team policy or engine consent) — nothing was started. ${url ? `Confirm it in worca: ${url}` : NO_LINK_HINT}`,
+  confirmInWorca: (url) => `This needs a confirmation in worca (branch sync, team policy or engine consent); nothing was started. ${url ? `Confirm it in worca: ${url}` : NO_LINK_HINT}`,
   failed: (e) => `That did not work: ${String(e || 'unknown error').slice(0, 300)}`,
-  gate: (e) => `${String(e || 'This chat cannot start here.').slice(0, 400)} Open in worca to switch the chat engine or add your key — nothing was sent to the model.`,
+  gate: (e) => `${String(e || 'This chat cannot start here.').slice(0, 400)} Open in worca to switch the chat engine or add your key; nothing was sent to the model.`,
   answeredNoReply: (e) => `Answer saved, but the reply could not start: ${String(e || 'unknown error').slice(0, 300)}`,
-  done: 'Done — the message will update shortly.',
+  done: 'Done; the message will update shortly.',
   changesSent: 'Sent your change request. The proposal stays open.',
   /** Live status (discord-chat 0.5.0): what a "working" message becomes when no reply will be edited into it. */
   answerSaved: '✅ Answer saved.',
@@ -80,6 +81,8 @@ export function cardRefusal(r, links = null) {
   const b = (r && r.body) || {};
   if (r && r.status === 409 && /turn in flight/.test(b.error || '')) return { text: SAY.busy, failed: false };
   if (b.code === 'engine-broker' || b.code === 'credential-missing') return { text: SAY.gate(b.error), failed: false };
+  if (b.code === 'source-branch-required') return { text: SAY.askBranch, failed: false };
+  if (b.code === 'source-branch-fixed-missing') return { text: b.error, failed: false };
   if (BROWSER_CONFIRM_CODES.has(b.code) || b.needsPolicyAck === true) return { text: SAY.confirmInWorca((links && links.thread) || null), failed: false };
   return { text: SAY.failed(b.error), failed: true };
 }
@@ -667,7 +670,7 @@ export function createConversationBridge(deps) {
       const t = deps.ask.createThread({ createdBy: c.worcaIdentity, scope: deps.ask.threadScope(c.askThreadId) });
       const next = conv.rebindConversation(c.id, { askThreadId: t.id }, { now: deps.now() });
       deps.watch(t.id);
-      await send(next, { title: null, severity: 'info', body: [{ kind: 'markdown', value: '— **New conversation** — earlier messages stay in worca.' }] }).catch(() => {});
+      await send(next, { title: null, severity: 'info', body: [{ kind: 'markdown', value: '**New conversation**: earlier messages stay in worca.' }] }).catch(() => {});
       await refreshHeader(next);
       return ephemeral('Started a new conversation.');
     }

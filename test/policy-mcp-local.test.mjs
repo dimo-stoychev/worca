@@ -2,9 +2,7 @@
 // "Yours" for mcp.required, computed from r.home in policyPayload.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { writeTeamPolicyPrefs } from '../src/core/config.mjs';
@@ -15,9 +13,10 @@ import { mcpRequirements, withMcpLocal } from '../src/core/policy/local.mjs';
 import { entryHash, teamAction } from '../src/core/mcp/team.mjs';
 import { putMember } from '../src/core/mcp/store.mjs';
 import { loadCatalog } from '../src/core/mcp/catalog.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const dir = mkdtempSync(join(tmpdir(), 'platform-'));
+const dir = tmpDir('platform-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 const HOME = 'acme/platform';
 const GH = `policy:${HOME}/github`;

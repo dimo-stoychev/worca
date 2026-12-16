@@ -6,16 +6,16 @@ import { checkRows } from './helpers/rows.mjs';
 test('contextEntries: resolved chips (pin marked, page named, untitled run by id, long names clipped); unresolved/list views/homeless runs give none', async () => {
   await checkRows([
     { name: 'contextEntries: resolved project/run/workspace + named page, pin marked', run: async () => {
-      const ctx = { view: 'settings', pinned: true, workspaceId: 'wks-havn-0000abcd', pipelineId: '1a2b3c4d' };
+      const ctx = { view: 'settings', pinned: true, workspaceId: 'wks-shop-0000abcd', pipelineId: '1a2b3c4d' };
       const header = {
         view: 'settings', pinned: true,
         project: { name: 'worca-cc', key: 'worca-cc-ace1a602' },
-        workspace: { name: 'havn', id: 'wks-havn-0000abcd', members: [] },
+        workspace: { name: 'shop', id: 'wks-shop-0000abcd', members: [] },
         run: { id: '1a2b3c4d', title: 'Fix login', status: 'done', startedAt: '', branch: null, home: 'worca-cc-ace1a602' },
       };
       assert.deepEqual(contextEntries(ctx, header), [
         { kind: 'project', id: 'worca-cc-ace1a602', label: 'worca-cc' },
-        { kind: 'workspace', id: 'wks-havn-0000abcd', label: 'havn', pinned: true },
+        { kind: 'workspace', id: 'wks-shop-0000abcd', label: 'shop', pinned: true },
         { kind: 'run', id: '1a2b3c4d', label: 'Fix login', home: 'worca-cc-ace1a602' },
         { kind: 'page', id: 'settings', label: 'Settings' },
       ]);
@@ -97,7 +97,7 @@ test('mergeContexts over the cap: origin + newest kept; chat chips evicted first
     { name: 'mergeContexts: over the cap, chat chips go first (oldest first), page chips and the pin survive', run: () => {
       const page = [
         { kind: 'page', id: 'settings', label: 'Settings' },
-        { kind: 'workspace', id: 'wks-havn-0000abcd', label: 'havn', pinned: true },
+        { kind: 'workspace', id: 'wks-shop-0000abcd', label: 'shop', pinned: true },
         { kind: 'project', id: 'p-00000001', label: 'p' },
       ];
       const chat = (i) => ({ kind: 'run', id: i.toString(16).padStart(8, '0'), label: `r${i}`, home: 'p-00000001', source: 'chat' });
@@ -123,31 +123,31 @@ test('mentionedRefs: links in the answer, run ids from the run tools, projectKey
       const text = [
         'Last run: [Fix login](#history/worca-cc-ace1a602/1a2b3c4d).',
         'Its diff: #history/worca-cc-ace1a602/2b3c4d5e/details/diff, and the workspace run',
-        '[here](#history/workspaces/wks-havn-0000abcd/3c4d5e6f/details/logs).',
-        'Live: #running/0f8fad5b-d9cb-469f-a165-70867728950e/details/agents, project #projects/havn-api-0000beef,',
-        'workspace #workspaces/wks-havn-0000abcd.',
+        '[here](#history/workspaces/wks-shop-0000abcd/3c4d5e6f/details/logs).',
+        'Live: #running/0f8fad5b-d9cb-469f-a165-70867728950e/details/agents, project #projects/shop-api-0000beef,',
+        'workspace #workspaces/wks-shop-0000abcd.',
       ].join('\n');
       assert.deepEqual(mentionedRefs({ text, blocks: [] }), [
         { kind: 'run', id: '1a2b3c4d', projectKey: 'worca-cc-ace1a602' },
         { kind: 'run', id: '2b3c4d5e', projectKey: 'worca-cc-ace1a602' },
-        { kind: 'run', id: '3c4d5e6f', workspaceId: 'wks-havn-0000abcd' },
+        { kind: 'run', id: '3c4d5e6f', workspaceId: 'wks-shop-0000abcd' },
         { kind: 'liveRun', id: '0f8fad5b-d9cb-469f-a165-70867728950e' },
-        { kind: 'project', id: 'havn-api-0000beef' },
-        { kind: 'workspace', id: 'wks-havn-0000abcd' },
+        { kind: 'project', id: 'shop-api-0000beef' },
+        { kind: 'workspace', id: 'wks-shop-0000abcd' },
       ]);
     } },
     { name: 'mentionedRefs: run ids from get_run / get_run_diff / track_run with their scope', run: async () => {
       const blocks = [
         tool('get_run', { id: '1a2b3c4d', projectKey: 'worca-cc-ace1a602' }),
-        tool('get_run_diff', { id: '3c4d5e6f', workspaceId: 'wks-havn-0000abcd', offset: 0 }),
+        tool('get_run_diff', { id: '3c4d5e6f', workspaceId: 'wks-shop-0000abcd', offset: 0 }),
         tool('track_run', { id: '0f8fad5b-d9cb-469f-a165-70867728950e' }),
         tool('track_run', { id: '4d5e6f70' }),
       ];
       assert.deepEqual(mentionedRefs({ text: '', blocks }), [
         { kind: 'run', id: '1a2b3c4d', projectKey: 'worca-cc-ace1a602' },
         { kind: 'project', id: 'worca-cc-ace1a602' },
-        { kind: 'run', id: '3c4d5e6f', workspaceId: 'wks-havn-0000abcd' },
-        { kind: 'workspace', id: 'wks-havn-0000abcd' },
+        { kind: 'run', id: '3c4d5e6f', workspaceId: 'wks-shop-0000abcd' },
+        { kind: 'workspace', id: 'wks-shop-0000abcd' },
         { kind: 'liveRun', id: '0f8fad5b-d9cb-469f-a165-70867728950e' },
         { kind: 'run', id: '4d5e6f70' },
       ]);
@@ -155,7 +155,7 @@ test('mentionedRefs: links in the answer, run ids from the run tools, projectKey
     { name: 'mentionedRefs: projectKey / workspaceId on any worca tool; truncated and foreign inputs ignored', run: async () => {
       const blocks = [
         tool('list_runs', { projectKey: 'worca-cc-ace1a602', status: 'done' }),
-        tool('list_people', { workspaceId: 'wks-havn-0000abcd' }),
+        tool('list_people', { workspaceId: 'wks-shop-0000abcd' }),
         tool('propose_run', { _truncated: true, preview: '{"projectKey":"secret-00000001"' }),
         { kind: 'tool', id: 'toolu_x', name: 'WebFetch', input: { projectKey: 'not-worca-00000002' } },
         { kind: 'agent', id: 'toolu_a', label: 'Explore', log: ['→ get_run {"id":"5e6f7081"}'] },
@@ -164,7 +164,7 @@ test('mentionedRefs: links in the answer, run ids from the run tools, projectKey
       ];
       assert.deepEqual(mentionedRefs({ text: '', blocks }), [
         { kind: 'project', id: 'worca-cc-ace1a602' },
-        { kind: 'workspace', id: 'wks-havn-0000abcd' },
+        { kind: 'workspace', id: 'wks-shop-0000abcd' },
       ]);
     } },
   ]);
@@ -201,18 +201,18 @@ test('the project or workspace on screen is a topic chip, never pinned, after th
     contextEntries({ pinned: true, projectKey: 'aaa-00000001' }, { project: { key: 'aaa-00000001', name: 'A' }, pageProject: { key: 'bbb-00000002', name: 'B' } }),
     [{ kind: 'project', id: 'aaa-00000001', label: 'A', pinned: true }, { kind: 'project', id: 'bbb-00000002', label: 'B' }],
   );
-  assert.deepEqual(contextEntries({ pinned: true, pageWorkspaceId: 'wks-havn-649ebfe7' }, { pageWorkspace: { id: 'wks-havn-649ebfe7', name: 'Havn' } }),
-    [{ kind: 'workspace', id: 'wks-havn-649ebfe7', label: 'Havn' }]);
+  assert.deepEqual(contextEntries({ pinned: true, pageWorkspaceId: 'wks-shop-649ebfe7' }, { pageWorkspace: { id: 'wks-shop-649ebfe7', name: 'Shop' } }),
+    [{ kind: 'workspace', id: 'wks-shop-649ebfe7', label: 'Shop' }]);
 });
 
 test("a workspace's own page is the workspace chip, never the Workspaces list page too", () => {
   assert.deepEqual(
-    contextEntries({ view: 'workspaces', pageWorkspaceId: 'wks-havn-649ebfe7' }, { view: 'workspaces', pageWorkspace: { id: 'wks-havn-649ebfe7', name: 'Havn' } }),
-    [{ kind: 'workspace', id: 'wks-havn-649ebfe7', label: 'Havn' }],
+    contextEntries({ view: 'workspaces', pageWorkspaceId: 'wks-shop-649ebfe7' }, { view: 'workspaces', pageWorkspace: { id: 'wks-shop-649ebfe7', name: 'Shop' } }),
+    [{ kind: 'workspace', id: 'wks-shop-649ebfe7', label: 'Shop' }],
   );
   assert.deepEqual(
-    contextEntries({ view: 'workspaces', pinned: true, workspaceId: 'wks-havn-649ebfe7', pageWorkspaceId: 'wks-havn-649ebfe7' }, { view: 'workspaces', workspace: { id: 'wks-havn-649ebfe7', name: 'Havn' } }),
-    [{ kind: 'workspace', id: 'wks-havn-649ebfe7', label: 'Havn', pinned: true }],
+    contextEntries({ view: 'workspaces', pinned: true, workspaceId: 'wks-shop-649ebfe7', pageWorkspaceId: 'wks-shop-649ebfe7' }, { view: 'workspaces', workspace: { id: 'wks-shop-649ebfe7', name: 'Shop' } }),
+    [{ kind: 'workspace', id: 'wks-shop-649ebfe7', label: 'Shop', pinned: true }],
     'the scope workspace on its own page: one chip',
   );
 });

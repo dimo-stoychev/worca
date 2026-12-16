@@ -386,7 +386,7 @@ async function buildExportSet({ workflowId, destination, projectDir, slug, inclu
   const row = await readWorkflow(workflowId);
   const tpl = exportContentOf(row, use);
   if (!tpl) throw err(`workflow not found: ${workflowId}`, 'NOT_FOUND');
-  if (tpl.auto) throw err('the Auto entry has no graph to export — it is decided per run', 'UNSUPPORTED');
+  if (tpl.auto) throw err('the Auto entry has no graph to export; it is decided per run', 'UNSUPPORTED');
 
   const dest = resolveDest({ destination, projectDir });
   const finalSlug = assertName(slug || slugify(row.name).slice(0, 48) || 'workflow', 'slug');
@@ -414,14 +414,16 @@ async function buildExportSet({ workflowId, destination, projectDir, slug, inclu
   const manifest = buildGraphManifest(graph.template, graph.agentsByKey,
     { overlays: { nodes: graph.nodes, wires: graph.wires } });
   const tnodeById = new Map((graph.template.nodes || []).map((n) => [n.id, n]));
+  const offClaude = (rn) => typeof rn.engine === 'string' && rn.engine !== 'claude';
   const enrich = (cell) => {
     const rn = graph.nodes[cell.id] || {};
     const io = deriveNodeIo(graph, tnodeById.get(cell.id), rn.key, { channelDefs });
     return {
       nodeId: cell.id, key: rn.key, uiPhase: cell.uiPhase,
       tools: Array.isArray(rn.tools) ? rn.tools : [],
-      // Worca's fallback model is nobody's choice: export no model (and so no effort) for it.
-      model: rn.modelSource === 'worca-default' ? null : (rn.model || null), effort: rn.effort || null,
+      // Worca's fallback model is nobody's choice: export no model (and so no effort) for it. A step pinned to another
+      // harness exports none either: Claude Code cannot run it.
+      model: rn.modelSource === 'worca-default' || offClaude(rn) ? null : (rn.model || null), effort: offClaude(rn) ? null : (rn.effort || null),
       fanOut: !!rn.fanOut, askQuestions: !!rn.askQuestions,
       reads: io.reads, writes: io.writes,
     };
@@ -456,7 +458,7 @@ async function buildExportSet({ workflowId, destination, projectDir, slug, inclu
       // plugin is re-imported into worca where forms work.
       const formIds = Object.keys((registry[node.key] && registry[node.key].ask && registry[node.key].ask.forms) || {});
       if (formIds.length) {
-        warnings.push(`node "${node.key}": ask form(s) ${formIds.join(', ')} are not exported — `
+        warnings.push(`node "${node.key}": ask form(s) ${formIds.join(', ')} are not exported; `
           + 'a console subagent has no worca form host and falls back to generic questions.');
       }
     }
@@ -497,7 +499,7 @@ async function buildExportSet({ workflowId, destination, projectDir, slug, inclu
   // skill that fails at its first dispatch, with no signal until run time.
   if (!includeAgents && agents.length) {
     warnings.push(
-      `agents NOT exported (includeAgents=false): the skill dispatches ${agents.map((a) => a.stem).join(', ')} — ` +
+      `agents NOT exported (includeAgents=false): the skill dispatches ${agents.map((a) => a.stem).join(', ')}; ` +
       `those agents must already exist under the destination's .claude/agents or the skill will fail at dispatch.`,
     );
   }
@@ -898,7 +900,7 @@ export async function applyExport(opts) {
     if (choice && RESOLUTION_CHOICES.includes(choice) && t.action === 'conflict' &&
         Array.isArray(t.options) && !t.options.includes(choice)) {
       throw err(`resolution '${choice}' is not valid for ${t.path} (offered: ${t.options.join(', ')}); ` +
-        `a non-namespaceable file cannot be namespaced — choose 'overwrite', or a different --slug.`, 'BAD_REQUEST');
+        `a non-namespaceable file cannot be namespaced; choose 'overwrite', or a different --slug.`, 'BAD_REQUEST');
     }
   }
 
@@ -936,7 +938,7 @@ export async function applyExport(opts) {
       const d = decisionFor(skillTarget);
       if (d !== 'noop' && !writes(d)) {                  // noop = on-disk already == our namespaced SKILL.md
         throw err(`refusing a broken export: ${nsKeys.size} agent(s) would be namespaced (dispatched as ` +
-          `<slug>-<stem>), but SKILL.md (${skillTarget.path}) would be ${d === 'keep' ? 'kept' : 'skipped'} — ` +
+          `<slug>-<stem>), but SKILL.md (${skillTarget.path}) would be ${d === 'keep' ? 'kept' : 'skipped'}; ` +
           `the on-disk skill would still dispatch the old plain names, orphaning the namespaced agents. ` +
           `Resolve the SKILL.md conflict with 'overwrite', or choose a different --slug.`, 'CONFLICT');
       }
@@ -1075,10 +1077,10 @@ export async function exportWorkflowPlugin({ workflowId, targetDir, pluginName, 
   const askedName = typeof pluginName === 'string' && pluginName.trim() ? pluginName.trim() : '';
   const name = askedName || (existing && typeof existing.name === 'string' && existing.name.trim()) || basename(dir);
   if (!PLUGIN_NAME_RE.test(name) || name.length > 64) {
-    throw err(`plugin name must be kebab-case — lowercase letters, digits and hyphens (got "${name}")`, 'BAD_REQUEST');
+    throw err(`plugin name must be kebab-case: lowercase letters, digits and hyphens (got "${name}")`, 'BAD_REQUEST');
   }
   if (existing && askedName && existing.name !== askedName) {
-    throw err(`${dir} is plugin "${existing.name}" — pass --name ${existing.name} to update it, or choose another folder`, 'CONFLICT');
+    throw err(`${dir} is plugin "${existing.name}"; pass --name ${existing.name} to update it, or choose another folder`, 'CONFLICT');
   }
 
   // ── The stored graph must be runnable HERE before it is shared: a stranded
@@ -1109,7 +1111,7 @@ export async function exportWorkflowPlugin({ workflowId, targetDir, pluginName, 
   }
   if (foreign.length) {
     const list = foreign.map((f) => `"${f.key}" (owned by plugin "${f.plugin}")`).join(', ');
-    throw err(`cannot bundle ${list} — a shared workflow bundles only your own agents; ` +
+    throw err(`cannot bundle ${list}; a shared workflow bundles only your own agents; ` +
       'the recipient installs that plugin alongside, or you duplicate the agent under your own name', 'UNSUPPORTED');
   }
   if (builtins.length) warnings.push(`built-in agent(s) not bundled (present on every Worca host): ${builtins.join(', ')}`);
@@ -1130,7 +1132,7 @@ export async function exportWorkflowPlugin({ workflowId, targetDir, pluginName, 
   }
   if (foreignScripts.length) {
     const list = foreignScripts.map((f) => `"${f.key}" (owned by plugin "${f.plugin}")`).join(', ');
-    throw err(`cannot bundle ${list} — a shared workflow bundles only your own scripts; `
+    throw err(`cannot bundle ${list}; a shared workflow bundles only your own scripts; `
       + 'the recipient installs that plugin alongside, or you duplicate the script under your own name', 'UNSUPPORTED');
   }
   if (builtinScripts.length) warnings.push(`built-in script(s) not bundled (present on every worca host): ${builtinScripts.join(', ')}`);
@@ -1183,8 +1185,8 @@ export async function exportWorkflowPlugin({ workflowId, targetDir, pluginName, 
       scratchCases = cases.filter((k) => k.cwd && k.cwd.kind === 'scratch');
       const dropped = cases.length - scratchCases.length;
       if (dropped) {
-        warnings.push(`script "${key}": ${dropped} test case(s) that run in a project folder were not bundled `
-          + '— a shared case runs in a scratch folder');
+        warnings.push(`script "${key}": ${dropped} test case(s) that run in a project folder were not bundled`
+          + '; a shared case runs in a scratch folder');
       }
     }
     // The shipped set FOLLOWS the author's: a file an earlier export wrote is
@@ -1201,7 +1203,7 @@ export async function exportWorkflowPlugin({ workflowId, targetDir, pluginName, 
   }
   for (const s of depSkills) {
     const skillMd = join(dir, 'skills', s.skill, 'SKILL.md');
-    if (s.skipped) skipped.push({ path: skillMd, reason: `skill "${s.skill}" ships with Worca (${s.resolvedFrom}) — not bundled` });
+    if (s.skipped) skipped.push({ path: skillMd, reason: `skill "${s.skill}" ships with Worca (${s.resolvedFrom}); not bundled` });
     else if (!s.fill) noop.push(skillMd);                          // already in the folder: never touched
     else targets.push({ path: skillMd, copyFrom: join(s.srcDir, 'SKILL.md') });
   }
@@ -1222,7 +1224,7 @@ export async function exportWorkflowPlugin({ workflowId, targetDir, pluginName, 
   const changed = created.length + updated.length > 0;
   const manifest = existing ? { ...existing } : {
     name, version: '0.1.0',
-    description: `Workflows shared from Worca — ${tpl.name}`,
+    description: `Workflows shared from Worca: ${tpl.name}`,
     engines: { 'worca-cc-api': '>=4 <5' },
   };
   if (!manifest.name) manifest.name = name;
@@ -1230,7 +1232,7 @@ export async function exportWorkflowPlugin({ workflowId, targetDir, pluginName, 
   if (existing && changed && !keepVersion) {
     const next = bumpPatch(version);
     if (next) version = next;
-    else warnings.push(`manifest version "${version}" is not plain x.y.z — left unchanged (bump it yourself before publishing)`);
+    else warnings.push(`manifest version "${version}" is not plain x.y.z; left unchanged (bump it yourself before publishing)`);
   }
   if (version) manifest.version = version;
   const prevWorca = existing && existing.worca && typeof existing.worca === 'object' && !Array.isArray(existing.worca) ? existing.worca : {};

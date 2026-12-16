@@ -8,6 +8,7 @@
 import { registerChatCard } from '../chat/extensions.mjs';
 import { buildChatReceipt } from '../chat/question.mjs';
 import { roundRowText } from './chat.mjs';
+import { buildDesignGateCard } from './gate-card.mjs';
 
 export const DESIGN_CARD_TYPES = Object.freeze(['design-round', 'design-questions', 'design-sound']);
 
@@ -21,10 +22,11 @@ export function designCardFallback(block) {
 
 /**
  * @param {{ doc: Document, studio: () => ({ paintCard: (host: HTMLElement, block: object) => boolean,
- *   dropCard?: (id: string) => void } | null) }} deps  `studio()`: the design open beside the chat on screen, or null.
+ *   dropCard?: (id: string) => void } | null), enabled?: () => boolean }} deps  `studio()`: the design open beside the chat on
+ *   screen, or null. `enabled()`: the design flag (the design-gate card, which has no design yet, reads a line without it).
  * @returns {{ repaint: () => void, size: () => number }}
  */
-export function registerDesignChatCards({ doc, studio }) {
+export function registerDesignChatCards({ doc, studio, enabled = () => true }) {
   const hosts = new Map();   // card id -> { el, block }: the transcript's current element for that card
   function paint(entry) {
     let drawn = false;
@@ -53,6 +55,8 @@ export function registerDesignChatCards({ doc, studio }) {
     };
   }
   for (const type of DESIGN_CARD_TYPES) registerChatCard(type, (block) => build(block));
+  // The gate card is not in DESIGN_CARD_TYPES: no design is open to paint it, it paints itself (gate-card.mjs).
+  registerChatCard('design-gate', (block, ctx) => buildDesignGateCard(block, { ...ctx, enabled }));
   return {
     /** The open design changed what its cards show (it opened, a build went live or ended, a Back ran). */
     repaint() { for (const entry of hosts.values()) paint(entry); },

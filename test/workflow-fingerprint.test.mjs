@@ -1,11 +1,11 @@
 // test/workflow-fingerprint.test.mjs — a version's identity: graph shape + the content of the agents/scripts it uses.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { graphShape, workflowFingerprint } from '../src/core/workflow-fingerprint.mjs';
 import { workflowParts } from '../src/core/workflow-parts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
@@ -33,7 +33,7 @@ test('the fingerprint changes with config and parts, not with layout', () => {
 });
 
 test('workflowParts hashes each agent file and script source once; an edit changes the hash', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'wf-parts-')); dirs.push(dir);
+  const dir = tmpDir('wf-parts-'); dirs.push(dir);
   const md = join(dir, 'drafter.md');
   await writeFile(md, 'Write the brief.');
   const registry = { drafter: { key: 'drafter', origin: 'user', agentPath: md } };
@@ -61,7 +61,7 @@ test('C1: the fingerprint sees a loop budget in the stored wire.config; config {
 });
 
 test('I1: a part hash is portable — moving the agent file or changing display fields keeps it; behaviour fields change it', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'wf-parts-move-')); dirs.push(root);
+  const root = tmpDir('wf-parts-move-'); dirs.push(root);
   const a = join(root, 'install-a', 'agents'); const b = join(root, 'elsewhere', 'b', 'agents');
   await mkdir(a, { recursive: true }); await mkdir(b, { recursive: true });
   const text = '---\nname: drafter\ntools: Read\n---\nWrite the brief.';

@@ -1,9 +1,9 @@
 // test/workflow-versions.test.mjs — Save version, Use for new runs, what changed, restore into draft.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 
 process.env.WORCA_FLAGS = 'workflowTests';
 const { writeGraphWorkflow, readWorkflow } = await import('../src/core/workflows.mjs');
@@ -14,7 +14,7 @@ const { _resetForTests, getDb } = await import('../src/core/db.mjs');
 const homes = [];
 let deps;
 beforeEach(async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wfver-'));
+  const dir = tmpDir('worca-cc-wfver-');
   homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir;
   const md = join(dir, 'planner.md');
   await writeFile(md, 'Plan it.');

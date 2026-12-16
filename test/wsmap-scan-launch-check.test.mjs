@@ -8,16 +8,16 @@
 // Mock-driven (WORCA_MOCK=1), chdir-sandboxed, temp WORCA_HOME.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import * as workspaces from '../src/core/workspaces.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -27,13 +27,13 @@ let homeDir, srv, base, runs, prevHome;
 const created = [];
 
 before(async () => {
-  cwdSandbox = mkdtempSync(join(tmpdir(), 'worca-cc-wslaunch-cwd-'));
+  cwdSandbox = tmpDir('worca-cc-wslaunch-cwd-');
   const g = (a) => spawnSync('git', a, { cwd: cwdSandbox });
   g(['init', '-q', '-b', 'main']); g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
   writeFileSync(join(cwdSandbox, 'README.md'), '# sandbox\n');
   g(['add', '-A']); g(['commit', '-qm', 'init']);
   process.chdir(cwdSandbox);
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wslaunch-'));
+  homeDir = tmpDir('worca-cc-wslaunch-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -62,7 +62,7 @@ after(async () => {
 const git = (dir, ...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
 /** A throwaway repo holding `files` (posix relative paths), committed unless `commit` is false. */
 async function repo(label, files, { commit = true } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), `worca-cc-wslaunch-${label}-`));
+  const dir = tmpDir(`worca-cc-wslaunch-${label}-`);
   created.push(dir);
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.email', 't@t');
@@ -107,7 +107,7 @@ test('scanMemberProblems: nothing for repositories with a commit; one line per m
   const ok = await repo('ok', { 'a.txt': 'a\n' });
   const { sub } = await monorepo('mono');
   const fresh = await repo('fresh', { 'a.txt': 'a\n' }, { commit: false });
-  const plain = await mkdtemp(join(tmpdir(), 'worca-cc-wslaunch-plain-'));
+  const plain = tmpDir('worca-cc-wslaunch-plain-');
   created.push(plain);
   const missing = join(ok, 'missing');
   assert.deepEqual(scanMemberProblems([ok]), []);
@@ -173,7 +173,7 @@ test('POST /api/workspaces/:id/scan: 400 for a workspace whose members a scan ca
 
 test('POST /api/workspaces/scan accepts a registered Folder member and starts the scan; the folder stays byte-identical', async () => {
   const ok = await repo('ok', { 'package.json': '{"name":"ok"}\n' });
-  const notes = mkdtempSync(join(tmpdir(), 'worca-cc-wslaunch-notes-'));
+  const notes = tmpDir('worca-cc-wslaunch-notes-');
   created.push(notes);
   writeFileSync(join(notes, 'package.json'), '{"name":"notes"}\n');
   assert.equal((await post('/api/projects', { name: 'Launch Notes', path: notes })).status, 200);

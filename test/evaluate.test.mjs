@@ -1,13 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpdir } from 'node:os';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { evaluateReadiness, readinessEnabled } from '../src/core/repo-readiness/evaluate.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 function gitDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'eval-'));
+  const dir = tmpDir('eval-');
   execSync('git init -q && git config user.email "t@t" && git config user.name "T" && git commit --allow-empty -m "init" -q', { cwd: dir, stdio: 'ignore' });
   return dir;
 }

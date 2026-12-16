@@ -3,7 +3,7 @@
 // are whole broken copies the checking model writes, one call each; Worca's own plants are for mock rounds only.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,9 +16,10 @@ import { judgeCriterion as realJudge } from '../src/core/workflow-tests/judge.mj
 import { createChecker, NO_SOURCE_TEXT, TOO_LONG_TEXT } from '../src/core/workflow-tests/checker.mjs';
 import { ROUND_NOT_FINISHED_TEXT, NOT_CHECKED } from '../src/shared/workflow-tests/criteria-text.mjs';
 import { trustReportModel } from '../src/shared/workflow-tests/criteria-report.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
-beforeEach(async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-wftcheck-')); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
+beforeEach(async () => { const d = tmpDir('worca-cc-wftcheck-'); homes.push(d); _resetForTests(); process.env.WORCA_HOME = d; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))); });
 
 const GOOD = '## Success metric\n\nCut export tickets by 60% within one quarter, counted by the Export tag.\n\n## Risks\n\nLarge accounts.';

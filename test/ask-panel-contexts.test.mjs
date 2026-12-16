@@ -9,7 +9,7 @@ const TID = 'ask_0000c0de';
 const CONTEXTS = [
   { kind: 'project', id: 'worca-cc-ace1a602', label: 'worca-cc' },
   { kind: 'run', id: '1a2b3c4d', label: 'Fix login', home: 'worca-cc-ace1a602' },
-  { kind: 'workspace', id: 'wks-havn-0000abcd', label: 'havn', pinned: true },
+  { kind: 'workspace', id: 'wks-shop-0000abcd', label: 'shop', pinned: true },
   { kind: 'page', id: 'settings', label: 'Settings' },
   { kind: 'run', id: 'deadbeef', label: 'Live run', home: null },
 ];
@@ -53,7 +53,7 @@ test('topics: "Asked from" rows in stored order route, pinned marked, the homele
       assert.equal(pop.querySelector('[data-ctx-group="mentioned"]'), null, 'no mentioned topics: no group');
       const rows = topics(pop, 'asked');
       assert.deepEqual(rows.map((r) => r.dataset.kind), ['project', 'run', 'workspace', 'page', 'run']);
-      assert.deepEqual(rows.map((r) => r.querySelector('.ask-ctx-topic-name').textContent), ['worca-cc', 'Fix login', 'havn', 'Settings', 'Live run']);
+      assert.deepEqual(rows.map((r) => r.querySelector('.ask-ctx-topic-name').textContent), ['worca-cc', 'Fix login', 'shop', 'Settings', 'Live run']);
       assert.deepEqual(rows.map((r) => r.querySelector('.ask-ctx-topic-kind').textContent), ['project', 'run', 'workspace', 'page', 'run']);
       assert.deepEqual(rows.map((r) => r.getAttribute('role')), ['menuitem', 'menuitem', 'menuitem', 'menuitem', null]);
       assert.equal(rows[4].tagName, 'DIV', 'a run with no home is a plain row');
@@ -61,7 +61,7 @@ test('topics: "Asked from" rows in stored order route, pinned marked, the homele
       assert.ok(rows[2].querySelector('svg'), 'pin icon');
       assert.equal(rows[2].querySelector('.ask-ctx-topic-pin').textContent, 'pinned');
       assert.equal(rows[0].querySelector('.ask-ctx-topic-pin'), null);
-      assert.deepEqual(rows.map((r) => r.title), ['worca-cc', 'Fix login', 'havn (pinned)', 'Settings', 'Live run'],
+      assert.deepEqual(rows.map((r) => r.title), ['worca-cc', 'Fix login', 'shop (pinned)', 'Settings', 'Live run'],
         'the hover names the topic (for an ellipsized name) without repeating kind and id');
       assert.equal(ctx.doc.activeElement, rows[0], 'focus lands on the first topic');
       rows[1].click();

@@ -5,17 +5,17 @@
 // leaving it out for that model, and lists the model so the Ask picker can grey effort out.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { handleMessages, _resetBridgeWarnings, _resetEffortDrops, effortlessModels } from '../src/core/bridge/upstream.mjs';
 import { _resetBridgeTelemetry } from '../src/core/bridge/telemetry.mjs';
 import { createAskModels } from '../src/core/ask/models.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home;
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-effort-drop-'));
+  home = tmpDir('worca-cc-effort-drop-');
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });
 after(async () => {

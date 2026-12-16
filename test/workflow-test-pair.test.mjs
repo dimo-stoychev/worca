@@ -1,15 +1,14 @@
 // test/workflow-test-pair.test.mjs — D100: blind, both orders; the same winner twice wins, different is "unsure"; never decides.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { judgePair } from '../src/core/workflow-tests/judge.mjs';
 import { parsePairReply, pairPrompt, PAIR_SYSTEM_PROMPT } from '../src/core/workflow-tests/judge-prompt.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home;
-before(async () => { home = await mkdtemp(join(tmpdir(), 'worca-cc-wftpair-')); _resetForTests(); process.env.WORCA_HOME = home; });
+before(async () => { home = tmpDir('worca-cc-wftpair-'); _resetForTests(); process.env.WORCA_HOME = home; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 
 const fake = (winners) => { let i = 0; const prompts = []; const systems = [];

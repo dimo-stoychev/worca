@@ -3,9 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { app } from '../ui/server.mjs';
 import { _testing as gitInfo } from '../src/core/git-info.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
@@ -13,15 +11,19 @@ import { writeStoreMeta } from '../src/core/artifacts.mjs';
 import { createThread, appendMessage, findCard } from '../src/core/ask/store.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
+import { useSandboxHome } from './helpers/source-branch-current.mjs';
 
+useSandboxHome(after);   // settings.json (the chat's reply to runs) resolves under HOME
 let srv, base, home, prevHome, repo, runId, key;
 let n = 0;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-prlink-'));
+  home = tmpDir('worca-cc-prlink-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
-  repo = await mkdtemp(join(tmpdir(), 'worca-cc-prlink-repo-'));
+  await (await import('../src/core/settings.mjs')).setChatPrefs({ replyToRuns: false });   // no flag gates the chat's reply to a card's run: off in this HOME
+  repo = tmpDir('worca-cc-prlink-repo-');
   const seeded = await seedPipeline(repo, { title: 'My feature', status: 'done',
     branch: { source: 'main', feature: 'worca-cc/my-feature-pp', branchKept: true, commit: 'abc' } });
   runId = seeded.id; key = seeded.key;
@@ -109,8 +111,8 @@ test('POST /api/pr ask-link refusals come BEFORE anything is pushed; a failed PR
 
 test('a workspace run: each member PR posts the same ask link; the second is not refused and joins result.members (Review Focus 3, route)', async () => {
   const WK = 'wks-team-a-00000001';
-  const apiDir = await mkdtemp(join(tmpdir(), 'worca-cc-prlink-api-'));
-  const webDir = await mkdtemp(join(tmpdir(), 'worca-cc-prlink-web-'));
+  const apiDir = tmpDir('worca-cc-prlink-api-');
+  const webDir = tmpDir('worca-cc-prlink-web-');
   try {
     const members = [{ projectKey: 'api-00000001', projectDir: apiDir, projectName: 'api' }, { projectKey: 'web-00000002', projectDir: webDir, projectName: 'web' }];
     const branches = { 'api-00000001': { source: 'main', feature: 'worca-cc/feat-api', branchKept: true }, 'web-00000002': { source: 'dev', feature: 'worca-cc/feat-web', branchKept: true } };

@@ -4,10 +4,9 @@
 // does one whose edits a `git checkout .` / `git stash` took away during the pause.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, appendFile, writeFile } from 'node:fs/promises';
+import { rm, appendFile, writeFile } from 'node:fs/promises';
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -16,6 +15,7 @@ import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { runAgentExecution } from '../src/core/graph/executor.mjs';
 import { readPipelineForResume, listTasks } from '../src/core/artifacts.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -23,7 +23,7 @@ useTempHome(after);
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-skipdone-home-'));
+  sandboxHome = tmpDir('worca-skipdone-home-');
   for (const k of ['HOME', 'USERPROFILE']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome;
   process.env.USERPROFILE = sandboxHome;
@@ -112,8 +112,8 @@ test('resume runs only the task the pause cut off, not the finished ones', { tim
   const tasks = listTasks(first.state.id);
   assert.deepEqual(tasks.map((t) => [t.id, t.status]).sort(), [['p1t1', 'done'], ['p1t2', 'done'], ['p2t1', 'done']]);
   const audit = getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ?').all(first.state.id).map((e) => e.text).join('\n');
-  assert.match(audit, /n_impl: task "Slice one" already finished in the earlier attempt — not run again\./);
-  assert.match(audit, /n_impl: task "Slice two" already finished in the earlier attempt — not run again\./);
+  assert.match(audit, /n_impl: task "Task one" already finished in the earlier attempt; not run again\./);
+  assert.match(audit, /n_impl: task "Task two" already finished in the earlier attempt; not run again\./);
   const slices = second.getState().steps.filter((s) => s.kind === 'task');
   assert.ok(slices.every((s) => s.status === 'done'), JSON.stringify(slices.map((s) => [s.taskId, s.status])));
 });
@@ -163,7 +163,7 @@ test('resume after a failure pause re-runs the failed task, not its finished pha
 
 test('resume re-runs a finished task whose file changed during the pause', { timeout: 60000 }, async () => {
   const { dir, first, saved } = await pausedInPhaseTwo();
-  await appendFile(join(first.pipeline.dir, 'tasks', 'p1-t2-slice-two.md'), '\nAlso handle the empty case.\n');
+  await appendFile(join(first.pipeline.dir, 'tasks', 'p1-t2-task-two.md'), '\nAlso handle the empty case.\n');
   const { ran } = await resume(dir, saved);
   assert.deepEqual(ran, ['p1t2', 'p2t1']);
 });

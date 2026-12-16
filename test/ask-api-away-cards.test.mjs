@@ -5,14 +5,13 @@
 // under HOME, never WORCA_HOME, so a user-level Apply must never reach the developer's real file.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { _resetForTests as closeDbForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -32,8 +31,8 @@ async function waitFor(pred, ms = 10000) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askaway-'));
-  osHome = await mkdtemp(join(tmpdir(), 'worca-cc-askaway-os-'));   // settings.json lives under the OS home
+  homeDir = tmpDir('worca-cc-askaway-');
+  osHome = tmpDir('worca-cc-askaway-os-');   // settings.json lives under the OS home
   prevHome = process.env.WORCA_HOME;
   prevOs = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.WORCA_HOME = homeDir;

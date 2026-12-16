@@ -116,7 +116,7 @@ export async function resolveAskMcp({ ctx = {}, threadId = null, off = null, mod
     });
     return { targets, result: mcpForEngine(result, engine) };
   } catch (err) {
-    console.warn(`[worca-ask] MCP registry resolve failed (${err?.message || err}) — no MCP servers this turn`);
+    console.warn(`[worca-ask] MCP registry resolve failed (${err?.message || err}); no MCP servers this turn`);
     return { targets: [], result: EMPTY_RESULT() };
   }
 }
@@ -139,7 +139,7 @@ export async function resolveAskSkills({ ctx = {}, threadId = null, off = null }
     const result = await d.resolveSkillRegistry({ surface: 'ask', targets, teams, off: off || { sets: [], members: [] }, skillCap: ASK_SKILL_CAP });
     return { targets, result: { ...EMPTY_SKILLS(), ...result, blocked: result.blocked ?? null } };
   } catch (err) {
-    console.warn(`[worca-ask] skills resolve failed (${err?.message || err}) — no skills from sets this turn`);
+    console.warn(`[worca-ask] skills resolve failed (${err?.message || err}); no skills from sets this turn`);
     return { targets: [], result: EMPTY_SKILLS() };
   }
 }

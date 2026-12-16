@@ -6,8 +6,8 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pipeline } from 'node:stream';
 import { openArtifactUnder } from '../artifacts.mjs';
+import { streamHandle } from '../stream-handle.mjs';
 import { mockEnabled } from '../claude-runner.mjs';
 import { assertSlotModels as realAssertSlotModels, listModels as realListModels } from '../config.mjs';
 import { effortsForEngine } from '../model-env.mjs';
@@ -20,7 +20,8 @@ import { listProjects } from '../projects.mjs';
 import { soundState } from '../sound.mjs';
 import { engineLabel } from '../../shared/engine-switch.mjs';
 import { DesignRefusal, projectDirFor } from './build.mjs';
-import { chatSpendUsd, createDesignThread, designBuildModels } from './chat-thread.mjs';
+import { attachDesignToThread, chatSpendUsd, createDesignThread, designBuildModels, designIdForThread } from './chat-thread.mjs';
+import { clearActiveDesign } from '../ask/store.mjs';
 import { designEngineFor, designEngineGate, resolveDesignEngine } from './engines.mjs';
 import { registerDesignExportRoutes } from './export-routes.mjs';
 import { filmExports } from './film-mp4.mjs';
@@ -30,7 +31,7 @@ import { PICTURE_TYPES, readKeptPicture } from './pictures.mjs';
 import { validatePlan } from './plan.mjs';
 import { createDesignBuilds, RESTORE_RUNNING, ROUND_STARTING } from './registry.mjs';
 import { SOUND_DIR, soundTracks } from './sound.mjs';
-import { designDenyRules, designModelPick } from './spawn-options.mjs';
+import { designDenyRules, designModelPick, designRoleRefusal } from './spawn-options.mjs';
 import {
   createDesign, deleteDesign, DESIGN_MODEL_ROLES, designsWithUnknownCost, getBuild, getDesign, getPicture, latestBuild,
   listAgents, listDesigns, listPictures, updateDesign,
@@ -208,9 +209,8 @@ async function sendSoundFile(req, res, fh, type) {
     res.set('Content-Type', type);
     // A zero-byte file never streams: createReadStream({start: 0, end: -1}) throws ERR_OUT_OF_RANGE.
     if (req.method === 'HEAD' || size === 0) return res.end();
-    const stream = fh.createReadStream({ start, end });
     streaming = true;
-    pipeline(stream, res, () => {});
+    streamHandle(fh, res, { start, end });
   } finally {
     if (!streaming) await fh.close().catch(() => {});
   }
@@ -304,6 +304,8 @@ export function registerDesignRoutes(app, { broadcast, deps } = {}) {
     const projectDir = await projectDirFor(projectKey);
     // The design's own lead and builder picks, checked against the engine it will build on.
     const models = ownPicks(await checkModels(body.models, engine));
+    const unset = await designRoleRefusal({ engine, design: { models } });
+    if (unset) throw new DesignRefusal(409, unset.message, unset.code);
     const check = designEngineGate({
       engine, allowed: body.allowUnguarded === true, project: !!projectDir, design: { models },
       rules: { deny: await designDenyRules({ projectDir }) }, models: designBuildModels({ engine, models }),
@@ -316,10 +318,11 @@ export function registerDesignRoutes(app, { broadcast, deps } = {}) {
       { kind: body.kind, title: body.title, fast: body.fast, pictures: body.pictures, projectKey: body.projectKey, engine, models, originThreadId: askingThread },
       { by },
     );
-    // The Design button's design gets an untitled chat: its first message titles it as any chat's does (the design's own
+    // The design start's design gets an untitled chat: its first message titles it as any chat's does (the design's own
     // title is the fallback). The design keeps the name from its brief; only a person renames it.
+    // Either way the new design becomes the chat's active one (a chat can hold several).
     const thread = askingThread ? { id: askingThread } : createDesignThread({ design, by, titled: false });
-    const linked = updateDesign(design.id, { threadId: thread.id });
+    const linked = attachDesignToThread(design.id, thread.id);
     // P8 (L8.13): its maker's agent gets it once it is whole; a refused claim (500) keeps the design, and every later
     // start and Continue claims it again and refuses the same way.
     designBuilds.claim(design.id, { owner: by });
@@ -457,7 +460,7 @@ export function registerDesignRoutes(app, { broadcast, deps } = {}) {
         patch.models = Object.keys(merged).length ? merged : null;
       }
       const row = updateDesign(design.id, patch);
-      // A chat named after its design (the Design button's) follows a rename; a chat with a title of its own keeps it.
+      // A chat named after its design (the design start's) follows a rename; a chat with a title of its own keeps it.
       if (typeof patch.title === 'string' && patch.title && design.threadId) d.renameThread?.(design.threadId, row.title, design.title);
       // M7: the next spawn's cap follows; nothing running is killed, and nothing else reaches the build.
       if ('fast' in patch) designBuilds.get(row.currentBuild)?.setFast(patch.fast);
@@ -475,7 +478,12 @@ export function registerDesignRoutes(app, { broadcast, deps } = {}) {
       await films.forget(design.id);
       deleteDesign(design.id);
       await d.dropGrants?.(design.id);
-      // The chat stays (docs/design.md "Deleting"): it is a plain chat, and its design cards say the design is gone.
+      // The chat stays (docs/design.md "Deleting"): its design cards say the design is gone, and it shows its next design,
+      // or none (a plain chat again).
+      if (design.threadId) {
+        clearActiveDesign(design.id);
+        broadcast?.({ type: 'design-attached', threadId: design.threadId, designId: designIdForThread(design.threadId) });
+      }
       res.json({ ok: true });
     },
 

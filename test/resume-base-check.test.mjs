@@ -5,11 +5,11 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm, writeFile, utimes } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const home = useTempHome(after, 'worca-cc-resume-base-');
 const saved = {};
@@ -18,7 +18,7 @@ process.env.HOME = home; process.env.USERPROFILE = home;
 
 let srv, base, root, runs, addProject, gitSync, seedPipeline, readCostCapOverride, getDb;
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'resume-base-'));
+  root = tmpDir('resume-base-');
   process.env.GIT_CONFIG_GLOBAL = join(root, 'gitconfig'); process.env.GIT_CONFIG_NOSYSTEM = '1';
   await writeFile(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = dev\n');
   let app;
@@ -182,6 +182,53 @@ test('a cancellable base check defers the cost-cap override write until it passe
   } finally {
     await fetch(`${base}/api/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pipelineCostLimitUsd: '' }) });
   }
+});
+
+const withPipelineCap = async (fn) => {
+  await fetch(`${base}/api/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pipelineCostLimitUsd: 1 }) });
+  try { await fn(); } finally {
+    runs.clear();
+    await fetch(`${base}/api/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pipelineCostLimitUsd: '' }) });
+  }
+};
+const overrideAudit = (id) => getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ?').all(id)
+  .map((x) => x.text).filter((t) => /Pipeline cost limit override set/.test(t));
+const cappedRun = (dir, branch) => paused(dir, branch, { state: { totalCostUsd: 2 }, resumePoint: { pauseReason: 'cost_pipeline' } });
+
+test('Resume anyway refused as already live leaves no override', async () => {
+  const w = await world();
+  await withPipelineCap(async () => {
+    const { id } = await cappedRun(w.a, { source: 'dev', feature: 'worca/o1', baseSha: w.sha('dev') });
+    runs.set('live1', { id: 'live1', pipelineId: id, status: 'running', events: [] });
+    const r = await resume({ pipelineId: id, ignoreCostCap: true });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /already live/);
+    assert.equal(readCostCapOverride(id), false);
+    assert.deepEqual(overrideAudit(id), []);
+  });
+});
+
+test('Resume anyway refused for a missing worktree leaves no override', async () => {
+  const w = await world();
+  await withPipelineCap(async () => {
+    const { id } = await cappedRun(w.a, { source: 'dev', feature: 'worca/o2', baseSha: w.sha('dev'), worktreeDir: join(root, 'no-such-worktree') });
+    const r = await resume({ pipelineId: id, ignoreCostCap: true });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /worktree missing/);
+    assert.equal(readCostCapOverride(id), false);
+    assert.deepEqual(overrideAudit(id), []);
+  });
+});
+
+test('Resume anyway that starts the run sets the override and its audit line', async () => {
+  const w = await world();
+  await withPipelineCap(async () => {
+    const { id } = await cappedRun(w.a, { source: 'dev', feature: 'worca/o3', baseSha: w.sha('dev') });
+    const r = await resume({ pipelineId: id, ignoreCostCap: true });
+    assert.equal(r.status, 200);
+    assert.equal(readCostCapOverride(id), true);
+    assert.equal(overrideAudit(id).length, 1);
+  });
 });
 
 test('a resume that goes live while the base check fetches: the second resume is refused as already live', async () => {

@@ -94,13 +94,14 @@ export function e2bClient(sdk, conn, { mock = false } = {}) {
       // stdin handle is the long-lived model relay, whose stdout carries every request body: empty both after each
       // delivered chunk, or worca's memory grows by every body until V8's string limit drops the relay. The SDK calls
       // the callbacks with the handle as `this`, which also covers chunks delivered before commands.run resolves.
-      // test/exec-env-fake.test.mjs fails if a pinned SDK upgrade renames the field.
+      // SDKs with the public `retainOutput` option (2.67+) keep no accumulator for such a handle at all; the reset
+      // below covers the older SDKs. test/exec-env-fake.test.mjs fails if a pinned SDK has neither mechanism.
       let handle = null;
       const drain = (self) => { const h = handle || self; if (h && typeof h._stdout === 'string') { h._stdout = ''; h._stderr = ''; } };
       const drained = (fn) => function (d) { try { return fn?.(d); } finally { drain(this); } };
       const out = stdin ? drained(onStdout) : onStdout; const err = stdin ? drained(onStderr) : onStderr;
       const r = await box.commands.run(cmd, {
-        ...(background ? { background: true } : {}), ...(stdin ? { stdin: true } : {}), ...(cwd !== undefined ? { cwd } : {}), ...(env !== undefined ? { envs: env } : {}),
+        ...(background ? { background: true } : {}), ...(stdin ? { stdin: true, retainOutput: false } : {}), ...(cwd !== undefined ? { cwd } : {}), ...(env !== undefined ? { envs: env } : {}),
         ...(user ? { user } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(out ? { onStdout: out } : {}), ...(err ? { onStderr: err } : {}) });
       if (stdin) { handle = r; drain(r); }
       return r;

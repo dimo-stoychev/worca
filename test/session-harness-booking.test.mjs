@@ -1,7 +1,7 @@
 // test/session-harness-booking.test.mjs — every dollar a session turn reports lands on exactly one row, once.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -17,10 +17,11 @@ import { writePolicyState } from '../src/core/policy/state.mjs';
 import { createSessionHosts } from '../src/core/session-host.mjs';
 import { runMockSession, _testing as mockT, MOCK_MEMBER_USAGE } from '../src/core/engines/mock-session.mjs';
 import { spec, decisions, member, mockMember } from './helpers/session-host-fakes.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // settings.json lives under $HOME/.worca-cc: the caps and model overrides below must never reach a shared home.
-const home = mkdtempSync(join(tmpdir(), 'worca-sess-book-home-'));
+const home = tmpDir('worca-sess-book-home-');
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
 process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 after(() => {
@@ -38,6 +39,17 @@ function unit(engine = 'claude') {
 const B = (stepKey, cumulativeUsd, over = {}) => ({ sid: SID, hostEpoch: 1, hostSessionId: 'H1', turnId: 't', dispatchId: 'd', stepKey, cumulativeUsd,
   hostUsage: { input_tokens: 1000, output_tokens: 20 }, hostModel: 'claude-haiku-4-5', memberUsage: { input_tokens: 10 }, memberModel: 'claude-opus-5-5', hookUsd: NaN, ...over });
 const near = (a, b, m) => assert.ok(Math.abs(a - b) < 1e-9, `${m ?? ''} ${a} vs ${b}`);
+
+test('a session on another harness than the run\'s books on its own: a Claude session\'s cut on a Copilot run is estimated, a Copilot one\'s on a Claude run is not', () => {
+  const cop = unit('copilot');
+  const r1 = cop._bookSessionTurn({ ...B('x:n_a:1', NaN), cutEstimateUsd: 0.05, engine: 'claude' });
+  assert.deepEqual([r1.costSource, r1.memberUsd], ['estimate', 0.05]);
+  near(cop.state.steps[0].costUsd, 0.05);
+  const cl = unit('claude');
+  const r2 = cl._bookSessionTurn({ ...B('x:n_a:1', NaN), cutEstimateUsd: 0.05, engine: 'copilot' });
+  assert.deepEqual([r2.costSource, r2.memberUsd], ['none', null]);
+  assert.equal(cl.state.steps[0].costUsd, 0);
+});
 
 test('two turns on one host: each row books its own share; hand-offs are an aux line; total = Σ rows', () => {
   const o = unit();
@@ -329,7 +341,7 @@ test('v4 — a {free} member cut on the host, then another member: the cut row b
   await addGlobalModel({ id: 'claude-opus-5-5', cost: { free: true } });
   try {
     const o = unit();
-    o.pipeline = { id: 'p_cut', dir: mkdtempSync(join(tmpdir(), 'worca-sess-cut-')) };
+    o.pipeline = { id: 'p_cut', dir: tmpDir('worca-sess-cut-') };
     const recs = [];
     const port = { ...o._sessionPort(), onRecord: (sid, r) => recs.push(r) };
     mockT.resetSessions();
@@ -391,7 +403,7 @@ const stopTurn = async (host, opts, m) => {
 
 test('Task 65 v5 — a bridged member stopped mid-turn in one conversation: its upstream\'s figure is booked once, never a cut beside it (C34)', async () => {
   const o = unit();
-  o.pipeline = { id: 'p_bridge_cut', dir: mkdtempSync(join(tmpdir(), 'worca-sess-bridge-')) };
+  o.pipeline = { id: 'p_bridge_cut', dir: tmpDir('worca-sess-bridge-') };
   for (const s of o.state.steps) delete s.costUsd;
   const host = SHARED(o._sessionPort());
   recordBridgeCost({ tag: 'x:n_a:1', costUsd: 0.02 });                  // what the upstream reported before the kill
@@ -413,7 +425,7 @@ test('Task 65 v5 — a cut at a model without a list price is booked now as its 
   await addGlobalModel({ id: 'gateway-coder-1', cost: { perMtok: { input: 1, output: 2 } } });   // an operator's price, no list price
   try {
     const o = unit();
-    o.pipeline = { id: 'p_gw_cut', dir: mkdtempSync(join(tmpdir(), 'worca-sess-gw-')) };
+    o.pipeline = { id: 'p_gw_cut', dir: tmpDir('worca-sess-gw-') };
     for (const s of o.state.steps) delete s.costUsd;
     assert.equal(listCostRates('gateway-coder-1'), null);
     const host = SHARED(o._sessionPort());

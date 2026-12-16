@@ -4,8 +4,7 @@
 // a call the bridge no longer knows gets Google's stand-in signature on a Gemini base URL only.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isGemini, adaptGeminiChatBody, ExtraContentStore, GEMINI_SKIP_SIGNATURE } from '../src/core/bridge/gemini.mjs';
 import { toChatRequest } from '../src/core/bridge/translate/request.mjs';
@@ -15,6 +14,7 @@ import { handleMessages, _resetBridgeWarnings } from '../src/core/bridge/upstrea
 import { _resetBridgeTelemetry } from '../src/core/bridge/telemetry.mjs';
 import { GEMINI_OPENAI_BASE_URL } from '../src/core/model-env.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SIG = { google: { thought_signature: 'c2lnLW9uZQ==' } };
 
@@ -90,7 +90,7 @@ test('the Gemini pieces: base URL, store, stand-in signature, translators', asyn
 let home;
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-gemini-'));
+  home = tmpDir('worca-cc-gemini-');
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });
 after(async () => {

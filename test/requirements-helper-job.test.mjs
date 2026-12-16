@@ -91,7 +91,7 @@ test('D3: one message is one round-kind call: the helper prompt, no tools, no se
   assert.deepEqual([c.tools, c.allowedTools], [[], []]);
   assert.equal(c.noSessionPersistence, true);
   assert.equal(c.maxTurns, undefined);
-  assert.equal(c.model, 'claude-opus-5-5');
+  assert.equal(c.model, 'claude-sonnet-5-5');
   assert.equal(c.effort, 'medium');
   assert.equal(c.disableSlashCommands, true);
   assert.deepEqual(c.settingSources, ['project']);
@@ -103,7 +103,7 @@ test('D3: one message is one round-kind call: the helper prompt, no tools, no se
   assert.match(c.prompt, /<message>\nWho may cancel\?\n<\/message>/);
   const [po, w] = listHelperMessages(f.seq);
   assert.deepEqual([po.role, po.text, po.focus, po.createdBy], ['po', 'Who may cancel?', { roundTurnId: turnId, questionId: 'who', n: 1 }, 'po']);
-  assert.deepEqual([w.role, w.text, w.roundTurnId, w.costUsd, w.model, w.error], ['worca', REPLY.text, turnId, 0.1, 'claude-opus-5-5', null]);
+  assert.deepEqual([w.role, w.text, w.roundTurnId, w.costUsd, w.model, w.error], ['worca', REPLY.text, turnId, 0.1, 'claude-sonnet-5-5', null]);
   assert.deepEqual(w.drafts, [{ question: 'who', n: 1, option: 'Support', why: 'Tickets say so.', dropped: false }], 'D6: decided as the row is written; its round is still pending');
   assert.deepEqual(w.proposals, [{ n: 1, target: 'criterion', change: 'reword', id: 'R-po-3', value: 'The dialog names the order number.',
     before: 'The dialog is clear', reason: '“clear” cannot be tested.', state: 'proposed' }]);

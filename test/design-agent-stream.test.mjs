@@ -2,12 +2,12 @@
 // calls (Design P2 Task 9). A real draft store (every append flushes at once), a real meter, a temp work/ folder.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createDraftStore } from '../src/core/design/draft.mjs';
 import { createAgentMeter } from '../src/core/design/cost.mjs';
 import { createAgentStream } from '../src/core/design/agent-stream.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const P = 'sections/hero/index.html';
 const abs = (w, r) => join(w, ...r.split('/'));
@@ -18,7 +18,7 @@ after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true });
  *  leaves the meter to price by the session's init model. */
 function setup({ role = 'builder', sectionId = 'hero', cwdRel = null, on: override = {}, readDisk: diskOverride = null, flushBytes = 1,
   model = 'claude-sonnet-5-5', realWork = null } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'worca-design-stream-'));
+  const root = tmpDir('worca-design-stream-');
   dirs.push(root);
   const w = join(root, 'work');
   mkdirSync(join(w, 'sections', 'hero'), { recursive: true });

@@ -164,7 +164,7 @@ test('Settings › Tags: the switch is off by default; on with no tag ticked Man
   assert.equal(hint.hidden, true, 'off: no hint');
   sw.click();
   assert.equal(hint.hidden, false, 'on, nothing Mandatory: the hint shows');
-  assert.equal(hint.textContent, 'No cost tag is marked Mandatory yet, so runs are not blocked.');
+  assert.equal(hint.textContent, 'No key is marked Mandatory yet, so runs are not blocked.');
   const card = doc.getElementById('tag-dims-settings-card');
   card.querySelector('.tag-dim-add').click();
   const row = card.querySelector('.tag-dim-row');
@@ -195,11 +195,11 @@ const menuPick = (doc, card, text) => {
   [...doc.querySelectorAll('.wfv-menu [role="menuitem"]')].find((i) => i.textContent.trim() === text).click();
 };
 
-test('Settings › Labels & cost tags: the Labels section lists labels; Delete names the run count, then sends DELETE', async () => {
+test('Settings › Tags: the Free tags section lists labels; Delete names the run count, then sends DELETE', async () => {
   const { doc, sent } = await openLabels({ labels: [{ label: 'hotfix', count: 3 }] });
   const card = doc.getElementById('labels-settings-card');
   assert.equal(card.closest('.settings-pane').dataset.tab, 'tags');
-  assert.equal(card.querySelector('h2').textContent, 'Labels');
+  assert.equal(card.querySelector('h2').textContent, 'Free tags');
   assert.deepEqual([...card.querySelectorAll('.lbl-set-name')].map((n) => n.textContent), ['hotfix']);
   assert.equal(card.querySelector('.lbl-set-count').textContent, 'on 3 runs');
   menuPick(doc, card, 'Delete'); await tick();

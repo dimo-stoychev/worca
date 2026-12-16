@@ -9,6 +9,7 @@ import { classifyError } from '../recoverable-error.mjs';
 import { bridgeEvents } from '../bridge/telemetry.mjs';
 import { resolveClaudeBin } from '../preflight.mjs';
 import { CLAUDE_CLI } from './cli-specs.mjs';
+import { cliNotInstalled } from '../cli-resolve.mjs';
 import { hostGuardEnabled, hostGuardHookEntry, hostGuardSystemPrompt } from '../host-guard.mjs';
 import { memoryUsageHookEntry } from '../memory-usage.mjs';
 import { readGuardHookEntry, readGuardDecisions } from '../file-read-guard.mjs';
@@ -100,7 +101,7 @@ export function buildSettingsPayload(permissionRules, { hostGuard = false, extra
   // are normal and stay quiet.
   if (!hasRules && permissionRules && typeof permissionRules === 'object'
       && Object.values(permissionRules).some((a) => a != null && !Array.isArray(a))) {
-    console.warn('[worca] guardrails: permissionRules is malformed (deny/allow/ask must be arrays of strings) — ignoring it; this spawn carries NO permission rules');
+    console.warn('[worca] guardrails: permissionRules is malformed (deny/allow/ask must be arrays of strings); ignoring it; this spawn carries NO permission rules');
   }
   // A8: a Requirements file read's guard (file-read-guard.mjs): every tool, fail-closed; the user settings cannot turn it off.
   // Any value but null/undefined goes to readGuardHookEntry, which throws unless it is an absolute path: never a silent no-guard.
@@ -191,7 +192,13 @@ function spawnFailure(err, prefix) {
   // pipeline bug: stamp the recovery class so the orchestrator's gate pauses
   // the run for manual resume instead of hard-failing it (ENOENT matches no
   // message-sniff pattern, so without the stamp it would classify null).
-  if (unspawnable) out.errorClass = 'network';
+  // `notInstalled`: the reason in words when the binary is not on this machine, so a chat says so instead of the
+  // network class's "endpoint unreachable" (ask/turn.mjs).
+  if (unspawnable) {
+    out.errorClass = 'network';
+    const why = cliNotInstalled(err && err.path, CLAUDE_CLI, 'Claude Code');
+    if (why) out.notInstalled = why;
+  }
   return out;
 }
 
@@ -350,6 +357,9 @@ export function buildHookArgs() {
 
 // ── Real execution ───────────────────────────────────────────────────────────
 
+/** `--thinking-display` values Claude Code takes (2.1.311: summarized, omitted, highlights); any other emits nothing. */
+const THINKING_DISPLAYS = new Set(['summarized', 'omitted', 'highlights']);
+
 /** Pure argv builder for the headless claude spawn (exported for tests).
  *  resumeSessionId re-attaches a previous session: `--resume <sid>` makes -p send
  *  the prompt as the next user message of THAT session instead of a fresh one.
@@ -393,6 +403,8 @@ export function buildClaudeArgs({
   // Requirements A8: true ⇒ --no-session-persistence (-p only): Claude Code keeps no session transcript of this call,
   // so a read of the product owner's file leaves no copy of it in Claude Code's own logs. Anything else ⇒ nothing.
   noSessionPersistence,
+  // The run log's Thinking rows: 'summarized' | 'omitted' | 'highlights' (Claude Code >= 2.1.142, which the caller checked).
+  thinkingDisplay,
 }, delivery = {}) {
   // delivery (GH #380, set only by planClaudeInvocation's staged branch):
   //   promptViaStdin   -> bare `-p`; the prompt is written to the child's stdin
@@ -453,6 +465,7 @@ export function buildClaudeArgs({
   }
   if (disableSlashCommands === true) args.push('--disable-slash-commands');
   if (noSessionPersistence === true) args.push('--no-session-persistence');
+  if (THINKING_DISPLAYS.has(thinkingDisplay)) args.push('--thinking-display', thinkingDisplay);
   if (includePartialMessages === true) args.push('--include-partial-messages');
   if (Number.isSafeInteger(maxTurns) && maxTurns > 0) args.push('--max-turns', String(maxTurns));
   if (typeof maxBudgetUsd === 'number' && Number.isFinite(maxBudgetUsd) && maxBudgetUsd > 0) {
@@ -564,7 +577,7 @@ export function stageClaudeInvocation(opts, { bin = DEFAULT_BIN, limit = ARGV_IN
  *  does), except over Worca's in-process bridge, which forwards no credential upstream and whose routing must hold. */
 export const carryOverModelEnv = (modelEnv) => !bridgeSpawnKey(modelEnv);
 
-export function runClaudeProcess({ cwd, systemPrompt, prompt, allowedTools, permissionMode, model, effort, onEvent, signal, bin, resumeSessionId, mcpConfigPath, mcpServerGrants, permissionRules, envScrub, envAllowlist, modelEnv, spawnEnv: runSpawnEnv, redactValues, disallowedTools, tools, strictMcpConfig, settingSources, disableSlashCommands, includePartialMessages, maxTurns, maxBudgetUsd, appendSubagentSystemPrompt, addDirs, agents, pluginDirs, extraSettings, memoryLoadLog, argvInlineLimit, asAgent, systemPromptMode, readGuard, noSessionPersistence, tryGuard, pluginsOff, runLoadsUserSettings, forwardSubagentText, agentsViaFile, mainThreadGuard, writeGuard, execEnv }) { // billTo/spawnKind/runId/threadId are consumed by runViaBroker
+export function runClaudeProcess({ cwd, systemPrompt, prompt, allowedTools, permissionMode, model, effort, onEvent, signal, bin, resumeSessionId, mcpConfigPath, mcpServerGrants, permissionRules, envScrub, envAllowlist, modelEnv, spawnEnv: runSpawnEnv, redactValues, disallowedTools, tools, strictMcpConfig, settingSources, disableSlashCommands, includePartialMessages, maxTurns, maxBudgetUsd, appendSubagentSystemPrompt, addDirs, agents, pluginDirs, extraSettings, memoryLoadLog, argvInlineLimit, asAgent, systemPromptMode, readGuard, noSessionPersistence, thinkingDisplay, tryGuard, pluginsOff, runLoadsUserSettings, forwardSubagentText, agentsViaFile, mainThreadGuard, writeGuard, execEnv }) { // billTo/spawnKind/runId/threadId are consumed by runViaBroker
   // MCP registry §5.5.3: with registry secrets in this spawn's env, every emit, the result text and the error
   // message leave redacted — wrapped once here, so the broker path (which calls runClaudeProcess) is covered too.
   const carry = pretendTryCarry({ pluginsOff, modelEnv, asAgent, cwd, settingSources, runLoadsUserSettings, permissionRules });   // D71/D81: redacted too
@@ -605,7 +618,7 @@ export function runClaudeProcess({ cwd, systemPrompt, prompt, allowedTools, perm
     // to CLI flag/env precedence — so the env var alone would otherwise be dead.
     const wireModel = safeModelEnv?.ANTHROPIC_MODEL || model;
     if (wireModelDropped && wireModel === model) {
-      console.warn(`[worca] model ${JSON.stringify(model ?? '')}: configured wire model was dropped (unresolved/empty) — using the catalog id`);
+      console.warn(`[worca] model ${JSON.stringify(model ?? '')}: configured wire model was dropped (unresolved/empty); using the catalog id`);
     } else if (wireModel !== model) {
       console.warn(`[worca] model ${JSON.stringify(model ?? '')}: wire model ${JSON.stringify(wireModel)}`);
     }
@@ -661,7 +674,7 @@ export function runClaudeProcess({ cwd, systemPrompt, prompt, allowedTools, perm
         tools, strictMcpConfig, settingSources, disableSlashCommands, includePartialMessages,
         maxTurns, maxBudgetUsd, appendSubagentSystemPrompt, addDirs, disallowedTools, agents,
         pluginDirs, extraSettings, memoryLoadLog, tryGuard: canary.tryGuard, ...carryStageOpts(carry),
-        systemPromptMode, readGuard, noSessionPersistence,
+        systemPromptMode, readGuard, noSessionPersistence, thinkingDisplay,
         forwardSubagentText, agentsViaFile, mainThreadGuard, writeGuard,
       }, { bin: resolved.bin, limit });
     } catch (err) {

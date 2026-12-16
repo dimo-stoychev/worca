@@ -3,8 +3,7 @@
 // plugin lock. No MCP store.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
@@ -12,10 +11,11 @@ import {
 } from '../src/core/plugin-manifest.mjs';
 import { writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { discoverChannels } from '../src/core/chat/channel-host.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-mcp-manifest-'));
+const scratch = tmpDir('worca-cc-mcp-manifest-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let n = 0;
 function mkPluginDir(files) {

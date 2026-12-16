@@ -1,24 +1,16 @@
 // test/ui-limit-reset.test.mjs — the usage-limit pause notice in the UI: the run page's Overview
 // banner (states A–D), the "Resume at" button and its split-menu item, Cancel, the History
 // detail's notice, the minute countdown tick, the Runs-list row note and the Settings checkbox.
-// Harness: jsdom boot of the REAL index.html + app.js, as in test/ui-resume-at.test.mjs (the
-// data-level injection, the URL-armed fetch router, the dispatchable WebSocket stub); the History
-// case boots through test/helpers/history-detail-boot.mjs.
-import { test, afterEach } from 'node:test';
+// Harness: the REAL index.html + app.js booted once for the file (test/helpers/shared-app-boot.mjs), with the URL-armed
+// fetch router of test/ui-resume-at.test.mjs; the History case opens through test/helpers/history-detail-boot.mjs.
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { pathToFileURL, fileURLToPath } from 'node:url';
-import { useDomRelease } from './helpers/jsdom-release.mjs';
-import { bootDetail, openDetail, settle as hSettle, ROW as H_ROW, DETAIL as H_DETAIL } from './helpers/history-detail-boot.mjs';
+import { detailOn, openDetail, settle as hSettle, ROW as H_ROW, DETAIL as H_DETAIL } from './helpers/history-detail-boot.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import { useSharedApp } from './helpers/shared-app-boot.mjs';
 
-const trackDom = useDomRelease(afterEach);
-
-const appPath = fileURLToPath(new URL('../ui/public/app.js', import.meta.url));
 const PROJECT = '/tmp/proj-limit-reset';
-
-const live = [];
-afterEach(() => { while (live.length) { try { live.pop().close(); } catch {} } });
 
 const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const MIN = 60_000;
@@ -29,58 +21,43 @@ function makeServer() {
   return { tickets: [], settings: { resumeAfterUsageLimit: false }, resumeStatus: 200, posts: [], deletes: [] };
 }
 
-async function boot({ level, server = makeServer() } = {}) {
-  let html = readIndexHtml();
-  if (level) html = html.replace('<html lang="en" data-theme="system">', `<html lang="en" data-theme="system" data-level="${level}">`);
-  const dom = trackDom(new JSDOM(html, { url: 'http://localhost:4317/' }));
-  live.push(dom);
-  const { window } = dom;
-  window.Element.prototype.scrollIntoView = function () {};
-  const sockets = [];
-  window.WebSocket = class {
-    constructor() { this.readyState = 1; this._listeners = {}; sockets.push(this); }
-    send() {} close() {}
-    addEventListener(t, fn) { (this._listeners[t] ||= []).push(fn); }
-    dispatch(type, evt) { for (const fn of this._listeners[type] || []) fn(evt); }
-  };
-  const fetchCalls = [];
-  const json = (body, status = 200) => Promise.resolve({ ok: status >= 200 && status < 300, status, json: async () => body });
-  window.fetch = (url, opts = {}) => {
-    const u = String(url);
-    const method = (opts.method || 'GET').toUpperCase();
-    fetchCalls.push({ url: u, opts });
-    if (u.includes('/api/schedules/resume')) {
-      const body = JSON.parse(opts.body);
-      server.posts.push(body);
-      if (server.resumeStatus !== 200 && server.resumeStatus !== 202) return json({ error: 'boom' }, server.resumeStatus);
-      return json({ runId: 'ticket-1', status: 'scheduled', scheduledFor: body.scheduledFor, resumePipelineId: body.pipelineId }, 202);
-    }
-    if (u.includes('/api/schedules/') && method === 'DELETE') {
-      server.deletes.push(u);
-      return json({ ok: true });
-    }
-    if (u.includes('/api/schedules')) {
-      return json({ schedules: [], tickets: server.tickets, counts: {}, defaults: { ifMissed: 'run', graceMin: 360, maxFailures: 3 } });
-    }
-    if (u.includes('/api/settings') && method === 'POST') {
-      server.posts.push({ settings: JSON.parse(opts.body) });
-      return json({ ...server.settings, ...JSON.parse(opts.body) });
-    }
-    if (u.includes('/api/settings')) return json(server.settings);
-    if (u.includes('/api/resume')) return json({ ok: true, runId: 'r-new', pipelineId: 'pl_1' });
-    if (u.includes('/api/projects')) return json({ projects: [{ name: 'proj', path: PROJECT, exists: true }] });
-    return json({ config: { steps: {}, customModels: [] }, models: [], efforts: [] });
-  };
-  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator']) {
-    try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch {}
+// The fetch router over the test's server state (boot() swaps it in); the file's answers, at the boot and after.
+let server = makeServer();
+const json = (body, status = 200) => Promise.resolve({ ok: status >= 200 && status < 300, status, json: async () => body });
+function route(url, opts = {}) {
+  const u = String(url);
+  const method = (opts.method || 'GET').toUpperCase();
+  if (u.includes('/api/schedules/resume')) {
+    const body = JSON.parse(opts.body);
+    server.posts.push(body);
+    if (server.resumeStatus !== 200 && server.resumeStatus !== 202) return json({ error: 'boom' }, server.resumeStatus);
+    return json({ runId: 'ticket-1', status: 'scheduled', scheduledFor: body.scheduledFor, resumePipelineId: body.pipelineId }, 202);
   }
-  globalThis.window = window; globalThis.document = window.document;
-  await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);
-  await new Promise((r) => setTimeout(r, 0));
-  const recv = (msg) => { for (const s of sockets) s.dispatch('message', { data: JSON.stringify(msg) }); };
+  if (u.includes('/api/schedules/') && method === 'DELETE') {
+    server.deletes.push(u);
+    return json({ ok: true });
+  }
+  if (u.includes('/api/schedules')) {
+    return json({ schedules: [], tickets: server.tickets, counts: {}, defaults: { ifMissed: 'run', graceMin: 360, maxFailures: 3 } });
+  }
+  if (u.includes('/api/settings') && method === 'POST') {
+    server.posts.push({ settings: JSON.parse(opts.body) });
+    return json({ ...server.settings, ...JSON.parse(opts.body) });
+  }
+  if (u.includes('/api/settings')) return json(server.settings);
+  if (u.includes('/api/resume')) return json({ ok: true, runId: 'r-new', pipelineId: 'pl_1' });
+  if (u.includes('/api/projects')) return json({ projects: [{ name: 'proj', path: PROJECT, exists: true }] });
+  return json({ config: { steps: {}, customModels: [] }, models: [], efforts: [] });
+}
+const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: route });
+const bootDetail = detailOn(app).detail;
+
+// The one shared app, reset to the test's UI level and server state.
+async function boot({ level, server: state = makeServer() } = {}) {
+  server = state;
+  await app.fresh(level ? { level } : {});
   const settle = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
-  const go = (hash) => { window.location.hash = hash; window.dispatchEvent(new window.Event('hashchange')); };
-  return { window, doc: window.document, recv, settle, go, fetchCalls, server };
+  return { window: app.window, doc: app.document, recv: app.recv, settle, go: app.go, fetchCalls: app.calls, server };
 }
 
 /** A usage-limit-paused run is open on its run page. */
@@ -98,7 +75,9 @@ async function pausedCard(ctx, { limitResetAt, reason = 'usage_limit', detail = 
   return page;
 }
 
-const copyOf = (page) => page.querySelector('.rd-ov-state .rd-ov-copy');
+// Run page restyle run 07: the notice is the Progress card's row that needs you, case 4 (and the saved page's too).
+const NOTICE = '.rov-lead > .rov-need[data-need="usage-limit"]';
+const copyOf = (page) => page.querySelector(`${NOTICE} .rov-need-text`);
 const iso = (ms) => new Date(ms).toISOString();
 const ticket = (over = {}) => ({ id: 'ticket-9', runAt: iso(Date.now() + 3 * 60 * MIN), status: 'scheduled', resumePipelineId: 'pl_1', scheduleId: null, ...over });
 
@@ -117,7 +96,7 @@ test('B: names the reset time with a countdown; the button posts the +5m ticket 
   assert.match(copy.textContent, /It resets at/);
   assert.match(copy.textContent, /in 2h/);
   assert.equal(copy.querySelector('time').textContent, hhmm(reset));
-  const btn = page.querySelector('.rd-ov-state .limit-resume');
+  const btn = page.querySelector(`${NOTICE} .limit-resume`);
   assert.ok(btn, 'the Resume-at button shows');
   assert.equal(btn.textContent, `Resume at ${hhmm(reset + 5 * MIN)}`);
   const hashBefore = ctx.window.location.hash;
@@ -132,8 +111,8 @@ test('B: names the reset time with a countdown; the button posts the +5m ticket 
   assert.equal(body.scheduledFor, iso(reset + 5 * MIN));
   assert.equal(ctx.window.location.hash, hashBefore, 'no navigation');
   assert.match(copyOf(page).textContent, /Resumes automatically at/);
-  assert.ok(page.querySelector('.rd-ov-state .limit-cancel'), 'Cancel replaces the button');
-  assert.equal(page.querySelector('.rd-ov-state .limit-resume'), null);
+  assert.ok(page.querySelector(`${NOTICE} .limit-cancel`), 'Cancel replaces the button');
+  assert.equal(page.querySelector(`${NOTICE} .limit-resume`), null);
 });
 
 test('B, failed post: a 500 leaves B and toasts "Could not schedule the resume"', async () => {
@@ -141,10 +120,10 @@ test('B, failed post: a 500 leaves B and toasts "Could not schedule the resume"'
   server.resumeStatus = 500;
   const ctx = await boot({ level: 'simple', server });
   const page = await pausedCard(ctx, { limitResetAt: iso(Date.now() + 2 * 60 * MIN) });
-  page.querySelector('.rd-ov-state .limit-resume').click();
+  page.querySelector(`${NOTICE} .limit-resume`).click();
   await ctx.settle(8);
   assert.match(copyOf(page).textContent, /It resets at/);
-  const btn = page.querySelector('.rd-ov-state .limit-resume');
+  const btn = page.querySelector(`${NOTICE} .limit-resume`);
   assert.ok(btn && !btn.disabled, 'the button is back for a retry');
   assert.match(ctx.doc.querySelector('.toasts').textContent, /Could not schedule the resume/);
 });
@@ -157,7 +136,7 @@ test('C: a schedules-changed frame moves an open page B→C; Cancel deletes the 
   ctx.recv({ type: 'schedules-changed' });
   await ctx.settle(10);
   assert.match(copyOf(page).textContent, /Resumes automatically at/);
-  const cancel = page.querySelector('.rd-ov-state .limit-cancel');
+  const cancel = page.querySelector(`${NOTICE} .limit-cancel`);
   assert.ok(cancel);
   ctx.server.tickets = [];
   cancel.click();
@@ -165,7 +144,7 @@ test('C: a schedules-changed frame moves an open page B→C; Cancel deletes the 
   assert.equal(ctx.server.deletes.length, 1);
   assert.match(ctx.server.deletes[0], /\/api\/schedules\/ticket-9$/);
   assert.match(copyOf(page).textContent, /It resets at/);
-  assert.ok(page.querySelector('.rd-ov-state .limit-resume'));
+  assert.ok(page.querySelector(`${NOTICE} .limit-resume`));
 });
 
 /** Browsers blur a focused button the moment it becomes disabled; jsdom does not. Mimic the browser. */
@@ -190,13 +169,13 @@ test('keyboard: focus moves Resume at → Cancel → Resume at instead of fallin
   const ctx = await boot({ level: 'simple' });
   const page = await pausedCard(ctx, { limitResetAt: iso(Date.now() + 2 * 60 * MIN) });
   await onOverview(ctx);
-  const btn = page.querySelector('.rd-ov-state .limit-resume');
+  const btn = page.querySelector(`${NOTICE} .limit-resume`);
   blurOnDisable(btn);
   btn.focus();
   assert.equal(ctx.doc.activeElement, btn);
   btn.click();
   await ctx.settle(8);
-  const cancel = page.querySelector('.rd-ov-state .limit-cancel');
+  const cancel = page.querySelector(`${NOTICE} .limit-cancel`);
   assert.ok(cancel);
   assert.equal(ctx.doc.activeElement, cancel, 'Cancel took the focus');
   ctx.server.tickets = [];
@@ -204,7 +183,7 @@ test('keyboard: focus moves Resume at → Cancel → Resume at instead of fallin
   cancel.focus();
   cancel.click();
   await ctx.settle(8);
-  const again = page.querySelector('.rd-ov-state .limit-resume');
+  const again = page.querySelector(`${NOTICE} .limit-resume`);
   assert.ok(again);
   assert.equal(ctx.doc.activeElement, again, 'Resume at took the focus back');
 });
@@ -213,18 +192,18 @@ test('keyboard: a later repaint (the schedules-changed frame after the request) 
   const ctx = await boot({ level: 'simple' });
   const page = await pausedCard(ctx, { limitResetAt: iso(Date.now() + 2 * 60 * MIN) });
   await onOverview(ctx);
-  const btn = page.querySelector('.rd-ov-state .limit-resume');
+  const btn = page.querySelector(`${NOTICE} .limit-resume`);
   blurOnDisable(btn);
   btn.focus();
   ctx.server.tickets = [ticket()];
   btn.click();
   await ctx.settle(8);
-  const cancel = page.querySelector('.rd-ov-state .limit-cancel');
+  const cancel = page.querySelector(`${NOTICE} .limit-cancel`);
   assert.equal(ctx.doc.activeElement, cancel);
   // The server's broadcast arrives after the POST resolved: schedulesView reloads and the notice repaints.
   ctx.recv({ type: 'schedules-changed' });
   await ctx.settle(10);
-  const rebuilt = page.querySelector('.rd-ov-state .limit-cancel');
+  const rebuilt = page.querySelector(`${NOTICE} .limit-cancel`);
   assert.ok(rebuilt);
   assert.equal(ctx.doc.activeElement, rebuilt, 'the repaint did not drop focus to <body>');
 });
@@ -233,7 +212,7 @@ test('B′: a reset more than the margin past reads "It reset at" with no button
   const ctx = await boot({ level: 'simple' });
   const page = await pausedCard(ctx, { limitResetAt: iso(Date.now() - 10 * MIN) });
   assert.match(copyOf(page).textContent, /It reset at/);
-  assert.equal(page.querySelector('.rd-ov-state .limit-resume'), null);
+  assert.equal(page.querySelector(`${NOTICE} .limit-resume`), null);
 });
 
 test('D: a firing ticket reads "resuming…"', async () => {
@@ -245,26 +224,29 @@ test('D: a firing ticket reads "resuming…"', async () => {
   assert.match(copyOf(page).textContent, /resuming…/);
 });
 
-for (const level of ['simple', 'advanced', 'expert']) {
-  test(`levels: at ${level} the notice and button show; the menu item is B-only and its caret is hidden at simple`, async () => {
-    const ctx = await boot({ level });
-    const reset = Date.now() + 2 * 60 * MIN;
-    const page = await pausedCard(ctx, { limitResetAt: iso(reset) });
-    assert.match(copyOf(page).textContent, /It resets at/);
-    assert.equal(page.querySelector('.rd-ov-state .limit-resume').hidden, false);
-    const item = page.querySelector('.rd-resume-limit');
-    assert.equal(item.hidden, false, 'B unhides the menu item');
-    assert.match(item.querySelector('b').textContent, new RegExp(`Resume at ${hhmm(reset + 5 * MIN)}`));
-    if (level === 'simple') {
-      const more = page.querySelector('.rd-resume-more');
-      assert.ok(more.hasAttribute('data-min-level') || more.hidden, 'the caret is level-gated at simple');
-    }
-    ctx.server.tickets = [ticket()];
-    ctx.recv({ type: 'schedules-changed' });
-    await ctx.settle(10);
-    assert.equal(page.querySelector('.rd-resume-limit').hidden, true, 'C hides the menu item');
-  });
+// The notice, the button and the menu item at one UI level.
+async function noticeAtLevel(level) {
+  const ctx = await boot({ level });
+  const reset = Date.now() + 2 * 60 * MIN;
+  const page = await pausedCard(ctx, { limitResetAt: iso(reset) });
+  assert.match(copyOf(page).textContent, /It resets at/);
+  assert.equal(page.querySelector(`${NOTICE} .limit-resume`).hidden, false);
+  const item = page.querySelector('.rd-resume-limit');
+  assert.equal(item.hidden, false, 'B unhides the menu item');
+  assert.match(item.querySelector('b').textContent, new RegExp(`Resume at ${hhmm(reset + 5 * MIN)}`));
+  if (level === 'simple') {
+    const more = page.querySelector('.rd-resume-more');
+    assert.ok(more.hasAttribute('data-min-level') || more.hidden, 'the caret is level-gated at simple');
+  }
+  ctx.server.tickets = [ticket()];
+  ctx.recv({ type: 'schedules-changed' });
+  await ctx.settle(10);
+  assert.equal(page.querySelector('.rd-resume-limit').hidden, true, 'C hides the menu item');
 }
+
+test('levels: at simple the notice and button show; the menu item is B-only and its caret is hidden at simple', () => noticeAtLevel('simple'));
+test('levels: at advanced the notice and button show; the menu item is B-only and its caret is hidden at simple', () => noticeAtLevel('advanced'));
+test('levels: at expert the notice and button show; the menu item is B-only and its caret is hidden at simple', () => noticeAtLevel('expert'));
 
 test('menu item: "Resume at" is the first item of both split menus', () => {
   const doc = new JSDOM(readIndexHtml()).window.document;
@@ -289,40 +271,7 @@ test('menu item: clicking it posts the same ticket as the button', async () => {
   assert.equal(ctx.server.posts[0].scheduledFor, iso(reset + 5 * MIN));
 });
 
-/** A usage-limit-paused run is open in the Chat run panel. Chat is the boot view: no Runs view loaded the schedules. */
-async function pausedPanel(ctx, { limitResetAt }) {
-  const { doc, recv, settle, go } = ctx;
-  recv({ type: 'hello', runs: [{ runId: 'r1', title: 'Feat', projectDir: PROJECT, status: 'running', startedAt: '00:00:00', pipelineId: 'pl_1' }] });
-  await settle();
-  recv({ type: 'done', runId: 'r1', status: 'paused', reason: 'usage_limit', detail: DETAIL_TEXT, limitEngine: 'claude', limitResetAt });
-  await settle(8);
-  assert.equal(ctx.fetchCalls.some((c) => c.url.split('?')[0].endsWith('/api/schedules')), false, 'nothing loaded the schedules yet');
-  go('chat/new/run/r1');
-  await settle(10);
-  const screen = doc.querySelector('[data-chat-panel] .crp-host > .rd');
-  assert.ok(screen, 'the run is open in the Chat panel');
-  return screen;
-}
-
-test('Chat panel: a resume already booked keeps "Resume at" out of the Resume menu once the schedules load', async () => {
-  const server = makeServer();
-  server.tickets = [ticket()];
-  const ctx = await boot({ level: 'advanced', server });
-  const screen = await pausedPanel(ctx, { limitResetAt: iso(Date.now() + 2 * 60 * MIN) });
-  assert.equal(screen.querySelector('.rd-resume-limit').hidden, true, 'C: the booked ticket hides the item');
-});
-
-test('Chat panel: a schedules-changed frame repaints the open run\'s Resume menu B→C', async () => {
-  const ctx = await boot({ level: 'advanced' });
-  const screen = await pausedPanel(ctx, { limitResetAt: iso(Date.now() + 2 * 60 * MIN) });
-  assert.equal(screen.querySelector('.rd-resume-limit').hidden, false, 'B offers the item');
-  ctx.server.tickets = [ticket()];
-  ctx.recv({ type: 'schedules-changed' });
-  await ctx.settle(10);
-  assert.equal(screen.querySelector('.rd-resume-limit').hidden, true, 'C hides the item');
-});
-
-test('History: a paused saved run with state.limitResetAt shows .hd-limit-notice in B', async () => {
+test('History: a paused saved run with state.limitResetAt shows the row\'s usage-limit notice in B', async () => {
   const reset = Date.now() + 2 * 60 * MIN;
   const ctx = await bootDetail({
     rows: [{ ...H_ROW, status: 'paused', pauseReason: 'usage_limit' }],
@@ -330,7 +279,7 @@ test('History: a paused saved run with state.limitResetAt shows .hd-limit-notice
   });
   await openDetail(ctx, '');
   await hSettle(ctx.window, 6);
-  const notice = ctx.window.document.querySelector('#hist-detail .hd-limit-notice');
+  const notice = ctx.window.document.querySelector(`#hist-detail ${NOTICE}`);
   assert.ok(notice && !notice.hidden, 'the notice is visible');
   assert.match(notice.textContent, /It resets at/);
   assert.ok(notice.querySelector('.limit-resume'));
@@ -412,4 +361,24 @@ test('settings: #prAutoDescribe paints from GET, Save posts autoGeneratePrDescri
   const saved = server.posts.find((p) => p.settings);
   assert.ok(saved, 'Save posted');
   assert.deepEqual(saved.settings, { autoGeneratePrDescription: true });
+});
+
+// Run page restyle run 07: on the saved page the minute tick and the schedules frames repaint through paintHdLive, whose
+// end repaints the row that needs you (no head paint comes with them).
+test('History: a schedules-changed frame moves the saved row B→C', async () => {
+  server = makeServer();
+  const reset = Date.now() + 2 * 60 * MIN;
+  const ctx = await bootDetail({
+    rows: [{ ...H_ROW, status: 'paused', pauseReason: 'usage_limit' }],
+    detail: { ...H_DETAIL, state: { ...H_DETAIL.state, status: 'paused', pauseReason: 'usage_limit', pauseDetail: DETAIL_TEXT, limitEngine: 'claude', limitResetAt: iso(reset) } },
+  });
+  await openDetail(ctx, '');
+  await hSettle(ctx.window, 6);
+  const notice = () => ctx.window.document.querySelector(`#hist-detail ${NOTICE}`);
+  assert.match(notice().textContent, /It resets at/);
+  server.tickets = [ticket({ resumePipelineId: H_ROW.id })];
+  app.recv({ type: 'schedules-changed' });
+  await hSettle(ctx.window, 10);
+  assert.match(notice().textContent, /Resumes automatically at/);
+  assert.ok(notice().querySelector('.limit-cancel'), 'Cancel replaces Resume at');
 });

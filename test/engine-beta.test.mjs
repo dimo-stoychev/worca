@@ -16,7 +16,7 @@ const CATALOG = [
 test('every engine but Claude is in beta', () => {
   assert.deepEqual(BETA_ENGINES, ['codex', 'copilot', 'cursor', 'gemini', 'goose', 'opencode', 'qwen']);
   assert.equal(engineChoiceLabel('opencode'), 'OpenCode (beta)');
-  assert.equal(engineChoiceLabel('gemini'), 'Gemini CLI (beta)');
+  assert.equal(engineChoiceLabel('gemini'), 'Antigravity (AGY) (beta)');
   assert.equal(engineChoiceLabel('qwen'), 'Qwen Code (beta)');
   for (const e of BETA_ENGINES) assert.ok(ENGINE_NAMES.includes(e), `${e} is a known engine`);
   assert.equal(engineChoiceLabel('cursor'), 'Cursor (beta)');
@@ -38,4 +38,12 @@ test('Settings marks Codex as beta: the engine options and the Codex card headin
   assert.equal(badge('claude'), null);
   renderAskEngineSection(doc.getElementById('a'), { catalog: CATALOG });
   assert.equal(optionText(doc.getElementById('a'), 'askEngine'), 'OpenAI Codex (beta)');
+});
+
+test('pinsSubagentModel: only Claude pins a distinct sub-agent model', async () => {
+  const { pinsSubagentModel, SUBAGENT_MODEL_ENGINES } = await import('../src/shared/engine-switch.mjs');
+  assert.ok(Object.isFrozen(SUBAGENT_MODEL_ENGINES));
+  assert.equal(pinsSubagentModel('claude'), true);
+  assert.equal(pinsSubagentModel(undefined), true);
+  for (const e of ENGINE_NAMES.filter((n) => n !== 'claude')) assert.equal(pinsSubagentModel(e), false, e);
 });

@@ -28,7 +28,7 @@ test('board 2: each row, its trust line, the exact switch and the checking model
   rows[1].querySelector('button.wft-switch').click();
   assert.deepEqual(switched, [['k_2', { kind: 'mentions', text: '200' }]]);
   const sel = doc.getElementById('wft-judge');
-  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Opus 5.5 · suggested', 'Haiku 4.5']);
+  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Follows Deep thinking · Opus 5.5', 'Opus 5.5 · suggested', 'Haiku 4.5']);
   assert.equal(doc.querySelector('label[for="wft-judge"]').textContent, 'Checked with');
   sel.value = 'claude-haiku-4-5'; sel.dispatchEvent(new doc.defaultView.Event('change'));
   rows[0].querySelector('input').value = 'Names a metric';
@@ -61,10 +61,10 @@ test('a project example: board 32\'s hint; no suggestion keeps the plain label; 
   assert.equal(doc.querySelector('.wft-grp-hint').textContent,
     'Write each one as a short sentence that is true of a good result. Worca reads what changed, answers yes or no for each sentence, and says why.');
   const sel = doc.getElementById('wft-judge');
-  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Opus 5.5', 'Haiku 4.5']);
+  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Follows Deep thinking · Opus 5.5', 'Opus 5.5', 'Haiku 4.5']);
   assert.equal(sel.value, 'claude-haiku-4-5', 'the saved model is picked');
   assert.match(doc.querySelector('.field .hint').textContent,
-    /^Worca suggests an AI model that this workflow does not use to write, so it does not mark its own work\. Changing it starts the trust tests for these criteria again\./);
+    /^Unless you pick a model, this example follows your Deep thinking role, avoiding a model this workflow uses to write, so it does not mark its own work\. Once it has checked this example, it keeps that model while the model stays ready\./);
   assert.deepEqual(s.read(), { criteria: [], judge: { model: 'claude-haiku-4-5' } });
 });
 
@@ -97,7 +97,7 @@ const PAYING = { models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', pays: 'Cla
   { id: 'claude-opus-5-5-vx', label: 'Opus 5.5', pays: 'Google Vertex AI, set where Worca runs' },
   { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', pays: 'Claude sign-in' }, { id: 'claude-haiku-4-5', label: 'Haiku 4.5', pays: 'Claude sign-in' }],
 suggested: { id: 'claude-opus-5-5', label: 'Opus 5.5', pays: 'Claude sign-in', suggested: true } };
-const JUDGE_HINT_M2 = 'Worca suggests an AI model that this workflow does not use to write, so it does not mark its own work. Changing it starts the trust tests for these criteria again. After each model: who pays for its checks, as far as Worca can tell.';
+const JUDGE_HINT_M2 = 'Unless you pick a model, this example follows your Deep thinking role, avoiding a model this workflow uses to write, so it does not mark its own work. Once it has checked this example, it keeps that model while the model stays ready. Changing the model starts the trust tests for these criteria again. After each model: who pays for its checks, as far as Worca can tell.';
 
 test('P4-M2: every state of a criterion row on a saved example, its Remove button and the empty row', () => {
   const { document: doc } = new JSDOM('<!doctype html><body></body>').window;
@@ -161,7 +161,7 @@ test('P4-M2: a new example, not saved yet: "Not checked yet"; Add an exact check
   ex.click();
   assert.deepEqual(added, [true]);
   const sel = doc.getElementById('wft-judge');
-  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Opus 5.5 · Claude sign-in · suggested',
+  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Follows Deep thinking · Opus 5.5', 'Opus 5.5 · Claude sign-in · suggested',
     'Opus 5.5 · Google Vertex AI, set where Worca runs', 'Sonnet 5.5 · Claude sign-in', 'Haiku 4.5 · Claude sign-in']);
   assert.equal(doc.querySelector('.field .hint').textContent, JUDGE_HINT_M2);
 });
@@ -171,6 +171,19 @@ test('P4-M2: a workflow that writes with every model: the strongest one, without
   const one = { models: [PAYING.models[0]], suggested: { ...PAYING.suggested, suggested: false } };
   const s = renderCriteriaSection(doc, { criteria: [], judge: null }, { models: one });
   doc.body.append(s.el);
-  assert.deepEqual([...doc.getElementById('wft-judge').options].map((o) => o.textContent), ['Opus 5.5 · Claude sign-in']);
+  assert.deepEqual([...doc.getElementById('wft-judge').options].map((o) => o.textContent), ['Follows Deep thinking · Opus 5.5', 'Opus 5.5 · Claude sign-in']);
   assert.equal(doc.querySelector('button.wft-add-exact'), null);
+});
+
+test('read() sends judge null for the Follows row; a picked model is its own judge', async () => {
+  const { document: doc } = new JSDOM('<!doctype html><body></body>').window;
+  const sect = renderCriteriaSection(doc, { criteria: [{ text: 'Names a metric' }], judge: null }, { models: MODELS });
+  doc.body.append(sect.el);
+  const sel = doc.getElementById('wft-judge');
+  assert.equal(sel.value, '', 'an unpinned example shows the Follows row');
+  assert.equal(sect.read().judge, null);
+  sel.value = 'claude-haiku-4-5'; sel.dispatchEvent(new doc.defaultView.Event('change'));
+  assert.deepEqual(sect.read().judge, { model: 'claude-haiku-4-5' });
+  sel.value = ''; sel.dispatchEvent(new doc.defaultView.Event('change'));
+  assert.equal(sect.read().judge, null);
 });

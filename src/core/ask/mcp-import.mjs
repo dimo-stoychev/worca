@@ -19,18 +19,18 @@ const idText = (v) => clean(v, 100);
 
 export const MCP_IMPORT_ERRORS = Object.freeze({
   picks: `servers must list 1–${MCP_IMPORT_MAX} ids from discover_mcp_servers (each an id, or {"id": "…", "as": "<worca name>"})`,
-  unknown: (id) => `no discovered server "${idText(id)}" — discover_mcp_servers shows them`,
-  badName: (id, name) => `${idText(id)}: "${idText(name)}" is not a worca name (1–20 lowercase letters, digits or -, starting with a letter) — pass {"id": "${idText(id)}", "as": "<worca name>"}`,
-  twice: (n) => `two picks would both be named "${n}" — give one another name with "as"`,
+  unknown: (id) => `no discovered server "${idText(id)}"; discover_mcp_servers shows them`,
+  badName: (id, name) => `${idText(id)}: "${idText(name)}" is not a worca name (1–20 lowercase letters, digits or -, starting with a letter); pass {"id": "${idText(id)}", "as": "<worca name>"}`,
+  twice: (n) => `two picks would both be named "${n}"; give one another name with "as"`,
   taken: (n, id) => `${MCP_ERRORS.taken(n)}: pass {"id": "${idText(id)}", "as": "<new name>"}`,
   nothing: 'nothing to import: every picked server is already in worca or cannot be imported (see alreadyPresent and skipped)',
 });
 /** The same errors in a person's words, for Connectors › MCP servers' import (no chat tool, no JSON). */
 export const MCP_IMPORT_UI_ERRORS = Object.freeze({
   picks: `pick 1–${MCP_IMPORT_MAX} servers to import`,
-  unknown: (id) => `a picked server is no longer in the other tools' files (${idText(id)}) — list them again`,
-  badName: (id, name) => `"${idText(name)}" is not a worca name (1–20 lowercase letters, digits or -, starting with a letter) — change it`,
-  twice: (n) => `two picked servers would both be named "${n}" — give one another name`,
+  unknown: (id) => `a picked server is no longer in the other tools' files (${idText(id)}); list them again`,
+  badName: (id, name) => `"${idText(name)}" is not a worca name (1–20 lowercase letters, digits or -, starting with a letter); change it`,
+  twice: (n) => `two picked servers would both be named "${n}"; give one another name`,
   taken: (n, _id) => `${MCP_ERRORS.taken(n)}`,
   nothing: 'nothing to import: every picked server is already in worca or cannot be imported',
 });
@@ -64,7 +64,7 @@ export function importInput(raw) {
       if (v.ref) notes.push(`${where} was the variable ${clean(v.ref, 60)}: worca passes only MCP_ variables, so pick one (such as MCP_${clean(v.ref, 40).toUpperCase().replace(/[^A-Z0-9_]/g, '_')}) or paste the value`);
       return { secret: true, ...(v.prefix ? { prefix: v.prefix } : {}) };
     }
-    if (v.text.includes('${')) { problems.push(`${where} uses \${…} inside a longer value — worca keeps only a whole value as a secret field`); return null; }
+    if (v.text.includes('${')) { problems.push(`${where} uses \${…} inside a longer value; worca keeps only a whole value as a secret field`); return null; }
     return v.text;
   };
   const map = (m, what) => {
@@ -75,16 +75,16 @@ export function importInput(raw) {
   if (raw.type === 'stdio') {
     const args = [];
     for (const [i, a] of (raw.args || []).entries()) {
-      if (isObj(a) && a.secret) problems.push(`argument ${i + 1} looks like a secret — worca cannot keep a secret in an argument; pass it through env instead`);
+      if (isObj(a) && a.secret) problems.push(`argument ${i + 1} looks like a secret; worca cannot keep a secret in an argument; pass it through env instead`);
       else if (typeof a !== 'string') problems.push(`argument ${i + 1} is not text`);
-      else if (a.includes('${')) problems.push(`argument ${i + 1} uses \${…} — worca does not expand variables in arguments`);
+      else if (a.includes('${')) problems.push(`argument ${i + 1} uses \${…}; worca does not expand variables in arguments`);
       else args.push(a);
     }
     return { input: { type: 'stdio', command: raw.command || '', args, env: map(raw.env, 'env') }, problems, notes };
   }
   if (raw.type === 'http' || raw.type === 'sse') {
-    if (raw.urlSecret) problems.push(`its URL carries a secret (in its login, path or query) — add it on ${MCP_PAGE} with a secret field instead`);
-    else if ((raw.url || '').includes('${')) problems.push('its URL uses ${…} — worca does not expand variables in a URL');
+    if (raw.urlSecret) problems.push(`its URL carries a secret (in its login, path or query); add it on ${MCP_PAGE} with a secret field instead`);
+    else if ((raw.url || '').includes('${')) problems.push('its URL uses ${…}; worca does not expand variables in a URL');
     return { input: { type: raw.type, url: raw.url || '', headers: map(raw.headers, 'header') }, problems, notes };
   }
   // discover.mjs already named an unknown transport (a fixed word list, never the file's text).
@@ -176,9 +176,9 @@ export function createMcpImportValidator(r) {
       warnings: [
         ...adds.flatMap((a) => [
           ...a.notes.map((n) => `${a.name}: ${n}`),
-          ...(a.def.fields || []).filter((f) => f.secret).map((f) => `${a.name}: ${f.label} is an empty secret field — the value in ${a.from.split(' · ')[0]} is not copied; paste it or pick an MCP_ variable on ${MCP_PAGE}`),
+          ...(a.def.fields || []).filter((f) => f.secret).map((f) => `${a.name}: ${f.label} is an empty secret field; the value in ${a.from.split(' · ')[0]} is not copied; paste it or pick an MCP_ variable on ${MCP_PAGE}`),
         ]),
-        ...skipped.map((s) => `Not imported: ${s.name || s.id} (${s.from}) — ${s.reasons.join('; ')}`),
+        ...skipped.map((s) => `Not imported: ${s.name || s.id} (${s.from}): ${s.reasons.join('; ')}`),
       ],
       effects: adds.flatMap((a) => effectsOf(a.name, a.def, r.engines).map((e, i) => (i ? `${a.name}: ${e}` : e))),
       alreadyPresent,

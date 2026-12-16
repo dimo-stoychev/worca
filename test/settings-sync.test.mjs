@@ -2,8 +2,7 @@
 // settings.json and the per-project override in project_config.extra.sync.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -13,6 +12,7 @@ import {
 } from '../src/core/settings.mjs';
 import { SYNC_PREFS_KEY, readSyncPrefs, writeSyncPrefs, readRunConfig } from '../src/core/config.mjs';
 import { projectKey } from '../src/core/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const home = useTempHome(after, 'worca-cc-settings-sync-');
 let prev, projDir, key;
@@ -20,7 +20,7 @@ let prev, projDir, key;
 before(() => {
   prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.HOME = home; process.env.USERPROFILE = home;
-  projDir = mkdtempSync(join(tmpdir(), 'worca-cc-sync-proj-'));
+  projDir = tmpDir('worca-cc-sync-proj-');
   mkdirSync(join(projDir, 'src'), { recursive: true });
   key = projectKey(projDir);
 });

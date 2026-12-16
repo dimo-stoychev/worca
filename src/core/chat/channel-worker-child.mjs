@@ -88,7 +88,7 @@ async function main() {
       set: async (k, v) => {
         stateSnapshot[k] = v;
         if (!writeFrame({ type: 'state-delta', delta: { [k]: v } })) {
-          writeFrame({ type: 'log', level: 'warn', msg: `state-delta for "${k}" exceeds the 1 MiB frame cap — not persisted` });
+          writeFrame({ type: 'log', level: 'warn', msg: `state-delta for "${k}" exceeds the 1 MiB frame cap, not persisted` });
         }
       },
     },

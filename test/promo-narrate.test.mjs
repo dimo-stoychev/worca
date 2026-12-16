@@ -15,9 +15,10 @@ import { WORDS_PER_SEC } from '../scripts/promo-common.mjs';
 import { findFfmpeg } from '../assets/promo-kit/tools/find-tools.mjs';
 const FINISH_FF = findFfmpeg();
 import { KEY, assertNoKey, stubFetch, apiFor, writeSetup, fakeMp3, fakeMp3Seconds } from './helpers/promo-fixtures.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 
 const SCRIPT = {
@@ -404,7 +405,7 @@ test('finishSfx keeps a quiet, very short clip audible: never trims it to nothin
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { spawnSync } = await import('node:child_process');
-  const dir = mkdtempSync(join(tmpdir(), 'promo-sfx-'));
+  const dir = tmpDir('promo-sfx-');
   try {
     const raw = join(dir, 'raw.mp3'), out = join(dir, 'pop-high.mp3');
     // a 0.12 s blip at -52 dBFS inside 0.4 s of near-silence: the old trim (-45 dB start, -55 dB end) removed all of it

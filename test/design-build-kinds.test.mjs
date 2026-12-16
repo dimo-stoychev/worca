@@ -3,14 +3,14 @@
 // `duration` on video only (C-5), and the builder is told its slide or its scene's window.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { framesOf, newBuild, newDesign, useDesignEnv } from './helpers/design-fixture.mjs';
 import { designWorkDir, distDir, kitDir } from '../src/core/design/paths.mjs';
 import { lintDesign } from '../src/core/design/assemble.mjs';
 import { stageDesignKit, stageWorcaLook } from '../src/core/design/kit.mjs';
 import { addProject, listProjects } from '../src/core/projects.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useDesignEnv(after);
 
@@ -212,7 +212,7 @@ test('a stageLook that throws only before dist: the round still ends done with i
 
 /** A registered project folder, removed after the file. */
 async function aProject(name) {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-design-doc-'));
+  const dir = tmpDir('worca-design-doc-');
   after(() => rmSync(dir, { recursive: true, force: true }));
   await addProject({ name, path: dir });
   return (await listProjects()).find((x) => x.name === name);

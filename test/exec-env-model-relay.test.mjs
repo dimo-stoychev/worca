@@ -4,8 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, rmSync, copyFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createFakeE2b } from '../src/core/exec-env/e2b-fake.mjs';
@@ -14,12 +13,13 @@ import { ModelRelay, createByteScrubber, createByteBudget, MAX_LINE } from '../s
 import { createRouteMeter } from '../src/core/exec-env/relay-usage.mjs';
 import { MAX_REQUEST_BYTES } from '../src/broker/service.mjs';
 import { REMOVED } from '../src/broker/scrub.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'e2b mode is POSIX-only' : false, timeout: 30_000 };
 const SCRIPT = fileURLToPath(new URL('../src/core/exec-env/sandbox-relay.mjs', import.meta.url));
 const SECRET = 'real-credential-0123456789';
 const scratch = []; after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A stub upstream recording every request; `handler(req, res, body)` answers (default: 200 JSON). */

@@ -5,21 +5,21 @@
 // degrades to an offline mock run instead of cutting a worktree in THIS repo.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { userScriptsDir } from '../src/core/script-registry.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
 
 const HOME = useTempHome(after);
-const scratchCwd = mkdtempSync(join(tmpdir(), 'worca-cc-cli-script-cwd-'));
+const scratchCwd = tmpDir('worca-cc-cli-script-cwd-');
 after(() => rmSync(scratchCwd, { recursive: true, force: true, maxRetries: 3 }));
 
 export function runCli(args, { cwd } = {}) {
@@ -188,7 +188,7 @@ test('script show --json survives a PIPE: a source past the 64 KiB pipe buffer a
 test('worca script with no verb prints help; an unknown verb exits 2; the top-level help lists it', async () => {
   const h = await run(['script']);
   assert.equal(h.code, 0);
-  assert.match(h.stdout, /worca script — registered scripts/);
+  assert.match(h.stdout, /worca script: registered scripts/);
   assert.match(h.stdout, /worca script test <key>/);
   const bad = await run(['script', 'frobnicate']);
   assert.equal(bad.code, 2);
@@ -280,7 +280,7 @@ test('script test: @@ is a literal @, an unknown port, a bad number and a bad vo
 
 test('script test --cwd runs in that folder', async () => {
   writeProbeScript('probeCwd');
-  const where = mkdtempSync(join(tmpdir(), 'worca-cc-cli-script-where-'));
+  const where = tmpDir('worca-cc-cli-script-where-');
   const r = await run(['script', 'test', 'probeCwd', '--cwd', where]);
   assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
   // basename, not the full path: macOS resolves /var -> /private/var underneath.

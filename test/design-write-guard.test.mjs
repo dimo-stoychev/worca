@@ -3,12 +3,13 @@
 // the real hook command through the hook shell with awkward folder names, and the hook entry itself.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, symlinkSync, rmSync, realpathSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, rmSync, realpathSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { evaluateWrite, writeGuardHookEntry } from '../src/core/design/write-guard.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'symlinks are POSIX' : false };
 const W = (file_path, tool_name = 'Write') => ({ tool_name, tool_input: { file_path } });
@@ -57,7 +58,7 @@ test('C1 on Windows: any case, the Git Bash form, a trailing dot, a stream and a
 });
 
 test('C1: a link inside the dir that lands on an instruction file is refused by the real-path check', POSIX, () => {
-  const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'dwg-')));
+  const d = realpathSync.native(tmpDir('dwg-'));
   try {
     writeFileSync(join(d, 'CLAUDE.md'), '');
     symlinkSync(join(d, 'CLAUDE.md'), join(d, 'x.html'));
@@ -86,7 +87,7 @@ test('a server-side link in the allowed dir: both spellings pass (macOS /tmp and
 });
 
 test('new files and links: a new file in new folders passes; a link out and a dangling link are refused', POSIX, () => {
-  const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'dwg-')));
+  const d = realpathSync.native(tmpDir('dwg-'));
   const allowed = join(d, 'allowed'); const outside = join(d, 'outside');
   mkdirSync(allowed); mkdirSync(outside);
   symlinkSync(outside, join(allowed, 'out'));
@@ -106,7 +107,7 @@ const CLI = fileURLToPath(new URL('../src/core/design/write-guard-cli.mjs', impo
 const runHook = (args, payload) => spawnSync(process.execPath, [CLI, ...args], { input: typeof payload === 'string' ? payload : JSON.stringify(payload), encoding: 'utf8', timeout: 30_000 });
 
 test('the hook CLI: exit 0 only for an allowed write; 2 with the reason for anything else', () => {
-  const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'dwg-')));
+  const d = realpathSync.native(tmpDir('dwg-'));
   assert.equal(runHook([d], W(join(d, 'a.html'))).status, 0);
   const no = runHook([d], W(join(tmpdir(), 'elsewhere.html')));
   assert.equal(no.status, 2); assert.match(no.stderr, NO);
@@ -116,7 +117,7 @@ test('the hook CLI: exit 0 only for an allowed write; 2 with the reason for anyt
 });
 
 test('the hook CLI: an uncaught error, or a request whose end never runs, still exits 2', () => {
-  const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'dwg-')));
+  const d = realpathSync.native(tmpDir('dwg-'));
   const boom = join(d, 'boom.mjs'); const mute = join(d, 'mute.mjs');
   // Preloaded before the CLI: every 'end' listener throws outside the CLI's own try, or is never registered.
   writeFileSync(boom, "const on = process.stdin.on.bind(process.stdin);\nprocess.stdin.on = (ev, fn) => on(ev, ev === 'end' ? () => { throw new Error('boom'); } : fn);\n");
@@ -129,7 +130,7 @@ test('the hook CLI: an uncaught error, or a request whose end never runs, still 
 });
 
 test('the hook CLI: a request whose stdin never closes is refused by its timer (exit 2, never 0, never a hang)', async () => {
-  const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'dwg-')));
+  const d = realpathSync.native(tmpDir('dwg-'));
   const fast = join(d, 'fast.mjs');
   // Preloaded before the CLI: its 20 s timer fires after 50 ms. stdin stays open, so only the timer can end the run.
   writeFileSync(fast, 'const st = globalThis.setTimeout;\nglobalThis.setTimeout = (fn, ms, ...a) => st(fn, ms === 20000 ? 50 : ms, ...a);\n');
@@ -154,7 +155,7 @@ function hookShell() {
 const SHELL = hookShell();
 
 test('the real hook command, through the hook shell, with awkward folder names', { skip: SHELL ? false : 'no Git Bash' }, () => {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'dwg-')));
+  const base = realpathSync.native(tmpDir('dwg-'));
   for (const name of ['First Last', "o'neil", 'a$HOME', 'b`id`', 'two  spaces']) {
     const dir = join(base, name); mkdirSync(dir);
     const { command } = writeGuardHookEntry({ allowedDirs: [dir] }).hooks[0];

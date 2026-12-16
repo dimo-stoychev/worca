@@ -10,9 +10,11 @@
                   View <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"></path></svg>
                 </button>
                 <label class="runs-all-wrap" hidden><input type="checkbox" class="runs-check runs-all" id="runs-all" aria-label="Select all visible runs"> Select all</label>
-                <!-- New run ends the head, after View (and Select all while selecting): the way to the #new page (the top bar has no button for it, the sidebar no row). app.js draws the
+                <!-- New run comes after View (and Select all while selecting): the way to the #new page (the top bar has no button for it, the sidebar no row). app.js draws the
                      button here (#runs-new) and routes it like a nav row; the guide rings it after the Runs row. -->
                 <span class="runs-new-slot" id="runs-new-slot"></span>
+                <!-- The page's How it works button ends the head (how-it-works.mjs fills the slot). -->
+                <span class="howto-slot" data-howto-slot="runs"></span>
               </div>
               <div class="runs-view-chip" id="runs-view-chip" hidden>
                 <span class="runs-view-chip-t"></span>
@@ -20,14 +22,12 @@
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"></path></svg>
                 </button>
               </div>
-              <div class="runs-label-filter" id="runs-label-filter" data-flag="runLabels" aria-label="Label filter" hidden></div>
-              <!-- Runs redesign §5a.9: the one-time What's new note (whats-new.mjs), above the list. -->
-              <div id="runs-whats-new" hidden></div>
+              <div class="runs-label-filter" id="runs-label-filter" aria-label="Tag filter" hidden></div>
               <div class="runs-list" id="runs-list" aria-label="Runs" aria-live="polite"></div>
               <!-- The selection's actions (runs-selection.mjs): each shows how many runs it applies to. -->
               <div class="runs-bulk" id="runs-bulk" role="toolbar" aria-label="Selected runs" hidden>
                 <span class="runs-bulk-n" id="runs-bulk-n">0 selected</span>
-                <button type="button" class="btn btn-sm" data-bulk="label" data-flag="runLabels" aria-haspopup="dialog">Label</button>
+                <button type="button" class="btn btn-sm" data-bulk="label" data-flag="runLabels" aria-haspopup="dialog">Tag</button>
                 <button type="button" class="btn btn-sm" data-bulk="group" data-min-level="advanced" aria-haspopup="dialog">Group <span class="runs-bulk-c">0</span></button>
                 <button type="button" class="btn btn-sm" data-bulk="stop">Stop <span class="runs-bulk-c">0</span></button>
                 <button type="button" class="btn btn-sm" data-bulk="archive">Archive <span class="runs-bulk-c">0</span></button>
@@ -77,11 +77,14 @@
                   <label class="rd-night-wrap" hidden><span class="txt">Away mode on this run</span>
                     <select class="rd-night select input-mini" aria-label="Away mode on this run"></select>
                     <span class="rd-night-pill" aria-live="polite"></span></label>
+                  <!-- The tool panel's icons (issue 1064), first in the row (run page restyle 09): Terminal, Browser and Files as
+                       one joined group; app.js fills it. Under 760px of the run screen they hide and ⋯ lists them. -->
+                  <span class="tool-icons" data-tool-icons role="group" aria-label="Tools"></span>
                   <!-- Chain a run after this one (the list card's old schedule-after button): "Schedule a run
                        after this" while it goes, "Start a follow-up run" once it ends (paintRdHeader). The
                        saved run's bar carries the same button (.hd-after). -->
                   <button type="button" class="btn rd-after" data-min-level="advanced" title="Schedule a run after this" aria-label="Schedule a run after this" hidden>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h12"></path><path d="M13 6l6 6-6 6"></path></svg>
+                    <span class="ic run-ic" aria-hidden="true" style="width: 14px; height: 14px;" data-run-icon=""><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8V4Z" fill="currentColor" stroke="none"></path></svg></span>
                     <span class="rd-btn-label">Run after</span>
                   </button>
                   <!-- One control for Pause/Resume. The label lives in its own span so a busy
@@ -109,13 +112,14 @@
                       <button type="button" role="menuitem" class="menu-item rd-resume-at"><b>Resume at…</b><small>Schedule the resume</small></button>
                     </div>
                   </div>
-                  <button type="button" class="btn btn-danger rd-stop" hidden>
+                  <button type="button" class="btn rd-stop" hidden>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
                     <span class="rd-btn-label">Stop</span>
                   </button>
-                  <!-- The tool panel's icons (issue 1064): Terminal, Browser (slice 2), Files, Changes; app.js fills it. -->
-                  <span class="tool-icons" data-tool-icons role="group" aria-label="Tools"></span>
-                  <!-- D31, run 3 D13: every run's Away mode and terminal in one menu (paintRdHeader); a shaped run's Run after too. -->
+                  <!-- Run page restyle 10 (C1 row 9, C6): the finished run's buttons: the Try it step, the pull request control (its one
+                       slot, which paintPrCta keeps) and Report (run-head.mjs headSplit's bar, renderHeadButtons). -->
+                  <span class="rd-bar-result" hidden><div class="rd-pr-slot" data-needs-git hidden></div></span>
+                  <!-- D31, run 3 D13: every run's Away mode in one menu (paintRdHeader); the tools too on a narrow screen. -->
                   <button type="button" class="btn btn-quiet btn-icon rd-bar-more" aria-haspopup="menu" aria-expanded="false" title="More for this run" aria-label="More for this run" hidden>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
                   </button>
@@ -140,47 +144,75 @@
                     <div class="rd-title-row"><h1 class="rd-page-title" tabindex="-1"></h1></div>
                   </header>
                 </div>
-                <div class="rd-sheet">
+                <div class="rd-sheet rov">
                   <!-- The run card is the Overview tab's body (buildRdOverview / buildHdOverview move this glance into it).
-                       Wide panes (run-card.css): the run's details left, the Overview's checks, files and task right. -->
-                  <div class="rd-sheet-main">
-                  <div class="rd-sheet-head">
-                    <!-- The shared status block (run-status-card.mjs, slice 4 D19): dot or symbol, status line, the run's
-                         bar. It keeps the rd-now-top class: the click-to-question handler and the guide tour find it. -->
-                    <div class="rd-now-top run-status"></div>
-                    <!-- Slice 3: the head buttons (run-head.mjs renderHeadButtons) around the PR control (paintPrCta keeps its one
-                         node), at every level; the hidden feed is the PR status read (paintRdPrStatus) that repaints them. -->
-                    <div class="rd-head-acts" hidden><div class="rd-pr-slot" data-needs-git hidden></div></div>
-                    <span class="rd-pr-feed" hidden></span>
-                  </div>
-                  <!-- s2: where the work is (run-head.mjs renderRoute): the run's places in order, at every level. -->
-                  <div class="rd-route" hidden></div>
-                  <!-- Run 3 (D8): the facts block, one row per fact and one place to edit it. The Project row's value is the
-                       old meta line (paintPageHead owns its first text node). -->
-                  <dl class="rd-kv" aria-label="Run facts">
-                    <div class="rd-kv-row" data-fact="project" hidden><dt class="rd-kv-k">Project</dt><dd class="rd-kv-v rd-page-meta"></dd></div>
-                    <div class="rd-kv-row" data-fact="labels" hidden><dt class="rd-kv-k">Labels</dt><dd class="rd-kv-v"></dd></div>
-                    <div class="rd-kv-row" data-fact="tags" hidden><dt class="rd-kv-k">Cost tags</dt><dd class="rd-kv-v"></dd></div>
-                    <div class="rd-kv-row" data-fact="pr-auto" hidden><dt class="rd-kv-k">Pull request</dt><dd class="rd-kv-v"></dd></div>
-                    <div class="rd-kv-row" data-fact="rerun" hidden><dt class="rd-kv-k">Rerun</dt><dd class="rd-kv-v"></dd></div>
-                    <div class="rd-kv-row" data-fact="group" hidden><dt class="rd-kv-k">Group</dt><dd class="rd-kv-v rd-group-line"></dd></div>
-                  </dl>
-                  <div class="rd-banners"></div>
-                  <!-- Away mode's answers on this run: how many, how many to check, and a hop to the Q&A tab (paintAwayNote). -->
-                  <div class="rd-away-note" hidden><span class="rd-away-note-text"></span><button type="button" class="btn btn-sm rd-away-jump">See the answers</button></div>
-                  </div>
-                  <div class="rd-sheet-nav">
-                    <!-- Time · Cost · Changes, in every state (the time ticks while live): they lead the card's summary column. -->
-                    <div class="rd-facts"></div>
-                    <!-- While the run goes: its workflow framed on the running step(s), fogged at the edges (app.js
-                         paintRdLive). One control, so the graph inside is inert; a click opens the Workflow tab. -->
-                    <div class="rd-live" role="button" tabindex="0" aria-label="Open the workflow" hidden>
-                      <div class="rd-live-clip" inert><div class="run-flow-wrap"><div class="run-flow"></div></div></div>
+                       Run page restyle (plan 2, C1): one column of cards. Progress leads: the headline and its sub, the
+                       numerals (run-overview.mjs) and plan 1's one-line status bar in .rov-line (run-line.mjs paintRunLine,
+                       from paintRunHead; the painter owns its hidden and children); a line with no steps keeps the old stage
+                       bar under it (.rov-oldbar, R1), then the row that needs you (.rov-need, run-overview.mjs paintRovNeed).
+                       Then the pair: Now (or Result once the run finished its work) beside Where the work is; the Details
+                       strip; the nav last: the blocks the canvas does not draw (.hd-ov). The Live workflow card follows the
+                       sheet (run page restyle 12). -->
+                  <section class="rov-card rov-lead" aria-label="Progress">
+                    <div class="rov-head">
+                      <div class="rov-words"><h2 class="rov-headline"></h2><span class="rov-sub" hidden></span></div>
+                      <dl class="rov-nums" hidden></dl>
                     </div>
-                    <div class="rd-nowlist"></div>
-                    <div class="rd-result" hidden></div>
+                    <div class="rov-line" hidden></div>
+                    <div class="run-prog rov-oldbar" hidden></div>
+                    <div class="rov-need" hidden></div>
+                  </section>
+                  <div class="rov-pair">
+                    <!-- Now (run-overview.mjs paintRovNow): the executions in flight, or where a parked or ended run stopped;
+                         a row opens the Workflow tab. Hidden once the run finished its work. -->
+                    <section class="rov-card rov-now">
+                      <header class="rov-card-head"><h2 class="rov-title">Now</h2><span class="rov-count" hidden></span></header>
+                      <div class="rov-step" hidden><span class="rov-step-name"></span><span class="rov-step-model"></span><span class="rov-step-time"></span></div>
+                      <ul class="rov-rows" hidden></ul>
+                      <p class="rov-empty" hidden></p>
+                    </section>
+                    <!-- Result (paintRovResult): the review's verdict, the tasks done, the files and artifacts. -->
+                    <section class="rov-card rov-result" hidden>
+                      <header class="rov-card-head"><h2 class="rov-title">Result</h2></header>
+                      <ul class="rov-rows"></ul>
+                    </section>
+                    <!-- Where the work is: the branch's own buttons (run-head.mjs renderHeadButtons over headSplit's rest; they end the
+                         route's current row), the hidden feed (the PR status read that repaints the head), the route (renderRoute:
+                         the run's places in order) and the Local copy group. The finished run's buttons are the header's. -->
+                    <section class="rov-card rov-where">
+                      <h2 class="rov-title">Where the work is</h2>
+                      <div class="rd-sheet-main">
+                        <div class="rd-sheet-head">
+                          <div class="rd-head-acts" hidden></div>
+                          <span class="rd-pr-feed" hidden></span>
+                        </div>
+                        <div class="rd-route" hidden></div>
+                        <div class="rd-result" hidden></div>
+                      </div>
+                    </section>
                   </div>
+                  <!-- The Details strip (C9): one cell per fact and one place to edit it. No Project cell (run page restyle 09,
+                       S17): the header's state line names the project and the start time. -->
+                  <dl class="rd-kv rov-strip" aria-label="Details">
+                    <div class="rd-kv-row" data-fact="group" hidden><dt class="rd-kv-k">Group</dt><dd class="rd-kv-v rd-group-line"></dd></div>
+                    <div class="rd-kv-row" data-fact="sandbox" hidden><dt class="rd-kv-k">Sandbox</dt><dd class="rd-kv-v"></dd></div>
+                    <div class="rd-kv-row" data-fact="rerun" hidden><dt class="rd-kv-k">Rerun</dt><dd class="rd-kv-v"></dd></div>
+                  </dl>
+                  <div class="rd-sheet-nav"></div>
                 </div>
+                <!-- Run page restyle 12 (C10): the Live workflow card, the Overview's last card ("Workflow" once the run ended).
+                     app.js paintWorkflowCard builds its switch and paints it: the whole graph, or on a narrow run screen the running
+                     step alone with the steps around it. The graph is look-only (inert); a link opens the Workflow tab. -->
+                <section class="rov-card rwf" aria-label="Workflow" data-view="whole" data-open="0" hidden>
+                  <header class="rov-card-head rwf-head">
+                    <div class="rwf-titles"><h2 class="rov-title">Live workflow</h2><span class="rwf-status" hidden></span></div>
+                    <div class="rwf-acts"><a class="rov-link rwf-link-head" href="#"><span>Open the workflow</span></a></div>
+                  </header>
+                  <div class="rwf-body" hidden>
+                    <div class="run-flow-wrap rwf-well" role="img" aria-label="Workflow graph." tabindex="-1"><div class="run-flow" inert></div></div>
+                    <div class="rwf-foot" hidden><span class="rwf-caption"></span><a class="rov-link rwf-link" href="#"><span>Whole pipeline</span></a></div>
+                  </div>
+                </section>
               </section>
 
               <section class="rd-details" hidden aria-label="Run details">
@@ -191,8 +223,10 @@
                     <span class="rd-status pill-run"><span class="pdot"></span><span class="rd-status-word"></span></span>
                     <span class="act-pill-slot"></span>
                   </div>
-                  <!-- The run's state on every tab (paintStateLine); the Overview card keeps only the rest. -->
+                  <!-- The run's state on every tab (paintStateLine): the mark, the word, the step and the reason (hidden on the
+                       Overview), the project and the start time, the person and kind chips (run page restyle 09, C4). -->
                   <div class="run-state-line" aria-live="off"></div>
+                  <div class="tag-line" hidden></div>
                   <div class="rd-meta mono"></div>
                   <div class="rd-row3">
                     <span class="rd-base mono" hidden data-min-level="advanced" data-needs-git></span>
@@ -231,14 +265,17 @@
                 <nav class="rd-crumbs" aria-label="Breadcrumb" hidden></nav>
                 <span class="rd-bar-mid"><span class="rd-bar-title"></span></span>
                 <!-- The run page bar's controls, in its order and with its look (style.css shares their
-                     rules): Run after, the Resume split, Pause, Stop. History's own class names, so
+                     rules): the tools, Run after, the Resume split, Pause, Stop, the finished run's buttons, ⋯. History's own class names, so
                      setupHdActions, paintHdAfter, paintHdLive and resumePipeline's busy label reach them. -->
                 <span class="rd-bar-end">
+                  <!-- The tool panel's icons (issue 1064), first in the row (run page restyle 09): Terminal, Browser and Files as
+                       one joined group; app.js fills it. Under 760px of the run screen they hide and ⋯ lists them. -->
+                  <span class="tool-icons" data-tool-icons role="group" aria-label="Tools"></span>
                   <button type="button" class="btn hd-save-preset" title="Save this run's setup as a run preset" aria-label="Save as preset" hidden>
                     <span class="hd-btn-label">Save as preset</span>
                   </button>
                   <button type="button" class="btn hd-after" data-min-level="advanced" title="Schedule a run after this" aria-label="Schedule a run after this" hidden>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h12"></path><path d="M13 6l6 6-6 6"></path></svg>
+                    <span class="ic run-ic" aria-hidden="true" style="width: 14px; height: 14px;" data-run-icon=""><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8V4Z" fill="currentColor" stroke="none"></path></svg></span>
                     <span class="hd-btn-label">Run after</span>
                   </button>
                   <!-- The label lives in its own span: the busy state ("Resuming…") swaps ONLY that
@@ -247,11 +284,11 @@
                        pauses (paintHdLive); the caret opens the schedule-resume menu, gated at Advanced. -->
                   <span class="rd-actions"></span>
                   <div class="btn-split mini hd-resume-split" hidden>
-                    <button type="button" class="btn hd-resume" hidden>
+                    <button type="button" class="btn btn-primary hd-resume" hidden>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"></path></svg>
                       <span class="hd-btn-label">Resume</span>
                     </button>
-                    <button type="button" class="btn btn-icon btn-split-more hd-resume-more" data-min-level="advanced" aria-haspopup="menu" aria-expanded="false" title="More ways to resume" aria-label="More ways to resume">
+                    <button type="button" class="btn btn-primary btn-icon btn-split-more hd-resume-more" data-min-level="advanced" aria-haspopup="menu" aria-expanded="false" title="More ways to resume" aria-label="More ways to resume">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
                     </button>
                     <div class="menu btn-split-menu hd-resume-menu" role="menu" hidden>
@@ -268,12 +305,12 @@
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.5"></rect><rect x="14" y="5" width="4" height="14" rx="1.5"></rect></svg>
                     <span class="hd-btn-label">Pause</span>
                   </button>
-                  <button type="button" class="btn btn-danger hd-stop" hidden>
+                  <button type="button" class="btn hd-stop" hidden>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
                     <span class="hd-btn-label">Stop</span>
                   </button>
-                  <!-- The tool panel's icons (issue 1064): Terminal, Browser (slice 2), Files, Changes; app.js fills it. -->
-                  <span class="tool-icons" data-tool-icons role="group" aria-label="Tools"></span>
+                  <!-- Run page restyle 10 (C1 row 9, C6): the finished run's buttons, as on the live bar. -->
+                  <span class="rd-bar-result" hidden><div class="rd-pr-slot" data-needs-git hidden></div></span>
                   <!-- Run 3 (D13), slice 2: the run page's one menu (openHistDetail binds it, runMoreItems lists it). -->
                   <button type="button" class="btn btn-quiet btn-icon hd-bar-more" aria-haspopup="menu" aria-expanded="false" title="More for this run" aria-label="More for this run">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
@@ -297,41 +334,76 @@
                     <div class="rd-title-row"><h1 class="rd-page-title" tabindex="-1"></h1></div>
                   </header>
                 </div>
-                <div class="rd-sheet">
-                  <div class="rd-sheet-main">
-                  <div class="rd-sheet-head">
-                    <div class="rd-now-top run-status"></div>
-                    <!-- Slice 3: the head buttons (run-head.mjs renderHeadButtons) around the PR control (paintPrCta keeps its one
-                         node), at every level; the hidden feed is the PR status read (paintRdPrStatus) that repaints them. -->
-                    <div class="rd-head-acts" hidden><div class="rd-pr-slot" data-needs-git hidden></div></div>
-                    <!-- Publish branch (#618): push a finished run's branch without a PR, beside the PR buttons. Painted by paintHdPublish. -->
-                    <button type="button" class="hd-publish btn" hidden data-min-level="advanced" data-needs-git>Publish branch</button>
-                    <span class="rd-pr-feed" hidden></span>
+                <div class="rd-sheet rov">
+                  <section class="rov-card rov-lead" aria-label="Progress">
+                    <div class="rov-head">
+                      <div class="rov-words"><h2 class="rov-headline"></h2><span class="rov-sub" hidden></span></div>
+                      <dl class="rov-nums" hidden></dl>
+                    </div>
+                    <div class="rov-line" hidden></div>
+                    <div class="run-prog rov-oldbar" hidden></div>
+                    <div class="rov-need" hidden></div>
+                  </section>
+                  <div class="rov-pair">
+                    <section class="rov-card rov-now">
+                      <header class="rov-card-head"><h2 class="rov-title">Now</h2><span class="rov-count" hidden></span></header>
+                      <div class="rov-step" hidden><span class="rov-step-name"></span><span class="rov-step-model"></span><span class="rov-step-time"></span></div>
+                      <ul class="rov-rows" hidden></ul>
+                      <p class="rov-empty" hidden></p>
+                    </section>
+                    <section class="rov-card rov-result" hidden>
+                      <header class="rov-card-head"><h2 class="rov-title">Result</h2></header>
+                      <ul class="rov-rows"></ul>
+                    </section>
+                    <section class="rov-card rov-where">
+                      <h2 class="rov-title">Where the work is</h2>
+                      <div class="rd-sheet-main">
+                        <div class="rd-sheet-head">
+                          <!-- Slice 3: the branch's own buttons (run-head.mjs renderHeadButtons over headSplit's rest), at every level;
+                               the PR control is the header group's (run page restyle 10). The hidden feed is the PR status read
+                               (paintRdPrStatus) that repaints the head. -->
+                          <div class="rd-head-acts" hidden></div>
+                          <!-- Publish branch (#618): push a finished run's branch without a PR, beside the PR buttons. Painted by paintHdPublish. -->
+                          <button type="button" class="hd-publish btn" hidden data-min-level="advanced" data-needs-git>Publish branch</button>
+                          <span class="rd-pr-feed" hidden></span>
+                        </div>
+                        <!-- s2: where the work is (run-head.mjs renderRoute): the run's places in order, at every level. -->
+                        <div class="rd-route" hidden></div>
+                        <!-- Issue 1692: the branch facts live in the card. A single run's are the route's own lines; these two show
+                             for a workspace (one line per repository) and for a run whose card has no route.
+                             "Published to <remote>/<branch>" (#618), and the stored base check of each branch (#620, paintHdBase). -->
+                        <p class="hd-published hint mono" hidden data-min-level="advanced" data-needs-git></p>
+                        <div class="hd-base-check" data-needs-git hidden>
+                          <ul class="hd-base-members"></ul>
+                        </div>
+                        <div class="rd-result hd-result"></div>
+                      </div>
+                    </section>
                   </div>
-                  <!-- s2: where the work is (run-head.mjs renderRoute): the run's places in order, at every level. -->
-                  <div class="rd-route" hidden></div>
-                  <!-- Run 3 (D8): the facts block, one row per fact and one place to edit it. The Project row's value is the
-                       old meta line (paintPageHead owns its first text node). -->
-                  <dl class="rd-kv" aria-label="Run facts">
-                    <div class="rd-kv-row" data-fact="project" hidden><dt class="rd-kv-k">Project</dt><dd class="rd-kv-v rd-page-meta"></dd></div>
-                    <div class="rd-kv-row" data-fact="labels" hidden><dt class="rd-kv-k">Labels</dt><dd class="rd-kv-v"></dd></div>
-                    <div class="rd-kv-row" data-fact="tags" hidden><dt class="rd-kv-k">Cost tags</dt><dd class="rd-kv-v"></dd></div>
-                    <div class="rd-kv-row" data-fact="pr-auto" hidden><dt class="rd-kv-k">Pull request</dt><dd class="rd-kv-v"></dd></div>
-                    <div class="rd-kv-row" data-fact="rerun" hidden><dt class="rd-kv-k">Rerun</dt><dd class="rd-kv-v"></dd></div>
+                  <!-- The Details strip (C9): one cell per fact and one place to edit it. No Project cell (run page restyle 09,
+                       S17): the header's state line names the project and the start time. -->
+                  <dl class="rd-kv rov-strip" aria-label="Details">
                     <div class="rd-kv-row" data-fact="group" hidden><dt class="rd-kv-k">Group</dt><dd class="rd-kv-v rd-group-line"></dd></div>
+                    <div class="rd-kv-row" data-fact="sandbox" hidden><dt class="rd-kv-k">Sandbox</dt><dd class="rd-kv-v"></dd></div>
+                    <div class="rd-kv-row" data-fact="rerun" hidden><dt class="rd-kv-k">Rerun</dt><dd class="rd-kv-v"></dd></div>
+                    <!-- The run's worktree (Expert, git runs): Released, Retained or Checked out, and its path or what happened to it. -->
+                    <div class="rd-kv-row" data-fact="worktree" hidden data-min-level="expert" data-needs-git><dt class="rd-kv-k">Worktree</dt><dd class="rd-kv-v"></dd></div>
                   </dl>
-                  <div class="hd-limit-notice rd-ov-state" hidden><span class="rd-ov-copy"></span></div>
-                  <div class="hd-banners"></div>
-                  <!-- Away mode's answers on this run: how many, how many to check, and a hop to the Q&A tab (paintAwayNote). -->
-                  <div class="rd-away-note" hidden><span class="rd-away-note-text"></span><button type="button" class="btn btn-sm rd-away-jump">See the answers</button></div>
-                  </div>
-                  <div class="rd-sheet-nav">
-                    <!-- Time · Cost · Changes, in every state (the time ticks while live): they lead the card's summary column. -->
-                    <div class="rd-facts"></div>
-                    <div class="rd-nowlist"></div>
-                    <div class="rd-result hd-result"></div>
-                  </div>
+                  <div class="rd-sheet-nav"></div>
                 </div>
+                <!-- Run page restyle 12 (C10): the Live workflow card, the Overview's last card ("Workflow" once the run ended).
+                     app.js paintWorkflowCard builds its switch and paints it: the whole graph, or on a narrow run screen the running
+                     step alone with the steps around it. The graph is look-only (inert); a link opens the Workflow tab. -->
+                <section class="rov-card rwf" aria-label="Workflow" data-view="whole" data-open="0" hidden>
+                  <header class="rov-card-head rwf-head">
+                    <div class="rwf-titles"><h2 class="rov-title">Live workflow</h2><span class="rwf-status" hidden></span></div>
+                    <div class="rwf-acts"><a class="rov-link rwf-link-head" href="#"><span>Open the workflow</span></a></div>
+                  </header>
+                  <div class="rwf-body" hidden>
+                    <div class="run-flow-wrap rwf-well" role="img" aria-label="Workflow graph." tabindex="-1"><div class="run-flow" inert></div></div>
+                    <div class="rwf-foot" hidden><span class="rwf-caption"></span><a class="rov-link rwf-link" href="#"><span>Whole pipeline</span></a></div>
+                  </div>
+                </section>
               </section>
               <section class="rd-details hd-details" hidden aria-label="Run details">
               <header class="hd-header">
@@ -345,12 +417,7 @@
                   <button type="button" class="btn btn-primary hd-push" hidden data-min-level="advanced" data-needs-git></button>
                 </div>
                 <div class="run-state-line" aria-live="off"></div>
-                <!-- "Published to <remote>/<branch>" (#618): its own line, so a long branch never squeezes the title. -->
-                <p class="hd-published hint mono" hidden data-min-level="advanced" data-needs-git></p>
-                <!-- Base conflicts (#620): the stored check of each branch against its base. Painted by paintHdBase. -->
-                <div class="hd-base-check" data-needs-git hidden>
-                  <ul class="hd-base-members"></ul>
-                </div>
+                <div class="tag-line" hidden></div>
                 <!-- Workspace runs: one line per member repo (View PR, open or merged / No changes).
                      Painted by paintHdPr; never shown for a single-project run. -->
                 <ul class="hd-pr-repos" hidden data-min-level="advanced" data-needs-git aria-label="Pull requests per repository"></ul>

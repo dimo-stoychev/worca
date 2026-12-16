@@ -4,11 +4,12 @@
 // carries it to a hook that decides.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync, realpathSync } from 'node:fs';
+import { writeFileSync, chmodSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSettingsPayload, buildClaudeArgs, planClaudeInvocation, runClaude } from '../src/core/claude-runner.mjs';
 import { isReservedModelEnvKey } from '../src/core/model-env.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'the fake claude shim is POSIX' : false };
 const DIRS = { allowedDirs: [join(tmpdir(), 'work')] };
@@ -48,7 +49,7 @@ test('runClaude refuses it on an engine that cannot carry it', async () => {
 
 /** A fake claude (POSIX) that reports the two env switches that turn every settings hook off, as its result text. */
 async function hookSwitchesSeen(opts) {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dwgr-')));
+  const dir = realpathSync.native(tmpDir('dwgr-'));
   const bin = join(dir, 'fake-claude.mjs');
   writeFileSync(bin, `#!${process.execPath}
 console.log(JSON.stringify({ type: 'result', result: JSON.stringify([process.env.CLAUDE_CODE_SIMPLE ?? null, process.env.CLAUDE_CODE_SAFE_MODE ?? null]), total_cost_usd: 0 }));
@@ -74,7 +75,7 @@ test('a guarded spawn never inherits CLAUDE_CODE_SIMPLE or CLAUDE_CODE_SAFE_MODE
 });
 
 test('runClaude forwards it to a real spawn, and the hook decides there (fake claude)', POSIX, async () => {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dwgr-')));
+  const dir = realpathSync.native(tmpDir('dwgr-'));
   const bin = join(dir, 'fake-claude.mjs');
   writeFileSync(bin, `#!${process.execPath}
 import { spawnSync } from 'node:child_process';

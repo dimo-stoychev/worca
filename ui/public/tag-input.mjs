@@ -19,11 +19,12 @@ export function tagChip(doc, tag) {
   return s;
 }
 
-/** A required key the run lacks (s2): a dashed amber slot, `client · missing`. */
-export function missingSlot(doc, key) {
-  const s = doc.createElement('span');
+/** A required key the run lacks (s2): a dashed amber slot, `client · missing`. With `onClick` it is a button (the tag line opens the picker at that key). */
+export function missingSlot(doc, key, { onClick = null } = {}) {
+  const s = doc.createElement(onClick ? 'button' : 'span');
   s.className = 'tag-chip tag-missing';
   s.textContent = `${key} · missing`;
+  if (onClick) { s.type = 'button'; s.addEventListener('click', onClick); }
   return s;
 }
 
@@ -47,11 +48,11 @@ let seq = 0;
  * @param {{ value?: string[], suggest?: () => Promise<object>, dims?: () => object[], placeholder?: string, strict?: boolean }} [o] strict (default): a run's tags are written key:value; a filter passes false. dims: the target's policy dimensions, read per keystroke (s2).
  * @returns {{ el: HTMLElement, get: () => string[], set: (tags: string[], o?: { dirty?: boolean }) => void, onChange: (fn: Function) => void, dirty: () => boolean, resetSuggestions: () => void }}
  */
-export function createTagInput(doc, { value = [], suggest = null, dims = () => [], placeholder = 'client:acme, team:web…', strict = true } = {}) {
+export function createTagInput(doc, { value = [], suggest = null, dims = () => [], placeholder = 'client:acme, team:web…', strict = true, label = 'Tags' } = {}) {
   const el = doc.createElement('div'); el.className = 'tag-input';
   const chips = doc.createElement('span'); chips.className = 'tag-input-chips';
   const input = doc.createElement('input'); input.className = 'input tag-input-text'; input.placeholder = placeholder;
-  input.setAttribute('aria-label', 'Cost tags'); input.spellcheck = false;
+  input.setAttribute('aria-label', label); input.spellcheck = false;
   const list = doc.createElement('datalist'); list.id = `tag-input-list-${++seq}`; input.setAttribute('list', list.id);
   const hint = doc.createElement('span'); hint.className = 'hint tag-input-hint'; hint.setAttribute('aria-live', 'polite');
   el.append(chips, input, list, hint);
@@ -76,7 +77,7 @@ export function createTagInput(doc, { value = [], suggest = null, dims = () => [
     const r = parseTag(raw, { strict });
     if (r.error) { input.setAttribute('aria-invalid', 'true'); hint.textContent = r.error; return false; }
     const next = normaliseTags([...tags, formatTag(r.tag)]);
-    if (next.errors.length) { hint.textContent = `At most ${MAX_TAGS} cost tags per run`; return false; }
+    if (next.errors.length) { hint.textContent = `At most ${MAX_TAGS} tags with a key per run`; return false; }
     tags = next.tags; edited = true; input.value = ''; input.removeAttribute('aria-invalid'); hint.textContent = '';
     paint(); emit(); return true;
   };
@@ -209,15 +210,15 @@ export function createDimensionEditor(doc, { value = [] } = {}) {
   const wrap = doc.createElement('div'); wrap.className = 'table-wrap';
   const table = doc.createElement('table'); table.className = 'table tag-dim-table';
   const head = doc.createElement('thead');
-  head.innerHTML = '<tr><th>Cost tag</th><th>Values</th><th>Default</th><th>Mandatory</th><th></th></tr>';
+  head.innerHTML = '<tr><th>Key</th><th>Values</th><th>Default</th><th>Mandatory</th><th></th></tr>';
   const rows = doc.createElement('tbody'); rows.className = 'tag-dim-rows';
   table.append(head, rows);
-  const add = doc.createElement('button'); add.type = 'button'; add.className = 'btn btn-sm tag-dim-add'; add.textContent = 'Add cost tag';
+  const add = doc.createElement('button'); add.type = 'button'; add.className = 'btn btn-sm tag-dim-add'; add.textContent = 'Add key';
   const changed = () => el.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));   // marks the card dirty
   const td = (label, ...kids) => { const c = doc.createElement('td'); if (label) c.dataset.label = label; c.append(...kids); return c; };
   const addRow = (d = { key: '', label: '', values: [], required: false }) => {
     const tr = doc.createElement('tr'); tr.className = 'tag-dim-row';
-    const label = doc.createElement('input'); label.className = 'input input-sm tag-dim-label-input'; label.placeholder = 'Cost centre'; label.value = d.label; label.setAttribute('aria-label', 'Cost tag');
+    const label = doc.createElement('input'); label.className = 'input input-sm tag-dim-label-input'; label.placeholder = 'Cost centre'; label.value = d.label; label.setAttribute('aria-label', 'Key name');
     const key = doc.createElement('input'); key.className = 'input tag-dim-key tag-dim-key-small'; key.placeholder = 'key'; key.value = d.key; key.setAttribute('aria-label', 'Key');
     let keyTouched = !!d.key;
     key.addEventListener('input', () => { keyTouched = true; });
@@ -236,7 +237,7 @@ export function createDimensionEditor(doc, { value = [] } = {}) {
     values.el.querySelector('.tag-value-input').classList.add('input-sm');
     paintDefault(d.default || '');
     const req = makeSwitch(doc, { ariaLabel: 'Mandatory', inputClass: 'tag-dim-required', checked: !!d.required }).row;
-    const rm = doc.createElement('button'); rm.type = 'button'; rm.className = 'btn btn-sm btn-quiet btn-icon tag-dim-remove'; rm.setAttribute('aria-label', 'Remove cost tag'); rm.append(icon(doc, 'x', 14));
+    const rm = doc.createElement('button'); rm.type = 'button'; rm.className = 'btn btn-sm btn-quiet btn-icon tag-dim-remove'; rm.setAttribute('aria-label', 'Remove key'); rm.append(icon(doc, 'x', 14));
     rm.addEventListener('click', () => { tr.remove(); changed(); });
     const tagCell = doc.createElement('div'); tagCell.className = 'tag-dim-tag'; tagCell.append(label, key);
     const tagTd = td('', tagCell); tagTd.className = 'table-main';

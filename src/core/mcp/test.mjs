@@ -176,7 +176,7 @@ export async function probe(entry, { platform = process.platform, env = process.
     const last = lines.findLast((l) => /error/i.test(l)) ?? lines.at(-1);
     // fetch's own message is a bare "fetch failed"; the reason (ENOTFOUND, ECONNREFUSED…) is its cause.
     const why = err.cause?.message && !err.message.includes(err.cause.message) ? `${err.message}: ${err.cause.message}` : err.message;
-    throw new Error(last ? `${why} — ${last}` : why);
+    throw new Error(last ? `${why}: ${last}` : why);
   } finally {
     clearTimeout(timer);
     if (child) kill(child, { platform, agent });

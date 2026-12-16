@@ -3,13 +3,14 @@
 // the budget that is left and the tool stops at the cap, and the probe's verdict is strict.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { sniffMime } from '../src/core/ask/attachment-kind.mjs';
 import { main, fixtures, pdfBytes, pngBytes, probeVerdict, routingKeys, userSettingsRoutingKeys, settingsFileRoutingKeys, managedSettingsPaths } from '../tools/requirements-real-read.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-a8-realread-test-');
 const sandboxNames = () => readdirSync(tmpdir()).filter((n) => n.startsWith('worca-a8-real-'));
@@ -17,7 +18,7 @@ const sandboxes = () => sandboxNames().length;
 const existing = new Set(sandboxNames());
 const none = () => { throw new Error('no call'); };
 // A home without Claude Code settings, so no test reads this machine's ~/.claude.
-const noClaude = mkdtempSync(join(tmpdir(), 'worca-a8-rr-none-'));
+const noClaude = tmpDir('worca-a8-rr-none-');
 after(() => rmSync(noClaude, { recursive: true, force: true }));
 // No managed settings either (a path that does not exist), so no test reads this machine's managed-settings.json.
 const noManaged = [join(noClaude, 'managed-settings.json')];
@@ -107,8 +108,8 @@ test('routing from this shell\'s environment is refused before any call (and bef
 });
 
 test('routing in Claude Code\'s user settings env (CLAUDE_CONFIG_DIR, else ~/.claude) is refused before any call, keys only', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-a8-rr-home-'));
-  const conf = mkdtempSync(join(tmpdir(), 'worca-a8-rr-conf-'));
+  const home = tmpDir('worca-a8-rr-home-');
+  const conf = tmpDir('worca-a8-rr-conf-');
   try {
     mkdirSync(join(home, '.claude'));
     writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ env: { CLAUDE_CODE_USE_VERTEX: '1', ANTHROPIC_VERTEX_PROJECT_ID: 'acme-secret-prj', OTHER: 'x' } }));
@@ -136,8 +137,8 @@ test('routing in Claude Code\'s user settings env (CLAUDE_CONFIG_DIR, else ~/.cl
 });
 
 test('a user apiKeyHelper and Claude Code\'s managed settings are routing too: refused before any call, keys only', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-a8-rr-helper-'));
-  const managed = mkdtempSync(join(tmpdir(), 'worca-a8-rr-managed-'));
+  const home = tmpDir('worca-a8-rr-helper-');
+  const managed = tmpDir('worca-a8-rr-managed-');
   try {
     mkdirSync(join(home, '.claude'));
     writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: '/usr/local/bin/get-secret-key', env: { ANTHROPIC_MODEL: 'm' } }));

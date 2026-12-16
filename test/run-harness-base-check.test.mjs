@@ -4,7 +4,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { ENGINES } from './helpers/engines.mjs';
@@ -13,11 +12,12 @@ import { createOrchestratorFor } from '../src/core/engine-select.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { WORKSPACE_SCAN_WORKFLOW_ID } from '../src/core/graph/builtin-workflows.mjs';
 import { GITCONFIG, world as makeWorld, teammatePush, commitOnFeat } from './helpers/base-world.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const prevControlCheckMs = process.env.WORCA_CONTROL_CHECK_MS;
 process.env.WORCA_CONTROL_CHECK_MS = '25';
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-rhbc-'));
+const scratch = tmpDir('worca-cc-rhbc-');
 const envKeys = ['HOME', 'USERPROFILE', 'WORCA_RUN_ROOT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
 const prevEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
 before(() => {
@@ -99,4 +99,13 @@ test('a workspace scan run is never checked', async () => {
   orch.isWorkspace = false;
   await orch._checkBaseAfterRun();
   assert.ok(logs.some((t) => /base check skipped/.test(t)), 'the same harness, not a scan, does run the check');
+});
+
+test('a round / resolve run carries its markers on state.branch from the start, before its worktree exists; a plain run has none', () => {
+  const key = 'k';
+  const mk = (branch) => engine.create({ projectDir: scratch, prompt: 'x', auto: true, claude: { mock: true }, branch });
+  const roundOf = { pipelineId: 'aaaa0001', round: 2, request: 'Resolve conflicts with dev', by: 'resolve' };
+  const orch = mk({ source: 'dev', feature: 'feat', resolves: { runId: 'aaaa0001', member: key }, roundOf });
+  assert.deepEqual(orch.state.branch, { resolves: { runId: 'aaaa0001', member: key }, roundOf });
+  assert.equal(mk({ source: 'dev', feature: 'feat' }).state.branch, null);
 });

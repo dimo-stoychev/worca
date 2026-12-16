@@ -10,16 +10,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const STEPPER = { version: 1, steps: [{ kind: 'agents', nodes: [{ id: 's0_0', uiPhase: 'plan', label: 'Plan' }] }], feedbacks: [] };
 
 let srv, wsBase, runs, prevHome, homeDir;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-qreplay-'));
+  homeDir = tmpDir('worca-cc-qreplay-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';

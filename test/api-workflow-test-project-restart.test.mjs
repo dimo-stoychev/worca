@@ -4,16 +4,16 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { repoSnapshot } from './helpers/repo-snapshot.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 let homeDir, prevHome, real;
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftrestart-'));
+  homeDir = tmpDir('worca-cc-wftrestart-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   real = templateRepo('wftrestart', { branch: 'main', user: true, files: { 'README.md': '# r\n' } });

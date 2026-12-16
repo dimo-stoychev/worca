@@ -6,17 +6,19 @@ import {
   FACTORY_MODELS, WORKSPACE_SCAN_DEFAULT_MODELS, factoryNodePick, factoryRolePick, needsClaudeSignIn, variedEffort,
   factoryFallbackLines, signInRefusalText, factoryModelsPayload,
 } from '../src/core/factory-models.mjs';
+// A namespace read, so a missing new export (factorySettingLabel) fails only its own test.
+import * as FACTORY from '../src/core/factory-models.mjs';
 
 const RR = { roles: [{ key: 'product', label: 'Product' }, { key: 'ux', label: 'UX' }], secondOpinion: 'product' };
 
 test('factoryNodePick: one pick per helper and role-review step, null elsewhere', () => {
-  assert.deepEqual(factoryNodePick('memoryDefragmenter', null), { setting: 'memoryDefrag', pick: { model: 'claude-sonnet-5' } });
+  assert.equal(factoryNodePick('memoryDefragmenter', null), null, 'the defragmenter follows the Quick jobs role');
   const scan = { model: 'claude-sonnet-5', effort: 'medium', subagentModel: 'sonnet', subagentEffort: 'medium' };
   assert.deepEqual(factoryNodePick('workspaceScanner', null), { setting: 'workspaceScan', pick: scan });
   assert.deepEqual(factoryNodePick('workspaceUsageMapper', null), { setting: 'workspaceScan', pick: scan });
   assert.deepEqual(factoryNodePick('workspaceSynthesizer', null), { setting: 'workspaceScan', pick: { model: 'claude-sonnet-5', effort: 'medium' } });
   assert.deepEqual(factoryNodePick('planReviewer', RR), { setting: 'steps.planReviewer', pick: { model: 'claude-sonnet-5-5', effort: 'medium' } });
-  assert.deepEqual(factoryNodePick('requirementsReviewer', { roles: [] }), { setting: 'steps.requirementsReviewer', pick: { model: 'claude-sonnet-5-5', effort: 'medium' } });
+  assert.equal(factoryNodePick('requirementsReviewer', { roles: [] }), null, 'the old Shaper\'s requirements reviewer has no factory pick (08-12a)');
   assert.equal(factoryNodePick('planReviewer', null), null, 'a plain plan review keeps the user default');
   assert.equal(factoryNodePick('planner', RR), null);
   assert.equal(FACTORY_MODELS.helpers.workspaceScan, WORKSPACE_SCAN_DEFAULT_MODELS);
@@ -72,11 +74,29 @@ test('factoryFallbackLines: one line per setting, labelled', () => {
   assert.deepEqual(factoryFallbackLines(undefined, labels), []);
 });
 
+// ── Effort in place of Care (R-po-3, R-qa-9): the setting label in the fallback warnings ──
+const CARE_NOTE = [{ setting: 'care', wanted: { model: 'claude-opus-5-5' }, used: {} }];
+const CARE_NOTE_TEXT = "Opus 5.5 needs Claude Code sign-in; using Claude's default model";
+
+test('factoryFallbackLines: the care setting reads Effort when asked, Care with no option', () => {
+  const labels = { 'claude-opus-5-5': 'Opus 5.5' };
+  assert.deepEqual(factoryFallbackLines(CARE_NOTE, labels, { effort: true }), [`Effort: ${CARE_NOTE_TEXT}`]);
+  assert.deepEqual(factoryFallbackLines(CARE_NOTE, labels), [`Care: ${CARE_NOTE_TEXT}`]);
+});
+
+test('factorySettingLabel: only care changes with effort; the frozen constant keeps Care', () => {
+  assert.equal(FACTORY.factorySettingLabel('care', { effort: true }), 'Effort');
+  assert.equal(FACTORY.factorySettingLabel('care'), 'Care');
+  assert.equal(FACTORY.factorySettingLabel('workspaceScan', { effort: true }), 'Workspace scan');
+  assert.equal(FACTORY.FACTORY_SETTING_LABELS.care, 'Care');
+  assert.ok(Object.isFrozen(FACTORY.FACTORY_SETTING_LABELS));
+});
+
 test('signInRefusalText: one item per source', () => {
   const labels = { 'claude-opus-5-5': 'Opus 5.5' };
   const item = (source, extra = {}) => ({ nodeId: 'n_roles', node: 'Plan Review', model: 'claude-opus-5-5', source, ...extra });
   const text = (b) => signInRefusalText([b], labels);
-  const frame = (where) => `Claude Code isn't signed in, and ${where} names Opus 5.5, which needs it — pick a model routed through a provider on the Models page, or sign in (run \`claude\`, then /login)`;
+  const frame = (where) => `Claude Code isn't signed in, and ${where} names Opus 5.5, which needs it; pick a model routed through a provider on the Models page, or sign in (run \`claude\`, then /login)`;
   assert.equal(text(item('run')), frame("this run's pick for Plan Review"));
   assert.equal(text(item('project')), frame("the project's pick for Plan Review"));
   assert.equal(text(item('legacy')), frame('Models › Jobs › Steps › Plan Review'));
@@ -90,12 +110,12 @@ test('signInRefusalText: one item per source', () => {
   assert.equal(text(item('project', { role: 'Product' })), frame("the project's pick for Plan Review · Product"));
   assert.equal(text({ model: 'claude-opus-5-5', source: 'runModel' }), frame("the run's model"));
   assert.equal(signInRefusalText([item('slot'), item('slot', { role: 'Product' })], labels),
-    "Claude Code isn't signed in, and Models › Jobs › Steps › Plan Review names Opus 5.5; Models › Jobs › Helper jobs › Second-opinion reviewer names Opus 5.5, which need it — pick a model routed through a provider on the Models page, or sign in (run `claude`, then /login)");
+    "Claude Code isn't signed in, and Models › Jobs › Steps › Plan Review names Opus 5.5; Models › Jobs › Helper jobs › Second-opinion reviewer names Opus 5.5, which need it; pick a model routed through a provider on the Models page, or sign in (run `claude`, then /login)");
 });
 
 test('factoryModelsPayload: the Claude steps and the two Models-page helpers', () => {
   assert.deepEqual(factoryModelsPayload(), { claude: {
-    steps: { planReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' }, requirementsReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' } },
-    helpers: { secondOpinion: { model: 'claude-opus-5-5', effort: 'medium' }, memoryDefrag: { model: 'claude-sonnet-5' } },
+    steps: { planReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' } },
+    helpers: { secondOpinion: { model: 'claude-opus-5-5', effort: 'medium' } },
   } });
 });

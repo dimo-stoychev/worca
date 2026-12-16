@@ -56,7 +56,7 @@ export async function applyPolicyChange(card, io = {}) {
         mode: card.mode, delegateTo: card.delegateTo || null, change: card.change === true, title: card.title || '',
       });
       const action = r && r.action ? String(r.action) : 'enabled';
-      const detail = action === 'joined' ? 'the branch already existed — joined it'
+      const detail = action === 'joined' ? 'the branch already existed; joined it'
         : action === 'created' ? (card.mode === 'follow' ? `now follows ${card.delegateTo}` : 'branch created on origin')
           : action === 'changed' ? `now follows ${card.delegateTo}` : action;
       return { ok: true, action, detail };
@@ -67,7 +67,7 @@ export async function applyPolicyChange(card, io = {}) {
       const scope = card.projectKey ? { kind: 'project', id: card.projectKey } : { kind: 'workspace', id: card.workspaceId };
       const { r, canPublish } = await resolveScope(scope);
       if (!r || !r.ok) throw Object.assign(new Error(r?.detail || 'this scope no longer has a team policy'), { code: 'NOT_ENABLED' });
-      if (r.home !== card.home) throw Object.assign(new Error(`the policy home changed from ${card.home} to ${r.home} — ask again`), { code: 'BAD_REQUEST' });
+      if (r.home !== card.home) throw Object.assign(new Error(`the policy home changed from ${card.home} to ${r.home}; ask again`), { code: 'BAD_REQUEST' });
       if (!canPublish) throw Object.assign(new Error(`the policy home ${r.home} is not checked out on this machine`), { code: 'NOT_HOME' });
       // The stored ops were validated at proposal time; re-normalise them against the fresh doc
       // (an unset whose field a teammate already removed simply drops out).
@@ -83,7 +83,7 @@ export async function applyPolicyChange(card, io = {}) {
       const sha = out && out.sha ? String(out.sha).slice(0, 7) : null;
       const moved = card.baseSha && r.sha && card.baseSha !== r.sha ? ' (on top of a newer version a teammate published)' : '';
       return { ok: true, sha: out?.sha ?? null, unchanged: !!out?.unchanged,
-        detail: out?.unchanged ? 'the branch already says this — nothing to commit' : `published ${sha || ''} to ${r.home}${moved}`.replace(/ {2,}/g, ' ') };
+        detail: out?.unchanged ? 'the branch already says this; nothing to commit' : `published ${sha || ''} to ${r.home}${moved}`.replace(/ {2,}/g, ' ') };
     }
     case 'workspace_home': {
       const ws = await update(card.workspaceId, { policyProject: card.homePath ?? null });

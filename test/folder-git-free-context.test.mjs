@@ -1,9 +1,8 @@
 // test/folder-git-free-context.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { runOpts } from '../src/core/phases.mjs';
@@ -12,10 +11,11 @@ import { runClaude } from '../src/core/claude-runner.mjs';
 import { withNoGit } from './helpers/git-off.mjs';
 import { writeCursorProjectFiles } from '../src/core/engines/cursor.mjs';
 import { fakeCursor } from './helpers/fake-cursor.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), `worca-ctxng-${p}-`)); dirs.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(`worca-ctxng-${p}-`); dirs.push(d); return d; };
 const repoOf = (tag) => { const d = templateRepo(tag, { branch: 'main', user: true, files: { 'a.txt': 'a\n' } }); dirs.push(d); return d; };
 const POSIX = { skip: process.platform === 'win32' ? 'POSIX shell fixtures' : false };
 /** Run `fn` against the real runner (not the mock) with the host guard off; env restored after. */

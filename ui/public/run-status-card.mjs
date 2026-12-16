@@ -1,15 +1,11 @@
-// ui/public/run-status-card.mjs — the one status block (runs redesign spec §3.4, §5.3): the chat run card, the run
-// page (live and finished) and the group page draw the dot or symbol, the status line, the group bar, the current
-// run's bar, the kind chip, the actions and the member rows from runModel / groupModel through this module. Pure DOM
-// over the host's ownerDocument; app.js and chat/run-card.mjs bind the handlers.
-import { paintStatusDot, markDot, staleLive } from './status-dot.mjs';
+// ui/public/run-status-card.mjs — the one status block (runs redesign spec §3.4, §5.3): the run page (live and
+// finished) draws the dot or symbol, the status line, the stage bar and the actions from runModel / groupModel through this
+// module. The group page's card, rail and line of runs are group-card.mjs, group-page.mjs and runs-line.mjs. Pure DOM
+// over the host's ownerDocument; app.js and group-page.mjs bind the handlers.
+import { paintStatusDot } from './status-dot.mjs';
 import { paintProgressBar, paintChainBar } from './run-progress-bar.mjs';
-import { prChip } from './runs-list.mjs';
-import { fmtUsd } from './graph/run-decor.mjs';
 import { ACTION_LABEL } from '../../src/shared/run-model.mjs';
 import { icon } from './icons.mjs';
-import { CREATE_PR_LABEL } from './ship-words.mjs';
-import { buildCheckFold } from './shape/check-row.mjs';
 
 const BAR_STATES = new Set(['starting', 'working', 'needs-you', 'paused']);       // D20: the states the list draws a bar for
 const GROUP_ENDED = new Set(['ready', 'in-review', 'merged']);
@@ -56,24 +52,6 @@ export function statusText(m, { stageBar = false } = {}) {
   return { word, line, text, head, detail: rest.join(SEP) };
 }
 
-// Shaper small runs s5 (D8): the dev state words a run page head detail drops beside the shared word.
-const DEV_STATE_WORDS = new Set(['needs you', 'paused', 'waiting', 'working', 'failed', 'stopped', 'running']);
-const dropDevState = (line) => (line == null ? line : String(line).split(SEP)
-  .filter((x) => { const t = x.trim().toLowerCase(); return t && !DEV_STATE_WORDS.has(t) && !t.startsWith('starts '); }).join(SEP));
-
-/** Shaper small runs s5 (D8, D9): the run page head of a marked feature's run, from runStatus's `{word, mark}` (`st`).
- *  Null status, a null mark and `done` return `m` itself (a done run keeps its ship line and PR dot). A null word keeps
- *  dev's word and line, only the dot changes. Otherwise the head reads the shared word and the detail keeps the step or
- *  reason, with every dev state segment and dev's "starts after run N" dropped; '' gives an empty head and no detail.
- *  Pure: a new object only when something changes. */
-export function sliceHeadModel(m, st) {
-  if (!m || !st || !st.mark || st.mark === 'done' || staleLive(st, m)) return m;
-  if (st.word == null) return markDot(m, st.mark, m.word);
-  const empty = st.word === '';
-  return { ...markDot(m, st.mark, st.word), word: st.word, lineSaysState: false,
-    line: empty ? '' : dropDevState(m.line), barLine: empty ? null : dropDevState(m.barLine) };
-}
-
 /** The run's own bar shows (a group draws the current member's instead). A run in Needs you only through its PR has
  *  finished its pipeline, so it has no bar (an empty one read as 0%). */
 const barShows = (cur) => !!(cur && cur.progress && BAR_STATES.has(cur.state) && !cur.prNeeds);
@@ -92,46 +70,83 @@ export function statusSplit(m, { stageBar = false } = {}) {
   return { head: st.head, step, rest: segs.filter((s) => s && !drop.has(s)).join(SEP) };
 }
 
-/** Paint the run page's state line into `host` (idempotent): the dot or symbol, the state word and the step. Its nodes
- *  are built once, so a live repaint never takes the focus off a line that links to the questions. */
-export function paintStateLine(host, m, { stageBar = false } = {}) {
-  if (!host || !m) return;
-  const doc = host.ownerDocument;
+/** Run page restyle (C18): the state line's parts with the step `where` standing where the stage `S` stood, by whole-part
+ *  equality ("Build tools" keeps its words): a part equal to S becomes `where`, a head "Stopped at S" becomes "Stopped
+ *  at <where>" ("Stopped" with no step), empty parts drop, and a rest part equal to the step part goes (said once). */
+function namedStep(sp, rests, S, where) {
+  const swap = (p) => (p === S ? where : p);
+  const stoppedAt = `Stopped at ${S}`;
+  const head = sp.head === stoppedAt ? (where ? `Stopped at ${where}` : 'Stopped') : swap(sp.head);
+  const step = swap(sp.step);
+  return { head, step, rests: rests.map(swap).filter((p) => p && p !== step) };
+}
+
+/** Run page restyle 09 (C4): the state line's parts, `{ dot, word, step, facts, chips }`, built once into `host` and kept
+ *  there (`host.__sl`, the line's one cache), so whichever painter reaches the line first builds it: paintStateLine, or a
+ *  chip painter putting the person or the run's kind into `chips` before the line's first paint. Null without a host. */
+export function stateLineParts(host) {
+  if (!host) return null;
   if (!host.__sl) {
+    const doc = host.ownerDocument;
     const dot = doc.createElement('span');
     const word = textEl(doc, 'span', 'run-state-word', '');
     const step = textEl(doc, 'span', 'run-state-step', '');
-    host.replaceChildren(dot, word, step);
-    host.__sl = { dot, word, step };
+    const facts = textEl(doc, 'span', 'run-state-facts', '');
+    facts.hidden = true;
+    const chips = textEl(doc, 'span', 'run-state-chips', '');
+    host.replaceChildren(dot, word, step, facts, chips);
+    host.__sl = { dot, word, step, facts, chips };
   }
-  const { dot, word, step } = host.__sl;
-  const sp = statusSplit(m, { stageBar });
-  paintStatusDot(dot, m);
-  const said = sp.step ? `${SEP}${sp.step}` : '';
-  if (word.textContent !== sp.head) word.textContent = sp.head;
-  if (step.textContent !== said) step.textContent = said;
-  step.hidden = !said;
-  host.dataset.state = m.state;
-  host.dataset.text = sp.head + said;
-  host.title = sp.head + said;                        // the line ellipsizes: the whole text on hover
+  return host.__sl;
 }
 
-/** The kind word of a feature (Shaper): kindLabel's `Feature · N runs` and, B1, the one card's chip. */
-export const FEATURE_KIND = 'Feature';
+/** Paint the run page's state line into `host` (idempotent): the dot or symbol, the state word and the step. Its nodes
+ *  are built once (stateLineParts), so a live repaint never takes the focus off a line that links to the questions.
+ *  `rest` (issue 1692, a finished run whose card has a route): the line also says the reason the card would.
+ *  `where` (run page restyle, C18): the step the run page's status line is on ('' with no bubble), said where a stages
+ *  progress's stage was; without it (not a string) or without a stage label, the line is as it was. A marked working
+ *  run worded by its stage (`m.stageHead`, Shaper slice 7) keeps that wording: one line on every surface.
+ *  `facts` (run page restyle 09, C4): strings said after the state (the project, the start time); empty ones drop, and
+ *  with none left the facts span is empty and hidden. `data-text` never holds them (the question link's name reads it);
+ *  the title adds them. */
+export function paintStateLine(host, m, { stageBar = false, rest = false, where, facts = [] } = {}) {
+  if (!host || !m) return;
+  const { dot, word, step, facts: factsEl } = stateLineParts(host);
+  const sp = statusSplit(m, { stageBar });
+  paintStatusDot(dot, m);
+  const S = m.progress && m.progress.mode === 'stages' ? String(m.progress.label || '') : '';
+  const rests = rest && sp.rest ? sp.rest.split(SEP) : [];
+  const parts = typeof where === 'string' && S && !m.stageHead ? namedStep(sp, rests, S, where) : { head: sp.head, step: sp.step, rests };
+  const after = [parts.step, ...parts.rests].filter(Boolean).join(SEP);
+  const said = after ? `${SEP}${after}` : '';
+  if (word.textContent !== parts.head) word.textContent = parts.head;
+  if (step.textContent !== said) step.textContent = said;
+  step.hidden = !said;
+  const kept = (Array.isArray(facts) ? facts : []).filter((f) => typeof f === 'string' && f);
+  const told = kept.length ? `${SEP}${kept.join(SEP)}` : '';
+  if (factsEl.textContent !== told) factsEl.textContent = told;
+  factsEl.hidden = !told;
+  host.dataset.state = m.state;
+  host.dataset.text = parts.head + said;
+  host.title = parts.head + said + told;              // the line ellipsizes: the whole text on hover
+}
 
-/** D10: the kind chip. `row` is runs-list.mjs groupRow's output, or null for a single run. */
+/** D10: the kind chip. `row` is runs-list.mjs groupRow's output, or null for a single run. A growing run sequence (chat
+ *  flow C15) counts its build runs only, and says Planning while it has none yet. */
 export function kindLabel(row) {
   if (!row || row.kind !== 'chain' || !row.model) return 'Run';
   const n = row.model.count.total;
-  const kind = row.groupKind === 'feature' ? FEATURE_KIND : row.groupKind === 'user' ? 'Group' : 'Chain';
+  const kind = row.groupKind === 'user' ? 'Group' : row.groupKind === 'sequence' ? 'Run sequence' : 'Chain';
+  if (row.model.count.text === 'Planning') return `${kind} · Planning`;
   return `${kind} · ${n} run${n === 1 ? '' : 's'}`;
 }
 
 /** Paint the status block into `host` (idempotent): dot or symbol, status text, group bar, current run bar.
  *  `hold` (the group page, slice 3): a live group's member between runs keeps the last bar, edge still.
  *  `lead: false` (the run pages): the state line under the title already shows the dot, the word and the step, so the
- *  block shows only statusSplit's `rest`, and no head at all when nothing is left. The data-* facts stay whole. */
-export function paintRunStatus(host, m, { hold = false, lead = true } = {}) {
+ *  block shows only statusSplit's `rest`, and no head at all when nothing is left. The data-* facts stay whole.
+ *  `rest: false` (issue 1692): the state line says the rest too, so the block keeps only its bars and role rows. */
+export function paintRunStatus(host, m, { hold = false, lead = true, rest = true, detailHref } = {}) {
   if (!host || !m) return;
   const doc = host.ownerDocument;
   if (!host.__rs) {
@@ -155,6 +170,8 @@ export function paintRunStatus(host, m, { hold = false, lead = true } = {}) {
   host.dataset.state = m.state;
   host.dataset.word = m.word;
   host.dataset.line = m.line;
+  // A run whose PR status is unknown keeps the internal ready state: readers of the card (the chat's anchors) ask this.
+  if (m.prUnknown) host.dataset.prUnknown = 'true'; else delete host.dataset.prUnknown;
   const g = isGroup(m);
   const cur = g ? m.current : m;
   const show = barShows(cur);
@@ -162,12 +179,27 @@ export function paintRunStatus(host, m, { hold = false, lead = true } = {}) {
   const st = statusText(m, { stageBar: !g && show });
   host.dataset.text = st.text;                       // the one-line "State · detail" (lists and tests read this form)
   if (word.textContent !== st.head) word.textContent = st.head;
-  const said = lead ? st.detail : statusSplit(m, { stageBar: !g && show }).rest;
-  detail.textContent = said;
-  detail.title = said;                                // clamped at 2 lines: the full text on hover
-  detail.hidden = !said;
+  const said = lead ? st.detail : rest ? statusSplit(m, { stageBar: !g && show }).rest : '';
+  if (typeof detailHref === 'string') {
+    // Slice 7 (D7): the status is one link (the hold's reason, to the Ship card); no title opens over it.
+    let link = host.__rs.link;
+    if (!link || link.parentElement !== detail) {
+      link = host.__rs.link = textEl(doc, 'a', 'run-status-link', '');
+      detail.replaceChildren(link);
+    }
+    if (link.getAttribute('href') !== detailHref) link.setAttribute('href', detailHref);
+    if (link.textContent !== (st.line || st.text)) link.textContent = st.line || st.text;
+    detail.removeAttribute('title');
+    detail.hidden = false;
+    word.hidden = true;
+  } else {
+    if (host.__rs.link) { host.__rs.link = null; detail.hidden = true; }   // the checkpoint's attribute order again
+    detail.textContent = said;
+    detail.title = said;                              // clamped at 2 lines: the full text on hover
+    detail.hidden = !said;
+    word.hidden = !lead;
+  }
   dot.hidden = !lead;
-  word.hidden = !lead;
   head.hidden = !lead && !said;
   if (groupBarShows(m)) {
     paintChainBar(group, { total: m.progress.total, fraction: m.progress.fraction, text: `${m.count.done} done` });
@@ -206,7 +238,7 @@ export function paintRunStatus(host, m, { hold = false, lead = true } = {}) {
  * ones; own elements elsewhere (the run page's bar) are only shown or hidden. `plain`: actions that are not the primary
  * here for now (Answer, while the waiting card's own field holds the primary).
  */
-export function syncActions(host, m, { own = {}, pool = [], covered = {}, disable = {}, labels = {}, skip = [], plain = [], onAction = () => {} } = {}) {
+export function syncActions(host, m, { own = {}, pool = [], covered = {}, disable = {}, labels = {}, skip = [], plain = [], small = true, onAction = () => {} } = {}) {
   if (!host) return;
   const doc = host.ownerDocument;
   // `skip`: actions this host leaves to another control (the run page's ⋯ owns Archive and Report, slice 2).
@@ -251,7 +283,7 @@ export function syncActions(host, m, { own = {}, pool = [], covered = {}, disabl
     const why = UNAVAILABLE[id] || disable[id] || '';
     b.disabled = !!why;
     b.title = why;
-    b.className = `btn btn-sm${id === primary ? ' btn-primary' : ''}`;
+    b.className = `btn${small ? ' btn-sm' : ''}${id === primary ? ' btn-primary' : ''}`;
     order.push(b);
   }
   for (const [id, b] of made) if (!want.includes(id) || drawn(id)) { b.remove(); made.delete(id); }
@@ -271,94 +303,4 @@ export function pauseResumeOwn(btn, status) {
   if (btn.dataset.action === 'resume') return { resume: btn };
   if (btn.dataset.action === 'pause' && status === 'running') return { pause: btn };
   return {};
-}
-
-/** QA 4: a member row's status text. The row's PR chip already shows the PR state, so the text never repeats it:
- *  merged reads "Done", and the chip's word and "PR #N" leave the line ("Needs you · Checks failing · PR #9" → "Needs you"). */
-export function memberStatusText(m) {
-  const text = statusText(m).text;
-  if (!m || !m.pr) return text;
-  if (m.state === 'merged') return 'Done';
-  const said = [` · ${m.pr.word}`, m.pr.number != null ? ` · PR #${m.pr.number}` : ''].filter(Boolean);
-  return said.reduce((t, s) => t.split(s).join(''), text) || m.word;
-}
-
-/** D11, D13: a group's member rows (Planning first, unnumbered), the same table on the group page and the chat card
- *  (A13, spec §3.4): each row is title over status, then PR, cost and a quiet chevron, with the title link stretched
- *  over the row. `checks` (the chat card's feature) maps a member's key to its Requirements check: that row gets the
- *  check's fold under its status line. `oneLine` (Shaper's one card): the status sits right of the title on the same
- *  line, as a short state (`.run-member-state`), with no second line under the title. */
-export function renderMemberRows(doc, row, { checks, oneLine = false, shortState = null, status = null, buildsOn = null } = {}) {
-  const ol = doc.createElement('ol');
-  ol.className = oneLine ? 'run-members is-table is-one-line' : 'run-members is-table';
-  const items = [...(row.planning && row.planning.model ? [{ ...row.planning, isPlanning: true }] : []), ...(row.members || [])];
-  for (const mb of items) {
-    const m = mb.model;
-    const li = doc.createElement('li');
-    li.className = 'run-member';
-    li.dataset.state = m.state;
-    li.dataset.key = mb.isPlanning ? 'planning' : String(mb.pipelineId || mb.ticketId || mb.position || '');
-    const unnumbered = mb.isPlanning || mb.adhoc || row.groupKind === 'user';
-    // Shaper small runs s4 (D9, D12): `status(mb)` gives runStatus's {word, mark}; never asked for the planning row.
-    const st = typeof status === 'function' && !mb.isPlanning ? status(mb) : null;
-    const mark = st && st.mark ? st.mark : null;
-    const dot = doc.createElement('span');
-    const name = mb.isPlanning ? 'Planning' : (mb.title || '(untitled)');
-    const title = textEl(doc, 'a', 'run-member-title', name);
-    title.setAttribute('href', mb.href || '#runs');
-    title.title = name;
-    // Small runs C2 (D13): a marked card's `shortState(mb)` names a member's state in one short word; null keeps dev's.
-    const said = st && typeof st.word === 'string' ? st.word
-      : typeof shortState === 'function' && !mb.isPlanning ? shortState(mb) : null;
-    const shown = typeof said === 'string' ? said : memberStatusText(m);
-    paintStatusDot(dot, mark ? markDot(m, mark, shown) : m);
-    if (mark) li.dataset.mark = mark;
-    // Shaper small runs s8 (D3): with `status`, a numbered row whose `buildsOn(mb)` is a list is a link row (run-links.mjs).
-    const links = typeof status === 'function' && !unnumbered && typeof buildsOn === 'function' ? buildsOn(mb) : null;
-    if (Array.isArray(links)) { li.dataset.run = String(mb.position); li.dataset.buildsOn = links.join(' '); li.tabIndex = 0; }
-    const line = textEl(doc, 'span', oneLine ? 'run-member-state' : 'run-member-line', shown);
-    const pr = textEl(doc, 'span', 'run-member-pr', '');
-    if (mb.adhoc) pr.append(textEl(doc, 'span', 'runs-indep', 'Independent'));
-    if (m.pr && !m.pr.pending) pr.append(prChip(doc, m.pr, { link: true }));
-    const num = textEl(doc, 'span', 'run-member-num', unnumbered ? '' : String(mb.position));
-    const main = textEl(doc, 'span', 'run-member-main', '');
-    main.append(title, line);
-    const check = checks && !mb.isPlanning ? checks[mb.pipelineId || mb.ticketId] : null;
-    if (check) { const f = buildCheckFold(doc, check, 'Requirements'); main.append(f.line, f.rows); }
-    const go = doc.createElement('span');
-    go.className = 'run-member-go';
-    go.setAttribute('aria-hidden', 'true');
-    go.append(icon(doc, 'chevron', 12));
-    li.append(dot, num, main, pr, textEl(doc, 'span', 'run-member-cost mono', mb.cost == null ? '' : fmtUsd(mb.cost)), go);
-    ol.append(li);
-  }
-  return ol;
-}
-
-/** D17: the group page's one ship line (a feature, or a chain in the one ship flow). `stackedOnly`: a small-runs
- *  feature ships a PR per run (One answers 409 STACKED_ONLY), so the line never offers One. */
-export function groupShipLine(row, { stackedOnly = false } = {}) {
-  if (!row || !['feature', 'chain', 'user'].includes(row.groupKind) || !row.model) return '';
-  const { done, total } = row.model.count;
-  const native = (row.members || []).filter((mb) => !mb.adhoc);
-  const order = native.map((mb) => mb.position).join(' → ');
-  const indep = (row.members || []).filter((mb) => mb.adhoc).map((mb) => mb.position);
-  if (done < total) {
-    return row.groupKind === 'feature' ? `Ship card comes when all ${total} runs are done, here and in the chat.`
-      : `${CREATE_PR_LABEL} comes when all ${total} runs are done.`;
-  }
-  // A run that already has its own PR disables One in the dialog (groupShipChoice), so the line stops offering it.
-  // A feature's legacy slice draft is not such a PR.
-  const owned = stackedOnly || (row.members || []).some((mb) => { const pr = mb.model && mb.model.pr;
-    return !!(pr && pr.url && pr.id !== 'closed' && !(row.groupKind === 'feature' && pr.id === 'draft')); });
-  // Slice 3: a user group's runs are independent (every member is ad hoc): any merge order; One only when they combine.
-  if (row.groupKind === 'user') {
-    if (row.model.state === 'ready' && total >= 2) return owned ? 'Any order' : 'Any order, or as one PR when the runs combine';
-    return row.model.state === 'in-review' && row.model.prCount >= 2 ? 'Any order' : '';
-  }
-  const tail = `${owned ? '' : ', or ship as one PR'}${indep.length ? ` · ${indep.join(', ')} independent` : ''}`;
-  if (row.model.state === 'ready' && native.length >= 2) return `Merge in order ${order}${tail}`;
-  // Stacked PRs (2 or more) merge in order; one PR (a feature's, or a chain's recorded on every run) has no order.
-  if (row.model.state === 'in-review' && row.model.prCount >= 2 && native.length >= 2) return `Merge in order ${order}`;
-  return '';
 }

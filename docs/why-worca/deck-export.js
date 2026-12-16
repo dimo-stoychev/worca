@@ -225,7 +225,7 @@
       html = html.replace(linkRe, "<style>\n" + css + "\n</style>");
       log("• fonts embedded (" + urls.length + " files)");
     } catch (e) {
-      log("• font embed skipped (" + e.message + ") — keeps the CDN link + system fallback");
+      log("• font embed skipped (" + e.message + "); keeps the CDN link + system fallback");
     }
     return html;
   }
@@ -365,7 +365,7 @@
     var log = opts.quiet ? function () {} : function (s) { console.log("%c[deckExport]%c " + s, "color:#c75b39;font-weight:700", ""); };
     var html = await fetchText(location.href);   // the deck's pristine source
     html = await bakeAudio(html, log);
-    if (opts.preview) log("• preview build — Studio kept (not marked as published)");
+    if (opts.preview) log("• preview build: Studio kept (not marked as published)");
     else html = markExported(html);              // publish: hide authoring controls
     // BEFORE inlineScripts — see build-standalone.mjs: afterwards the
     // <style>…</style> matcher also scans the inlined JavaScript, where
@@ -404,7 +404,7 @@
     var html = await build();
     var r = downloadHtml(html, outName("standalone"));
     var mb = (r.bytes / 1048576).toFixed(1);
-    console.log("%c[deckExport]%c ✓ published " + r.name + " (" + mb + " MB) — ready to share", "color:#c75b39;font-weight:700", "");
+    console.log("%c[deckExport]%c ✓ published " + r.name + " (" + mb + " MB), ready to share", "color:#c75b39;font-weight:700", "");
     return r;
   }
 
@@ -414,7 +414,7 @@
     var html = await build({ preview: true });
     var r = downloadHtml(html, outName("preview"));
     var mb = (r.bytes / 1048576).toFixed(1);
-    console.log("%c[deckExport]%c ✓ preview built " + r.name + " (" + mb + " MB) — Studio kept", "color:#c75b39;font-weight:700", "");
+    console.log("%c[deckExport]%c ✓ preview built " + r.name + " (" + mb + " MB), Studio kept", "color:#c75b39;font-weight:700", "");
     return r;
   }
 
@@ -595,7 +595,7 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
     var mb = (blob.size / 1048576).toFixed(1);
-    log("✓ downloaded " + a.download + " (" + mb + " MB) — open it in a compatible deck player app");
+    log("✓ downloaded " + a.download + " (" + mb + " MB); open it in a compatible deck player app");
     return { name: a.download, bytes: blob.size, manifest: manifest };
   }
 

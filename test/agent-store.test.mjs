@@ -57,7 +57,7 @@ test('createAgent rejects a builtin-key collision and an empty markdown', async 
 test('createAgent refuses a key that differs from an existing agent only in case: one <key>.md on macOS and Windows', async () => {
   await assert.rejects(
     () => createAgent({ meta: { ...META, key: 'DocsWriter', displayName: 'DocsWriter' }, markdown: '# a different agent\n' }),
-    (e) => e.code === 'DUPLICATE' && /an agent "docsWriter" already exists — agent keys differ only in case/.test(e.message));
+    (e) => e.code === 'DUPLICATE' && /an agent "docsWriter" already exists; agent keys differ only in case/.test(e.message));
   assert.equal(await readFile(join(userAgentsDir(), 'docsWriter.md'), 'utf8'), MD, 'the existing agent is untouched');
   await assert.rejects(() => createAgent({ meta: { ...META, key: 'Planner' }, markdown: MD }), (e) => e.code === 'DUPLICATE', 'a built-in twin too');
 });
@@ -110,7 +110,7 @@ test('createAgent 400s with the meta v2 rule text, one rule per broken field', a
     [{ ...META, metaVersion: undefined, displayName: 'No Version' }, /sidecar requires metaVersion 2/],
     [{ ...META, displayName: 'No Out', outputs: [] }, /at least one output port is required/],
     [{ ...META, displayName: 'Await In', inputs: [{ id: 'await', type: 'md' }] },
-      /port id "await" is reserved \u2014 the engine synthesizes the await gate port on every agent node/],
+      /port id "await" is reserved; the engine synthesizes the await gate port on every agent node/],
     [{ ...META, displayName: 'Bad Id', inputs: [{ id: 'Plan Two', type: 'md' }] }, /bad port id "Plan Two"/],
     [{ ...META, displayName: 'Dup Id', inputs: [{ id: 'plan', type: 'md' }, { id: 'plan', type: 'json' }] },
       /duplicate port id "plan"/],
@@ -192,6 +192,14 @@ test('a complete v2 PUT CLEARS the optional capability surface', async () => {
   const partial = await updateAgent('docsWriter', { meta: { description: 'partial edit' } });
   assert.equal(partial.meta.sideEffect, 'code', 'a partial meta save never clears the capabilities');
   assert.equal(partial.meta.description, 'partial edit');
+});
+
+test('07-3: writesProject:false is cleared by a complete v2 PUT and kept by a body-only or partial save', async () => {
+  const on = await updateAgent('docsWriter', { meta: { ...META, writesProject: false } });
+  assert.equal(on.meta.writesProject, false);
+  assert.equal((await updateAgent('docsWriter', { markdown: `${MD}\nbody\n` })).meta.writesProject, false, 'a body-only save keeps it');
+  assert.equal((await updateAgent('docsWriter', { meta: { description: 'partial' } })).meta.writesProject, false, 'a partial meta save keeps it');
+  assert.equal((await updateAgent('docsWriter', { meta: { ...META } })).meta.writesProject, undefined, 'the editor turning it off clears it');
 });
 
 test('an unknown mockRole is a warning, not a 400', async () => {
@@ -410,7 +418,69 @@ test('a variant whose sidecar cannot be written is warned about, not thrown', {
   // POSIX reports EACCES for a 0444 file; Windows reports EPERM for the same.
   assert.equal(out.warnings.length, 1, JSON.stringify(out.warnings));
   assert.match(out.warnings[0],
-    /^workspace variant "lockZws" could not adopt the new ports \(write failed: (EACCES|EPERM)\) — re-point it by hand$/);
+    /^workspace variant "lockZws" could not adopt the new ports \(write failed: (EACCES|EPERM)\); re-point it by hand$/);
   assert.equal(JSON.parse(await readFile(join(userAgentsDir(), 'lockBase.meta.json'), 'utf8')).inputs.length, 2,
     'the base save STANDS: a variant write failure never rolls it back');
+});
+
+// ── icon write validation (D11): only what CHANGED is judged ────────────────────
+const ICON_OK = '<circle cx="12" cy="12" r="6" fill="currentColor"/>';
+const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const b64 = (bytes) => Buffer.from(bytes).toString('base64');
+const ICON_META = { ...META, displayName: 'Icon Guy' };
+const sidecarOf = async (key) => JSON.parse(await readFile(join(userAgentsDir(), `${key}.meta.json`), 'utf8'));
+
+test('createAgent refuses an unsafe icon with a 400-coded error and writes nothing', async () => {
+  for (const icon of ['<script>alert(1)</script>', 'M0 0h24v24H0z', '<circle onload="x()" r="3"/>']) {
+    await assert.rejects(() => createAgent({ meta: { ...ICON_META, icon }, markdown: MD }),
+      (e) => e.code === 'BAD_REQUEST' && /not allowed|could not be read/.test(e.message), icon);
+    assert.equal(await readAgent('iconGuy'), null, 'nothing is written on a refusal');
+  }
+});
+
+test('createAgent refuses a bad iconImage with the specific message and writes nothing', async () => {
+  const apng = Uint8Array.from(Buffer.from(PNG_1PX.split(',')[1], 'base64'));
+  const withActl = Buffer.concat([apng.subarray(0, 33), Buffer.from([0, 0, 0, 8, 0x61, 0x63, 0x54, 0x4c, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]), apng.subarray(33)]);
+  const cases = [
+    [`data:image/png;base64,${b64(withActl)}`, /animated/],
+    ['data:text/html;base64,PGI+aGk8L2I+', /Only PNG and SVG/],
+    [`data:image/png;base64,${b64(new Uint8Array(110000))}`, /larger than 100 KB/],
+  ];
+  for (const [iconImage, re] of cases) {
+    await assert.rejects(() => createAgent({ meta: { ...ICON_META, iconImage }, markdown: MD }),
+      (e) => e.code === 'BAD_REQUEST' && re.test(e.message), String(re));
+    assert.equal(await readAgent('iconGuy'), null, 'nothing is written on a refusal');
+  }
+});
+
+test('createAgent accepts a clean glyph, and a Duplicate payload whose legacy icon was coerced away', async () => {
+  await createAgent({ meta: { ...ICON_META, icon: ICON_OK }, markdown: MD });
+  assert.equal((await readAgent('iconGuy')).meta.icon, ICON_OK);
+  await createAgent({ meta: { ...ICON_META, displayName: 'Icon Copy' }, markdown: MD });
+  assert.equal((await readAgent('iconCopy')).meta.icon, '');
+});
+
+test('updateAgent re-saves an UNCHANGED legacy icon, but refuses a CHANGE to an unsafe one', async () => {
+  const legacy = 'M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5L5.5 21l2-7.5L2 9h7z';
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(join(userAgentsDir(), 'legacyIcon.md'), MD, 'utf8');
+  await writeFile(join(userAgentsDir(), 'legacyIcon.meta.json'),
+    JSON.stringify({ ...META, key: 'legacyIcon', displayName: 'Legacy Icon', agentFile: 'legacyIcon.md', icon: legacy }), 'utf8');
+  const meta = { ...META, displayName: 'Legacy Icon' };
+  const kept = await updateAgent('legacyIcon', { meta: { ...meta, icon: legacy, description: 'renamed blurb' } });
+  assert.equal(kept.meta.icon, legacy, 'a hand-typed icon is never touched by an unrelated edit');
+  await assert.rejects(() => updateAgent('legacyIcon', { meta: { ...meta, icon: '<script>x</script>' } }),
+    (e) => e.code === 'BAD_REQUEST' && /not allowed/.test(e.message));
+  assert.equal((await sidecarOf('legacyIcon')).icon, legacy, 'a refusal changes nothing');
+  await assert.rejects(() => updateAgent('legacyIcon', { meta: { ...meta, icon: legacy, iconImage: 'data:text/html;base64,AAAA' } }),
+    (e) => e.code === 'BAD_REQUEST' && /Only PNG and SVG/.test(e.message));
+});
+
+test('a complete v2 PUT that omits icon and iconImage clears both', async () => {
+  await updateAgent('iconGuy', { meta: { ...ICON_META, icon: ICON_OK, iconImage: PNG_1PX } });
+  const cleared = await updateAgent('iconGuy', { meta: ICON_META });
+  assert.equal(cleared.meta.icon, '');
+  assert.equal(cleared.meta.iconImage || '', '');
+  const onDisk = await sidecarOf('iconGuy');
+  assert.ok(!onDisk.icon && !onDisk.iconImage, 'neither survives on disk');
 });

@@ -623,7 +623,7 @@ a.req-src-tag:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .req-menu .req-export-menupop{position:absolute;top:calc(100% + 6px);right:0;z-index:5;display:flex;flex-direction:column;align-items:stretch;gap:6px;width:max-content;max-width:min(280px,calc(100vw - 32px))}
 .req-export-menupop[hidden]{display:none}
 .req-menu .req-export-menupop > .hd-menu{position:static;min-width:200px}
-.req-export-menupop > .req-export-archnote{margin:0;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-menu)}
+.req-export-menupop > .req-export-archnote{margin:0;padding:8px 10px;background:var(--menu);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-menu)}
 /* Board 27: the preview (1000 px): Fields beside the description as the tracker will show it, then the footer. The description
    box scrolls inside; on a phone it folds behind Show all (board 31). */
 .req-dlg-wrap .card.req-dialog.req-export-preview{width:min(1000px,100%)}
@@ -830,7 +830,7 @@ a.chip.req-export-chip:focus-visible{outline:2px solid var(--ink);outline-offset
 /* a file without its body yet is named in plain text, not link blue: there is nothing to open */
 span.req-file-name{color:var(--ink)}
 
-/* FEAT-9: the run setup overlay (run-setup-overlay.mjs), a .req-dialog card on the page's modal. Rows are a name and two selects. */
+/* FEAT-9: the run setup overlay (run-setup-overlay.mjs), a .req-dialog card on the page's modal. Rows are a name, the model picker's trigger and the effort select. */
 .req-dlg-wrap .card.req-dialog.req-runsetup{width:min(680px,100%);max-height:calc(100vh - 80px);overflow:auto}
 .req-runsetup-wf{display:flex;gap:8px;align-items:baseline;font-size:13px}
 .req-runsetup-label{font-size:12px;font-weight:600;color:var(--ink-2)}

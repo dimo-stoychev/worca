@@ -3,11 +3,11 @@
 // another origin refused, the size checked before and while streaming, an existing file never overwritten or deleted, nothing left at dest.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import createTaskSource from '../plugins/jira-source/connector/index.mjs';
 import { startFakeJira } from './helpers/fake-jira.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const open = [];
 const dirs = [];
@@ -25,7 +25,7 @@ async function site(o = {}, deps = { allowHttpRedirect: true }) {
     state: { map, get: async (k) => map.get(k) ?? null, set: async (k, v) => { map.set(k, v); } } };
   return { jira, src: createTaskSource(ctx, deps) };
 }
-const dest = () => { const d = mkdtempSync(join(tmpdir(), 'worca-jira-dl-')); dirs.push(d); return join(d, 'body.part'); };
+const dest = () => { const d = tmpDir('worca-jira-dl-'); dirs.push(d); return join(d, 'body.part'); };
 const MAX = 25 * 1024 * 1024;
 
 test('Cloud: the site answers with the header, then one redirect to the signed address without it; the body lands at dest', async () => {

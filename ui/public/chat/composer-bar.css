@@ -38,10 +38,10 @@
 .ask-composer-row[data-bar="compact"] > .ask-voice > .ask-voice-caret{width:20px;border-color:var(--line-2);border-width:1px 1px 1px 0;border-radius:0 var(--r-sm) var(--r-sm) 0;background:var(--panel);color:var(--ink-2);}
 .ask-composer-row[data-bar="compact"] > .ask-voice > .ask-voice-caret:hover:not(:disabled){background-color:var(--btn-hover);color:var(--ink);}
 .ask-composer-row[data-bar="compact"] > .ask-voice > .ask-voice-mic.is-on + .ask-voice-caret{border-color:var(--ink);}
-/* The lent Design gear's popup sits inside the row: the narrow-conversation and phone rules (chat-run-panel.css,
-   chat-shell.css) that hide every .chat-page model-button engine and effort would cut its Lead and Builders words. */
+/* A Design gear's popup (a design chat's lent one, the home's format gear) sits inside the row: the narrow-conversation and phone rules (chat-shell.css)
+   that hide every .chat-page model-button engine and effort would cut its Lead and Builders words. */
 .ask-composer-row[data-bar="compact"] .dz-set-pop .dz-model-btn > :is(.ask-model-btn-engine,.ask-model-btn-effort):not([hidden]){display:inline;}
-/* Fit (ask-panel.mjs fitBar): chat-shell.css and chat-run-panel.css hide the arrow, the effort and the engine by width
+/* Fit (ask-panel.mjs fitBar): chat-shell.css hides the arrow, the effort and the engine by width
    alone; the compact row measures itself (tips off) and gives up parts one tier at a time. Only the row's own children
    (">"): the Design gear's popup holds .ask-model-btn pickers. This block stays last. */
 .ask-composer-row[data-bar="compact"][data-measure] [data-tip]::after{display:none;}

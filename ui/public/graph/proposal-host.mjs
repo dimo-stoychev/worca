@@ -23,7 +23,7 @@ export const WELL_MIN_H = 220, WELL_MAX_H = 480, WELL_PAD = 24;
 /** Zoom: out to the run monitor's 0.3 floor, in to 1 — never past the canvas's own card size. */
 export const WELL_ZOOM_MIN = 0.3, WELL_ZOOM_MAX = 1;
 export const EXPAND_LABEL = 'Open full screen in Workflows';
-/** The chat run card's Expand arrows (chat/run-card.mjs ICONS.expand), drawn at NAV_BTNS' size. */
+/** The Expand arrows the old chat run card drew (its ICONS.expand), drawn at NAV_BTNS' size. */
 const EXPAND_GLYPH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"></path></svg>';
 const KEYED = new Set(['agent', 'script']);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));

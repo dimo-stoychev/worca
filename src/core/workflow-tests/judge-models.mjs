@@ -1,7 +1,8 @@
 // src/core/workflow-tests/judge-models.mjs — Part 4 (plans/workflow-tests-part4-plan.md D87, D105, P4-Q2): the models that can check
 // criteria (the Claude models of Worca's catalog) and the one Worca suggests: one the workflow's latest tries did not write with, so it
 // does not mark its own work (board 2's hint).
-import { listModels } from '../config.mjs';
+import { listModels, listModelsNow, claudeAuthForRoles } from '../config.mjs';
+import { resolveJobModel, roleUnsetMessage, roleAuthState } from '../model-roles.mjs';
 import { runsOn, connectionLabel } from '../../shared/connections.mjs';
 import { resolveModelEnv } from '../config.mjs';
 import { PROVIDER_MODE_ENV_KEYS } from '../model-env.mjs';
@@ -12,6 +13,7 @@ import { manifestModels } from '../broker-routing.mjs';
 import { findPipelineRowById } from '../artifacts.mjs';
 import { getDb, prepare } from '../db.mjs';
 import { testError } from './store.mjs';
+import { lastJudgeModel } from './criteria-store.mjs';
 
 const FAMILY = ['opus', 'fable', 'sonnet', 'haiku'];
 const familyOf = (id) => { const i = FAMILY.findIndex((f) => String(id).toLowerCase().includes(`-${f}-`)); return i < 0 ? FAMILY.length : i; };
@@ -63,23 +65,34 @@ export function paysFor(m, { modelEnv, processEnv = process.env, userEnv = {}, u
 
 /** P4-Q2, P4-Q17: the catalog's models that run on Claude Code, whatever their connection, as `{ id, label, pays }` in the
  *  catalog's order. `pays` names who pays for a check with it (`paysFor`). The deps exist for tests. */
-export function claudeModels(catalog, { envOf = safeModelEnv, processEnv = process.env, userEnv, userSettings } = {}) {
+export function claudeModels(catalog, { envOf = safeModelEnv, processEnv = process.env, userEnv, userSettings, claudeAuth = roleAuthState() } = {}) {
   const u = userEnv === undefined || userSettings === undefined ? userClaude() : null;
-  const uEnv = userEnv === undefined ? u.env : userEnv;
-  const uSet = userSettings === undefined ? u.settings : userSettings;
+  const uEnv = userEnv ?? u.env;
+  const uSet = userSettings ?? u.settings;
   return (Array.isArray(catalog) ? catalog : []).filter((m) => m && typeof m.id === 'string' && !m.hidden && runsOn(m, 'claude'))
-    .map((m) => ({ id: m.id, label: m.label || m.id, pays: paysFor(m, { modelEnv: envOf(m.id), processEnv, userEnv: uEnv, userSettings: uSet }) }));
+    .map((m) => {
+      const pays = paysFor(m, { modelEnv: envOf(m.id), processEnv, userEnv: uEnv, userSettings: uSet });
+      // Ready: no provider sign-in missing, and a row the Claude sign-in pays for only while Claude Code is not signed out.
+      const ready = !m.needsSignIn && !(pays === 'Claude sign-in' && claudeAuth === 'signed-out');
+      return { id: m.id, label: m.label || m.id, pays, ready };
+    });
 }
 
-/** D105 (pure): Opus, Fable, Sonnet, Haiku, each newest first; no "(1M)" twin unless there is nothing else; the first not in `writers`. */
-export function suggestJudgeModel(models, writers = new Set()) {
-  const plain = models.filter((m) => !/\[1m\]$/i.test(m.id));
-  const pool = (plain.length ? plain : models).map((m, i) => ({ m, i }))
+export function suggestJudgeModel(models, writers = new Set(), { deep = null } = {}) {
+  const used = new Set([...writers].map(plainId));
+  const ready = models.filter((m) => m && m.ready !== false);
+  const follow = (m, suggested = true) => ({ ...m, suggested, follows: true });
+  // 1. the Deep thinking role's model (or Worca's default for it), when listed, ready and not a writer
+  const d = deep ? ready.find((m) => plainId(m.id) === plainId(deep)) : null;
+  if (d && !used.has(plainId(d.id))) return follow(d);
+  // 2. the family order over the ready, non-"(1M)" models, skipping writers
+  const plain = ready.filter((m) => !/\[1m\]$/i.test(m.id));
+  const pool = (plain.length ? plain : ready).map((m, i) => ({ m, i }))
     .sort((x, y) => familyOf(x.m.id) - familyOf(y.m.id) || x.i - y.i).map((x) => x.m);
   if (!pool.length) return null;
-  const used = new Set([...writers].map(plainId));
   const free = pool.find((m) => !used.has(plainId(m.id)));
-  return free ? { ...free, suggested: true } : { ...pool[0], suggested: false };
+  // 3. every ready model is a writer: the first one, not suggested
+  return free ? follow(free) : follow(pool[0], false);
 }
 
 /** The models the workflow's latest 10 finished real tries wrote with (their run manifests, `pipelines.stepper`). */
@@ -97,9 +110,66 @@ export function writerModelsOf(workflowId, { limit = 10 } = {}) {
   return out;
 }
 
+const FOLLOWED_TTL_MS = 10_000;
+const followedMemo = new Map();   // `${workflowId}|${auth}` → { at, value }
+/** Test seam: forget the memoised followed judges. */
+export function _resetFollowedJudgeForTests() { followedMemo.clear(); }
+
+/**
+ * The model an example with criteria and no `judge.model` is checked with (the workflow-test judge job: the Deep
+ * thinking role, else Worca's default), as suggestJudgeModel orders it: skipping writers and models that are not
+ * ready. Sync (the readers are); the async callers warm the sign-in first (claudeAuthForRoles). Memoised 10 s per
+ * workflow and sign-in state; `fresh` reads again. The judge runs in judgeScratch(), not a project: the person's roles.
+ * @returns {{model:string|null, suggested:object|null, refusal:object|null}}
+ */
+export function followedJudge(workflowId, { catalog, writers, fresh = false } = {}) {
+  const key = `${workflowId}|${roleAuthState()}`;
+  const hit = followedMemo.get(key);
+  if (!fresh && hit && Date.now() - hit.at < FOLLOWED_TTL_MS) return hit.value;
+  const rows = catalog ?? listModelsNow();
+  const pick = resolveJobModel('workflowTestJudge', { engine: 'claude' });
+  const deep = pick.source === 'role' || pick.source === 'worca-default' ? pick.model : null;
+  const models = claudeModels(rows);
+  let w = writers;
+  if (w === undefined) { try { w = writerModelsOf(workflowId); } catch { w = new Set(); } }
+  // A Deep role on a hidden built-in still resolves (hidden only keeps it out of the pickers).
+  const hidden = deep && !models.some((m) => plainId(m.id) === plainId(deep))
+    ? claudeModels((Array.isArray(rows) ? rows : []).filter((m) => m && plainId(m.id) === plainId(deep)).map((m) => ({ ...m, hidden: false }))) : [];
+  const suggested = suggestJudgeModel([...hidden, ...models], w, { deep });
+  let refusal = null;
+  if (!suggested) {
+    const reason = pick.refusal ? (roleAuthState() === 'signed-out' ? 'signed-out' : 'no-default-here') : deep ? 'not-ready' : 'no-default-here';
+    refusal = { code: 'model-role-unset', role: 'deep', message: roleUnsetMessage({ job: 'workflowTestJudge', role: 'deep', engine: 'claude', reason, model: deep }) };
+  }
+  // The ids a kept judge may still use (judgeModelOfExample): listed (a hidden Deep model too) and ready.
+  const readyIds = new Set([...hidden, ...models].filter((m) => m.ready !== false).map((m) => plainId(m.id)));
+  const value = { model: suggested ? suggested.id : null, suggested, refusal, readyIds };
+  followedMemo.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/** The judge an example is checked with: its own stored `judge.model`; else (criteria and no judge) the model of its
+ *  last answered check while that model is still listed and ready, so a new writer or a role change never moves an
+ *  example whose checks are on record (its answers and trust are kept per model); else the followed one; else null.
+ *  Sync. `deps.last` (workflowId, exampleId) => model|null is the test seam. */
+export function judgeModelOfExample(ex, { last = lastJudgeModel } = {}) {
+  if (!ex) return null;
+  if (ex.judge && typeof ex.judge.model === 'string' && ex.judge.model) return ex.judge.model;
+  const criteria = Array.isArray(ex.criteria) ? ex.criteria : [];
+  if (!criteria.some((c) => String(c && typeof c === 'object' ? c.text : c || '').trim())) return null;
+  const followed = followedJudge(ex.workflowId);
+  let kept = null;
+  if (ex.id != null) { try { kept = last(ex.workflowId, ex.id); } catch { kept = null; } }
+  if (kept && followed.readyIds && followed.readyIds.has(plainId(kept))) return kept;
+  return followed.model;
+}
+
 export async function judgeModelsView(workflowId, { catalog = () => listModels() } = {}) {
-  const models = claudeModels(await catalog());
-  return { models, suggested: suggestJudgeModel(models, writerModelsOf(workflowId)) };
+  try { await claudeAuthForRoles(); } catch { /* unknown */ }
+  const rows = await catalog();
+  const models = claudeModels(rows);
+  const f = followedJudge(workflowId, { fresh: true, catalog: rows });
+  return { models, suggested: f.suggested, refusal: f.refusal };
 }
 
 export async function checkJudgeModel(model, { catalog = () => listModels() } = {}) {
@@ -110,12 +180,9 @@ export async function checkJudgeModel(model, { catalog = () => listModels() } = 
   }
 }
 
-/** D87: a picked model is checked; an example that has criteria and no model gets the suggestion when it is saved. */
+/** A body `judge.model` is validated and kept; else `fields` unchanged: an unpinned example follows the Deep thinking
+ *  role at check time (followedJudge), it is never pinned at save time. */
 export async function withJudgeModel(workflowId, fields, was = null, { catalog = () => listModels() } = {}) {
-  if (fields.judge && fields.judge.model) { await checkJudgeModel(fields.judge.model, { catalog }); return fields; }
-  const judge = fields.judge !== undefined ? fields.judge : was ? was.judge : null;
-  const criteria = fields.criteria !== undefined ? fields.criteria : was ? was.criteria : [];
-  if (judge || !Array.isArray(criteria) || !criteria.some((c) => String(c && typeof c === 'object' ? c.text : c || '').trim())) return fields;
-  const view = await judgeModelsView(workflowId, { catalog });
-  return view.suggested ? { ...fields, judge: { model: view.suggested.id } } : fields;
+  if (fields.judge && fields.judge.model) await checkJudgeModel(fields.judge.model, { catalog });
+  return fields;
 }

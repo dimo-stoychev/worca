@@ -18,7 +18,6 @@
 .fc-counts .fc-add,.fc-sign.fc-add{color:var(--green-ink-strong);}
 .fc-counts .fc-upd,.fc-sign.fc-upd{color:var(--amber-ink-strong);}
 .fc-counts .fc-del,.fc-sign.fc-del{color:var(--red-ink-strong);}
-.rd-stats b.fc-tile{font:700 var(--fs-stat)/1.2 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:0;}
 .fc-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 10px 10px 14px;border-radius:var(--r-card);
   background:color-mix(in srgb,var(--teal-bg) 60%,var(--panel));}
 .fc-bar-l{display:flex;align-items:center;gap:8px;min-width:0;font:500 12px var(--mono);color:var(--teal-ink-strong);overflow-wrap:anywhere;}
@@ -115,7 +114,7 @@
    open panel must never cover Back, Pause or Stop. */
 .rd:has(> .rd-details > .rd-header > .cost-pop:not([hidden])) > .rd-bar,.hd:has(> .hd-details > .hd-header > .cost-pop:not([hidden])) > .hd-bar{z-index:7;}
 .cost-pop{position:absolute;z-index:1;box-sizing:border-box;min-width:220px;max-width:calc(100% - 16px);padding:10px 12px;
-  background:var(--panel);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-card);
+  background:var(--menu);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-card);
   box-shadow:var(--shadow-menu);font:400 var(--fs-body) var(--sans);}
 .cost-pop[hidden]{display:none;}
 .cost-bd{display:grid;grid-template-columns:1fr auto;gap:4px 16px;}
@@ -132,20 +131,6 @@
    (measured in headless Chrome). The extra pixel per side matches .hd-pr, which
    is the same type size and already pays it. */
 .hd-archive[hidden]{display:none;}
-/* align-items:flex-start, NOT the default stretch: `.badge.hist-retained-badge`
-   (696) is inline-flex with no width, so a stretching column blows it up to the
-   full body width. Only the BANNERS want the full row (the Discard worktree button
-   lives inside the worktree notice now) — an unstretched `.cost-banner` renders
-   ~738px inside a 1068px column and its own `.cb-actions{justify-content:flex-end}`
-   then right-aligns short of the edge. */
-.hd-banners{display:flex;flex-direction:column;align-items:flex-start;gap:12px;}
-/* The reused cost banner carries a legacy margin from its old host
-   (`.cost-banner{margin-top:12px}`), which doubles up with this column's own
-   `gap:12px`. Zero it here rather than editing the shared rule. */
-.hd-banners .cost-banner{align-self:stretch;margin:0;}
-/* NOT `.hd-banners:empty` — the container can hold hidden banners, so :empty does
-   not say whether one shows. Key the margin off "has a visible child". */
-.hd-banners:has(> :not([hidden])){margin-top:18px;}
 /* .hist-discard's existing rules (1661-1665) still style the worktree notice's own
    Discard worktree button, which lives inside the notice. */
 

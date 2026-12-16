@@ -6,8 +6,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,13 +21,14 @@ import {
 } from '../src/cli/container-mounts.mjs';
 import { secretPathsFor } from '../src/core/secret-paths.mjs';
 import { settingEntry, writeProjectSettings } from '../src/core/settings-cascade.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
 useTempHome(after);
 // maskSettingsFor reads the user layer from $HOME/.worca-cc/settings.json: keep the developer's own settings out.
 const savedHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-const scratchHome = mkdtempSync(join(tmpdir(), 'worca-container-home-'));
+const scratchHome = tmpDir('worca-container-home-');
 process.env.HOME = scratchHome;
 process.env.USERPROFILE = scratchHome;
 after(() => {
@@ -53,7 +53,7 @@ const io = () => {
   const fails = [];
   return { out: (s) => lines.push(s), c: (_n, s) => s, fail: (m) => fails.push(m), lines, fails, aliasesOf: () => [] };
 };
-const tmp = () => mkdtempSync(join(tmpdir(), 'worca-container-'));
+const tmp = () => tmpDir('worca-container-');
 
 test('container helpers: detectRuntime, commonParent and composeFileArgs', async () => {
   await checkRows([
@@ -175,7 +175,7 @@ test('the real CLI routes `worca container help` and lists the subcommand in --h
   });
   const h = await run(['container', 'help']);
   assert.equal(h.code, 0);
-  assert.match(h.stdout, /worca container — run Worca in a container/);
+  assert.match(h.stdout, /worca container: run Worca in a container/);
   const top = await run(['--help']);
   assert.match(top.stdout, /container <cmd> \[\.\.\.\]/);
 });

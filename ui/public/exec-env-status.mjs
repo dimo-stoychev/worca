@@ -11,7 +11,7 @@ export function execEnvStatusText(entry) {
   const s = entry?.servers?.[0];
   if (!s) return { text: 'checking…', tone: 'muted', title: 'Checking the execution environment…' };
   const head = `${entry.title || entry.name}: ${s.label}`;
-  const why = s.error ? ` — ${s.error}` : '';
+  const why = s.error ? `: ${s.error}` : '';
   if (s.state === 'connected') {
     const full = Number.isFinite(s.cap) && s.running >= s.cap;
     const waiting = s.waiting > 0 ? ` · ${s.waiting} waiting` : '';

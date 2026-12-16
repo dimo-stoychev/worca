@@ -29,15 +29,15 @@ test('valid entries normalise to { plugin, skill } (other keys dropped) and surv
 
 test('each bad entry is dropped with its own warning; the valid ones stay (not the whole field)', () => {
   const bad = [
-    [{ name: 'release-notes' }, 'skills.required: entry 2: an entry is { "plugin", "skill" } — plugin skills only — entry dropped'],
-    [{ plugin: 'Acme', skill: 'x' }, 'skills.required: Acme/x: plugin "Acme" is not a valid plugin name — entry dropped'],
-    [{ plugin: 'acme--x', skill: 'x' }, 'skills.required: acme--x/x: plugin "acme--x" is not a valid plugin name — entry dropped'],
-    [{ plugin: 'acme', skill: 'Deploy' }, 'skills.required: acme/Deploy: skill "Deploy" is not a valid skill name — entry dropped'],
-    [{ plugin: 'acme', skill: 'a'.repeat(65) }, `skills.required: acme/${'a'.repeat(65)}: skill "${'a'.repeat(65)}" is not a valid skill name — entry dropped`],
-    [{ plugin: 'acme', skill: 7 }, 'skills.required: acme/7: skill "7" is not a valid skill name — entry dropped'],
-    [{ ...DEPLOY }, 'skills.required: acme/deploy-checklist: listed twice — entry dropped'],
-    [{ plugin: 'acme-qa', skill: 'deploy-checklist' }, 'skills.required: acme-qa/deploy-checklist: a skill named deploy-checklist is already listed (from acme) — one name per Team set — entry dropped'],
-    ['nope', 'skills.required: entry 10: must be an object — entry dropped'],
+    [{ name: 'release-notes' }, 'skills.required: entry 2: an entry is { "plugin", "skill" }; plugin skills only; entry dropped'],
+    [{ plugin: 'Acme', skill: 'x' }, 'skills.required: Acme/x: plugin "Acme" is not a valid plugin name; entry dropped'],
+    [{ plugin: 'acme--x', skill: 'x' }, 'skills.required: acme--x/x: plugin "acme--x" is not a valid plugin name; entry dropped'],
+    [{ plugin: 'acme', skill: 'Deploy' }, 'skills.required: acme/Deploy: skill "Deploy" is not a valid skill name; entry dropped'],
+    [{ plugin: 'acme', skill: 'a'.repeat(65) }, `skills.required: acme/${'a'.repeat(65)}: skill "${'a'.repeat(65)}" is not a valid skill name; entry dropped`],
+    [{ plugin: 'acme', skill: 7 }, 'skills.required: acme/7: skill "7" is not a valid skill name; entry dropped'],
+    [{ ...DEPLOY }, 'skills.required: acme/deploy-checklist: listed twice; entry dropped'],
+    [{ plugin: 'acme-qa', skill: 'deploy-checklist' }, 'skills.required: acme-qa/deploy-checklist: a skill named deploy-checklist is already listed (from acme); one name per Team set; entry dropped'],
+    ['nope', 'skills.required: entry 10: must be an object; entry dropped'],
   ];
   const { doc, warnings } = normalizePolicyDoc(docWith([DEPLOY, ...bad.map(([e]) => e), QA]));
   assert.deepEqual(doc.fields['skills.required'].value, [DEPLOY, QA]);
@@ -64,41 +64,41 @@ test('validateValue names the first bad entry; normalizeEntry keeps the kind rul
   assert.equal(validateValue(meta, [{ plugin: 'acme', skill: 'synced' }]), 'acme/synced: skill "synced" is a reserved name', '§2b-9: it can never mount');
   assert.match(normalizeEntry('skills.required', { kind: 'default', value: [] }).warning, /kind "default" is not allowed/);
   assert.deepEqual(normalizeEntry('skills.required', { kind: 'soft', value: [DEPLOY, { plugin: 'acme' }] }).dropped,
-    ['skills.required: acme/undefined: skill "undefined" is not a valid skill name — entry dropped']);
+    ['skills.required: acme/undefined: skill "undefined" is not a valid skill name; entry dropped']);
 });
 
 test('cross-field: a skill\'s plugin must be in the same doc\'s plugins.required', () => {
   const { doc, warnings } = normalizePolicyDoc(docWith([DEPLOY, { plugin: 'other', skill: 'x' }, QA]));
   assert.deepEqual(doc.fields['skills.required'].value, [DEPLOY, QA]);
-  assert.deepEqual(warnings, ['skills.required: other/x: plugin other is not in plugins.required — entry dropped']);
+  assert.deepEqual(warnings, ['skills.required: other/x: plugin other is not in plugins.required; entry dropped']);
   const none = normalizePolicyDoc({ schema: 1, fields: { 'skills.required': { kind: 'soft', value: [DEPLOY] } } });
   assert.deepEqual(none.doc.fields['skills.required'].value, []);
-  assert.deepEqual(none.warnings, ['skills.required: acme/deploy-checklist: plugin acme is not in plugins.required — entry dropped']);
+  assert.deepEqual(none.warnings, ['skills.required: acme/deploy-checklist: plugin acme is not in plugins.required; entry dropped']);
 });
 
 test('refused under workspaceRuns: the normalizer drops it, the Ask edit op refuses it', () => {
   const { doc, warnings } = normalizePolicyDoc({ ...docWith([DEPLOY]), workspaceRuns: { 'skills.required': { kind: 'soft', value: [DEPLOY] } } });
   assert.equal(doc.workspaceRuns['skills.required'], undefined);
-  assert.deepEqual(warnings, ['workspaceRuns.skills.required: not allowed for workspace runs — dropped']);
+  assert.deepEqual(warnings, ['workspaceRuns.skills.required: not allowed for workspace runs; dropped']);
   assert.deepEqual(normalizeEditOps({ set: [{ key: 'skills.required', value: [DEPLOY], forWorkspaceRuns: true }] }, doc).errors,
     ['skills.required cannot be set for workspace runs — a workspace run uses its policy home\'s Team set']);
   assert.deepEqual(normalizeEditOps({ set: [{ key: 'skills.required', value: [DEPLOY, { plugin: 'acme', skill: 'Bad' }] }] }, doc).errors,
-    ['skills.required: acme/Bad: skill "Bad" is not a valid skill name — entry dropped']);
+    ['skills.required: acme/Bad: skill "Bad" is not a valid skill name; entry dropped']);
 });
 
 test('skillsListComplete: false while any skills.required entry (or the field) was dropped; the MCP rule is its own', () => {
   assert.equal(skillsListComplete([]), true);
   assert.equal(skillsListComplete(), true);
-  assert.equal(skillsListComplete(['skills.required: acme/x: listed twice — entry dropped']), false);
-  assert.equal(skillsListComplete(['skills.required: other/x: plugin other is not in plugins.required — entry dropped']), false);
+  assert.equal(skillsListComplete(['skills.required: acme/x: listed twice; entry dropped']), false);
+  assert.equal(skillsListComplete(['skills.required: other/x: plugin other is not in plugins.required; entry dropped']), false);
   assert.equal(skillsListComplete(['unknown field skills.required']), false, 'an older build that cannot read the field');
   assert.equal(skillsListComplete(['skills.required: kind must be one of default | soft | hard']), false, 'the whole field dropped');
   assert.equal(skillsListComplete(['fields: not an object — ignored']), false, 'the whole fields block unreadable');
   assert.ok(normalizePolicyDoc({ schema: 1, fields: [] }).warnings.includes('fields: not an object — ignored'), 'the warning text this rule reads');
-  assert.equal(skillsListComplete(['skills.required: hard constraints are not enforced by this version — treated as soft']), true);
-  assert.equal(skillsListComplete(['workspaceRuns.skills.required: not allowed for workspace runs — dropped']), true);
-  assert.equal(skillsListComplete(['mcp.required: x: listed twice — entry dropped', 7, null]), true);
-  assert.equal(mcpListComplete(['skills.required: acme/x: listed twice — entry dropped']), true, 'a skill warning never blocks MCP forget');
+  assert.equal(skillsListComplete(['skills.required: hard constraints are not enforced by this version; treated as soft']), true);
+  assert.equal(skillsListComplete(['workspaceRuns.skills.required: not allowed for workspace runs; dropped']), true);
+  assert.equal(skillsListComplete(['mcp.required: x: listed twice; entry dropped', 7, null]), true);
+  assert.equal(mcpListComplete(['skills.required: acme/x: listed twice; entry dropped']), true, 'a skill warning never blocks MCP forget');
   const hard = normalizePolicyDoc(docWith([DEPLOY, { plugin: 'acme', skill: 'Bad' }], {}));
   assert.equal(skillsListComplete(hard.warnings), false);
 });

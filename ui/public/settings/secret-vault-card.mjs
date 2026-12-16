@@ -1,16 +1,14 @@
-// ui/public/settings/secret-vault-card.mjs — Settings › General › Secret vault (#secret-vault-card, the secretVault
-// flag; docs/secrets.md). It replaces the About card's one Secrets row. Divided rows (docs/design-system.md): State
+// ui/public/settings/secret-vault-card.mjs — Settings › General › Secret vault (#secret-vault-card;
+// docs/secrets.md). It replaces the About card's one Secrets row. Divided rows (docs/design-system.md): State
 // (one `.badge`, the tone from src/shared/secret-vault-view.mjs), Key store, In the vault and Still in files (counts by
 // kind, never a value or a name), Last check; then the pending message about moved keys (Got it); then one action
 // row with at most one primary. Turn on, Check now and Reset call /api/secrets/*; Export is CLI only (it refuses while
-// the app runs), so its confirm hands over the command. Errors go to the card's alert (cardAlert). No fetch and no
-// paint with the flag off.
-import { flagOn } from '../flags.mjs';
+// the app runs), so its confirm hands over the command. Errors go to the card's alert (cardAlert).
 import { notify as realNotify, cardAlert } from '../feedback.mjs';
 import { docsLink } from '../docs-links.mjs';
 import { copyButton, copyFromButton } from '../copy-button.mjs';
 import { ago } from '../branch-sync.mjs';
-import { vaultModel, kindsLine, totalOf } from '../../../src/shared/secret-vault-view.mjs';
+import { vaultModel, kindsLine, totalOf, KEPT_IN_FILES_TEXT, SETTINGS_KEYS_IN_FILE_TEXT } from '../../../src/shared/secret-vault-view.mjs';
 import { keyName, noticeLines } from '../../../src/shared/secrets-notice.mjs';
 import { forgetVaultNoteStatus } from './secret-vault-note.mjs';
 
@@ -37,9 +35,17 @@ const defaultJson = (url, body) => fetch(url, body === undefined ? undefined : {
 
 /** The confirm text for Turn on and Finish moving: what moves, by kind. */
 export function moveMessage(status) {
-  const what = kindsLine(status?.counts?.files) || 'the keys saved in files';
-  return `These move into the vault: ${what}. Worca first checks that ${status?.label || 'the OS key store'} can write and read a test item. `
-    + 'Their files then keep a reference instead of the value. You can go back with worca secrets export.';
+  const text = moveText(status);
+  return status?.settingsKeys === false ? `${text} ${SETTINGS_KEYS_IN_FILE_TEXT}` : text;
+}
+
+function moveText(status) {
+  const what = kindsLine(status?.counts?.files);
+  const check = `Worca first checks that ${status?.label || 'the OS key store'} can write and read a test item.`;
+  const back = 'You can go back with worca secrets export.';
+  if (!what) return `New keys you save go into the vault. ${check} ${back}`;
+  if (status?.moves === false) return `New keys you save go into the vault. ${check} ${KEPT_IN_FILES_TEXT} ${back}`;
+  return `These move into the vault: ${what}. ${check} Their files then keep a reference instead of the value. ${back}`;
 }
 
 /**
@@ -59,7 +65,12 @@ export function paintSecretVault(card, status, { notice = null, act = () => {}, 
   card.dataset.state = m.state;
   const list = el(doc, 'div', 'drows sv-rows');
   list.append(drow(doc, { id: 'state', label: 'State', help: m.detail, control: badge(doc, m.value, m.tone) }));
-  if (m.state !== 'container') {
+  // Off with nothing vaulted: no key store was asked, so only the state and what is still in files.
+  const unused = status.state === 'off';
+  if (unused) {
+    const inFiles = totalOf(status.counts?.files);
+    if (inFiles) list.append(drow(doc, { id: 'files', label: 'Still in files', help: kindsLine(status.counts?.files), control: badge(doc, String(inFiles), 'neutral') }));
+  } else if (m.state !== 'container') {
     list.append(drow(doc, { id: 'store', label: 'Key store', help: 'Holds the key that opens the vault. Never the secrets.', control: badge(doc, status.label || 'None', 'neutral') }));
     const inVault = totalOf(status.counts?.vault); const inFiles = totalOf(status.counts?.files);
     list.append(drow(doc, { id: 'vault', label: 'In the vault', help: kindsLine(status.counts?.vault) || 'Nothing yet.', control: badge(doc, String(inVault), 'neutral') }));
@@ -78,7 +89,7 @@ export function paintSecretVault(card, status, { notice = null, act = () => {}, 
       return b;
     };
     if (m.primary) row.append(button(m.primary === 'check' ? 'check' : m.primary, PRIMARY_LABEL[m.primary], 'btn btn-primary'));
-    if (m.primary !== 'check') row.append(button('check', 'Check now', 'btn'));
+    if (m.primary !== 'check' && !unused) row.append(button('check', 'Check now', 'btn'));
     if (totalOf(status.counts?.vault) > 0 || status.vault === 'readable') row.append(button('export', 'Export to files', 'btn'));
     if (m.primary !== 'reset' && status.vault === 'unreadable') row.append(button('reset', 'Reset', 'btn'));
     body.append(row);
@@ -113,12 +124,14 @@ function paintNotice(doc, body, notice, act) {
 export async function loadSecretVaultCard(doc, { confirm = async () => false, json = defaultJson, notify = realNotify, now = () => Date.now() } = {}) {
   const card = doc.getElementById('secret-vault-card');
   if (!card) return null;
-  if (!flagOn('secretVault', doc)) { card.hidden = true; return null; }
-  card.hidden = false;
   let status = null; let notice = null; let busy = null; let alert = null;
   // The alert is state: a repaint rebuilds the body and puts it back above the action row.
   const paint = () => { const m = paintSecretVault(card, status, { notice, act, now: now(), busy }); cardAlert(card, alert); return m; };
-  const fail = (title, err) => (alert = { tone: 'err', title, detail: `${err?.body?.error || 'Worca could not reach the server.'} Nothing changed.` });
+  // A MOVE_… refusal comes after the vault was turned on, so its own text stands alone.
+  const fail = (title, err) => {
+    const kept = String(err?.body?.code || '').startsWith('MOVE_') ? '' : ' Nothing changed.';
+    alert = { tone: 'err', title, detail: `${err?.body?.error || 'Worca could not reach the server.'}${kept}` };
+  };
   async function run(name, fn) {
     busy = name; paint();
     try { alert = null; await fn(); } finally { busy = null; forgetVaultNoteStatus(); paint(); }
@@ -148,7 +161,8 @@ export async function loadSecretVaultCard(doc, { confirm = async () => false, js
         try {
           const r = await json('/api/secrets/enable', { confirm: true });
           status = r.status || status;
-          notify({ tone: 'ok', title: 'Keys moved into the vault', detail: r.moved ? `${r.moved} saved ${r.moved === 1 ? 'secret' : 'secrets'} moved.` : 'Nothing was left to move.' }, { doc });
+          const title = !r.moved && name === 'turn-on' ? 'Secret vault on' : 'Keys moved into the vault';
+          notify({ tone: 'ok', title, detail: r.note || (r.moved ? `${r.moved} saved ${r.moved === 1 ? 'secret' : 'secrets'} moved.` : 'Nothing was left to move.') }, { doc });
           try { notice = (await json('/api/secrets/notice'))?.notice ?? null; } catch { /* keep */ }
         } catch (err) { if (err?.body?.status) status = err.body.status; fail('Keys not moved', err); }
       });
@@ -166,7 +180,7 @@ export async function loadSecretVaultCard(doc, { confirm = async () => false, js
     }
     if (name === 'export') {
       const ok = await confirm({ title: 'Export the secrets to files?', danger: true, confirmLabel: 'Show the command',
-        message: ['Export writes every vaulted secret back into its config file as plain text, deletes the vault and its key and turns the flag off. ',
+        message: ['Export writes every vaulted secret back into its config file as plain text, deletes the vault and its key and turns the vault off. ',
           { strong: 'Anyone who can read those files then reads your keys.' },
           ' Export runs in a terminal while Worca is stopped. Stop Worca, then run: worca secrets export'] });
       if (!ok) return;

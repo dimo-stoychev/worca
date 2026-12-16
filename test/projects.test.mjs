@@ -1,8 +1,8 @@
 // test/projects.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir, homedir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import {
@@ -11,10 +11,11 @@ import {
   normalizeProjectPath,
 } from '../src/core/projects.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const created = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-home-'));
+  const dir = tmpDir('worca-cc-home-');
   created.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;

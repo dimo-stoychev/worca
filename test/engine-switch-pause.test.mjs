@@ -4,24 +4,24 @@
 // Any other pause, and a spent OpenRouter free allowance, records none; a resume clears it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { readPipelineForResume, readPipelineStateById, listPipelines } from '../src/core/artifacts.mjs';
 import { getDb } from '../src/core/db.mjs';
-import { SWITCH_ENGINES, ENGINE_NAMES, MODEL_ENGINE_NAMES, otherEngines, usageLimitSwitches, engineLabel, engineList, engineReportsCost, engineSwitchNote, runCostLabel, SIGN_IN_ENGINE_NAMES } from '../src/shared/engine-switch.mjs';
+import { SWITCH_ENGINES, ENGINE_NAMES, MODEL_ENGINE_NAMES, otherEngines, usageLimitSwitches, engineLabel, engineList, engineReportsCost, engineSwitchNote, runCostLabel, runCostKnown, SIGN_IN_ENGINE_NAMES } from '../src/shared/engine-switch.mjs';
 import { ENGINES } from '../src/shared/engine-switch.mjs';
 import { MODEL_ENGINES, RUN_ENGINES, HELPER_ENGINES, ASK_ENGINES, helperEngineFor, CURSOR_EFFORTS, effortsForEngine, OWN_SIGNIN_ENGINES } from '../src/core/model-env.mjs';
 import { listEngines } from '../src/core/engines/index.mjs';
+import { fmtRunCost } from '../src/core/chat/renderers.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 process.env.WORCA_RECOVERY_BACKOFF_MS = '0';
 
 function gitDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-engswitch-'));
+  const dir = tmpDir('worca-cc-engswitch-');
   execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: dir });
   return dir;
 }
@@ -62,7 +62,7 @@ test('labels, lists and cost reporting follow the registry', () => {
   assert.equal(engineLabel('codex'), 'OpenAI Codex');
   assert.equal(engineLabel(undefined), 'Claude Code');
   assert.equal(engineLabel('cursor'), 'Cursor');
-  assert.equal(engineLabel('gemini'), 'Gemini CLI');
+  assert.equal(engineLabel('gemini'), 'Antigravity (AGY)');
   assert.equal(engineLabel('qwen'), 'Qwen Code');
   assert.equal(engineLabel('opencode'), 'OpenCode');
   assert.equal(engineList(['codex', 'cursor']), 'OpenAI Codex or Cursor');
@@ -92,11 +92,11 @@ test('helper jobs run on the run engine when it runs them, else on Claude', () =
   assert.equal(helperEngineFor('copilot'), 'copilot', 'Copilot runs its own helper jobs on its default model');
   assert.equal(helperEngineFor(undefined), 'claude');
   for (const e of HELPER_ENGINES) assert.ok(MODEL_ENGINES.includes(e));
-  assert.deepEqual(ASK_ENGINES, ['claude', 'codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen'], 'Ask never runs on Cursor (no verified lockdown)');
+  assert.deepEqual(ASK_ENGINES, ['claude', 'codex', 'copilot', 'goose', 'opencode', 'qwen'], 'Ask never runs on Cursor or Antigravity (no verified lockdown)');
   assert.deepEqual(effortsForEngine('copilot'), ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(CURSOR_EFFORTS, []);
   assert.equal(effortsForEngine('cursor'), CURSOR_EFFORTS);
-  assert.deepEqual(effortsForEngine('gemini'), ['low', 'medium', 'high'], "Gemini CLI's thinking");
+  assert.deepEqual(effortsForEngine('gemini'), ['none', 'low', 'medium', 'high', 'xhigh', 'max'], "Antigravity CLI's reasoning effort");
   assert.deepEqual(effortsForEngine('qwen'), ['low', 'medium', 'high', 'xhigh', 'max'], "Qwen Code's reasoning-effort tiers");
   assert.deepEqual(effortsForEngine('opencode'), ['minimal', 'low', 'medium', 'high', 'max']);
 });
@@ -122,7 +122,7 @@ test('a usage limit an agent hit records its engine on every copy of the pause',
   assert.equal(row.limitEngine, 'claude', 'the history list row too');
   assert.equal(row.limitResetAt, res.limitResetAt, 'the history list row carries the reset time');
   const audit = getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ?').all(orch.state.id).map((e) => e.text).join('\n');
-  assert.match(audit, /Resume after the reset, or continue now on OpenAI Codex, GitHub Copilot, Cursor, Gemini CLI, Goose, OpenCode or Qwen Code, or resume with another model\./);
+  assert.match(audit, /Resume after the reset, or continue now on OpenAI Codex, GitHub Copilot, Cursor, Antigravity \(AGY\), Goose, OpenCode or Qwen Code, or resume with another model\./);
 
   // A resume clears it, like the reason.
   const orch2 = createOrchestrator({ projectDir: dir, auto: true, claude: { mock: true }, runners: { producer: async () => ({ status: 'ok', summary: 'done' }), verifier: okVerifier }, resume: saved });
@@ -172,7 +172,7 @@ test('a usage limit on a provider model names the provider and offers no other e
   const { addGlobalModel } = await import('../src/core/settings.mjs');
   // settings.json follows HOME, not WORCA_HOME (useTempHome): sandbox it for the catalog write, put it back after.
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-  const home = mkdtempSync(join(tmpdir(), 'worca-cc-engswitch-home-'));
+  const home = tmpDir('worca-cc-engswitch-home-');
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   t.after(() => { for (const [k, v] of [['HOME', prev.HOME], ['USERPROFILE', prev.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prev.ALLOW]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
   await addGlobalModel({ id: 'gw-limited', upstream: { provider: 'openai', api: 'openai-chat', model: 'x', baseUrl: 'http://127.0.0.1:9/v1' } });
@@ -185,7 +185,7 @@ test('a usage limit on a provider model names the provider and offers no other e
   assert.equal(res.status, 'paused');
   assert.equal(res.reason, 'usage_limit');
   assert.equal(res.limitEngine, null, 'another harness on the same provider would hit it too');
-  assert.match(res.detail, /^OpenAI-compatible limit — /);
+  assert.match(res.detail, /^OpenAI-compatible limit: /);
   const audit = getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ?').all(orch.state.id).map((e) => e.text).join('\n');
   assert.match(audit, /Resume after the reset, or resume with another model\./);
   assert.doesNotMatch(audit, /continue now on/);
@@ -210,4 +210,29 @@ test('resume with another model: every remaining step runs on it, and later resu
   const again = readPipelineForResume(orch2.state.id);
   assert.equal(again.resumePoint.claude.model, 'claude-haiku-4-5');
   assert.equal(again.resumePoint.claude.modelForAll, true, 'rides the resume point');
+});
+
+test('the switch note on a run whose steps use several harnesses', () => {
+  assert.equal(engineSwitchNote('claude', { mixed: true }), 'Starts the paused step fresh; every step runs on Claude Code from here, steps set to another harness included; a model Claude Code cannot run falls back to its default.');
+});
+test('a usage limit on a step pinned to Codex names Codex, on a Claude-default run', async () => {
+  const orch = createOrchestrator({ projectDir: gitDir(), workflowId: 'wf_default', prompt: 'demo', auto: true, guardrailsId: 'permissive', claude: { mock: true },
+    overlay: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex' } } },
+    runners: { producer: async (ctx) => { if (ctx.claudeOpts.engine === 'codex') throw LIMIT_ERR(); return { status: 'ok', summary: 'done' }; }, verifier: okVerifier } });
+  const res = await orch.run();
+  assert.deepEqual([res.status, res.reason, res.limitEngine], ['paused', 'usage_limit', 'codex']);
+  assert.equal(readPipelineForResume(orch.state.id).resumePoint.limitEngine, 'codex');
+});
+
+test('runCostKnown and runCostLabel on a run that used several harnesses', () => {
+  const fmt = (n) => `$${n.toFixed(2)}`;
+  assert.equal(runCostKnown('claude'), 'all');
+  assert.equal(runCostKnown('claude', ['claude', 'codex']), 'all');
+  assert.equal(runCostKnown('claude', ['claude', 'cursor']), 'part');
+  assert.equal(runCostKnown('cursor', ['claude', 'cursor']), 'part');
+  assert.equal(runCostKnown('cursor', ['copilot', 'cursor']), 'none');
+  assert.equal(runCostLabel('claude', 1.5, fmt, ['claude', 'cursor']), '$1.50 (cost partly unknown)');
+  assert.equal(runCostLabel('claude', 0, fmt, ['claude', 'cursor']), 'cost partly unknown');
+  assert.equal(runCostLabel('cursor', 0.42, fmt, ['copilot', 'cursor']), "cost unknown (worca's own calls: $0.42)");
+  assert.equal(fmtRunCost('claude', 1.5, ['claude', 'cursor']), '$1.50 (cost partly unknown)');
 });

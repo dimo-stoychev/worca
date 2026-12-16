@@ -9,7 +9,7 @@ import {
   paintAddList,
 } from '../ui/public/models/add-model-dialog.mjs';
 import { providerState } from '../ui/public/models/provider-state.mjs';
-import { renderImportSheet, renderEndpointSheet } from '../ui/public/bridge-view.mjs';
+import { renderImportSheet, renderEndpointSheet, collectImportSheet } from '../ui/public/bridge-view.mjs';
 
 const doms = [];
 afterEach(() => { for (const d of doms.splice(0)) d.window.close(); });
@@ -325,6 +325,10 @@ test('the sheets say "In catalogue"', () => {
   assert.equal(sheet.querySelector('.mvi-status').textContent, 'In catalogue');
   const ep = renderEndpointSheet({ baseUrl: 'http://127.0.0.1:11434/v1', models: [{ id: 'qwen3', inCatalog: true }] }, { doc });
   assert.equal(ep.querySelector('.mvi-status').textContent, 'In catalogue');
+  for (const box of [sheet.querySelector('.mvi-cb'), ep.querySelector('.mvi-cb')]) {
+    assert.deepEqual([box.checked, box.disabled, box.title], [true, true, 'Already in the catalogue'], 'ticked and locked: never imported twice');
+  }
+  assert.deepEqual(collectImportSheet(sheet), []);
 });
 
 // ADD-3 (the whole-menu walk): "N of M shown" under the table, and the head box over the rows shown: ticked when all

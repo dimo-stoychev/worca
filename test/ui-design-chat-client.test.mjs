@@ -291,3 +291,19 @@ test('a 409 on recreate loads the other tab\'s thread before sending; a load tha
   assert.equal(await stale, false);
   assert.equal(late.client.threadId(), 'ask_00000002');
 });
+
+// Several designs per chat: the chat is this design's while it LISTS it, whichever design is active.
+test('a snapshot listing the design among the chat\'s designs loads, even when another one is active; one not listing it drops', async () => {
+  const other = 'd_00000000a002';
+  const listing = (designs) => (f) => async (url, opts = {}) => {
+    if ((opts.method || 'GET') === 'GET' && /^\/api\/ask\/threads\/[^/]+$/.test(url)) {
+      return { ok: true, status: 200, json: async () => ({ thread: { id: 'ask_00000001', title: 'Two', designId: other, designs }, messages: [], attachments: [], runLinks: [], inFlight: null }) };
+    }
+    return f(url, opts);
+  };
+  const listed = rig({ threadId: 'ask_00000001', wrap: listing([{ id: DID, title: 'A', kind: 'web' }, { id: other, title: 'B', kind: 'web' }]) });
+  assert.equal(await listed.client.open(), true, 'listed, not active: still its chat');
+  const gone = rig({ threadId: 'ask_00000001', wrap: listing([{ id: other, title: 'B', kind: 'web' }]) });
+  assert.equal(await gone.client.open(), false, 'not listed: gone');
+  assert.equal(gone.client.model(), null);
+});

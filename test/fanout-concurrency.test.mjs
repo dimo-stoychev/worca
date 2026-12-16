@@ -5,8 +5,7 @@
 // runOpts -> runClaude -> the child.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, readFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -14,6 +13,7 @@ import { _runOptsForTests as runOpts, fanOutSpawnEnv } from '../src/core/phases.
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { LIMITS } from '../src/shared/workspace-map/limits.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // The host guard adds WORCA_HOST_PID and a --settings hook to every real spawn; pin it off so the
@@ -26,7 +26,7 @@ const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a
 
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-fanout-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-fanout-'); dirs.push(d); return d; };
 
 const CALL = { role: 'r', prompt: 'p', systemPrompt: 's', allowedTools: ['Read'] };
 const CAP = { CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY: '8' };

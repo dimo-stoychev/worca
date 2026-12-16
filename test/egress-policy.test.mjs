@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -25,7 +25,7 @@ const PLATFORM_ALLOW = 'app.worca.dev,worca-run-broker.railway.internal';
 
 // Settings and the saved proxy login live under HOME, which the whole suite shares: this file reads its own, so a
 // proxy another test file saves there cannot change these results.
-const OWN_HOME = mkdtempSync(join(tmpdir(), 'worca-egress-home-'));
+const OWN_HOME = tmpDir('worca-egress-home-');
 process.env.HOME = OWN_HOME; process.env.USERPROFILE = OWN_HOME;
 after(() => rmSync(OWN_HOME, { recursive: true, force: true }));
 
@@ -600,8 +600,7 @@ test('corporate proxy, flag on: no upstream anywhere is off; a bad one is a warn
 
 // --- the saved login (worca proxy login, src/core/proxy-credentials.mjs) ------------------------
 
-import { mkdtempSync, rmSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { saveProxyLogin, readProxyLogin, markLoginRejected, PROXY_LOGIN_FILE } from '../src/core/proxy-credentials.mjs';
 import { ntHash } from '../src/core/ntlm.mjs';
@@ -619,7 +618,7 @@ async function untilTrue(cond, ms = 3000, step = 10) {
 
 /** A fake NTLM upstream for ACME\jdoe / S3cret!, a temp home, and a policy started on it. */
 async function savedLoginRig(t, { fakeOpts = {}, networkProxy = {}, password = 'S3cret!', marked = false, policyOpts = {} } = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'worca-egress-login-'));
+  const home = tmpDir('worca-egress-login-');
   const o = await origin();
   const fake = await startFakeUpstream({ scheme: 'ntlm', domain: 'ACME', user: 'jdoe', password: 'S3cret!', originPort: o.port, ...fakeOpts });
   const saved = password ? await saveProxyLogin({ ...ACME, password }, { home }) : null;
@@ -685,7 +684,7 @@ test('saved login: a 407 to a handshake begun before a new login leaves the new 
 });
 
 test('saved login: the default watcher swaps a new login in without a restart', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-egress-watch-'));
+  const home = tmpDir('worca-egress-watch-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   const o = await origin();
@@ -763,7 +762,7 @@ import { cmdProxy } from '../src/cli/proxy.mjs';
 import { CORPORATE_PROXY_VAR } from '../src/core/proxy-credentials.mjs';
 
 function tempHome(t) {
-  const home = mkdtempSync(join(tmpdir(), 'worca-egress-fixedport-'));
+  const home = tmpDir('worca-egress-fixedport-');
   t.after(() => rmSync(home, { recursive: true, force: true }));
   return home;
 }
@@ -960,7 +959,7 @@ test('AC-2.3/AC-2.4: off at boot starts nothing; turning on starts the local pro
 });
 
 test('AC-2.6: a second process watching settings.json swaps within 5 s', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-live-'));
+  const home = tmpDir('worca-live-');
   const prevHome = process.env.HOME; process.env.HOME = home;
   t.after(() => { process.env.HOME = prevHome; rmSync(home, { recursive: true, force: true }); });
   const o = await origin();
@@ -1022,7 +1021,7 @@ test('liveKeyOf: key order and fixedPort do not change the key', () => {
 });
 
 test('R-sec-5: a settings.json that is not JSON, or is deleted, leaves the running connector alone (real watcher)', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-live-'));
+  const home = tmpDir('worca-live-');
   const prevHome = process.env.HOME; process.env.HOME = home;
   t.after(() => { process.env.HOME = prevHome; rmSync(home, { recursive: true, force: true }); });
   const o = await origin();
@@ -1196,6 +1195,7 @@ test('opted out at boot: clearing networkProxy.enabled auto-starts without a res
 
 // ── GHE.com tenant (Copilot data residency): worca adds the configured tenant to ITS OWN allow policy ──
 import { copilotTenantAllow } from '../src/core/egress-policy.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const tenantSettings = (host, accountType = 'ghe-com') => ({ providers: { copilot: { accountType, ...(host ? { enterpriseHost: host } : {}) } } });
 const allowEnv = (extra = {}) => ({ PATH: '/bin', WORCA_EGRESS_MODE: 'allow', WORCA_EGRESS_ALLOW: 'app.worca.dev', ...extra });
@@ -1347,13 +1347,13 @@ test('toE2bAllow: .x is x and *.x; names, IPs and CIDRs pass through once', asyn
   assert.deepEqual(toE2bAllow([]), []);
 });
 
-test('secretVault on: the connector gets the vaulted NT hash through the real readers, and a new save swaps in within a poll', async (t) => {
+test('vault on: the connector gets the vaulted NT hash through the real readers, and a new save swaps in within a poll', async (t) => {
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const { watchProxyLogin } = await import('../src/core/proxy-credentials.mjs');
   const { isVaultRef } = await import('../src/core/secrets/refs.mjs');
   const { worcaHome } = await import('../src/core/projects.mjs');
   // The default Worca home, as in production: startEgressPolicy primes the vault of worcaHome().
-  const dir = mkdtempSync(join(tmpdir(), 'worca-egress-vault-'));
+  const dir = tmpDir('worca-egress-vault-');
   const prev = process.env.WORCA_HOME;
   process.env.WORCA_HOME = dir;
   const home = worcaHome();
@@ -1381,4 +1381,30 @@ test('secretVault on: the connector gets the vaulted NT hash through the real re
     await untilTrue(() => r.connector.status().loginId === next.id, 1000, 10);
     assert.match(await rawRequest(port, CONNECT_GH), /origin saw \/t/);
   });
+});
+
+test('vaultSettled starts with no vault prime; without it the prime is bounded and the start goes on', async (t) => {
+  const { writeFakeState, readFakeCalls } = await import('./helpers/os-store-fake.mjs');
+  const dir = tmpDir('worca-egress-settled-');
+  const state = join(dir, 'fake', 'state.json');
+  writeFakeState(state, { state: 'never-answers' });
+  const keys = ['WORCA_HOME', 'WORCA_TEST_OS_STORE', 'WORCA_TEST_STORE_TIMEOUT_MS'];
+  const keep = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  t.after(() => { for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } rmSync(dir, { recursive: true, force: true }); });
+  const start = async (name, extra) => {
+    const home = join(dir, name);
+    mkdirSync(join(home, '.worca-cc'), { recursive: true });
+    writeFileSync(join(home, '.worca-cc', 'worca-vault.enc'), '{}');   // a vault file: the prime has something to ask for
+    Object.assign(process.env, { WORCA_HOME: home, WORCA_TEST_OS_STORE: state, WORCA_TEST_STORE_TIMEOUT_MS: '200' });
+    const t0 = Date.now();
+    const r = await startEgressPolicy({ env: {}, unref: true, proxyOn: () => true, login: () => null, watchLogin: () => () => {},
+      settings: () => ({ networkProxy: { enabled: true, upstream: 'http://proxy.acme.example:8080' } }), ...extra });
+    await r.close();
+    return Date.now() - t0;
+  };
+  await start('settled', { vaultSettled: true });
+  assert.deepEqual(readFakeCalls(state), [], 'no prime');
+  const ms = await start('unsettled', {});
+  assert.ok(readFakeCalls(state).some((c) => c.op === 'getKey'));
+  assert.ok(ms < 3000, `${ms} ms`);
 });

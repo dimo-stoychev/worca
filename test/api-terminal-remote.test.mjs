@@ -5,13 +5,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, realpath } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipelineRow } from './helpers/db-seed.mjs';
 import { TEAM, AUD, CERTS_URL, makeAccessKey, signAccessJwt, certsFetch } from './helpers/access-jwt.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PUBLIC = 'worca-01.example.com';
 const accessKey = makeAccessKey();
@@ -50,13 +50,13 @@ async function local(method, path, body) {
 const openPath = () => `/api/runs/run-live/terminal?projectKey=${key}`;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-remote-'));
+  homeDir = tmpDir('worca-cc-apiterm-remote-');
   Object.assign(process.env, { WORCA_HOME: homeDir, HOME: homeDir, USERPROFILE: homeDir, WORCA_MOCK: '1', WORCA_ALLOWED_HOSTS: PUBLIC,
     WORCA_CF_ACCESS_TEAM_DOMAIN: TEAM, WORCA_CF_ACCESS_AUD: AUD, WORCA_TERMINAL_PTY: '0', SHELL: '/bin/sh' });
   delete process.env.WORCA_TERMINAL_REMOTE;
   _resetForTests();
   globalThis.fetch = (url, opts) => (String(url) === CERTS_URL ? fakeCerts(url) : realFetch(url, opts));
-  repo = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-remote-repo-')));
+  repo = await realpath(tmpDir('worca-cc-apiterm-remote-repo-'));
   git(repo, ['init', '-q', '-b', 'main']);
   git(repo, ['config', 'user.email', 't@t']);
   git(repo, ['config', 'user.name', 't']);
@@ -65,7 +65,7 @@ before(async () => {
   const { projectKey } = await import('../src/core/store.mjs');
   await addProject({ name: basename(repo), path: repo });
   key = projectKey(repo);
-  wt = await realpath(await mkdtemp(join(tmpdir(), 'worca-cc-apiterm-remote-wt-')));
+  wt = await realpath(tmpDir('worca-cc-apiterm-remote-wt-'));
   seedPipelineRow({ id: 'run-live', projectKey: key, status: 'paused', branch: { feature: 'worca/f', worktreeDir: wt } });
   const askStore = await import('../src/core/ask/store.mjs');
   chatId = askStore.createThread({ title: 'hosted chat' }).id;

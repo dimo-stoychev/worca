@@ -8,10 +8,19 @@
 import { createLineEditor } from './terminal-line.mjs';
 import { runQuery } from './tool-tabs.mjs';
 
-// xterm's 16 ANSI colours, each read from a --term-ansi-* token (style.css), so both themes stay readable.
+// xterm's 16 ANSI colours, each read from a --term-ansi-* token (terminal/terminal-pane.css), so both themes stay readable.
 const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
   'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'];
 const ansiToken = (name) => `--term-ansi-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+// The rest of xterm's theme, each read from a --term-* token. The selection and the scrollbar's pressed state have one
+// token for both of xterm's names (the design has no separate inactive or active colour).
+const SURFACE = [['background', '--term-bg'], ['foreground', '--term-fg'], ['cursor', '--term-cursor'], ['cursorAccent', '--term-cursor-text'],
+  ['selectionBackground', '--term-selection'], ['selectionInactiveBackground', '--term-selection'],
+  ['scrollbarSliderBackground', '--term-scroll'], ['scrollbarSliderHoverBackground', '--term-scroll-hover'],
+  ['scrollbarSliderActiveBackground', '--term-scroll-hover']];
+// The face the terminal draws in (--mono's first family, loaded with font-display: swap) and the longest it waits for it.
+const MONO_FACE = '12px "JetBrains Mono"';
+const FONT_WAIT_MS = 2000;
 const LIVE_WARNING = 'This pipeline is still running and changing these files.';
 
 let xtermPromise = null;
@@ -52,16 +61,16 @@ export function createTerminalTool({ doc, win, fetch, sendWs, confirm = null, lo
   const context = make('div', 'term-context');
   const banners = make('div', 'term-banners');
   const screen = make('div', 'term-screen');
-  const probe = make('span', 'term-sel-probe');      // its token background becomes xterm's selection colour
-  const ansiProbes = ANSI.map((name) => {            // their token colours become xterm's ANSI palette
+  // Hidden probes: each one's token colour becomes one colour of xterm's theme (the surface, then the ANSI palette).
+  const probes = [...SURFACE, ...ANSI.map((name) => [name, ansiToken(name)])].map(([name, token]) => {
     const p = make('span', 'term-ansi-probe');
-    p.style.setProperty('color', `var(${ansiToken(name)})`);
+    p.style.setProperty('color', `var(${token})`);
     return [name, p];
   });
   // xterm opens in the host, which has no padding or border: FitAddon sizes rows and columns from its
   // parent's computed height and width, and under border-box those would include the frame's.
   const host = make('div', 'term-host');
-  screen.append(probe, ...ansiProbes.map(([, p]) => p), host);
+  screen.append(...probes.map(([, p]) => p), host);
   el.append(context, banners, screen);
 
   async function api(method, url, body) {
@@ -207,7 +216,7 @@ export function createTerminalTool({ doc, win, fetch, sendWs, confirm = null, lo
     if (st.restartFor === tabId) return;
     st.restartFor = tabId;
     const text = why ? `[${why}. Press Enter for a new one]` : '[no shell here. Press Enter to start one]';
-    ensureTerm().then((t) => { if (st.restartFor === tabId && st.tabId === tabId) t.write(`\r\n\x1b[2m${text}\x1b[0m\r\n`); }).catch(() => {});
+    ensureTerm().then((t) => { if (st.restartFor === tabId && st.tabId === tabId) t.write(`\r\n\x1b[90m${text}\x1b[0m\r\n`); }).catch(() => {});
   }
   /** Forgets the attached session: the screen and any half-typed line. */
   function resetCurrent() {
@@ -273,18 +282,31 @@ export function createTerminalTool({ doc, win, fetch, sendWs, confirm = null, lo
 
   // ── xterm ────────────────────────────────────────────────────────────────────────────────────────
   function themeNow() {
-    const cs = win.getComputedStyle(screen);
-    const theme = { background: cs.backgroundColor, foreground: cs.color, cursor: cs.color, selectionBackground: win.getComputedStyle(probe).backgroundColor };
-    for (const [name, p] of ansiProbes) {
+    const theme = {};
+    for (const [name, p] of probes) {
       const c = win.getComputedStyle(p).color;
       if (c) theme[name] = c;                            // unresolved (no stylesheet): xterm keeps its default
     }
     return theme;
   }
+  /** Waits for the terminal's face, at most FONT_WAIT_MS: xterm measures its cell once, when it opens (#1837). */
+  async function fontReady() {
+    const fonts = doc.fonts;
+    if (!fonts || typeof fonts.load !== 'function') return;
+    let timer;
+    const late = new Promise((r) => { timer = win.setTimeout(r, FONT_WAIT_MS); });
+    try { await Promise.race([fonts.load(MONO_FACE), late]); } catch { /* the fallback face is drawn */ }
+    win.clearTimeout(timer);
+  }
   async function ensureTerm() {
     if (st.term) return st.term;
     const { Terminal, FitAddon } = await load();
-    const term = new Terminal({ fontFamily: win.getComputedStyle(screen).fontFamily, fontSize: 12, cursorBlink: true, scrollback: 5000, theme: themeNow() });
+    await fontReady();
+    if (st.term) return st.term;                       // another caller built it while the font was loading
+    if (st.destroyed) throw new Error('destroyed');
+    const term = new Terminal({ fontFamily: win.getComputedStyle(screen).fontFamily, fontSize: 12, lineHeight: 1.1, letterSpacing: 0,
+      cursorStyle: 'block', cursorInactiveStyle: 'outline', cursorBlink: true, minimumContrastRatio: 4.5,
+      drawBoldTextInBrightColors: true, scrollback: 5000, theme: themeNow() });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
@@ -292,6 +314,16 @@ export function createTerminalTool({ doc, win, fetch, sendWs, confirm = null, lo
     st.term = term;
     st.fit = fit;
     fitNow();
+    // A face that arrives after all (the wait ran out): xterm measures its cell only when fontFamily or fontSize
+    // changes, so write the family again (empty, then back) to make it measure, then fit to the new cell.
+    const settled = doc.fonts?.ready;
+    if (settled && typeof settled.then === 'function') settled.then(() => {
+      if (st.destroyed || st.term !== term) return;
+      const family = term.options.fontFamily;
+      term.options.fontFamily = '';
+      term.options.fontFamily = family;
+      fitNow();
+    }, () => {});
     if (typeof win.ResizeObserver === 'function') new win.ResizeObserver(() => fitNow()).observe(host);
     return term;
   }
@@ -331,7 +363,7 @@ export function createTerminalTool({ doc, win, fetch, sendWs, confirm = null, lo
       if (msg.snapshot.id === st.current && prev?.status === 'running' && msg.snapshot.status !== 'running' && st.term) {
         // `exit`, a crash or a close: say so, and never start another shell unasked (Enter does).
         const why = endedWhy(msg.snapshot);
-        if (st.tabId) { st.restartFor = null; promptRestart(st.tabId, why); } else st.term.write(`\r\n\x1b[2m[${why}]\x1b[0m\r\n`);
+        if (st.tabId) { st.restartFor = null; promptRestart(st.tabId, why); } else st.term.write(`\r\n\x1b[90m[${why}]\x1b[0m\r\n`);
       }
       render();
       emitSessions();

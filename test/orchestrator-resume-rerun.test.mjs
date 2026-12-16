@@ -3,18 +3,16 @@
 // the live run page links back without reading the saved run.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { ENGINES } from './helpers/engines.mjs';
 import { createPipeline, findPipelineRowById, readPipelineForResume } from '../src/core/artifacts.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 function gitDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-resume-rerun-'));
+  const dir = tmpDir('worca-cc-resume-rerun-');
   execSync('git init -q -b main && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: dir });
   return dir;
 }

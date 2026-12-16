@@ -2,7 +2,7 @@
 // spawn recipe, model, deny-rule and builder-cap resolution (src/core/design/spawn-options.mjs). SPEC C-2, C-3, M5, M13.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -22,6 +22,7 @@ import { GUARDRAILS_DEFAULT_META_KEY, prepare } from '../src/core/db.mjs';
 import { resolveModelEnv } from '../src/core/config.mjs';
 import { addGlobalModel, updateProvider } from '../src/core/settings.mjs';
 import { stopBridge } from '../src/core/bridge/server.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const D = 'd_0123456789ab'; const W = () => designWorkDir(D);
@@ -42,7 +43,7 @@ test('a builder gets the C-3 recipe, all paths absolute', () => {
   assert.deepEqual(o.permissionRules, { deny: ['Read(//**/.env*)'] });
   assert.deepEqual(o.envAllowlist, []);
   for (const k of ['strictMcpConfig', 'disableSlashCommands', 'includePartialMessages', 'envScrub', 'asAgent']) assert.equal(o[k], true, k);
-  assert.deepEqual([o.permissionMode, o.spawnKind, o.runId, o.maxTurns, o.maxBudgetUsd], ['acceptEdits', 'phase', base.buildId, 25, 3]);
+  assert.deepEqual([o.permissionMode, o.spawnKind, o.runId, o.maxTurns, o.maxBudgetUsd], ['acceptEdits', 'phase', base.buildId, 60, 3]);
 });
 test('C1: no CLAUDE.md under the design library loads into any agent, inline and staged', () => {
   const opts = [
@@ -56,7 +57,7 @@ test('C1: no CLAUDE.md under the design library loads into any agent, inline and
     assert.ok(o.extraSettings.claudeMdExcludes.every((p) => typeof p === 'string' && !p.includes('\\')), 'an array of strings, forward slashes only');
     assert.deepEqual(buildSettingsPayload(null, { extraSettings: o.extraSettings }).settings.claudeMdExcludes, EXCLUDES());
   }
-  const dir = mkdtempSync(join(tmpdir(), 'dso-staged-'));
+  const dir = tmpDir('dso-staged-');
   try {
     const plan = planClaudeInvocation({ ...opts[2], prompt: 'p'.repeat(50) }, { dir, limit: 10 });
     assert.equal(plan.staged, true);
@@ -75,7 +76,7 @@ test('every agent may read the project; only the lead may write all of work/', (
   assert.deepEqual(b.writeGuard, { allowedDirs: builderWriteDirs(D, 'hero') }, 'its Write and Edit stay in its own folder');
 });
 test('maxTurns follows C-3', () => {
-  assert.deepEqual(DESIGN_MAX_TURNS, { 'lead:plan': 80, 'builder:first': 25, 'lead:integrate': 40, 'lead:change': 20, 'builder:change': 15 });
+  assert.deepEqual(DESIGN_MAX_TURNS, { 'lead:plan': 150, 'builder:first': 60, 'lead:integrate': 120, 'lead:change': 100, 'builder:change': 50 });
 });
 test('an engine Design refuses is refused at the spawn too', () => {
   assert.throws(() => designSpawnOptions({ ...base, engine: 'goose', role: 'lead', stage: 'plan' }), /engine goose/);
@@ -153,11 +154,11 @@ test('the spawn passes engine claude, the model pair and the session; a null res
   assert.equal(r.resumeSessionId, 'sess-1');
   assert.equal(r.mock, true);
   assert.equal(r.cwd, W());
-  assert.equal(r.maxTurns, 40);
+  assert.equal(r.maxTurns, 120);
 });
 test('maxTurns per role and stage, and an unknown pair is refused', () => {
   const turns = (role, stage) => designSpawnOptions({ ...base, role, stage, sectionId: 'hero' }).maxTurns;
-  assert.deepEqual([turns('lead', 'plan'), turns('lead', 'change'), turns('builder', 'change')], [80, 20, 15]);
+  assert.deepEqual([turns('lead', 'plan'), turns('lead', 'change'), turns('builder', 'change')], [150, 100, 50]);
   assert.throws(() => designSpawnOptions({ ...base, role: 'builder', stage: 'plan', sectionId: 'hero' }), /builder:plan/);
   assert.throws(() => designSpawnOptions({ ...base, role: 'lead', stage: 'first' }), /lead:first/);
 });
@@ -183,7 +184,7 @@ test('the mock marker is the first line, over the same prompt a real spawn gets'
 });
 test('model roles: a set slot gives its model and effort, an unset effort the role default; a catalog model brings its env, a bridged one the agent tag', async (t) => {
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-  const home = mkdtempSync(join(tmpdir(), 'worca-design-roles-'));
+  const home = tmpDir('worca-design-roles-');
   t.after(async () => {
     await stopBridge();
     for (const [k, v] of [['HOME', prev.HOME], ['USERPROFILE', prev.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prev.ALLOW]]) if (v === undefined) delete process.env[k]; else process.env[k] = v;
@@ -197,7 +198,7 @@ test('model roles: a set slot gives its model and effort, an unset effort the ro
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   assert.deepEqual(resolveDesignModel('lead'), { model: 'claude-opus-5-5', effort: 'max' });
   assert.deepEqual(resolveDesignModel('builder', { engine: 'claude' }), { model: 'claude-sonnet-5-5', effort: 'medium' });
-  assert.deepEqual(resolveDesignModel('builder', { engine: 'codex' }), { model: 'gpt-6.1-sol', effort: 'medium' }, 'another engine has no role set: its Worca default');
+  assert.deepEqual(resolveDesignModel('builder', { engine: 'codex' }), { model: 'gpt-6.2-sol', effort: 'medium' }, 'another engine has no role set: its Worca default');
   const env = designSpawnOptions({ ...base, role: 'builder', stage: 'first', sectionId: 'hero', model: 'gw-model-1' }).modelEnv;
   assert.equal(env?.ANTHROPIC_BASE_URL, 'http://127.0.0.1:9');
   assert.deepEqual(env, resolveModelEnv('gw-model-1', { tag: base.agentId }));

@@ -3,15 +3,15 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const REPO_URL = pathToFileURL(REPO).href;
 const RECORDER = pathToFileURL(join(REPO, 'test/helpers/import-recorder.mjs')).href;
 const REFS = pathToFileURL(join(REPO, 'src/core/secrets/refs.mjs')).href;
-const ROOT = mkdtempSync(join(tmpdir(), 'worca-import-recorder-'));
+const ROOT = tmpDir('worca-import-recorder-');
 after(() => rmSync(ROOT, { recursive: true, force: true, maxRetries: 5 }));
 
 // The child marks the log, then imports refs.mjs: nothing from the repo may precede the mark.

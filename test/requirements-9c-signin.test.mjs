@@ -4,8 +4,7 @@
 // A sandboxed HOME holds the settings (as plugin-models.test.mjs); readiness is injected, nothing is spawned.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';
 import { JSDOM } from 'jsdom';
@@ -15,11 +14,12 @@ import { createAskModels } from '../src/core/ask/models.mjs';
 import { claudeModelRunsSignedOut } from '../src/core/claude-auth.mjs';
 import { defaultChoice, briefDefault } from '../src/core/requirements/model-choice.mjs';
 import { registerRequirementsRoutes } from '../src/core/requirements/routes.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const prev = Object.fromEntries(['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_FLAGS', 'WORCA_MOCK', 'ORCH_MOCK']
   .map((k) => [k, process.env[k]]));
-const home = mkdtempSync(join(tmpdir(), 'req-9c-signin-home-'));
-const worcaHome = mkdtempSync(join(tmpdir(), 'req-9c-signin-whome-'));
+const home = tmpDir('req-9c-signin-home-');
+const worcaHome = tmpDir('req-9c-signin-whome-');
 const VERTEX = { CLAUDE_CODE_USE_VERTEX: '1', ANTHROPIC_VERTEX_BASE_URL: 'https://vertex.example', ANTHROPIC_AUTH_TOKEN: 'not-a-secret',
   CLOUD_ML_REGION: 'europe-west1', ANTHROPIC_VERTEX_PROJECT_ID: 'p', CLAUDE_CODE_SKIP_VERTEX_AUTH: '1' };
 const settings = (models) => {
@@ -48,7 +48,7 @@ after(async () => {
   rmSync(worcaHome, { recursive: true, force: true });
 });
 
-const SIGNED_OUT = { name: 'claude', label: 'Claude Code', ready: false, reason: 'Claude Code is not signed in — run claude, then /login' };
+const SIGNED_OUT = { name: 'claude', label: 'Claude Code', ready: false, reason: 'Claude Code is not signed in; run claude, then /login' };
 const state = { readiness: [SIGNED_OUT], userSignIn: false, engine: 'claude' };
 const ask = createAskModels({ listModels: (dir) => listModels(dir), askPrefs: () => ({ engine: 'claude', slots: {} }), codexAvailable: () => true, copilotAvailable: () => true });
 const deps = {

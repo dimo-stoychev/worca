@@ -2,8 +2,7 @@
 // the ignored-contributions line (MCP registry spec §4.1 "Consent and inventory").
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -12,9 +11,10 @@ import { JIRA, SENTRY, writeMcpPlugin } from './helpers/mcp-plugin-fixture.mjs';
 import { buildInstallInventory, ignoredContributions, linkPlugin, listInstalledPlugins } from '../src/core/plugin-store.mjs';
 import { MCP_NEEDS_API_5 } from '../src/core/plugin-manifest.mjs';
 import { renderInstallConsent } from '../ui/public/plugins-view.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-mcp-inv-'));
+const scratch = tmpDir('worca-cc-mcp-inv-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const doc = new JSDOM('<!doctype html><body></body>').window.document;
 

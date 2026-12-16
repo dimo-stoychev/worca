@@ -56,7 +56,7 @@ git tag --sort=-v:refname | grep '^worca-app-v' | head -10
 
 ## Step 1: Preconditions
 
-All four must hold. Stop and report on any failure — never "fix it and
+All of these must hold. Stop and report on any failure — never "fix it and
 continue".
 
 ```bash
@@ -73,7 +73,13 @@ git cat-file -e HEAD:.github/workflows/release-npm-app.yml 2>/dev/null \
 git fetch --quiet origin
 [ -z "$(git log @{u}..HEAD --oneline 2>/dev/null)" ] || { echo "ERROR: unpushed commits — push first"; exit 1; }
 
-# 4. Tests pass. CI gates on `npm test`; failing here costs 90 seconds,
+# 4. Install exactly what the lockfile says, as CI does. A `git pull` that
+#    bumps a dependency leaves node_modules stale, and the CLI then refuses to
+#    start ("installed dependencies do not match package.json"), failing
+#    hundreds of tests for a reason CI never sees.
+npm ci
+
+# 5. Tests pass. CI gates on `npm test`; failing here costs 90 seconds,
 #    failing there costs a permanent tag.
 npm test
 ```
@@ -229,6 +235,13 @@ git ls-remote --tags origin "worca-app-v<VERSION>"
 
 The workflow derives the npm dist-tag from the tag name: `-rc.` → `rc`,
 otherwise `latest`. Nobody has to remember a flag.
+
+Its first job, `dev CI on the tagged code`, reuses dev CI: the Step 4 commit
+changes only the version, so when ci.yml's push run on its parent passed, the
+test shards are skipped and the publish starts in a few minutes. It waits for
+a parent whose CI is still running. Report its line (`reuse=true: …` or why
+not) in the summary. If it says dev CI **failed** on the parent, the release
+stops before publishing: the version is burned, so fix dev and tag the next one.
 
 ```bash
 gh run watch "$(gh run list --workflow=release-npm-app.yml --limit 1 --json databaseId --jq '.[0].databaseId')"

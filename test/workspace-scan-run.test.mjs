@@ -4,8 +4,7 @@
 // creates or updates the workspace from the scanner's output.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { templateRepo } from './helpers/git-dir.mjs';
@@ -14,6 +13,7 @@ import { checkNewWorkspace, createWorkspace, readWorkspace, workspaceKey } from 
 import {
   WORKSPACE_SCAN_OUTPUT_FILE, scanRunTitle, scanRunPrompt, finalizeWorkspaceScan,
 } from '../src/core/workspace-scan-run.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const created = [];
@@ -25,7 +25,7 @@ function freshRepo() {
   return dir;
 }
 async function pipelineDirWith(text) {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-scanrun-pl-'));
+  const dir = tmpDir('worca-cc-scanrun-pl-');
   created.push(dir);
   if (text !== null) await writeFile(join(dir, WORKSPACE_SCAN_OUTPUT_FILE), text);
   return dir;
@@ -68,6 +68,24 @@ test('finalize creates the workspace from the scanner output (outcome created)',
   const res = await finalizeWorkspaceScan({ workspaceId: id, name: 'Gamma', projectPaths: [a, b], pipelineDir: await pipelineDirWith(DESC) });
   assert.deepEqual(res, { outcome: 'created', workspaceId: id });
   assert.equal((await readWorkspace(id)).description, DESC.trim());
+});
+
+test('finalize: a created workspace keeps a consented fallback pick with its consent', async () => {
+  const a = await freshRepo();
+  const b = await freshRepo();
+  const id = workspaceKey({ name: 'Consent', projectPaths: [a, b] });
+  const models = { engine: 'copilot', scanModel: 'copilot/gpt-5.5', scanEffort: null, agentModel: null, agentEffort: null, source: 'settings', warning: null, allowUnguardedEngine: true };
+  await finalizeWorkspaceScan({ workspaceId: id, name: 'Consent', projectPaths: [a, b], pipelineDir: await pipelineDirWith(DESC), models });
+  assert.deepEqual((await readWorkspace(id)).scanModels, { engine: 'copilot', scanModel: 'copilot/gpt-5.5', scanEffort: null, agentModel: null, agentEffort: null, allowUnguardedEngine: true });
+});
+
+test('finalize: a fallback pick without consent is still not stored', async () => {
+  const a = await freshRepo();
+  const b = await freshRepo();
+  const id = workspaceKey({ name: 'NoConsent', projectPaths: [a, b] });
+  const models = { engine: 'copilot', scanModel: 'copilot/gpt-5.5', scanEffort: null, agentModel: null, agentEffort: null, source: 'settings', warning: null };
+  await finalizeWorkspaceScan({ workspaceId: id, name: 'NoConsent', projectPaths: [a, b], pipelineDir: await pipelineDirWith(DESC), models });
+  assert.equal((await readWorkspace(id)).scanModels, null);
 });
 
 test('finalize never throws: empty output and a taken name come back as failed', async () => {
@@ -128,4 +146,26 @@ test('a partial re-scan of a set that changed again is refused (SET_CHANGED); th
   const now = await readWorkspaceMap(ws.id);
   assert.notEqual(now.synthesis.overview, 'stale partial');
   assert.deepEqual(now.overrides.manual.map((m) => m.display), ['zz-keep']);
+});
+
+test('finalize: a re-scan that skipped another engine\'s pick stores the new pick; a pick saved mid-scan is respected', async () => {
+  const { setWorkspaceScanPick } = await import('../src/core/workspaces.mjs');
+  const a = await freshRepo();
+  const b = await freshRepo();
+  const old = { scanModel: 'claude-sonnet-5', scanEffort: 'low', agentModel: 'sonnet', agentEffort: 'medium' };
+  const codex = { engine: 'codex', scanModel: 'gpt-5.5', scanEffort: 'high', agentModel: null, agentEffort: null };
+  const ws = await createWorkspace({ name: 'Switch', projectPaths: [a, b], description: 'd', scanModels: old });
+  const run = async (models) => finalizeWorkspaceScan({ workspaceId: ws.id, name: 'Switch', projectPaths: [a, b], pipelineDir: await pipelineDirWith(DESC), models });
+  // source 'workspace' without replacesPick: unchanged
+  await run({ ...old, source: 'workspace', warning: null });
+  assert.deepEqual((await readWorkspace(ws.id)).scanModels, old);
+  // the user saved another pick while the scan ran: not clobbered
+  const mid = { ...codex, scanModel: 'other' };
+  await setWorkspaceScanPick(ws.id, mid);
+  await run({ ...codex, source: 'role', warning: null, replacesPick: true, skippedPick: old });
+  assert.deepEqual((await readWorkspace(ws.id)).scanModels, mid);
+  // the stored pick is still the skipped one: replaced
+  await setWorkspaceScanPick(ws.id, old);
+  await run({ ...codex, source: 'role', warning: null, replacesPick: true, skippedPick: old });
+  assert.deepEqual((await readWorkspace(ws.id)).scanModels, codex);
 });

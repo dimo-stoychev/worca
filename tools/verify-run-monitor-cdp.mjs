@@ -30,16 +30,21 @@
 //     (7) both ornaments outside .nlabel + their negative absolute offsets
 //                                               -> test/ui-graph-interactions.test.mjs
 //     (6) the wheel policy, the drag threshold + pan delta and the cluster's
-//         clamps, (8)(8b) the End chip and the quiescence copy,
+//         clamps, (8)(8b) the End chip and the quiescence warning in the
+//         row that needs you,
 //     (9b) the .xrow drawer + log narrowing, and the (1*)(2)(3)(4a) CSS text and
 //          band-count math                      -> test/ui-run-hosts.test.mjs
 //     (9a) the node axis on the Logs tab bar    -> test/ui-log-filter-node-axis.test.mjs
+//     (10) the row that needs you on a 320px saved run page: its words and controls, the run's
+//          numerals and the screen's buttons     -> test/ui-run-overview-page.test.mjs
+//          (what only a browser shows: nothing reaches past the screen, one button component)
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { LIST_W_KEY } from '../ui/public/runs-resize.mjs';
+import { auditButtons, BUTTON_SPEC } from './button-audit.mjs';
 
 // Chrome is overridable so this proof also runs on a Linux CI runner: CHROME_BIN
 // picks the binary, and headless Chrome refuses to start as root (containers)
@@ -369,20 +374,32 @@ try {
       strayGlance:!!rd.querySelector(':scope > .rd-glance:not([hidden])')};})()`);
   check('1d', '1d one level: the run page is Details on its Overview tab, the run card inside it',
     one.mode === 'details' && one.details && /overview/i.test(one.tab || '') && !one.strayGlance, one);
-  // (1e) while the run goes, its workflow (framed on the running step) leads the card's right column on a wide pane.
+  // (1e) the Live workflow card (run page restyle 12, C10-C12) is the glance's last shown child, under the Progress card,
+  // the Where card's details and the Details strip (run 08, C1), one column. Open while the run asks (its drawn
+  // default), it shows the whole graph in its 300px well, every card of the manifest inside the well's scroll box.
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1700, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await until(`document.querySelector('#run-detail .rd-sheet-nav > .rd-live:not([hidden]) .gv-world .node')`, 'the live graph in the card');
-  await settle('live graph');
-  const lg = await ev(`(()=>{const q=(s)=>document.querySelector('#run-detail '+s);const live=q('.rd-sheet-nav > .rd-live');const main=q('.rd-sheet-main');
-    const l=live.getBoundingClientRect(),m=main.getBoundingClientRect();return {left:l.left,mainRight:m.right,h:l.height,wrap:getComputedStyle(live.querySelector('.run-flow-wrap')).height};})()`);
-  check('1e', '1e live graph: in the card\'s right column beside the details, 320px tall',
-    lg.left >= lg.mainRight && Math.abs(parseFloat(lg.wrap) - 320) < 1, lg);
+  await until(`document.querySelector('#run-detail .rwf[data-view="whole"] .rwf-well .gv-world .node')`, 'the Live workflow card\'s graph');
+  await settle('workflow card');
+  const lg = await ev(`(()=>{const q=(s)=>document.querySelector('#run-detail '+s);const card=q('.rd-glance > .rwf');
+    const shown=[...card.parentElement.children].filter((n)=>getComputedStyle(n).display!=='none');
+    const lead=q('.rd-sheet.rov > .rov-lead'),main=q('.rov-where > .rd-sheet-main'),strip=q('.rd-sheet.rov > .rov-strip');const l=card.getBoundingClientRect();
+    const w=card.querySelector('.rwf-well');const wr=w.getBoundingClientRect();const box={l:wr.left-w.scrollLeft,r:wr.left-w.scrollLeft+w.scrollWidth,t:wr.top,b:wr.bottom};
+    const nodes=[...w.querySelectorAll('.gv-world .node')].map((n)=>n.getBoundingClientRect());
+    const run=window.__np.getRun(${JSON.stringify(runId)});
+    return {last:shown[shown.length-1]===card,open:card.dataset.open,view:card.dataset.view,stages:card.querySelectorAll('.gv-stage').length,top:l.top,
+      leadBottom:lead?lead.getBoundingClientRect().bottom:null,mainBottom:main?main.getBoundingClientRect().bottom:null,stripBottom:strip?strip.getBoundingClientRect().bottom:null,
+      well:{h:wr.height},nodes:nodes.length,manifest:run&&run.stepper&&run.stepper.graph?run.stepper.graph.nodes.length:null,
+      inside:nodes.every((n)=>n.left>=box.l-0.5&&n.right<=box.r+0.5&&n.top>=box.t-0.5&&n.bottom<=box.b+0.5)};})()`);
+  check('1e', '1e Live workflow card: the glance\'s last card, under the cards, open, the whole graph in its 300px well',
+    lg.last && lg.open === '1' && lg.view === 'whole' && lg.stages === 1 && lg.leadBottom != null && lg.mainBottom != null && lg.stripBottom != null
+      && lg.top >= lg.leadBottom - 0.5 && lg.top >= lg.mainBottom - 0.5 && lg.top >= lg.stripBottom - 0.5
+      && Math.abs(lg.well.h - 300) < 1 && lg.nodes > 0 && lg.nodes === lg.manifest && lg.inside, lg);
   if (process.env.WORCA_SHOT_DIR) {
     const shot = await cdp('Page.captureScreenshot', { format: 'png' }, 15000);
-    await writeFile(path.join(process.env.WORCA_SHOT_DIR, 'run-live-graph.png'), Buffer.from(shot.data, 'base64'));
+    await writeFile(path.join(process.env.WORCA_SHOT_DIR, 'run-workflow-card.png'), Buffer.from(shot.data, 'base64'));
   }
   // (1f) an 800px run pane at Expert: the header has no box and sits on the tabs' edges, the tab row is clipped nowhere
-  // (the rest of the tabs are under "More"), and the state line and the run controls show on every tab.
+  // (the tabs the line does not hold are under "More"), and the state line and the run controls show on every tab.
   await ev(`localStorage.setItem(${JSON.stringify(LIST_W_KEY)},'280');0`);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await settle('1280 again');
@@ -400,19 +417,20 @@ try {
       rows=[...document.querySelectorAll('body > .wfv-menu .menu-item')].map((n)=>{const r=(s)=>{const e=n.querySelector(s);return e&&e.getBoundingClientRect();};
         const i=r('.wfv-menu-ic'),l=r('.wfv-menu-l'),h=r('.wfv-menu-hint'),m=n.getBoundingClientRect();
         const mid=(b)=>b.top+b.height/2;
-        return {h:+m.height.toFixed(1),oneLine:!!i&&Math.abs(mid(i)-mid(l))<=2&&i.right<=l.left&&(!h||(Math.abs(mid(h)-mid(l))<=3&&l.right<=h.left))};});
+        const name=n.querySelector('.wfv-menu-l').textContent;
+        return {name,icon:!!i,h:+m.height.toFixed(1),oneLine:(!i||(Math.abs(mid(i)-mid(l))<=2&&i.right<=l.left))&&(!h||(Math.abs(mid(h)-mid(l))<=3&&l.right<=h.left))};});
       more.click();}
     return {pane:${PANE_W},scroll:bar.scrollWidth,client:bar.clientWidth,clipped,more:!!(more&&more.offsetParent),menu,rows,
       row:row.map(name),all:tabs.filter((n)=>!n.hidden).map(name),border:cs.borderTopWidth,background:cs.backgroundColor,
       edges:{left:[h.left,b.left,ask.left],right:[h.right,b.right,ask.right]}};})()`);
   const level = (xs) => Math.max(...xs) - Math.min(...xs) <= 1;
-  check('1f', '1f 800px pane, Expert: no clipped tab, More holds every other shown tab',
-    Math.abs(narrow.pane - 800) <= 1 && narrow.scroll <= narrow.client && narrow.clipped.length === 0 && narrow.more && narrow.menu.length >= 2
+  check('1f', '1f 800px pane, Expert: no clipped tab, More holds every tab the line does not',
+    Math.abs(narrow.pane - 800) <= 1 && narrow.scroll <= narrow.client && narrow.clipped.length === 0 && narrow.more && narrow.menu.length >= 1
     && narrow.all.every((t) => narrow.row.includes(t) !== narrow.menu.includes(t)), narrow);
   check('1f', '1f the header has no box; it, the waiting question and the tabs share their left and right edges',
     narrow.border === '0px' && narrow.background === 'rgba(0, 0, 0, 0)' && level(narrow.edges.left) && level(narrow.edges.right), narrow);
   check('1f', '1f each More row is one 30px line: the icon, the name, then the count',
-    narrow.rows.length >= 2 && narrow.rows.every((r) => r.oneLine && r.h <= 34), narrow.rows);
+    narrow.rows.length >= 1 && narrow.rows.every((r) => r.oneLine && r.h <= 34 && r.icon), narrow.rows);
   const onTabs = [];
   for (const key of ['overview', 'task', 'qa', 'logs', 'workflow']) {
     await ev(`document.querySelector('#run-detail .rd-tab[data-sec="${key}"]').click();0`);
@@ -434,6 +452,23 @@ try {
   }
   check('1f', '1f the state line and Stop show on Overview, Task, Q&A, Logs and Workflow, and the row still fits',
     onTabs.every((t) => t.line && t.stop && t.tab && t.fits && /^Needs you/.test(t.said || '')), onTabs);
+  // (1e) a 700px pane (1f's arithmetic), back on Overview: under 760px the card frames the running step alone, in its
+  // 260px well (C13), the steps around it under the well.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: wide - 100, height: 900, deviceScaleFactor: 1, mobile: false });
+  await ev(`document.querySelector('#run-detail .rd-tab[data-sec="overview"]').click();0`);
+  await until(`document.querySelector('#run-detail .rwf[data-view="step"] .rwf-well .gv-world .node')`, 'the Live workflow card\'s step view');
+  await settle('step view');
+  const sv = await ev(`(()=>{const card=document.querySelector('#run-detail .rwf[data-view="step"]');const well=card.querySelector('.rwf-well');
+    return {pane:${PANE_W},h:well.getBoundingClientRect().height,stages:card.querySelectorAll('.gv-stage').length,
+      foot:!card.querySelector('.rwf-foot').hidden,caption:card.querySelector('.rwf-caption').textContent};})()`);
+  check('1e', '1e Live workflow card at a 700px pane: the running step alone in its 260px well',
+    Math.abs(sv.pane - 700) <= 1 && Math.abs(sv.h - 260) < 1 && sv.stages === 1 && sv.foot, sv);
+  if (process.env.WORCA_SHOT_DIR) {
+    await ev(`document.querySelector('#run-detail .rwf').scrollIntoView({block:'center'});0`);
+    await settle('step view shot');
+    const shot = await cdp('Page.captureScreenshot', { format: 'png' }, 15000);
+    await writeFile(path.join(process.env.WORCA_SHOT_DIR, 'run-workflow-step.png'), Buffer.from(shot.data, 'base64'));
+  }
   // Back to the width and window the run started with: the checks below were measured there.
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 
@@ -802,24 +837,61 @@ try {
     return {text:m?m.textContent:null,endReached:window.__histState.endReached,
       result:window.__histState.result,
       endCardResult:(document.querySelector('${HD} .gv-world .node[data-node-id="n_end"] .xresult')||{}).textContent||null,
-      warn:!!document.querySelector('#hist-detail .hd-banners .run-warn:not([hidden])'),
-      ovNote:(document.querySelector('#hist-detail .hd-ov-note')||{}).textContent||null};})()`);
-  check(8, 'History header meta carries the End chip (completed) for a run that reached End, and no quiescence banner',
+      warn:!!document.querySelector('#hist-detail .rov-need[data-need="warnings"]:not([hidden])')};})()`);
+  check(8, 'History header meta carries the End chip (completed) for a run that reached End, and no quiescence warning in its row',
     head.endReached === true && head.text === 'completed' && head.endCardResult === 'completed'
-    && head.warn === false && head.ovNote === null, head);
-  // The seeded run REACHES End, so there is no quiescence banner on it. Prove the
-  // copy where it lives instead: paint a quiescent bag into the REAL .hd-banners
-  // through the app's own painter and read the rendered text back.
-  const quiet = await ev(`(()=>{const host=document.querySelector('#hist-detail .hd-banners');
-    window.__np.paintRunWarnings(host,{warnings:['finished at quiescence — End not reached']});
-    const el=host.querySelector(':scope > .run-warn');
-    const out={text:el.textContent,hidden:el.hidden,display:getComputedStyle(el).display,
-      background:getComputedStyle(el).backgroundColor};
-    window.__np.paintRunWarnings(host,{warnings:[]});
-    out.afterHidden=!host.querySelector(':scope > .run-warn');return out;})()`);
-  check('8b', 'n/a: this run reached End — the quiescence copy is proven by painting a quiescent bag into the real .hd-banners',
-    head.endReached === true && quiet.hidden === false && quiet.display !== 'none'
+    && head.warn === false, head);
+  // The seeded run REACHES End, so its row says no quiescence warning. Prove the
+  // words where they live instead (run page restyle run 07: the row that needs you,
+  // case 16): paint the arbiter's need for a quiescent run into the REAL saved row
+  // through the app's own module instances (the same URLs app.js imports), read it
+  // back, then paint null.
+  const quiet = await ev(`(async()=>{const { runNeed } = await import('/run-needs.mjs');
+    const { paintRovNeed } = await import('/run-overview.mjs');
+    const host=document.querySelector('#hist-detail .rov-lead > .rov-need');
+    paintRovNeed(host, runNeed({ status: 'done', warnings: ['finished at quiescence — End not reached'] }), {});
+    const out={need:host.dataset.need,text:host.querySelector('.rov-need-text').textContent,hidden:host.hidden,display:getComputedStyle(host).display};
+    paintRovNeed(host, null, {});
+    out.afterHidden=host.hidden;return out;})()`);
+  check('8b', 'n/a: this run reached End — the quiescence warning is proven by painting a quiescent need into the real saved row',
+    head.endReached === true && quiet.need === 'warnings' && quiet.hidden === false && quiet.display !== 'none'
     && quiet.text === 'finished at quiescence — End not reached' && quiet.afterHidden === true, quiet);
+
+  // (10) Run page restyle run 07: a long row on a 320px saved run page (a run opened from a chat opens here too since
+  // the chat flow's C14). A paused run whose cost pause is the row (case 3), with a cost and a time for both numerals:
+  // no shown element inside the screen reaches past its edge, and its buttons are the one component (the runs list
+  // proof's audit, serialized into the page).
+  const { getDb } = await import(new URL('../src/core/db.mjs', import.meta.url).href);
+  const { projectKey } = await import(new URL('../src/core/store.mjs', import.meta.url).href);
+  const { writeStoreMeta } = await import(new URL('../src/core/artifacts.mjs', import.meta.url).href);
+  const pkey = projectKey(proj);
+  writeStoreMeta(pkey, 'project', { key: pkey, name: 'Proof', path: proj });
+  const seededAt = new Date().toISOString();
+  const seed = (id, status, title, extra = {}) => getDb().prepare(`INSERT INTO pipelines (id, project_key, target, title, status, phase,
+    cycle, started_at, updated_at, total_cost_usd, total_active_ms, branch, resume_point) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, pkey, 'project', title, status, status, 0, seededAt, seededAt, extra.cost || 0, extra.activeMs || 0,
+      JSON.stringify({ source: 'main', feature: `feat/${id}` }), extra.pauseReason ? JSON.stringify({ pauseReason: extra.pauseReason }) : null);
+  seed('rm000010', 'paused', 'A paused run whose cost pause the row says, on a narrow run page',
+    { pauseReason: 'cost_pipeline', cost: 12.34, activeMs: 83_000 });
+  getDb().prepare("UPDATE pipelines SET elapsed_ms = 83000 WHERE id = 'rm000010'").run();
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: false });
+  await go(`history/${pkey}/rm000010`);
+  await until(`document.querySelector('#hist-detail .hd .rov-lead > .rov-need[data-need="cost"]:not([hidden])')`, 'the cost row on the run page');
+  await settle('narrow row');
+  const row10 = await ev(`(()=>{const root=document.querySelector('#hist-detail .hd');const box=root.getBoundingClientRect();
+    const past=[...root.querySelectorAll('*')].filter((el)=>{if(!el.getClientRects().length)return false;const b=el.getBoundingClientRect();
+      return b.width>0&&b.height>0&&(b.left<box.left-0.5||b.right>box.right+0.5);})
+      .slice(0,6).map((el)=>({cls:String(el.className).slice(0,60),left:Math.round(el.getBoundingClientRect().left),right:Math.round(el.getBoundingClientRect().right)}));
+    const need=root.querySelector('.rov-lead > .rov-need');
+    const nums=[...root.querySelectorAll('.rov-lead .rov-num')].map((n)=>[n.dataset.num,(n.querySelector('dd')||{dataset:{}}).dataset.text||'']);
+    return {width:Math.round(box.width),past,need:need&&need.dataset.need,text:need&&need.querySelector('.rov-need-text').textContent,
+      acts:need?[...need.querySelectorAll('[data-act]')].map((b)=>b.dataset.act):[],nums};})()`);
+  const audit10 = await ev(`(${auditButtons})(document.querySelector('#hist-detail .hd'), ${JSON.stringify(BUTTON_SPEC)}, null)`);
+  const numOf = (id) => (row10.nums.find((n) => n[0] === id) || [])[1] || '';
+  check(10, '10 narrow row: a cost pause on a 320px saved run page — nothing past the screen, both numerals, the one button',
+    row10.width > 0 && row10.width <= 320 && row10.need === 'cost' && row10.text === 'Pipeline cost limit reached' && row10.acts.includes('cost-override')
+    && row10.past.length === 0 && numOf('time') !== '' && numOf('cost') === '$12.34' && audit10.length === 0,
+    { row10, audit10: audit10.slice(0, 6) });
 
   check('console', 'no page errors or exceptions', errors.length === 0, errors.slice(0, 5));
 } catch (e) {

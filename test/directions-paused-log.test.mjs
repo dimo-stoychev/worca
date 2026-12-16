@@ -5,19 +5,18 @@
 // resume with no record of it ever having been posted.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { createRunLogWriter } from '../src/core/run-log.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 test('a direction posted while the run log is closed still leaves a record', async () => {
-  const projDir = await mkdtemp(join(tmpdir(), 'worca-direct-paused-'));
+  const projDir = tmpDir('worca-direct-paused-');
   const { id, dir } = await seedPipeline(projDir, { title: 'P', status: 'paused' });
   const orch = createOrchestrator({ projectDir: projDir, prompt: 'x', claude: { mock: true } });
   orch.pipeline = { id, dir };

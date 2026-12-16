@@ -1,19 +1,19 @@
 // test/results-persist.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { persistResults, persistDiffPatch, readRunContextBundle } from '../src/core/results.mjs';
 import { listArtifacts, readPipelineByKey } from '../src/core/artifacts.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, pipelineDir, id, key;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-resp-'));
+  home = tmpDir('worca-cc-resp-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
   // seedPipeline(projectDir) routes through production writers; returns { id, dir, key }.

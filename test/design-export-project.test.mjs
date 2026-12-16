@@ -5,16 +5,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import fs, { chmodSync, closeSync, constants, fstatSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, symlinkSync, rmSync, linkSync, renameSync, openSync, writeSync, unlinkSync } from 'node:fs';
+import fs, { chmodSync, closeSync, constants, fstatSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, symlinkSync, rmSync, linkSync, renameSync, openSync, writeSync, unlinkSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename, join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { checkRows } from './helpers/rows.mjs';
 import { checkExportSubdir, copyDistToProject, ExportRefusal } from '../src/core/design/export.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // Every folder this file makes, removed by exact path: other runs share os.tmpdir().
 const made = [];
-const scratch = (prefix) => { const dir = mkdtempSync(join(tmpdir(), prefix)); made.push(dir); return dir; };
+const scratch = (prefix) => { const dir = tmpDir(prefix); made.push(dir); return dir; };
 after(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
 
 const code = (c) => (e) => e instanceof ExportRefusal && e.code === c;

@@ -3,13 +3,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pickShell, shellKind, shellLaunch, ensureZshDir, BASH_RC, isWslLauncher, shellDoctorLine, noBlocksMessage } from '../src/core/terminal/shell.mjs';
 import { MarkerParser } from '../src/core/terminal/markers.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const home = mkdtempSync(join(tmpdir(), 'term-shell-'));
+const home = tmpDir('term-shell-');
 after(() => rmSync(home, { recursive: true, force: true }));
 const which = (b) => { const r = spawnSync('/bin/sh', ['-c', `command -v ${b}`], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
 const BASH = which('bash');

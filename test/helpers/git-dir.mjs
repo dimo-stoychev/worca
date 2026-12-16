@@ -1,14 +1,14 @@
 // test/helpers/git-dir.mjs
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { execSync, spawnSync } from 'node:child_process';
+import { tmpDir } from './tmp.mjs';
 
 /** A throwaway git repo with one empty commit — the shape every orchestrator
  *  suite needs (a checkpoint ref must be resolvable). Same one-liner the
  *  orchestrator-* suites inline today. */
 export function gitDir(tag = 'graph') {
-  const dir = mkdtempSync(join(tmpdir(), `worca-cc-${tag}-`));
+  const dir = tmpDir(`worca-cc-${tag}-`);
   execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: dir });
   return dir;
 }
@@ -45,7 +45,7 @@ function git(cwd, args) {
 }
 
 function copyOf(src, { tag, prefix = `worca-cc-${tag}-`, into = null }) {
-  const dir = into ? (mkdirSync(into, { recursive: true }), into) : mkdtempSync(join(tmpdir(), prefix));
+  const dir = into ? (mkdirSync(into, { recursive: true }), into) : tmpDir(prefix);
   // verbatimSymlinks: the default rewrites a relative symlink to an absolute path INTO the template.
   cpSync(src, dir, { recursive: true, verbatimSymlinks: true });
   return dir;
@@ -63,7 +63,7 @@ function copyOf(src, { tag, prefix = `worca-cc-${tag}-`, into = null }) {
 export function templateRepo(tag = 'repo', { commit = true, branch = null, user = false, files = null, prefix, into } = {}) {
   const key = `repo:${JSON.stringify({ commit, branch, user, files })}`;
   if (!_templates.has(key)) {
-    const t = mkdtempSync(join(tmpdir(), 'worca-cc-tpl-'));
+    const t = tmpDir('worca-cc-tpl-');
     withoutAutoMaintenance(() => buildRepo(t, { commit, branch, user, files }));
     _templates.set(key, t);
   }
@@ -120,7 +120,7 @@ export function templateWorld(key, build /* (root) => void, runs once */, tag = 
   if (typeof key !== 'string' || !key) throw new TypeError('templateWorld(key, build): key must be a non-empty string');
   const k = `world:${key}`;
   if (!_templates.has(k)) {
-    const t = mkdtempSync(join(tmpdir(), 'worca-cc-tplw-'));
+    const t = tmpDir('worca-cc-tplw-');
     const built = withoutAutoMaintenance(() => build(t));
     if (built && typeof built.then === 'function') throw new TypeError('templateWorld: build must be synchronous (an async build caches a half-built template)');
     _templates.set(k, t);

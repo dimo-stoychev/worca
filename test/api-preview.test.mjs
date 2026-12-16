@@ -6,13 +6,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
-import { mkdtemp, writeFile, rm, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, rm, realpath } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ENV_KEYS = ['WORCA_HOME', 'HOME', 'USERPROFILE', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME'];
 const prev = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -79,7 +79,7 @@ srv.listen(Number(process.env.PORT), '127.0.0.1');
 `;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apipreview-home-'));
+  homeDir = tmpDir('worca-cc-apipreview-home-');
   Object.assign(process.env, { WORCA_HOME: homeDir, HOME: homeDir, USERPROFILE: homeDir });
   _resetForTests();
   repo = await realpath(templateRepo('apipreview', { branch: 'main', user: true, prefix: 'worca-cc-apipreview-',

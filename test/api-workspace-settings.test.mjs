@@ -2,11 +2,10 @@
 // run finishes" (pr.open), with the team policy's workspaceRuns block over its fields, and nothing written on a refusal.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome, srv, base, wsId, home, other, K;
@@ -23,7 +22,7 @@ const policy = (fields, workspaceRuns = {}) => K.writeTeamPolicyPrefs(K.projectK
 const D = (value) => ({ kind: 'default', value });
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-wsset-home-'));
+  sandboxHome = tmpDir('worca-cc-wsset-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -59,14 +58,14 @@ test('GET: none from the Worca default, team default from the policy home\'s wor
   K.writeTeamPolicyPrefs(K.projectKey(home), { present: false });
 });
 
-test('PATCH sets, null clears, unknown key 400, pr.slices 400, unknown workspace 404, a refusal writes nothing', async () => {
+test('PATCH sets, null clears, unknown key 400 (pr.slices too, plan 08), unknown workspace 404, a refusal writes nothing', async () => {
   const url = `/api/workspaces/${wsId}/settings`;
   const stored = () => K.getDb().prepare('SELECT settings_json AS s FROM workspaces WHERE id = ?').get(wsId).s;
   assert.equal(stored(), null);
   assert.equal((await call('PATCH', url, { 'pr.open': 'draft' })).status, 200);
   assert.equal(stored(), '{"pr.open":"draft"}');
   for (const [body, status, error] of [
-    [{ 'pr.slices': 'one' }, 400, 'pr.slices is set per project (workspace runs are never sliced)'],
+    [{ 'pr.slices': 'one' }, 400, 'unknown workspace setting "pr.slices"'],
     [{ nope: 'x' }, 400, 'unknown workspace setting "nope"'],
     [{ 'pr.open': 'sometimes' }, 400, 'pr.open must be one of none | draft | ready'],
     [{ 'pr.open': 'none', nope: 1 }, 400, 'unknown workspace setting "nope"'],

@@ -44,14 +44,6 @@ body.view-workspaces .level-banner{margin:12px 32px 0;flex:0 0 auto;}
 .conn-banner[hidden]{display:none;}
 .conn-banner-text{flex:1 1 auto;min-width:0;}
 
-/* Runs redesign §5a.9: the one-time What's new note above the Runs list (whats-new.mjs). */
-.whats-new{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;margin:0 0 12px;
-  border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);}
-.whats-new-text{flex:1 1 auto;min-width:0;}
-.whats-new-title{margin:0 0 4px;font-weight:600;}
-.whats-new-body{margin:0;color:var(--ink-2);}
-@media (max-width:600px){.whats-new{flex-wrap:wrap;}}
-
 /* Simple hides the Engine picker (Advanced and up), leaving the workflow the whole row. (P3: the Target switch shows
    at every level, so .split-row keeps its two tracks — NewRun board.) */
 :root[data-level="simple"] .wf-engine-row:not(:has(#engine-row[data-level-keep])){grid-template-columns:minmax(0,1fr);}

@@ -4,13 +4,13 @@
 // concurrent terminals from crediting one delta twice. Uses real git repos.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gitDir } from './helpers/git-dir.mjs';
 import { diffNumstat } from '../src/core/git-info.mjs';
 import { serialQueue, measureCodeCursor, codeDelta, collectStepEvidence, withoutMembers } from '../src/core/graph/human-evidence.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
@@ -89,7 +89,7 @@ function fakeCtx(over = {}) {
 }
 
 test('collectStepEvidence: md outputs count prose words, {vsuffix} -vN paths and cycle>1 are revisions, json counts items', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'hev-out-')); scratch.push(dir);
+  const dir = tmpDir('hev-out-'); scratch.push(dir);
   const plan = join(dir, 'feature.md'); writeFileSync(plan, 'a b c\n```\nx y z w\n```\nd');
   const planV2 = join(dir, 'feature-v2.md'); writeFileSync(planV2, 'one two');
   const verdict = join(dir, 'review-cycle1.json'); writeFileSync(verdict, JSON.stringify({ findings: [{}, {}, {}] }));
@@ -115,7 +115,7 @@ test('collectStepEvidence: md outputs count prose words, {vsuffix} -vN paths and
 });
 
 test('collectStepEvidence: a missing output file is simply not listed; unreadable json is 0 items', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'hev-miss-')); scratch.push(dir);
+  const dir = tmpDir('hev-miss-'); scratch.push(dir);
   const bad = join(dir, 'v.json'); writeFileSync(bad, '{not json');
   const ctx = fakeCtx({ ports: { inputs: [], outputs: [{ id: 'plan', type: 'md', filename: 'x.md' }] }, outputs: { plan: { path: join(dir, 'never.md') } }, verdict: { path: bad } });
   const e = await collectStepEvidence({ ctx, cursorPrev: null, cursorNow: null });
@@ -123,7 +123,7 @@ test('collectStepEvidence: a missing output file is simply not listed; unreadabl
 });
 
 test('collectStepEvidence: code delta only for agent nodes; verifiers read the diff at step start and their md inputs', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'hev-read-')); scratch.push(dir);
+  const dir = tmpDir('hev-read-'); scratch.push(dir);
   const planIn = join(dir, 'plan.md'); writeFileSync(planIn, 'w '.repeat(600));
   const prev = { files: 2, insertions: 300, deletions: 5 };
   const now = { files: 4, insertions: 900, deletions: 20 };

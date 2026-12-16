@@ -71,8 +71,9 @@ export function createCommandSummariser({ pickModel, run, onCost, now = Date.now
     inFlight += 1;
     const job = (async () => {
       const chosen = await pick();
-      if (!chosen || !chosen.model) return null;            // no ready Claude model: the row keeps the raw command
-      const out = await auxTextCall({ ...buildSummaryPrompt(key), model: chosen.model },
+      // Nothing that runs (a refusal, a stale id): the row keeps the raw command. "Let Claude Code decide": no model flag.
+      if (!chosen || (!chosen.model && chosen.source !== 'cli-decides')) return null;
+      const out = await auxTextCall({ ...buildSummaryPrompt(key), model: chosen.model || undefined },
         { run, onCost, signal, effortOverride: chosen.effort || undefined });
       return parseSummary(out);
     })().catch(() => null).finally(() => { inFlight -= 1; });

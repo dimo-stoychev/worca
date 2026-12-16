@@ -154,15 +154,20 @@ export function scheduleRequestFields(schedule) {
   return {};
 }
 
+/** src/core/run-sequences.mjs SEQUENCE_TICKET_REFUSAL: this module stays pure (the MCP child loads it), so the words are
+ *  copied; test/ask-schedule-spec pins the two equal. */
+const SEQUENCE_TICKET_REFUSAL = 'Part of a run sequence. Use Retry, Skip or Cancel the rest there.';
+
 const targetName = (item) => (item.workspaceId ? item.workspaceId : item.projectDir ? basename(item.projectDir) : '');
 const itemTitle = (item) => clip(item.title || (item.summary && item.summary.prompt) || 'Scheduled run', 120);
 
 /**
  * propose_schedule_change: validate one change to an existing schedule and build its card.
- * Readers: getItem(id) -> {kind:'once'|'recurring', item} | null (scheduler rows).
+ * Readers: getItem(id) -> {kind:'once'|'recurring', item} | null (scheduler rows); sequenceOf(ticketId) -> truthy for a
+ * run sequence's member ticket (optional: without it a member is known by its `hold` policy, members 2 and on).
  * @returns {Promise<{ok:true, card:object}|{ok:false, errors:string[]}>}
  */
-export function createScheduleChangeValidator({ getItem, afterRef = null, now = Date.now }) {
+export function createScheduleChangeValidator({ getItem, afterRef = null, sequenceOf = null, now = Date.now }) {
   return async function validateScheduleChange(input = {}, { timeZone = null } = {}) {
     const raw = input && typeof input === 'object' ? input : {};
     const id = str(raw.id);
@@ -172,6 +177,10 @@ export function createScheduleChangeValidator({ getItem, afterRef = null, now = 
     const found = await getItem(id);
     if (!found) return { ok: false, errors: [`no schedule or scheduled run "${id}" — list_schedules shows the ids`] };
     const { kind, item } = found;
+    // A run sequence's member ticket is changed only from its sequence (plan 04 Δ6); the server refuses it too.
+    if (kind === 'once' && ((item.after && item.after.policy === 'hold') || (typeof sequenceOf === 'function' && sequenceOf(item.id)))) {
+      return { ok: false, errors: [SEQUENCE_TICKET_REFUSAL] };
+    }
     const nowMs = now();
     const title = itemTitle(item);
     const occurrence = kind === 'once' && !!item.scheduleId;
@@ -197,7 +206,7 @@ export function createScheduleChangeValidator({ getItem, afterRef = null, now = 
         if (kind === 'recurring' && item.status === 'ended') return { ok: false, errors: ['this schedule has ended'] };
         if (kind === 'once' && !['scheduled', 'missed'].includes(item.status)) return { ok: false, errors: [`this run is ${item.status} and cannot be started`] };
         card.before = kind === 'recurring' ? beforeSeries() : beforeCurrent();
-        card.summary = kind === 'recurring' ? `Run "${title}" once now — the schedule keeps its times` : `Start "${title}" now instead of ${card.before.when}`;
+        card.summary = kind === 'recurring' ? `Run "${title}" once now; the schedule keeps its times` : `Start "${title}" now instead of ${card.before.when}`;
         break;
       }
       case 'move': {
@@ -311,7 +320,7 @@ export function scheduleEventPrompt({ cardId, state, card = {}, result = null })
 /** The user-row notice above the event turn. */
 export function scheduleNoticeText({ state, card = {}, result = null }) {
   const s = clip(card.summary, 160);
-  if (state === 'declined') return `Declined — ${s}`;
-  if (state === 'failed') return `Could not apply — ${s}: ${clip(result?.error || 'unknown error', 200)}`;
-  return `Applied — ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
+  if (state === 'declined') return `Declined: ${s}`;
+  if (state === 'failed') return `Could not apply (${s}): ${clip(result?.error || 'unknown error', 200)}`;
+  return `Applied: ${s}${result?.detail ? ` · ${clip(result.detail, 200)}` : ''}`;
 }

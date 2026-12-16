@@ -348,7 +348,7 @@ app.post('/api/mcp/import', async (req, res) => {
     }
     // D6: the second agent-caller layer behind G1 (as the cards route has): a person confirms an import.
     if (agentMayBeCaller(req)) {
-      return res.status(403).json({ error: 'Agents cannot import MCP servers — a person confirms it on Connectors › MCP servers', code: 'MCP_IMPORT_AGENT_BLOCKED' });
+      return res.status(403).json({ error: 'Agents cannot import MCP servers; a person confirms it on Connectors › MCP servers', code: 'MCP_IMPORT_AGENT_BLOCKED' });
     }
     const r = await importMcpServers({ projects, servers, digest: b.digest });
     if (!r.ok) return res.status(r.code === 'IMPORT_CHANGED' ? 409 : 400).json(importFailure(r));

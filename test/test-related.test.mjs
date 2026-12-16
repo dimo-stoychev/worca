@@ -1,20 +1,20 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildGraph, changedFiles, referencesOf, relatedTests, FULL_SUITE } from '../tools/test-related.mjs';
 import { SERVER_MJS } from '../src/core/read-server-source.mjs';
 import { STYLE_CSS } from '../src/core/read-style-css.mjs';
 import { INDEX_HTML } from '../src/core/read-index-html.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const roots = [];
 after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
 
 /** A throwaway repo laid out like this one: { 'src/a.mjs': '…', … }. */
 function repo(files) {
-  const root = mkdtempSync(join(tmpdir(), 'worca-cc-related-'));
+  const root = tmpDir('worca-cc-related-');
   roots.push(root);
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -144,7 +144,7 @@ test('a change to ui/server.mjs still selects a test that reads it with readServ
   assert.ok(relatedTests(REPO, [SERVER_MJS]).tests.includes('test/git-capability-api.test.mjs'));
 });
 test('the shell monoliths keep their reader edges when the file is gone (a split tree)', (t) => {
-  const d = mkdtempSync(join(tmpdir(), 'trel-')); t.after(() => rmSync(d, { recursive: true, force: true }));
+  const d = tmpDir('trel-'); t.after(() => rmSync(d, { recursive: true, force: true }));
   mkdirSync(join(d, 'src/core'), { recursive: true }); mkdirSync(join(d, 'test'), { recursive: true });
   writeFileSync(join(d, 'src/core/read-style-css.mjs'), `export const STYLE_CSS = new URL('../../${STYLE_CSS}', import.meta.url);\n`);
   assert.ok(referencesOf(d, 'src/core/read-style-css.mjs', readFileSync(join(d, 'src/core/read-style-css.mjs'), 'utf8')).has(STYLE_CSS));

@@ -1,0 +1,579 @@
+<title>Worca: What's new in 1.21.0</title>
+<!--
+  Ship-log changelog for @worca/app 1.21.0 (since 1.20.0). Built from
+  .claude/skills/worca-changelog/template.html. Inline with inline-assets.mjs.
+-->
+<style>
+  :root{
+    --bg:#ECEAE4; --card:#FFFFFF; --card-2:#F6F4EF;
+    --ink:#14151A; --ink-2:#56534C; --ink-3:#8B8780; --line:#E2DFD7;
+    --ocean:#4B5ED2; --ocean-deep:#3A49AC; --wash:#DDE3F7; --wash-2:#EBEEFA;
+    --coral:#EEA47D; --coral-soft:#F8E3D5; --lime:#DEEFC4; --lime-2:#EDF6DC;
+    --dark:#131419; --dark-2:#1C1D25; --on-dark:#F4F3EE; --on-dark-2:#9EA0AC;
+    --ok:#38854F; --warn:#DFA23F; --bad:#C9524A; --info:#5B94C8;
+    --r-lg:28px; --r-md:18px; --r-sm:12px;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    --shadow:0 18px 50px -22px rgba(20,21,26,.28);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+    font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  img{max-width:100%;display:block}
+  .wrap{max-width:1280px;margin:0 auto;padding:18px 22px 90px}
+
+  /* ---------- shared bits ---------- */
+  .kicker{display:inline-flex;align-items:center;gap:8px;background:var(--card);
+    border:1px solid var(--line);border-radius:999px;padding:7px 15px;
+    font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2)}
+  .kicker .dot{width:8px;height:8px;border-radius:50%;background:var(--ocean)}
+  h1,h2{margin:0;letter-spacing:-.035em;line-height:1.02;text-wrap:balance;font-weight:800}
+  h1{font-size:clamp(44px,7vw,92px)}
+  h2{font-size:clamp(34px,4.6vw,58px)}
+  .sub b{color:var(--ink);font-weight:700}
+  .sub{color:var(--ink-2);font-size:clamp(16px,1.6vw,19px);max-width:52ch;margin:0}
+  .chips{display:flex;flex-wrap:wrap;gap:10px}
+  .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:8px 16px;font-size:13.5px;font-weight:600;color:var(--ink-2);white-space:nowrap}
+  .chip b{color:var(--ink);font-family:var(--mono);font-weight:700}
+  .chip.acc{background:var(--ink);border-color:var(--ink);color:#fff}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  .sec{border-radius:var(--r-lg);background:var(--card);margin-top:26px;
+    padding:clamp(28px,4.4vw,64px);position:relative;overflow:hidden}
+  .sec-head{display:flex;flex-direction:column;align-items:flex-start;gap:18px;max-width:900px;position:relative;z-index:2}
+  .grid2{display:grid;grid-template-columns:5fr 6fr;gap:clamp(22px,3vw,44px);align-items:center;margin-top:38px}
+  .grid2.flip{grid-template-columns:6fr 5fr}
+  .grid2.even{grid-template-columns:1fr 1fr;align-items:stretch}
+  @media (max-width:920px){.grid2,.grid2.flip,.grid2.even{grid-template-columns:1fr}}
+
+  /* screenshot frame */
+  .shot{border-radius:var(--r-md);overflow:hidden;background:var(--card);
+    border:1px solid var(--line);box-shadow:var(--shadow)}
+  .shot .bar{height:32px;background:var(--card-2);border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:6px;padding:0 14px}
+  .shot .bar i{width:10px;height:10px;border-radius:50%;background:#DDD9CF;display:block}
+  .shot .bar i:first-child{background:#E8B4AC}.shot .bar i:nth-child(2){background:#EAD3A2}.shot .bar i:nth-child(3){background:#BCD8B4}
+  .shot .crop{overflow:hidden;position:relative}
+  .shot img{height:auto}
+  .shot-cap{margin:12px 4px 0;font-size:13px;color:var(--ink-3);font-weight:600}
+
+  /* reveals */
+  .rv{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+  .rv.in{opacity:1;transform:none}
+  .rv.d1{transition-delay:.08s}.rv.d2{transition-delay:.16s}.rv.d3{transition-delay:.24s}
+
+  /* ---------- topbar ---------- */
+  .top{display:flex;justify-content:space-between;align-items:center;padding:10px 6px 4px;gap:12px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em;font-size:18px}
+  .top .chip{background:transparent}
+
+  /* ---------- hero ---------- */
+  .hero{background:linear-gradient(135deg,var(--wash) 0%,var(--wash-2) 60%,#F2EFFA 100%)}
+  .hero-grid{display:grid;grid-template-columns:6fr 5fr;gap:clamp(24px,3vw,48px);align-items:center;position:relative}  /* no z-index: a stacking context here would put the ribbon over the text */
+  @media (max-width:920px){.hero-grid{grid-template-columns:1fr}}
+  .hero .shot{transform:rotate(1.6deg)}
+  .hero .sec-head{position:relative;z-index:4}
+  .ribbon{position:absolute;inset:0;z-index:1;pointer-events:none}   /* behind the text (4) and the shot (2) */
+  @media (max-width:920px){.ribbon{display:none}}
+  .ribbon text{font-family:var(--mono);font-size:15px;font-weight:700;letter-spacing:.30em;fill:#fff}
+  .float-chip{position:absolute;z-index:3;background:var(--card);border-radius:14px;box-shadow:var(--shadow);
+    border:1px solid var(--line);padding:10px 16px;font-size:13px;font-weight:700}
+  .float-chip small{display:block;font-weight:600;color:var(--ink-3);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+
+  /* ---------- demo cards ---------- */
+  .demo{border-radius:var(--r-md);background:var(--card-2);border:1px solid var(--line);padding:26px;position:relative}
+  .demo .dlabel{font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3);margin-bottom:18px}
+  .env-note{margin:14px 2px 0;font-size:12.5px;color:var(--ink-3);font-weight:600}
+  .badge{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:6px;padding:3px 7px;white-space:nowrap}
+  .badge.violet{background:#E7E4F8;color:#4A3E9E}
+  .badge.grey{background:var(--card-2);color:var(--ink-3);border:1px solid var(--line)}
+  .pill{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border-radius:999px;padding:4px 10px}
+  .pill.run{background:#E4F0E7;color:var(--ok)}
+  .pill.flag{background:#FBEEDC;color:#9A6A17}
+  .ghost-btn{border:1.5px solid var(--ink);border-radius:999px;background:var(--card);
+    padding:7px 14px;font-size:12px;font-weight:700;white-space:nowrap;transition:.3s;display:inline-block}
+  .ghost-btn.pulse{transform:scale(1.06);box-shadow:0 0 0 6px rgba(75,94,210,.18)}
+
+  /* recipe: mask / reveal — a value shown only on demand */
+  .env-demo .erow{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:14px 16px;
+    display:flex;align-items:center;gap:14px}
+  .env-demo .ekey{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);flex:0 0 auto}
+  .env-demo .eval{font-family:var(--mono);font-size:13px;font-weight:700;position:relative;flex:1;height:20px;overflow:hidden;min-width:0}
+  .env-demo .eval span{position:absolute;inset:0;transition:opacity .4s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .env-demo .eval .raw{opacity:0}
+  .env-demo.reveal .eval .raw{opacity:1}
+  .env-demo.reveal .eval .msk{opacity:0}
+
+  /* recipe: meter + flag — a run crossing a threshold */
+  .meter-run{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:16px 18px}
+  .meter-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px}
+  .meter-top .t{font-weight:700;font-size:14px}
+  .meter{height:12px;border-radius:999px;background:var(--line);position:relative}
+  .meter .fill{height:100%;border-radius:999px;width:0%;background:var(--info);transition:width 1.4s ease}
+  .meter-amt{display:flex;justify-content:space-between;margin-top:10px;font-family:var(--mono);font-size:12.5px;color:var(--ink-2);gap:10px}
+  .cost-banner{margin-top:14px;border-radius:var(--r-sm);background:#FBF3E4;border:1px solid #EDD9AE;
+    padding:13px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;
+    opacity:.22;transform:translateY(-4px);transition:.45s ease}
+  .cost-banner.show{opacity:1;transform:none}
+  .cost-banner .msg{font-size:13px;font-weight:600;color:#7A5A1A}
+  .cap-steps{list-style:none;margin:22px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+  .demo > .cap-steps:first-of-type{margin-top:0}
+  .cap-steps li{display:flex;gap:11px;align-items:center;font-size:13.5px;font-weight:600;color:var(--ink-3);transition:.35s}
+  .cap-steps .n{width:23px;height:23px;border-radius:50%;background:var(--card);border:1px solid var(--line);flex:none;
+    display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;transition:.35s}
+  .cap-steps li.on{color:var(--ink)}
+  .cap-steps li.on .n{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .cap-steps .tag{margin-left:auto;font-size:11px;font-weight:700;border-radius:6px;padding:3px 8px;background:var(--card);border:1px solid var(--line);color:var(--ink-3);white-space:nowrap}
+  .cap-steps .tag.chk{background:#FBEEDC;border-color:#EDD9AE;color:#9A6A17}
+  .cap-steps .tag.skip{background:var(--lime-2);border-color:#CFE3A8;color:#41611F}
+
+  /* recipe: grouped picker — grouping + a suffix */
+  .dd-demo .grp{margin-bottom:12px}
+  .dd-demo .glabel{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);margin:0 0 7px 4px}
+  .dd-opt{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 14px;
+    font-size:13.5px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .dd-opt .id{font-family:var(--mono);font-size:11.5px;color:var(--ink-3)}
+  .dd-opt .sfx{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);opacity:0;transition:opacity .5s;margin-left:auto}
+  .dd-demo.collide .dd-opt .sfx{opacity:1}
+  .dd-opt.sel{border-color:var(--ink);box-shadow:var(--shadow)}
+  .dd-opt.off{opacity:.55}
+
+  /* recipe: review rows */
+  .con-demo .crow{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:13px 16px;margin-bottom:10px;
+    font-size:13px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .con-demo .crow .id{font-family:var(--mono);font-size:11.5px;color:var(--ink-3)}
+  .con-demo .crow .cnt{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+  .con-note{border-radius:var(--r-sm);background:var(--lime-2);border:1px solid #CFE3A8;padding:12px 16px;
+    display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:#41611F}
+
+  /* recipe: policy flip — one rule changing an outcome */
+  .pol-demo .prow{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:13px 16px;margin-bottom:10px;
+    display:flex;align-items:center;gap:12px}
+  .pol-demo .pkey{font-size:13px;font-weight:600;color:var(--ink-2);flex:1;min-width:0}
+  .pol-demo .pmode{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:var(--card-2);
+    position:relative;min-width:150px;text-align:center;height:31px;overflow:hidden}
+  .pol-demo .pmode span{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .4s}
+  .pol-demo .pmode .b{opacity:0;color:var(--ok)}
+  .pol-demo .prow.flip .pmode .a{opacity:0}
+  .pol-demo .prow.flip .pmode .b{opacity:1}
+  .pol-demo .warn-note{font-size:11.5px;color:var(--ink-2);font-weight:700;opacity:0;transition:opacity .4s;margin:0}
+  .pol-demo .prow.flip ~ .warn-note{opacity:1}
+  @media (max-width:560px){.pol-demo .pmode{min-width:120px}}
+
+  /* tabs demo — the panel's tabs open beside the chat (one class cycles) */
+  .tab-demo{display:grid;grid-template-columns:1fr 1.15fr;gap:12px}
+  .tab-demo .chatcol,.tab-demo .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:12px}
+  .tab-demo .msg{font-size:12.5px;color:var(--ink-2);line-height:1.45;margin:0 0 8px}
+  .tab-demo .lnk{font-family:var(--mono);font-size:11.5px;color:var(--ocean-deep);text-decoration:underline;transition:.3s;border-radius:4px}
+  .tab-demo .lnk.pulse{background:var(--wash);}
+  .tab-demo .tabs{display:flex;gap:4px;margin-bottom:10px;flex-wrap:wrap}
+  .tab-demo .tabs span{font-size:10.5px;font-weight:700;border-radius:6px;padding:4px 8px;color:var(--ink-3);border:1px solid transparent;transition:.3s}
+  .tab-demo .tabs span.on{color:var(--ink);border-color:var(--line);background:var(--card-2)}
+  .tab-demo .pane{display:none;font-size:12px;color:var(--ink-2)}
+  .tab-demo .pane.on{display:block}
+  .tab-demo .pane .r{display:flex;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px dashed var(--line)}
+  .tab-demo .pane code{font-family:var(--mono);font-size:11px}
+  .tab-demo .pane .hl{background:#FBF3E4;display:block;border-radius:4px;padding:1px 4px}
+  @media (max-width:560px){.tab-demo{grid-template-columns:1fr}}
+
+  /* ---------- receipts section ---------- */
+  .polish{background:linear-gradient(160deg,#F7EFE7,#FBF6EF)}
+  .p-ribbon{position:absolute;inset:0;pointer-events:none;z-index:1}
+  .p-ribbon text{font-family:var(--mono);font-size:14px;font-weight:700;letter-spacing:.28em;fill:#fff}
+  .bubs{position:relative;z-index:2;display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:40px}
+  @media (max-width:920px){.bubs{grid-template-columns:1fr 1fr}}
+  @media (max-width:560px){.bubs{grid-template-columns:1fr}}
+  .bub{background:var(--card);border-radius:20px;border:1px solid var(--line);padding:18px;display:flex;gap:16px;align-items:center}
+  .bub .im{width:86px;height:86px;border-radius:50%;overflow:hidden;flex:none;border:1px solid var(--line);position:relative;
+    display:grid;place-items:center;background:var(--card-2)}
+  .bub .im img{width:300%;max-width:none;position:absolute}
+  .bub .im .big{font-family:var(--mono);font-weight:800;font-size:19px;letter-spacing:-.02em}
+  .bub .tx b{display:block;font-size:14.5px;letter-spacing:-.01em}
+  .bub .tx span{font-size:12.5px;color:var(--ink-2)}
+
+  .foot{display:flex;justify-content:space-between;align-items:center;padding:34px 8px 0;color:var(--ink-3);font-size:13px;gap:12px;flex-wrap:wrap}
+
+  /* dot rail */
+  .rail{position:fixed;right:16px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:9px;z-index:50}
+  .rail a{width:8px;height:8px;border-radius:50%;background:var(--ink-3);opacity:.35;transition:.25s}
+  .rail a.on{opacity:1;background:var(--ocean);transform:scale(1.35)}
+  @media (max-width:1360px){.rail{display:none}}
+
+  a{color:inherit}
+  :focus-visible{outline:2.5px solid var(--ocean);outline-offset:2px;border-radius:4px}
+  .grid2 > *{min-width:0}
+  @media (max-width:560px){
+    .chip{white-space:normal}
+    .demo{padding:18px}
+    .cap-steps li{flex-wrap:wrap}
+    .cap-steps .tag{white-space:normal;margin-left:34px}
+    .pol-demo .prow{flex-wrap:wrap}
+    .pol-demo .pkey{flex-basis:100%}
+    .pol-demo .pmode{min-width:0;width:100%}
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    html{scroll-behavior:auto}
+    .rv{opacity:1;transform:none}
+    .cost-banner{opacity:1;transform:none}
+    .env-demo .eval .raw{position:static}
+  }
+  .cap-steps .tag.bad{background:#FCE9E4;border-color:#F1C9C1;color:#A03A31}
+</style>
+
+<div class="wrap">
+
+  <!-- top -->
+  <div class="top">
+    <div class="brand">
+      <img src="ui/public/assets/worca-logo.svg" alt="Worca" style="height:34px;width:auto;mix-blend-mode:multiply">
+    </div>
+    <span class="chip mono">changelog · v1.20.0 → v1.21.0</span>
+  </div>
+
+  <!-- ================= HERO ================= -->
+  <section class="sec hero" id="s0">
+    <svg class="ribbon" viewBox="0 0 1280 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <path id="rb" d="M -120 652 C 260 650, 560 640, 740 560 S 1060 170, 1400 120" fill="none" stroke="#4B5ED2" stroke-width="42" stroke-linecap="round" opacity=".92"></path>
+      <text><textPath id="rbt" href="#rb" startOffset="-12%">SANDBOXED RUNS · HARNESS PER STEP · CHAT TRACK · SMALL RUNS · RUN PAGE · WORKFLOW TESTS · WATCH PR · SANDBOXED RUNS · HARNESS PER STEP · CHAT TRACK · SMALL RUNS · RUN PAGE · WORKFLOW TESTS · WATCH PR · </textPath></text>
+    </svg>
+    <div class="hero-grid">
+      <div class="sec-head rv in">
+        <span class="kicker"><span class="dot"></span>What's new · v1.21.0</span>
+        <h1>Agents run<br>in a sandbox.</h1>
+        <p class="sub">Worca 1.21 can run a run's agents in a sandbox on your own Docker or on E2B, with no model key inside. One run can plan on one harness and build on another. Long chats get a track to move through, and the runs a chat started sit under it.</p>
+        <div class="chips">
+          <span class="chip acc">Sandboxed runs</span><span class="chip">Harness per step</span><span class="chip">Chat track</span><span class="chip">Small runs</span><span class="chip">Run page</span>
+        </div>
+      </div>
+      <div class="rv d1 in" style="position:relative;z-index:2">
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:560px"><img src="docs/changelog/shots/1.21.0/s0.jpg" alt="Chat: a run card in the conversation, the run it started listed under its chat in the Chats column"></div></div>
+        <div class="float-chip" style="right:-8px;top:-16px"><small>New</small><span>Runs under chats</span></div>
+        <div class="float-chip" style="right:24px;bottom:-18px"><small>New</small><span>Chat track</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S1 · sandboxed runs (two demos) ================= -->
+  <section class="sec" id="s1">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot" style="background:var(--info)"></span>Security</span>
+      <h2>Run agents in a sandbox.</h2>
+      <p class="sub"><b>Worried about what an agent can reach on your machine?</b><br>Now a run's agents can work in a throwaway container on your own Docker, or in an E2B sandbox. Your code goes in as a git bundle, and the changes come back after each step. No model key and no git token go in.</p>
+      <div class="chips">
+        <span class="chip">Docker or E2B</span><span class="chip">pick it under Runs in</span><span class="chip">no model key inside</span><span class="chip">one command for the hardened box</span>
+      </div>
+    </div>
+    <div class="grid2 even">
+      <div class="demo rv">
+        <div class="dlabel">One run in a sandbox</div>
+        <ol class="cap-steps steps-demo">
+          <li><span class="n">1</span>Your code goes in as a git bundle</li>
+          <li><span class="n">2</span>The agents work inside<span class="tag">no key inside</span></li>
+          <li><span class="n">3</span>The changes come back<span class="tag">after each step</span></li>
+          <li><span class="n">4</span>The container is thrown away</li>
+        </ol>
+        <p class="env-note">Model calls go through Worca, which keeps the key.</p>
+      </div>
+      <div class="demo rv d1 pol-demo">
+        <div class="dlabel">Where agents run</div>
+        <div class="prow"><span class="pkey">Docker or E2B</span><span class="pmode"><span class="a">Sandboxed</span></span></div>
+        <div class="prow flip-demo"><span class="pkey">Local, on your machine</span><span class="pmode"><span class="a">Runs in: Local</span><span class="b">Not sandboxed</span></span></div>
+        <p class="warn-note">The run page says so, and links to Choose a setup.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S2 · harness per step (two demos) ================= -->
+  <section class="sec" id="s2">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot" style="background:var(--info)"></span>Models</span>
+      <h2>Plan on Claude Code, build on Codex.</h2>
+      <p class="sub"><b>Wanted a different tool for just one step?</b><br>Now each step picks its harness together with its model, in one picker: Harness, Provider, Model. One run can plan on Claude Code and build on Codex. A step with no model set runs on Worca's defaults, not on a premium model nobody chose.</p>
+      <div class="chips">
+        <span class="chip">a harness per step</span><span class="chip">one picker, three columns</span><span class="chip">OpenCode 2 works</span><span class="chip">Mythos 5.2 and 5.1 built in</span>
+      </div>
+    </div>
+    <div class="grid2 even">
+      <div class="demo rv">
+        <div class="dlabel">One run, two harnesses</div>
+        <div class="cat-demo">
+          <div class="cat-row"><span class="t">Plan</span><span class="badge violet">Claude Code</span></div>
+          <div class="cat-row win"><span class="t">Implement</span><span class="badge violet">Codex</span></div>
+          <div class="cat-row"><span class="t">Review</span><span class="badge violet">Claude Code</span></div>
+        </div>
+        <p class="env-note">A step with no harness picked uses the run's own.</p>
+      </div>
+      <div class="demo rv d1 pol-demo">
+        <div class="dlabel">A step with no model</div>
+        <div class="prow"><span class="pkey">A model you picked</span><span class="pmode"><span class="a">Your pick</span></span></div>
+        <div class="prow flip-demo"><span class="pkey">No model set</span><span class="pmode"><span class="a">Claude Code's default</span><span class="b">Worca's default</span></span></div>
+        <p class="warn-note">A premium model nobody chose stops the run to ask first.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S3 · chat track + runs under chats ================= -->
+  <section class="sec" id="s3">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot"></span>Chat</span>
+      <h2>Move through a long chat.</h2>
+      <p class="sub"><b>Scrolled up and down a long chat to find one question?</b><br>Now a slim track beside the conversation marks each run, plan and question, and each message you sent. Point at a mark to read it, click to jump there, or press [ and ]. The runs a chat started sit under it in the Chats list.</p>
+      <div class="chips">
+        <span class="chip">amber waits for you</span><span class="chip">red failed</span><span class="chip">runs under their chat</span><span class="chip">each chat keeps its draft</span>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="demo rv">
+        <div class="dlabel">The marks on the track</div>
+        <ol class="cap-steps steps-demo">
+          <li><span class="n">1</span>"Why is contacts search slow?"</li>
+          <li><span class="n">2</span>Run · Paginate the search endpoint<span class="tag skip">done</span></li>
+          <li><span class="n">3</span>A question for you<span class="tag chk">waits for you</span></li>
+          <li><span class="n">4</span>A reply that failed<span class="tag bad">failed</span></li>
+        </ol>
+        <p class="env-note">Your old chats get the marks too.</p>
+      </div>
+      <div class="rv d1">
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:400px"><img src="docs/changelog/shots/1.21.0/s0.jpg" alt="Chats column: the run Paginate the search endpoint listed under the chat that started it" style="width:440%;max-width:none;margin:-25% 0 0 -57%"></div></div>
+        <p class="shot-cap">The Chats list: a run sits under the chat that started it.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S4 · Shaper small runs (two demos) ================= -->
+  <section class="sec" id="s4">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot" style="background:var(--ok)"></span>Shaper</span>
+      <h2>Big features ship in small runs.</h2>
+      <p class="sub"><b>Too big for one run, and too tangled for many?</b><br>Now the Shaper can split a feature into small runs of one to three requirements each. One run works at a time, each starts from the work it builds on, and the feature ships as one pull request or a stack. Turn it on in Settings › Labs.</p>
+      <div class="chips">
+        <span class="chip">up to <b>20</b> runs</span><span class="chip">one at a time</span><span class="chip">every gap gets your answer</span><span class="chip">ship as one pull request</span>
+      </div>
+    </div>
+    <div class="grid2 even">
+      <div class="demo rv">
+        <div class="dlabel">One feature, run by run</div>
+        <ol class="cap-steps steps-demo">
+          <li><span class="n">1</span>Run 1 · the data model<span class="tag skip">done</span></li>
+          <li><span class="n">2</span>Run 2 · import, builds on 1<span class="tag skip">done</span></li>
+          <li><span class="n">3</span>Run 3 · export<span class="tag">working</span></li>
+          <li><span class="n">4</span>Run 4 · settings page<span class="tag skip">after run 3</span></li>
+        </ol>
+        <p class="env-note">The feature's Overview shows the runs done and the one working.</p>
+      </div>
+      <div class="demo rv d1 pol-demo">
+        <div class="dlabel">The Verifier checks the whole feature</div>
+        <div class="prow"><span class="pkey">Every requirement met</span><span class="pmode"><span class="a">Ready to ship</span></span></div>
+        <div class="prow flip-demo"><span class="pkey">A gap found</span><span class="pmode"><span class="a">Holds</span><span class="b">Fix, or ship with a reason</span></span></div>
+        <p class="warn-note">You answer each gap. You can also change the requirement.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S5 · run page + rerun ================= -->
+  <section class="sec" id="s5">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot"></span>Runs</span>
+      <h2>A plainer run page, and Rerun.</h2>
+      <p class="sub"><b>Hunted for a run's state in a crowded header?</b><br>Now one line under the title says what the run is doing, on every tab. Five tabs sit in the row, and the rest fold into More. ⋯ › Rerun starts a finished run again with everything it had, and its changes open in your own editor.</p>
+      <div class="chips">
+        <span class="chip">one state line</span><span class="chip">five tabs, then More</span><span class="chip">⋯ › Rerun</span><span class="chip">open a file at its first change</span>
+      </div>
+    </div>
+    <div class="grid2 flip">
+      <div class="rv">
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="max-height:330px"><img src="docs/changelog/shots/1.21.0/s5.jpg" alt="Run page, CSV export for contacts: the title, one state line, the tab row and the Diff tab" style="width:185%;max-width:none;margin:-5% 0 0 -63%"></div></div>
+        <p class="shot-cap">A finished run: the title, one state line, then the tabs.</p>
+      </div>
+      <div class="demo rv d1">
+        <div class="dlabel">Rerun a finished run</div>
+        <ol class="cap-steps steps-demo">
+          <li><span class="n">1</span>⋯ › Rerun on a done or failed run</li>
+          <li><span class="n">2</span>New run opens, filled in<span class="tag">task · workflow · files</span></li>
+          <li><span class="n">3</span>Change what you like</li>
+          <li><span class="n">4</span>Start<span class="tag">Rerun of …</span></li>
+        </ol>
+        <p class="env-note">Nothing is created until you click Start.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S6 · workflow tests (two demos) ================= -->
+  <section class="sec" id="s6">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot" style="background:var(--warn)"></span>Workflows</span>
+      <h2>Test a workflow before you switch.</h2>
+      <p class="sub"><b>Changed a workflow, and not sure it got better?</b><br>Now save it as a version, try it on real examples, and compare it with the version in use. Say in your own words what a good result needs, and Worca checks it on every try. Turn it on in Settings › Labs.</p>
+      <div class="chips">
+        <span class="chip">versions you can restore</span><span class="chip">tests on real examples</span><span class="chip">your criteria, checked</span><span class="chip">your folder untouched</span>
+      </div>
+    </div>
+    <div class="grid2 even">
+      <div class="demo rv">
+        <div class="dlabel">From a change to a switch</div>
+        <ol class="cap-steps steps-demo">
+          <li><span class="n">1</span>Save version</li>
+          <li><span class="n">2</span>Test a version<span class="tag">on your examples</span></li>
+          <li><span class="n">3</span>Compare<span class="tag">better · worse</span></li>
+          <li><span class="n">4</span>Use for new runs</li>
+        </ol>
+        <p class="env-note">Runs already going keep the version they started on.</p>
+      </div>
+      <div class="demo rv d1">
+        <div class="dlabel">Two versions, your criteria</div>
+        <div class="cat-demo">
+          <div class="cat-row dim"><span class="t">Version 3 · in use</span><span class="src">4 of 6 met</span></div>
+          <div class="cat-row win"><span class="t">Version 4 · new</span><span class="src">6 of 6 met</span></div>
+        </div>
+        <p class="env-note">Tests on a project work on a copy, never in your folder.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S7 · watch PR (two demos) ================= -->
+  <section class="sec" id="s7">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot" style="background:var(--bad)"></span>Pull requests</span>
+      <h2>A review comment starts a fix run.</h2>
+      <p class="sub"><b>A review bot left its verdict as a comment, and nothing happened?</b><br>Now Watch PR reads the comments on a pull request too. List the reviewers you trust for each project, bots included, and their feedback starts a fix run.</p>
+      <div class="chips">
+        <span class="chip">comments read, not only reviews</span><span class="chip">trusted reviewers per project</span><span class="chip">bots can count</span>
+      </div>
+    </div>
+    <div class="grid2 even">
+      <div class="demo rv">
+        <div class="dlabel">Feedback to a fix</div>
+        <ol class="cap-steps steps-demo">
+          <li><span class="n">1</span>A run opens pull request #128</li>
+          <li><span class="n">2</span>A review bot comments<span class="tag">on your list</span></li>
+          <li><span class="n">3</span>A fix run starts</li>
+        </ol>
+        <p class="env-note">Set the list in Settings › Pull requests.</p>
+      </div>
+      <div class="demo rv d1 pol-demo">
+        <div class="dlabel">Who can start a fix</div>
+        <div class="prow"><span class="pkey">A teammate asks for changes</span><span class="pmode"><span class="a">Starts a fix run</span></span></div>
+        <div class="prow flip-demo"><span class="pkey">review-bot comments</span><span class="pmode"><span class="a">Ignored</span><span class="b">Starts a fix run</span></span></div>
+        <p class="warn-note">Once the bot is on your trusted list.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RECEIPTS (always last) ================= -->
+  <section class="sec polish" id="s8">
+    <svg class="p-ribbon" viewBox="0 0 1280 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <path id="pb" d="M -60 78 C 260 8, 520 140, 760 92 S 1160 6, 1360 96" fill="none" stroke="#EEA47D" stroke-width="34" stroke-linecap="round" opacity=".9"></path>
+      <text><textPath id="pbt" href="#pb" startOffset="-10%">TESTS · NUMBERS · PROOF · TESTS · NUMBERS · PROOF · TESTS · NUMBERS · PROOF · TESTS · NUMBERS · PROOF · </textPath></text>
+    </svg>
+    <div class="sec-head rv" style="margin-top:110px">
+      <span class="kicker"><span class="dot" style="background:var(--coral)"></span>And the receipts</span>
+      <h2>Shipped, tested, verified live.</h2>
+    </div>
+    <div class="bubs">
+      <div class="bub rv"><span class="im"><span class="big">34,403</span></span><div class="tx"><b>Tests green in CI</b><span>424 new test files · +161.9k test lines</span></div></div>
+      <div class="bub rv d1"><span class="im"><span class="big">+292k</span></span><div class="tx"><b>Lines landed</b><span>2,064 files · 116 commits on dev</span></div></div>
+      <div class="bub rv d2"><span class="im"><span class="big">107</span></span><div class="tx"><b>PRs merged</b><span>since v1.20.0 · 7 days</span></div></div>
+      <div class="bub rv"><span class="im" style="background:#000;color:#EDEDED"><span class="big">#000</span></span><div class="tx"><b>True dark mode</b><span>a black page · neutral grays · light mode unchanged</span></div></div>
+      <div class="bub rv d1"><span class="im"><span class="big">20</span></span><div class="tx"><b>Memory writes itself</b><span>a run's notes saved with no approval · 20 snapshots to restore</span></div></div>
+      <div class="bub rv d2"><span class="im"><span class="big">v108</span></span><div class="tx"><b>Schema upgraded</b><span>v100 → v108 · migrates on start</span></div></div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <span>WORCA · changelog · <span class="mono">v1.20.0 → v1.21.0</span></span>
+    <span class="mono">Nov 23 – Nov 30, 2026</span>
+  </div>
+</div>
+
+<nav class="rail" id="rail" aria-label="Sections">
+  <a href="#s0" aria-label="What's new" class="on"></a><a href="#s1" aria-label="Sandboxed runs"></a><a href="#s2" aria-label="Harness per step"></a><a href="#s3" aria-label="Chat track"></a><a href="#s4" aria-label="Small runs"></a><a href="#s5" aria-label="Run page"></a><a href="#s6" aria-label="Workflow tests"></a><a href="#s7" aria-label="Watch PR"></a><a href="#s8" aria-label="Receipts"></a>
+</nav>
+
+<script>
+(function () {
+  var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var $ = function (id) { return document.getElementById(id); };
+  var all = function (sel) { return [].slice.call(document.querySelectorAll(sel)); };
+
+  // scroll reveals
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, { threshold: 0.18 });
+  all('.rv').forEach(function (el) { io.observe(el); });
+
+  // dot rail follows the section in the middle of the viewport
+  var secs = all('.sec');
+  var dots = all('.rail a');
+  var so = new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (e.isIntersecting) {
+        var i = secs.indexOf(e.target);
+        dots.forEach(function (d, j) { d.classList.toggle('on', j === i); });
+      }
+    });
+  }, { rootMargin: '-45% 0px -45% 0px' });
+  secs.forEach(function (s) { so.observe(s); });
+
+  // ribbons drift with scroll position
+  var rbt = $('rbt'), pbt = $('pbt');
+  if (!reduced) addEventListener('scroll', function () {
+    var p = scrollY / Math.max(1, document.body.scrollHeight - innerHeight);
+    if (rbt) rbt.setAttribute('startOffset', (-12 + p * 30) + '%');
+    if (pbt) pbt.setAttribute('startOffset', (-10 + p * 26) + '%');
+  }, { passive: true });
+
+  var btn = $('revealBtn');
+
+  // Reduced motion: every demo in its final state, no timers.
+  if (reduced) {
+    if ($('envDemo')) { $('envDemo').classList.add('reveal'); if (btn) btn.textContent = btn.getAttribute('data-b'); }
+    if ($('costBanner')) $('costBanner').classList.add('show');
+    if ($('ddDemo')) $('ddDemo').classList.add('collide');
+    all('.flip-demo').forEach(function (r) { r.classList.add('flip'); });
+    all('.steps-demo li').forEach(function (li) { li.classList.add('on'); });
+    all('#costSteps li').forEach(function (li) { li.classList.add('on'); });
+    return;
+  }
+
+  // tool panel: the link pulses, the Files tab comes forward, then Browser, then Overview
+  var td = $('tabDemo');
+  if (td) {
+    var tabs = [].slice.call(td.querySelectorAll('.tabs span')), panes = [].slice.call(td.querySelectorAll('.pane')), lnk = $('tabLink'), ti = 0;
+    setInterval(function () {
+      ti = (ti + 1) % tabs.length;
+      tabs.forEach(function (t, j) { t.classList.toggle('on', j === ti); });
+      panes.forEach(function (p, j) { p.classList.toggle('on', j === ti); });
+      lnk.classList.toggle('pulse', ti === 1);
+    }, 2200);
+  }
+
+  // steps: one row lights at a time, then all, then start again
+  all('.steps-demo').forEach(function (ol) {
+    var lis = [].slice.call(ol.querySelectorAll('li')), k = -1;
+    setInterval(function () {
+      k = (k + 1) % (lis.length + 1);
+      lis.forEach(function (li, j) { li.classList.toggle('on', k === lis.length ? true : j <= k); });
+    }, 1500);
+  });
+
+  // policy flips
+  all('.flip-demo').forEach(function (r) { setInterval(function () { r.classList.toggle('flip'); }, 2400); });
+
+  // mask / reveal: the alias resolves
+  var env = $('envDemo');
+  if (env && btn) setInterval(function () {
+    var on = env.classList.toggle('reveal');
+    btn.textContent = btn.getAttribute(on ? 'data-b' : 'data-a');
+    btn.classList.toggle('pulse', on);
+  }, 2600);
+
+
+  // grouped picker: the "Not Ready yet" suffix fades in
+  var dd = $('ddDemo');
+  if (dd) setInterval(function () { dd.classList.toggle('collide'); }, 2800);
+})();
+</script>

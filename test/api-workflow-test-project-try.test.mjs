@@ -5,14 +5,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { repoSnapshot } from './helpers/repo-snapshot.mjs';
 import { runSettled } from './helpers/run-settled.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, wh, prevHome, prevEnv, srv, base, runs, _testing, artifacts, real, key, pin, copyDir, settled;
@@ -31,7 +32,7 @@ const GRAPH = {
 const SETUP_OK = 'node -e "const f=require(\'fs\');f.mkdirSync(\'node_modules/x\',{recursive:true});f.writeFileSync(\'node_modules/x/y.txt\',\'x\');f.mkdirSync(\'setup-out\',{recursive:true});f.writeFileSync(\'setup-out/z.txt\',\'z\')"';
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftptry-'));
+  homeDir = tmpDir('worca-cc-wftptry-');
   wh = join(homeDir, '.worca-cc');   // worcaHome() is <WORCA_HOME>/.worca-cc (src/core/projects.mjs)
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
@@ -278,7 +279,8 @@ test('run-root mode legacy: a try still keeps its checkout under its run root; a
     const br = JSON.parse(row.branch);
     assert.equal(br.runRootMode, 'detached', 'the legacy setting is ignored for a try');
     assert.equal(br.worktreeKept, true);
-    assert.ok(String(br.worktreeDir).toLowerCase().startsWith(join(wh, 'runs', entry.pipelineId).toLowerCase()), br.worktreeDir);
+    // createWorktree records the checkout under the realpath of its run root (macOS: /private/var, where tmpdir() says /var).
+    assert.ok(String(br.worktreeDir).toLowerCase().startsWith(join(realpathSync(wh), 'runs', entry.pipelineId).toLowerCase()), br.worktreeDir);
     assert.ok(existsSync(br.worktreeDir), 'kept for the checks');
 
     const other = templateRepo('wftplegacy', { branch: 'main', user: true, files: { 'README.md': '# l\n' } });

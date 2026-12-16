@@ -1,6 +1,6 @@
 // ui/public/design/activity.mjs — the open Design builds the top bar's Activity lists (activity-model.mjs turns
 // them into rows). hello's list (C-5 hello.design) replaces them, a design-build frame moves one, and a terminal
-// status removes it. Unlike view.mjs createDesignLive it keeps a paused build (it needs you), the number of
+// status removes it. It keeps a paused build (it needs you), the number of
 // questions waiting and the title. A design-build frame carries no title, so a build this tab first meets in a
 // frame reads "Design" until loadTitle(id) answers a non-empty string. A title is asked for once per design,
 // and never for one hello named; a later build of the same design keeps the title already known.

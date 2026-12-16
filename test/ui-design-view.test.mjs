@@ -1,7 +1,7 @@
 // test/ui-design-view.test.mjs — the Design page (ui/public/design/view.mjs): `#design` draws nothing of its own (app.js
-// sends it to the design start, test/ui-design-route.test.mjs), a design's address handed to `openDesign` (its chat opens
-// on the Chat page: test/ui-design-studio.test.mjs), a bad id, and the frames' route to the nav count. The rig is a
-// JSDOM page holding the sidebar's Design row and `#design-host`, its window on the fake clock (as
+// sends it to the Chat home's Your designs, test/ui-design-route.test.mjs), a design's address handed to `openDesign` (its chat opens
+// on the Chat page: test/ui-design-studio.test.mjs), and a bad id. The rig is a
+// JSDOM page holding `#design-host`, its window on the fake clock (as
 // test/helpers/design-stage-rig.mjs), and a fake `fetch` by route.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,7 +35,6 @@ function reply(status, body) {
 function rig({ detail, detailStatus, createAnswer, pictures } = {}) {
   const clock = fakeClock();
   const dom = trackDom(new JSDOM(`<!doctype html><html><body>
-    <nav class="nav"><button type="button" data-nav="design">Design<span class="nav-count n-grey" id="nav-design-count" hidden></span></button></nav>
     <main class="main"><section class="view" data-view="design"><div id="design-host"></div></section></main>
   </body></html>`, { url: 'http://localhost/' }));
   const win = dom.window;
@@ -113,7 +112,6 @@ test('#design draws no page of its own: nothing is fetched and its host stays em
   await view.show('');
   assert.equal(doc.getElementById('design-host').childElementCount, 0);
   assert.deepEqual(gets, []);
-  view.pushFrame(build('done'));
   view.leave();
 });
 test('#design/<id> opens that design\'s chat; a bad id leads back to #design', async () => {
@@ -124,12 +122,8 @@ test('#design/<id> opens that design\'s chat; a bad id leads back to #design', a
   await view.show('not-an-id');
   assert.deepEqual([opened.length, route.at(-1)], [1, '']);
 });
-test('frames count toward the nav; leave is cheap and idempotent; hello sets the count', async () => {
-  const { view, doc } = rig();
+test('leave is cheap and idempotent', async () => {
+  const { view } = rig();
   view.leave(); view.leave();
-  view.pushFrame({ ...build('building'), designId: 'd_other' });
-  assert.equal(doc.getElementById('nav-design-count').textContent, '1');
-  view.onHello([], { rebooted: false });
-  assert.equal(doc.getElementById('nav-design-count').hidden, true);
 });
 

@@ -384,7 +384,7 @@ export function createManageSheet({ doc, win, page, deps, wait = (ms) => new Pro
         title: 'New profile', confirmLabel: 'Create', message: error, messageTone: error ? 'err' : null,
         fields: [
           { id: 'id', label: 'Profile id', placeholder: 'work', mono: true, required: true, value: answers.id,
-            hint: 'Lowercase letters, digits and dashes — e.g. "work".' },
+            hint: 'Lowercase letters, digits and dashes, e.g. "work".' },
           { id: 'label', label: 'Display name', placeholder: 'optional', value: answers.label },
         ],
       });

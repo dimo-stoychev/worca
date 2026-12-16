@@ -6,12 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { sealEgressSecret, egressSecretChildEnv, _resetSealedEgressSecret } from '../src/core/egress-sidecar-client.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = fileURLToPath(new URL('../src/cli/worca-cc.mjs', import.meta.url));
 const SECRET = 'e'.repeat(40);
@@ -39,7 +39,7 @@ test('egressSecretChildEnv hands back the sealed value, or the file it came from
 });
 
 test('the server `worca ui` starts can use the egress sidecar secret', { skip: process.platform === 'win32', timeout: 60000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-uiegress-'));
+  const home = tmpDir('worca-cc-uiegress-');
   await writeFile(join(home, '.keep'), '');
   const port = await freePort();
   // An API URL nothing answers: the server's error then says "cannot be reached", never "is required".

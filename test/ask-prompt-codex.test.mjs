@@ -1,7 +1,7 @@
 // test/ask-prompt-codex.test.mjs — the Codex prompt variant (cascading-settings-design.md §4.6 "Prompt"); the Claude text is unchanged.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASK_SYSTEM_RULES, ASK_CODEX_REWRITES, codexSystemRules, buildSystemPrompt, renderWebSection, codexMemoryLine } from '../src/core/ask/prompt.mjs';
+import { ASK_SYSTEM_RULES, ASK_CODEX_REWRITES, codexSystemRules, copilotSystemRules, noGitSystemRules, buildSystemPrompt, renderWebSection, codexMemoryLine } from '../src/core/ask/prompt.mjs';
 
 const CATALOG = { projects: [], workspaces: [], workflows: [], agents: [] };
 
@@ -9,6 +9,16 @@ test('every rewrite targets text that occurs exactly once in the Claude rules', 
   for (const [from] of ASK_CODEX_REWRITES) {
     const at = ASK_SYSTEM_RULES.indexOf(from);
     assert.ok(at >= 0 && ASK_SYSTEM_RULES.indexOf(from, at + 1) < 0, from.slice(0, 60));
+  }
+});
+
+test('chat flow C18: the words about a followed run are no rewrite\'s text, and reach every engine\'s rules unchanged', () => {
+  const rule5 = 'call track_run once with its id: the run then has its line in your reply and its card beside the chat (where it is, who works and on what, what it waits for), so do not restate those';
+  const resume = 'ask the user to press Resume on the run\'s card beside the chat';
+  for (const words of [rule5, resume]) {
+    assert.equal(ASK_SYSTEM_RULES.split(words).length, 2, words);
+    for (const [from] of ASK_CODEX_REWRITES) assert.equal(from.includes(words) || words.includes(from), false, from.slice(0, 60));
+    for (const rules of [codexSystemRules(), copilotSystemRules(), noGitSystemRules(ASK_SYSTEM_RULES)]) assert.ok(rules.includes(words), words);
   }
 });
 

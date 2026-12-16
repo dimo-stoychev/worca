@@ -2,16 +2,15 @@
 // files unchanged" and "Changes at most N files", counted exactly from a try's change list.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { normaliseCheck, checkLabel, runCheck, pathMatches, CHECK_KINDS, CHECK_KIND_LABELS, PROJECT_KINDS, SCOPE_KINDS } from '../src/shared/workflow-tests/checks.mjs';
 import { projectChanges, checkTry } from '../src/core/workflow-tests/result.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
-beforeEach(() => { const h = mkdtempSync(join(tmpdir(), 'worca-cc-wftscope-')); dirs.push(h); _resetForTests(); process.env.WORCA_HOME = h; });
+beforeEach(() => { const h = tmpDir('worca-cc-wftscope-'); dirs.push(h); _resetForTests(); process.env.WORCA_HOME = h; });
 after(() => { _resetForTests(); delete process.env.WORCA_HOME; for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const check = (raw) => normaliseCheck(raw).check;
 const changes = (touched, total = touched.length) => ({ touched, total });

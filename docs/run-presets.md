@@ -129,9 +129,13 @@ On a shared deployment a schedule reads the preset of the person who made it.
 
 ```
 worca run --preset "Quick fix" --prompt "Fix the login bug" [--title T] [--project DIR | --workspace ID]
+worca run --preset "Quick fix" [--prompt "…"] (--plan PATH | --plan-run ID:PATH) [--title T] [--project DIR | --workspace ID]
 ```
 
-`worca run` starts a run from a preset with just a prompt. It sends the run to the running Worca
+`worca run` starts a run from a preset with just a prompt, or a plan to build as written: `--plan`
+names a file of the project (relative to the current directory), `--plan-run` a file an ended run
+left. With a prompt too, the prompt is the request. A workspace takes `--plan-run` only. The
+preset's workflow must take a plan (Auto, or one whose Task step does); the server refuses it otherwise. It sends the run to the running Worca
 server, so start one first with `worca ui`. The name matches in any case, among the *Any project*
 presets and the ones pinned to the project (the current directory, or `--project`) or to
 `--workspace`. It prints the run id and how to follow it (`worca logs ID`).
@@ -140,7 +144,7 @@ presets and the ones pinned to the project (the current directory, or `--project
 |---|---|
 | 0 | The run started |
 | 1 | No preset by that name here (the in-scope names are listed), the preset is pinned to another project or workspace, the preset cannot start (one line per broken item), no Worca server is running, or run presets are turned off |
-| 2 | A usage error: no `--preset`, no `--prompt`, or an unknown option |
+| 2 | A usage error: no `--preset`, neither `--prompt` nor a plan, `--plan` and `--plan-run` together, a `--plan` path outside the project, `--plan` with `--workspace`, or an unknown option |
 
 `worca run --preset` is unaffected by interface levels.
 
@@ -182,7 +186,7 @@ every preset.
 
 `setup` takes the `POST /api/run` keys `workflowId`, `engine`, `guardrailsId`, `mcpOptOut`, `mock`,
 `nightMode`, `humanInLoop`, `sourceBranch`, `sourceBranchByKey`, `sameAsSource`, `syncBeforeStart`,
-`tags`, `pr` (`{ open?: 'none' | 'draft' | 'ready', slices?: 'each' | 'one' }`, see
-[Create a PR when a run finishes](shape-it-first.md#pull-requests-when-a-run-finishes)) and `overlay` (`nodes` and `wires`, see [Per-agent models for one run](models.md#per-agent-models-for-one-run)).
+`tags`, `pr` (`{ open?: 'none' | 'draft' | 'ready' }`, see
+[Team policy](team-policy.md)) and `overlay` (`nodes` and `wires`, see [Per-agent models for one run](models.md#per-agent-models-for-one-run)).
 Any other key is dropped, and a setup larger than 32 KB is refused. A run started from a preset
 sends the preset's choices as an ordinary run body, plus `presetId`, `overlay` and `humanInLoop`.

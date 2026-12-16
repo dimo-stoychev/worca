@@ -42,5 +42,12 @@ export function execCli(spec, bin, args, options, callback) {
 /** The refusal text for a CLI that cannot be run. When the resolver found a shim
  *  (`err.cliHint`), its explanation REPLACES the site's install tail. */
 export function cliRefusal({ bin, err, install }) {
-  return `cannot run ${bin} (${err.code}) — ${err.cliHint ?? install}`;
+  return `cannot run ${bin} (${err.code}): ${err.cliHint ?? install}`;
+}
+
+/** A readiness refusal's cause for a CLI that cannot be run, beside cliRefusal's text: 'missing' when it is not there
+ *  (ENOENT), else 'cli' (there but not runnable: EACCES, EINVAL, a shim, an exit code). The UI words it short
+ *  (ui/public/models/harness-state.mjs). */
+export function cliCause(err) {
+  return err && err.code === 'ENOENT' ? 'missing' : 'cli';
 }

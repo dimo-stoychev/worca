@@ -4,10 +4,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
+import { writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let homeDir, prevHome, srv, base, store, cs, prepare;
@@ -46,7 +47,7 @@ async function checkDone(runId, ms = 60000) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-wftcapi-'));
+  homeDir = tmpDir('worca-cc-wftcapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -136,6 +137,8 @@ test('GET judge-models lists Claude models with a suggestion', async () => {
   assert.equal(r.status, 200);
   assert.ok(r.body.models.some((m) => m.id === 'claude-opus-5-5'));
   assert.equal(typeof r.body.suggested.id, 'string');
+  assert.equal(r.body.suggested.follows, true, 'the suggestion follows the Deep thinking role');
+  assert.equal(r.body.refusal, null);
 });
 
 test('Task 18: GET an example\'s criteria gives the trust of each criterion; another workflow\'s example is 404', async () => {
@@ -378,15 +381,8 @@ test('the result you liked comes only from this workflow\'s own runs and tries; 
   const withCrit = await call('POST', `${WF}/examples/from-run`, { pipelineId: mine.body.pipelineId, name: 'With criteria', criteria: [{ text: 'Says how many people use filters today' }] });
   assert.equal(withCrit.status, 201, JSON.stringify(withCrit.body));
   assert.deepEqual(withCrit.body.example.criteria.map((c) => c.text), ['Says how many people use filters today']);
-  assert.ok(withCrit.body.example.judge && withCrit.body.example.judge.model, 'the suggested model');
+  assert.equal(withCrit.body.example.judge, null, 'from-run with criteria stores no judge: it follows the Deep thinking role');
   assert.deepEqual(store.readExample('wf_api_c', withCrit.body.example.id).criteria.map((c) => c.text), ['Says how many people use filters today']);
-  // Final review M10: the criteria and their checking model are part of the one create, so a failure there (reading the model
-  // catalog) leaves no example behind, and a retry does not make a second one.
-  const service = await import('../src/core/workflow-tests/service.mjs');
-  const n1 = store.listExamples('wf_api_c').length;
-  await assert.rejects(service.exampleFromRun('wf_api_c', { pipelineId: mine.body.pipelineId, name: 'Lost', criteria: [{ text: 'Says how many people use filters today' }] },
-    { catalog: () => { throw new Error('catalog down'); } }), /catalog down/);
-  assert.equal(store.listExamples('wf_api_c').length, n1, 'nothing was created');
   // from-run with liked: success keeps the result; a run with no result is refused before an example exists.
   const before = store.listExamples('wf_api_c').length;
   const fr = await call('POST', `${WF}/examples/from-run`, { pipelineId: mine.body.pipelineId, name: 'From run', liked: true });
@@ -589,4 +585,146 @@ test("Task 23: the trust report's \"Criteria you can trust\" tile and board 1's 
   const [o, r] = [await call('GET', WF), await call('GET', `${WF}/trust`)];
   assert.ok(o.body.trust.total > 0);
   assert.deepEqual(r.body.tiles.trusted, { n: o.body.trust.reliable, of: o.body.trust.total, unreliable: o.body.trust.unreliable, waiting: o.body.trust.waiting });
+});
+
+// ── Step 10: an unpinned example follows the Deep thinking role (AC-13, AC-14, AC-15) ──────────────────────────────
+// Its own workflow, so the earlier rows' examples, rounds and trust counts stay as they are.
+const JWF = '/api/workflows/wf_api_j/tests';
+const BRIDGED = 'gw-judge-bridged';
+/** The person's settings in a scratch HOME (roles and a catalog model live in settings.json, which follows HOME), the
+ *  role and followed-judge memos forgotten before and after. */
+async function sandboxed(fn) {
+  const { _resetRoleAuthForTests } = await import('../src/core/config.mjs');
+  const { _resetFollowedJudgeForTests } = await import('../src/core/workflow-tests/judge-models.mjs');
+  const keys = ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK'];
+  const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  const home = tmpDir('worca-cc-wftcapi-jhome-');
+  process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
+  _resetRoleAuthForTests(); _resetFollowedJudgeForTests();
+  try { return await fn(); } finally {
+    _resetRoleAuthForTests(); _resetFollowedJudgeForTests();
+    for (const k of keys) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
+    await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+}
+/** A COLD role memo whose probe really runs and finds Claude Code signed out: mock off and no auth env for the window
+ *  (probeClaudeAuth answers 'unknown' in mock mode), and a fake `claude` first on PATH that answers `auth status`
+ *  logged out (POSIX: a shell script). Nothing in `fn` may spawn anything else. */
+async function coldSignedOut(fn) {
+  const { clearClaudeAuthCache, CLAUDE_AUTH_ENV_KEYS, CLAUDE_AUTH_ENV_FLAGS } = await import('../src/core/preflight.mjs');
+  const { _resetRoleAuthForTests } = await import('../src/core/config.mjs');
+  const { roleAuthState } = await import('../src/core/model-roles.mjs');
+  const { _resetFollowedJudgeForTests } = await import('../src/core/workflow-tests/judge-models.mjs');
+  const dir = tmpDir('worca-cc-wftcapi-claude-');
+  writeFileSync(join(dir, 'claude'), '#!/bin/sh\nif [ "$1" = "auth" ] && [ "$2" = "status" ]; then echo \'{"loggedIn": false}\'; exit 1; fi\nexit 97\n');
+  chmodSync(join(dir, 'claude'), 0o755);
+  const keys = ['PATH', 'WORCA_MOCK', 'ORCH_MOCK', 'WORCA_BROKER_URL', ...CLAUDE_AUTH_ENV_KEYS, ...CLAUDE_AUTH_ENV_FLAGS];
+  const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  for (const k of keys) if (k !== 'PATH') delete process.env[k];
+  process.env.PATH = `${dir}:${prev.PATH || ''}`;
+  clearClaudeAuthCache(); _resetRoleAuthForTests(); _resetFollowedJudgeForTests();
+  assert.equal(roleAuthState(), 'unknown', 'the memo is cold');
+  try { return await fn(); } finally {
+    for (const k of keys) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
+    clearClaudeAuthCache(); _resetRoleAuthForTests(); _resetFollowedJudgeForTests();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+/** A bridged catalog model that is ready signed out (an entry key: no Claude sign-in pays for it). */
+async function withBridged(fn) {
+  const settings = await import('../src/core/settings.mjs');
+  await settings.addGlobalModel({ id: BRIDGED, label: 'GW judge', upstream: { provider: 'openai', api: 'openai-chat', model: 'gpt-x', apiKey: 'sk-judge-test-1234' } });
+  try { return await fn(); } finally { await settings.removeGlobalModel(BRIDGED).catch(() => {}); }
+}
+const SIGNED_OUT_REFUSAL = async () => (await import('../src/core/model-roles.mjs'))
+  .roleUnsetMessage({ job: 'workflowTestJudge', role: 'deep', engine: 'claude', reason: 'signed-out' });
+let jEx = null;
+async function unpinnedExample() {
+  if (jEx) return jEx;
+  assert.equal((await call('POST', '/api/workflows', { ...graph, id: 'wf_api_j', name: 'Judge follower' })).status, 201);
+  const made = await call('POST', `${JWF}/examples`, { name: 'Follows', request: 'Write the brief for a bulk invoice export.', tries: 1,
+    criteria: [{ text: 'Names a success metric' }] });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.example.judge, null, 'no judge is pinned at save time');
+  // A good result for Check the checker (board 11): the result you liked.
+  assert.equal((await call('PUT', `${JWF}/examples/${made.body.example.id}/liked`, { name: 'good.md',
+    dataBase64: Buffer.from('# Brief\n\nSuccess metric: 30% fewer support tickets about exports.').toString('base64') })).status, 200);
+  jEx = store.readExample('wf_api_j', made.body.example.id);
+  return jEx;
+}
+
+test('Step 10: an unpinned example is checked with the followed model (the Deep thinking role)', async () => {
+  const ex = await unpinnedExample();
+  const { setModelRoles } = await import('../src/core/settings.mjs');
+  const { _setRoleAuthForTests } = await import('../src/core/config.mjs');
+  await sandboxed(async () => {
+    _setRoleAuthForTests('signed-in');
+    await setModelRoles({ claude: { deep: { model: 'claude-haiku-4-5' } } });
+    const once = await call('POST', `${JWF}/examples/${ex.id}/try-once`);
+    assert.equal(once.status, 201);
+    for (const t0 = Date.now(); store.readTestRun(once.body.run.id).status === 'running';) {
+      if (Date.now() - t0 > 240000) throw new Error('the try is still running');
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const [t] = store.triesOfRun(once.body.run.id);
+    assert.deepEqual(cs.tryJudgements([t.id]).map((j) => [j.model, typeof j.met]), [['claude-haiku-4-5', 'boolean']],
+      'checked (a real verdict, not an unchecked row) with the Deep role\'s model');
+    assert.equal(store.readExample('wf_api_j', ex.id).judge, null, 'and still not pinned');
+  });
+});
+
+test('Step 10: GET judge-models from a COLD memo, Claude signed out, only a bridged model ready: the bridged one is suggested', { skip: process.platform === 'win32' && 'the fake claude is a shell script' }, async () => {
+  await unpinnedExample();
+  const { judgeModelsView } = await import('../src/core/workflow-tests/judge-models.mjs');
+  await sandboxed(() => withBridged(() => coldSignedOut(async () => {
+    const v = await judgeModelsView('wf_api_j');
+    assert.deepEqual([v.suggested && v.suggested.id, v.suggested && v.suggested.follows, v.refusal], [BRIDGED, true, null],
+      'the view read the sign-in first: signed out, the Claude sign-in rows are not ready');
+    assert.equal(v.models.find((m) => m.id === 'claude-opus-5-5').ready, false);
+  })));
+});
+
+test('Step 10: checker from a COLD memo, Claude signed out, only a bridged model ready: the round\'s model is the bridged one', { skip: process.platform === 'win32' && 'the fake claude is a shell script' }, async () => {
+  const ex = await unpinnedExample();
+  const { createChecker } = await import('../src/core/workflow-tests/checker.mjs');
+  const checker = createChecker({ mock: () => true, inline: true });   // the mock judge: the window has WORCA_MOCK off for the probe
+  await sandboxed(() => withBridged(() => coldSignedOut(async () => {
+    const round = await checker.start({ workflowId: 'wf_api_j', exampleId: ex.id, criterionId: ex.criteria[0].id });
+    assert.equal(round.model, BRIDGED, 'start read the sign-in before it picked the judge');
+  })));
+});
+
+test('Step 10: the criteria phase of a test from a COLD memo, Claude signed out: the bridged model checks', { skip: process.platform === 'win32' && 'the fake claude is a shell script' }, async () => {
+  const ex = await unpinnedExample();
+  const { createCriteriaJudge } = await import('../src/core/workflow-tests/criteria-runner.mjs');
+  const asked = [];
+  const judge = createCriteriaJudge({ subjectOf: async () => 'Success metric: fewer tickets.', contextOf: () => '',
+    judgeCriterion: async (args) => { asked.push(args.model); return { met: true, reason: 'r', proof: null, proofFound: false, error: null, costUsd: 0, ms: 1 }; } });
+  const run = store.createTestRun({ workflowId: 'wf_api_j', kind: 'once', b: 'draft', bFp: 'fp-j', exampleIds: [ex.id], tries: 1 });
+  const t = store.insertTry({ runId: run.id, workflowId: 'wf_api_j', exampleId: ex.id, use: 'draft', fp: 'fp-j', exampleFp: ex.fingerprint, tryNo: 1, mock: true });
+  store.linkTry(run.id, t.id, 'b');
+  store.updateTry(t.id, { status: 'passed', pipelineId: 'p0000j01', verdict: { passed: true, facts: { status: 'done' }, basics: [], checks: [] } });
+  await sandboxed(() => withBridged(() => coldSignedOut(() => judge.judgeMissing(store.readTestRun(run.id)))));
+  assert.deepEqual(asked, [BRIDGED], 'judgeMissing read the sign-in before it picked the judge');
+});
+
+test('Step 10: nothing ready: the checker is 422 with the role message and makes no round; judge-models and suggest-criteria say the same', async () => {
+  const ex = await unpinnedExample();
+  const { _setRoleAuthForTests } = await import('../src/core/config.mjs');
+  const message = await SIGNED_OUT_REFUSAL();
+  assert.match(message, /isn't signed in/);
+  const rounds = () => prepare('SELECT COUNT(*) AS n FROM wf_test_checker_rounds WHERE workflow_id = ?').get('wf_api_j').n;
+  await sandboxed(async () => {
+    _setRoleAuthForTests('signed-out');   // an empty Deep role, Claude Code signed out, no other model: nothing is ready
+    const before = rounds();
+    const s = await call('POST', `${JWF}/examples/${ex.id}/checker`, { criterionId: ex.criteria[0].id });
+    assert.deepEqual([s.status, s.body.error], [422, message]);
+    assert.equal(rounds(), before, 'no round row');
+    const v = await call('GET', `${JWF}/judge-models`);
+    assert.equal(v.status, 200);
+    assert.equal(v.body.suggested, null);
+    assert.deepEqual([v.body.refusal.code, v.body.refusal.role, v.body.refusal.message], ['model-role-unset', 'deep', message]);
+    const sc = await call('POST', '/api/workflow-tests/suggest-criteria', { workflowId: 'wf_api_j', note: 'A good brief names a success metric and the users.' });
+    assert.deepEqual([sc.status, sc.body.error], [422, message]);
+  });
 });

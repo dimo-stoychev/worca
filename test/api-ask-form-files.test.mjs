@@ -9,11 +9,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { snapshotAskFiles } from '../src/core/ask-files.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>', 'utf8');
@@ -24,12 +24,12 @@ const WS_KEY = 'wks-team-a-00000001';
 let srv, base, runs, prevHome, homeDir, proj, key, id, dir, wsId;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askfilesapi-'));
+  homeDir = tmpDir('worca-cc-askfilesapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
   _resetForTests();
-  proj = await mkdtemp(join(tmpdir(), 'worca-cc-askfilesapi-proj-'));
+  proj = tmpDir('worca-cc-askfilesapi-proj-');
   ({ id, key, dir } = await seedPipeline(proj, { title: 'A', status: 'done' }));
   const work = await mkdtemp(join(homeDir, 'wt-'));
   await writeFile(join(work, 'a.png'), PNG);

@@ -32,7 +32,7 @@ test('Delete\'s confirm names what goes and what stays', () => {
   assert.equal(c.title, 'Delete 1 run permanently?');
   assert.match(c.message, /Deletes the run records, their files and local branches\./);
   assert.match(c.message, /Keeps remote branches, pull requests and their cost in Statistics/);
-  assert.match(c.message, /Skipped 1 still running — stop it first: b\./);
+  assert.match(c.message, /Skipped 1 still running; stop it first: b\./);
   assert.match(c.message, /no undo/);
 });
 
@@ -53,7 +53,7 @@ test('Archive and Delete take any interrupted run; Stop never does; a paused run
     assert.equal(bulkVerdict('delete', t), 'apply', t.id);
     assert.equal(bulkVerdict('stop', t), 'skip', `${t.id}: an interrupted run is never stopped`);
   }
-  assert.deepEqual(planBulk('stop', [parked]).skip.map((t) => t.reason), ['interrupted — resume it first']);
+  assert.deepEqual(planBulk('stop', [parked]).skip.map((t) => t.reason), ['interrupted; resume it first']);
   const paused = T('p', 'paused', { status: 'paused', pipelineId: 'p' });
   assert.equal(bulkVerdict('archive', paused), 'skip');
   assert.equal(bulkVerdict('delete', paused), 'skip');
@@ -90,14 +90,13 @@ const fakeDeps = (calls, members) => ({
   resolve: (t) => (t.pipelineId ? { ...t, id: t.pipelineId, title: 'Slice 1', state: 'working', status: 'running' } : { ...t, id: t.ticketId, title: t.ticketId, state: 'waiting' }),
   stop: async (t) => { calls.push(['stop', t.id]); },
   cancel: (t) => { calls.push(['cancel', t.id]); return true; },
-  afterGroupStop: (g) => calls.push(['cancelRest', g.id]),
 });
 const MEMBERS = [{ pipelineId: 'p1', ticketId: null }, { pipelineId: null, ticketId: 't2' }, { pipelineId: null, ticketId: 't3' }];
 
-test('runBulk: a feature group stop cancels the waiting members first, then stops the live one, then cancels the feature', async () => {
+test('runBulk: a group stop cancels the waiting members first, then stops the live one', async () => {
   const calls = [];
-  const r = await runBulk({ action: 'stop', groups: [{ id: 'feat_1', kind: 'feature' }] }, fakeDeps(calls, MEMBERS));
-  assert.deepEqual(calls, [['cancel', 't2'], ['cancel', 't3'], ['stop', 'p1'], ['cancelRest', 'feat_1']]);
+  const r = await runBulk({ action: 'stop', groups: [{ id: 'grp_1', kind: 'user' }] }, fakeDeps(calls, MEMBERS));
+  assert.deepEqual(calls, [['cancel', 't2'], ['cancel', 't3'], ['stop', 'p1']]);
   assert.deepEqual([r.done.map((d) => d.id), r.cancelled.map((d) => d.id), r.skipped], [['p1'], ['t2', 't3'], []]);
 });
 
@@ -105,6 +104,6 @@ test('runBulk: a plain Run-after chain arrives with its members inline and its w
   const calls = [];
   const deps = { ...fakeDeps(calls, []), expandGroup: () => { throw new Error('a chain is never looked up by id'); } };
   const r = await runBulk({ action: 'stop', groups: [{ id: 'p:p1', kind: 'chain', title: 'Chain', members: MEMBERS }] }, deps);
-  assert.deepEqual(calls, [['cancel', 't2'], ['cancel', 't3'], ['stop', 'p1']], 'no cancelRest for a chain');
+  assert.deepEqual(calls, [['cancel', 't2'], ['cancel', 't3'], ['stop', 'p1']]);
   assert.equal(r.cancelled.length, 2);
 });

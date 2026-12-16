@@ -5,18 +5,18 @@
 // "Pipeline error: claude exited with code 1: no stderr").
 import { test, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { classifyError } from '../src/core/recoverable-error.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 
 const tmpDirs = [];
 async function makeTmpDir() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-runner-err-'));
+  const dir = tmpDir('worca-cc-runner-err-');
   tmpDirs.push(dir);
   return dir;
 }

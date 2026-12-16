@@ -2,17 +2,17 @@
 // conversion through a fake `soffice`, the cache by content hash, one job per hash, and every refusal.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findSoffice, officePdf, OfficePreviewError, OFFICE_LIMITS } from '../src/core/office-preview.mjs';
 import { makeFakeSoffice } from './helpers/fake-soffice.mjs';
 import { OFFICE_MAX_BYTES } from '../src/shared/artifact-kinds.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const posix = process.platform !== 'win32';
 const fake = posix ? makeFakeSoffice() : null;
-const cacheDir = mkdtempSync(join(tmpdir(), 'worca-office-cache-'));
+const cacheDir = tmpDir('worca-office-cache-');
 after(() => { fake?.cleanup(); rmSync(cacheDir, { recursive: true, force: true }); });
 const doc = (s) => Buffer.from(`PK\u0003\u0004 ${s}`);
 // A killed process may linger as a zombie until something reaps it (a container whose pid 1 does not): count that as gone.

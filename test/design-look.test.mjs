@@ -4,8 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cropLine, cutLine, look, lookDoc, shown } from '../assets/design-kit/look.mjs';
@@ -14,6 +13,7 @@ import { findChrome } from '../assets/promo-kit/tools/find-tools.mjs';
 import { LOOK_KIT } from '../src/core/design/paths.mjs';
 import { integratePrompt } from '../src/core/design/prompts.mjs';
 import { DESIGN_MAX_TURNS } from '../src/core/design/spawn-options.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const noChrome = findChrome() ? false : 'no Chrome-family browser on this host (set WORCA_CHROME)';
 const SHELL = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--></head><body><!--worca:sections--><!--worca:foot--></body></html>';
@@ -24,7 +24,7 @@ const SHELL = '<!doctype html><html><head><meta charset="utf-8"><!--worca:head--
  *  `exact` (made, in a box of its own shape, so nothing cuts it). */
 function deck({ extra = false } = {}) {
   const more = extra ? ['fill', 'plain', 'framed', 'exact'] : [];
-  const work = join(mkdtempSync(join(tmpdir(), 'worca-look-')), 'work');
+  const work = join(tmpDir('worca-look-'), 'work');
   const put = (rel, text) => { mkdirSync(join(work, rel, '..'), { recursive: true }); writeFileSync(join(work, rel), text); };
   const plan = { v: 1, kind: 'presentation', title: 'T', canvas: { w: 1920, h: 1080 }, notes: 'n',
     sections: ['whole', 'zoomed', 'later', ...more].map((id) => ({ id, job: id, brief: 'b', parts: ['html', 'css'] })) };
@@ -96,7 +96,7 @@ test('lookDoc: the build page of the work folder, loading from it, with no scrip
 
 test('look: one picture per built section, and the picture its frame cuts is listed', { skip: noChrome }, async () => {
   const { work } = deck();
-  const out = mkdtempSync(join(tmpdir(), 'worca-look-out-'));
+  const out = tmpDir('worca-look-out-');
   try {
     const r = await look({ workDir: work, outDir: out });
     assert.deepEqual(r.shots.map((s) => s.id), ['whole', 'zoomed']);
@@ -122,7 +122,7 @@ test('look: one picture per built section, and the picture its frame cuts is lis
 
 test('the command prints where each picture is and what is cut, and writes nothing into work/', { skip: noChrome }, () => {
   const { work } = deck();
-  const out = mkdtempSync(join(tmpdir(), 'worca-look-out-'));
+  const out = tmpDir('worca-look-out-');
   try {
     const before = readFileSync(join(work, '.crew.json'), 'utf8');
     const r = spawnSync(process.execPath, [LOOK_KIT, work, out], { encoding: 'utf8', timeout: 120000 });
@@ -146,7 +146,7 @@ test('cropLine: one plain line for a made picture that fills its box', () => {
 test('look: a made picture that only cover cuts is cropped; the same under assets/ or inside a cutting frame is cut', { skip: noChrome }, async () => {
   const { work } = deck({ extra: true });   // deck() gains sections `fill` (assets/made/bg.png 200×100 in a 400×400 box, object-fit: cover),
   // `plain` (the same picture as assets/bg.png), `framed` (assets/made/bg.png inside a 100×100 overflow:hidden frame) and `exact` (cover in its own 200×100 shape)
-  const out = mkdtempSync(join(tmpdir(), 'worca-look-out-'));
+  const out = tmpDir('worca-look-out-');
   try {
     const r = await look({ workDir: work, outDir: out });
     assert.deepEqual(r.crops.map((c) => [c.section, c.src]), [['fill', 'assets/made/bg.png']]);
@@ -163,7 +163,7 @@ test('look: a made picture is known by where its src lands however it is written
   const dot = Buffer.from(encodePNG(2, 1, new Uint8Array(2 * 3).fill(90))).toString('base64');
   writeFileSync(join(work, 'sections/exact/index.html'), `<section data-section="exact" data-label="exact"><img class="a" src="./assets/made/bg.png" alt="A field"><img class="b" src="data:image/png;base64,${dot}" alt="A dot"></section>`);
   writeFileSync(join(work, 'sections/exact/style.css'), '[data-section="exact"] img{position:absolute;top:140px;width:400px;height:400px;max-width:none;object-fit:cover}\n[data-section="exact"] .a{left:160px}\n[data-section="exact"] .b{left:700px}');
-  const out = mkdtempSync(join(tmpdir(), 'worca-look-out-'));
+  const out = tmpDir('worca-look-out-');
   try {
     const r = await look({ workDir: work, outDir: out, ids: ['exact'] });
     assert.deepEqual(r.crops.map((c) => c.src), ['./assets/made/bg.png'], 'the path as classifyRef reads it, not as written');
@@ -186,11 +186,11 @@ test('the lead\'s last pass is told to look first, with the kit\'s path, and has
   assert.ok(p.indexOf('First look at what was built') < p.indexOf('Then check the sections against the Craft rules'), 'looking comes before judging');
   const bare = integratePrompt({ findings: [], integrationFile: '/w/integration.json' });
   assert.doesNotMatch(bare, /Look kit|First look at what was built/, 'no kit, no line');
-  assert.equal(DESIGN_MAX_TURNS['lead:integrate'], 40);
+  assert.equal(DESIGN_MAX_TURNS['lead:integrate'], 120);
 });
 
 test('lookDoc: a document is shot as a page at its printed width, with no board', () => {
-  const work = join(mkdtempSync(join(tmpdir(), 'worca-look-')), 'work');
+  const work = join(tmpDir('worca-look-'), 'work');
   try {
     mkdirSync(join(work, 'sections', 'intro'), { recursive: true });
     writeFileSync(join(work, 'shell.html'), SHELL);

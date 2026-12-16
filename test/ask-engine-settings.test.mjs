@@ -1,10 +1,9 @@
 // test/ask-engine-settings.test.mjs — askEngine and models.<engine>.ask are user-only (cascading-settings-design.md D17).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome, srv, base;
@@ -13,7 +12,7 @@ const post = async (p, b) => { const r = await fetch(`${base}${p}`, { method: 'P
 const get = async (p) => { const r = await fetch(`${base}${p}`); return { status: r.status, body: await r.json() }; };
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-ask-engset-home-'));
+  sandboxHome = tmpDir('worca-ask-engset-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -59,7 +58,7 @@ test('POST /api/settings: askEngine and askModels round-trip; null clears; the u
 test('a model of the other engine, a bad effort or an unknown engine is refused; nothing is written', async () => {
   const wrong = await post('/api/settings', { askModels: { codex: { model: 'claude-opus-5-5' } } });
   assert.equal(wrong.status, 400);
-  assert.equal(wrong.body.error, '“Chat model”: "claude-opus-5-5" runs on Claude Code — this slot picks a model OpenAI Codex can run.');
+  assert.equal(wrong.body.error, '“Chat model”: "claude-opus-5-5" runs on Claude Code; this slot picks a model OpenAI Codex can run.');
   assert.equal(wrong.body.field, 'askModels.codex');
   const effort = await post('/api/settings', { askModels: { claude: { model: 'claude-opus-5-5', effort: 'low' } } });
   assert.equal(effort.status, 400);

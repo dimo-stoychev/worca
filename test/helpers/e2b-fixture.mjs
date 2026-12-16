@@ -3,9 +3,9 @@
 // symlinked skill), a pipeline dir, a store plans dir and a run root — the host side of an
 // E2bExecEnv. `makeEnvOpts` builds the env's options against the loopback fake SDK.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpDir } from './tmp.mjs';
 
 export const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' });
 
@@ -13,7 +13,7 @@ export const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8'
 export function scratchDirs() {
   const dirs = [];
   return {
-    tmp: (p) => { const d = mkdtempSync(join(tmpdir(), p)); dirs.push(d); return d; },
+    tmp: (p) => { const d = tmpDir(p); dirs.push(d); return d; },
     cleanup: () => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })),
   };
 }

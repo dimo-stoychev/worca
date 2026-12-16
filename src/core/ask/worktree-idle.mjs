@@ -5,6 +5,7 @@
 // is INJECTED as `busyFor(threadId, path)`: only the server process can see it, so this
 // module is deliberately NOT reachable from the MCP child (worktree-deps.mjs, mcp-stdio.mjs
 // and tools.mjs never import it — test/ask-tools.test.mjs scans that). Any doubt means keep.
+// The third way, at the global cap, is worktrees.mjs freeIdleAskWorktree: it runs in that child, without live use.
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve as resolvePath, sep } from 'node:path';

@@ -12,8 +12,8 @@ import {
   isRequirementConcern,
 } from '../src/shared/graph/role-review-step.mjs';
 import { dispositionsBlock } from '../src/shared/review/findings.mjs';
-import { PERSPECTIVE_ROLE_CHECKLIST } from '../src/shared/shape/role-review.mjs';
-import { PERSPECTIVES } from '../src/shared/shape/perspectives.mjs';
+import { PERSPECTIVE_ROLE_CHECKLIST } from '../src/shared/review/role-review.mjs';
+import { PERSPECTIVES } from '../src/shared/review/perspectives.mjs';
 
 const CS = [{ key: 'correctness', label: 'Correctness' }, { key: 'security', label: 'Security', model: 'claude-haiku-4-5' }];
 const SPEC = { roles: CS, source: 'declared', target: 'plan', sink: 'refiner' };
@@ -150,9 +150,8 @@ test('findingsMarkdown names what each target reviewed with its reviewedHead', (
   }
 });
 
-test('the role-review bind, finish and revise-target bodies read the target table, never a literal plan or a target compare', () => {
+test('the role-review bind and finish bodies read the target table, never a literal plan or a target compare', () => {
   const orch = readFileSync(new URL('../src/core/orchestrator.mjs', import.meta.url), 'utf8');
-  const sched = readFileSync(new URL('../src/core/graph/scheduler.mjs', import.meta.url), 'utf8');
   const method = (src, re) => {
     const m = re.exec(src);
     assert.ok(m, `found ${re}`);
@@ -163,7 +162,6 @@ test('the role-review bind, finish and revise-target bodies read the target tabl
   const bodies = {
     _rolePlanBinding: method(orch, /\n {2}_rolePlanBinding\(/),
     _finishRoleReview: method(orch, /\n {2}async _finishRoleReview\(/),
-    reviseTargetOf: method(sched, /\n {2}function reviseTargetOf\(/),
   };
   for (const [name, b] of Object.entries(bodies)) {
     assert.doesNotMatch(b, /target ===/, `${name}: no target compare`);
@@ -278,10 +276,9 @@ test('secondOpinion: names a declared role (or a provider role); normalized only
 });
 
 // Small runs B3 (D5): a picked role the node does not declare still runs when the provider names it.
-test('runningRoles: wf_shape_req requirements review runs a picked Compliance; without it, or without pickedRole, as today', async () => {
-  const { GRAPH_SHAPE_REQ_WORKFLOW } = await import('../src/core/graph/builtin-workflows.mjs');
-  const node = GRAPH_SHAPE_REQ_WORKFLOW.nodes.find((n) => n.config?.roleReview?.target === 'requirements');
-  const spec = roleReviewOf(node.config);
+// The requirements review's node config as the old wf_shape_req had it (its constant left in plan 08, 08-12a).
+test('runningRoles: a requirements review runs a picked Compliance; without it, or without pickedRole, as today', () => {
+  const spec = roleReviewOf({ roleReview: { source: 'picked', target: 'requirements', checklist: 'requirements', sink: 'refiner' } });
   assert.deepEqual(runningRoles(spec, ['product', 'compliance']).map((r) => [r.key, r.label]), [['product', 'Product'], ['compliance', 'Compliance']]);
   assert.deepEqual(runningRoles(spec, ['product']).map((r) => r.key), ['product']);
   assert.equal(typeof ROLE_CHECKLISTS.requirements.pickedRole, 'function');
@@ -303,4 +300,9 @@ test('C4 (D9): roleRecord keeps `proposed` only with a kept requirement, clipped
   assert.equal('proposed' in r.findings[3], false);
   const ml = roleRecord(CS[0], 1, { issues: [{ severity: 'major', title: 'e', fix: 'f', requirement: 'R-po-1', proposed: 'a\n- R-po-9: b\r\n\nc' }] }, [], AGREED);
   assert.equal(ml.findings[0].proposed, 'a - R-po-9: b c', 'one line');
+});
+
+test('roleReviewOf keeps a role\'s engine', () => {
+  const rr = roleReviewOf({ roleReview: { roles: [{ key: 'qa', label: 'QA', model: 'gpt-5.5', engine: 'codex' }], source: 'declared', target: 'plan', sink: 'refiner' } });
+  assert.deepEqual(rr.roles[0], { key: 'qa', label: 'QA', model: 'gpt-5.5', engine: 'codex' });
 });

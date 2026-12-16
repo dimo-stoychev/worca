@@ -1,10 +1,10 @@
 // test/split-catch-up.test.mjs — tools/split-catch-up.mjs in-process with fakes: arguments, M, one target, --all, never a push.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { parseArgs, findMigration, movedOf, ownRoutes, catchUpOne, catchUpAll, resolveContext, main, WORKS_WITH_WARNING } from '../tools/split-catch-up.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('parseArgs: one of BRANCH, --all, --fixture; --all defaults to no parity (quick parity on the fixture only)', () => {
   assert.equal(parseArgs(['feat/x']).branch, 'feat/x');
@@ -57,7 +57,7 @@ function fakes({ mergeCode = 0, applyCode = 0, unmerged = '', appliedFiles = {} 
 }
 const CTX = { rehearsal: true, m: 'm'.repeat(40), mParent: 'h'.repeat(40), mRepo: '/m', devRepo: '/m', devRef: 'm'.repeat(40), splitter: '/splitter', devTree: '/m' };
 const T = { key: '#7', branch: 'feat/old', title: 'feat: old', head: 'e'.repeat(40) };
-const out = () => mkdtempSync(join(tmpdir(), 'cu-'));
+const out = () => tmpDir('cu-');
 // never a push, and nothing writes in the user's repo: -C /root is only ever a read
 const safe = (calls) => {
   assert.ok(!calls.some((c) => /\bpush\b/.test(c)), calls.join('\n'));

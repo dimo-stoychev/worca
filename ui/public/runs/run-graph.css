@@ -69,17 +69,11 @@
 /* (an attribute, not a class: the contrast baselines key on a node's class list) */
 .run-flow.gv-host .gv-world .node[role="link"]{cursor:pointer;}
 .run-flow.gv-host .gv-world .node[role="link"]:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
-/* quiescence banner (.rd-banners / .hd-banners / History Overview note) */
+/* quiescence banner (the run pages' .rd-banners / .hd-banners left in run page restyle run 07) */
 .run-warn{margin:0;padding:11px 15px;border-radius:var(--r-card);background:var(--amber-bg);color:var(--amber-ink);font-size:var(--fs-body);font-weight:600;border:1px solid color-mix(in srgb, var(--amber) 45%, transparent);align-self:stretch;}
 .run-warn[hidden]{display:none;}
-/* E9 scope line (run-scope-line.mjs): every path the run's agents touched outside their checkout, ONE quiet line
-   under the banners; amber only when one is in another run's folder or another session's scratch */
-.run-scope{margin:0;padding:6px 2px;color:var(--ink-2);font-size:var(--fs-caption);align-self:stretch;}
-.run-scope-cross{padding:8px 12px;border-radius:var(--r-card);background:var(--amber-bg);color:var(--amber-ink);border:1px solid var(--amber-line);}
-.run-scope-toggle{padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;}
-.run-scope-toggle:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
-.run-scope-details{margin-top:6px;}
-.run-scope-details[hidden]{display:none;}
+/* E9 scope list (run-scope-line.mjs scopeDetails, under the row that needs you's Details): every path the run's agents
+   touched outside their checkout, grouped by step; a path in another run's folder or another session's scratch is amber */
 .run-scope-step-name{font-weight:600;}
 .run-scope-paths{margin:2px 0 6px;padding-left:18px;}
 .run-scope-path{font-family:var(--mono);overflow-wrap:anywhere;}

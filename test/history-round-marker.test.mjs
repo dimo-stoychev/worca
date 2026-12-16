@@ -3,21 +3,20 @@
 // round 1, a plain run and a malformed marker. The `lite` (archived) path keeps it too (D4).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { listAllPipelines } from '../src/core/artifacts.mjs';
 import { archivePipeline } from '../src/core/pipeline-delete.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, projectDir;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-round-marker-'));
+  home = tmpDir('worca-cc-round-marker-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
-  projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-round-marker-proj-'));
+  projectDir = tmpDir('worca-cc-round-marker-proj-');
 });
 after(async () => {
   _resetForTests();

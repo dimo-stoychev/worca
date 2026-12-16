@@ -10,6 +10,7 @@ import { WebSocket } from 'ws';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { gitDir } from './helpers/git-dir.mjs';
 
 useTempHome(after);
 
@@ -72,4 +73,37 @@ test('hello: serverMock follows WORCA_MOCK / ORCH_MOCK per connection (unset →
       assert.equal((await hello()).serverMock, false);
     }) },
   ]);
+});
+
+test('hello: a run entry carries settled, false while the server still finishes it', async () => {
+  const { runs } = await import('../ui/server.mjs');
+  runs.set('settled-a', { id: 'settled-a', kind: 'run', status: 'done', projectDir: '/tmp/p', title: 'a', settled: true });
+  runs.set('settled-b', { id: 'settled-b', kind: 'run', status: 'done', projectDir: '/tmp/p', title: 'b' });
+  try {
+    const h = await hello();
+    const by = Object.fromEntries(h.runs.map((r) => [r.runId, r.settled]));
+    assert.equal(by['settled-a'], true);
+    assert.equal(by['settled-b'], false);
+  } finally { runs.delete('settled-a'); runs.delete('settled-b'); }
+});
+
+test('a run that ends sends one pipelines-changed frame naming it as settledRunId (the client flips settled on it)', async () => {
+  const { runs } = await import('../ui/server.mjs');
+  const frames = [];
+  const ws = new WebSocket(wsBase);
+  ws.on('message', (data) => { const m = JSON.parse(String(data)); if (m.type === 'pipelines-changed') frames.push(m); });
+  await new Promise((resolve, reject) => { ws.on('open', resolve); ws.on('error', reject); });
+  process.env.WORCA_MOCK = '1';
+  try {
+    const dir = gitDir('settled-frame');
+    const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectDir: dir, prompt: 'x', mock: true, humanInLoop: false }) });
+    assert.equal(r.status, 200, await r.clone().text());
+    const { runId } = await r.json();
+    for (let i = 0; i < 600 && !runs.get(runId)?.orch?.state?.branch?.feature; i++) await new Promise((res) => setTimeout(res, 50));
+    runs.get(runId).orch.stop();
+    for (let i = 0; i < 600 && !frames.some((f) => f.settledRunId === runId); i++) await new Promise((res) => setTimeout(res, 50));
+    assert.equal(frames.filter((f) => f.settledRunId === runId).length, 1, 'one settle frame for the run');
+    assert.equal(runs.get(runId).settled, true);
+  } finally { delete process.env.WORCA_MOCK; ws.close(); }
 });

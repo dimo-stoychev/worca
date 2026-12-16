@@ -72,7 +72,7 @@ export const NO_SOURCE_TEXT = 'Try this example once first, so Worca has a good 
 /** Board 59 A: the example was tried, but no try passed (nothing liked, no good run either). */
 export const NO_PASSED_TRY_TEXT = 'No try of this example passed yet, so Worca has no good result to break. Pick a result you liked, or fix what fails and try again.';
 /** The words of Task 11's check route when the total spending limit is already reached. */
-export const LIMIT_TEXT = 'Total cost limit reached — nothing was sent to the model. Raise the limit in worca Settings.';
+export const LIMIT_TEXT = 'Total cost limit reached. Nothing was sent to the model. Raise the limit in worca Settings.';
 /** Board 58: a Check the checker round that did not finish (its answers are refused, and the page says so). */
 export const ROUND_NOT_FINISHED_TEXT = 'This round did not finish. Start a new round.';
 /** User decision 2026-11-22: Check the checker refused because the good result's written text is over the planting limit (planted.mjs

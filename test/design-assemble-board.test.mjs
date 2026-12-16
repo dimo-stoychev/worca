@@ -4,9 +4,8 @@
 // the bridge is the only script. With no plan yet, the board comes from the `kind` argument.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { assembleDesign } from '../src/core/design/assemble.mjs';
@@ -14,6 +13,7 @@ import { boardCss, FILM_BASE_CSS } from '../src/core/design/kinds.mjs';
 import { renderPreviewDoc } from '../src/core/design/preview-doc.mjs';
 import { stageDesignKit } from '../src/core/design/kit.mjs';
 import { bootBridge } from './helpers/design-bridge.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const DECK_KIT = fileURLToPath(new URL('../assets/deck-kit/', import.meta.url));
 const KIT_SCRIPTS = ['deck-stage.js', 'deck-pipeline.js', 'deck-enhance.js'];
@@ -30,7 +30,7 @@ const FILM = { v: 1, kind: 'video', title: 'F', canvas: { w: 1920, h: 1080, fps:
 const FILM_BASE = { 'shell.html': SHELL, 'sections/a/index.html': '<div data-section="a" data-scene><b>A</b></div>', 'sections/a/script.js': 'window.__a=S.dur;',
   'sections/b/index.html': '<div data-section="b" data-scene><b>B</b></div>', 'sections/b/script.js': 'window.__b=S.dur;' };
 const dirs = []; after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-function seed(files) { const d = mkdtempSync(join(tmpdir(), 'dboard-')); dirs.push(d); const work = join(d, 'work'); mkdirSync(work); for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); } return work; }
+function seed(files) { const d = tmpDir('dboard-'); dirs.push(d); const work = join(d, 'work'); mkdirSync(work); for (const [rel, text] of Object.entries(files)) { mkdirSync(dirname(join(work, rel)), { recursive: true }); writeFileSync(join(work, rel), text); } return work; }
 async function world(files = BASE, kind = 'pitch') { const work = seed(files); await stageDesignKit({ kind, workDir: work }); return work; }
 /** BASE with `shell`, and the three deck kit scripts copied in by hand, for rows that must stay sync. */
 function stagedSync(shell) { const work = seed({ ...BASE, 'shell.html': shell }); mkdirSync(join(work, '.kit')); for (const name of KIT_SCRIPTS) copyFileSync(join(DECK_KIT, name), join(work, '.kit', name)); return work; }

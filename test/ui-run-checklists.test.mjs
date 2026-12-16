@@ -1,8 +1,12 @@
 // test/ui-run-checklists.test.mjs — the run page Overview's "Perspective checklists" group (spec D7), from the saved
 // review rows: a finished run shows it, a live run that is not shaping never fetches for it.
-import { test } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { bootApp } from './helpers/run-page-boot.mjs';
+import { runPageOn } from './helpers/run-page-boot.mjs';
+import { useSharedApp } from './helpers/shared-app-boot.mjs';
+
+const app = useSharedApp({ before, beforeEach, after });
+const bootApp = runPageOn(app);
 
 const REVIEWS = [
   { kind: 'impl', cycle: 1, issues: [], summary: '', checklist: [{ id: 'R-qa-1', perspective: 'qa', text: 't', status: 'unmet', evidence: 'x' }] },
@@ -27,6 +31,8 @@ test('a done run shows the latest review cycle on its Overview, earlier ones fol
   ctx.go('running/r1/details/overview');
   await ctx.settle(8);
   assert.equal(host(ctx).hidden, false);
+  // Run page restyle run 08 (D22): the checklists host is its own card shell, in the nav's .hd-ov under the Details strip.
+  assert.ok(host(ctx).matches('.rd-sheet-nav > .hd-ov > .rd-checklists.rov-card.rov-extra'));
   const root = host(ctx).querySelector('.shape-checklists');
   assert.equal(root.querySelector(':scope > .shape-cl-cycle .shape-cl-caption').textContent,
     'Review cycle 2 · 1 met · 0 unmet · 0 n/a');

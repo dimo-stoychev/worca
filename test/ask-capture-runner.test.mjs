@@ -4,13 +4,13 @@
 // entry point; this pins that with a fake claude.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCaptureTurn } from '../tools/ask-capture-fixtures.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixture' } : {};
-const dir = mkdtempSync(join(tmpdir(), 'worca-capture-runner-'));
+const dir = tmpDir('worca-capture-runner-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 test('a capture turn records the raw frames (system/init first) and the stderr lines', POSIX, async () => {

@@ -25,7 +25,7 @@ export function outcomeNote(st) {
     };
   }
   if (st.endReached === false) {
-    return { text: 'End not reached', title: 'The run went quiet before its End card fired — part of the graph did not run' };
+    return { text: 'End not reached', title: 'The run went quiet before its End card fired; part of the graph did not run' };
   }
   return null;
 }

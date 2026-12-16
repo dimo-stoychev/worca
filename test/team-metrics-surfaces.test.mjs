@@ -38,8 +38,8 @@ test('cell copy, actions and the Include my runs switch', () => {
   assert.match(renderProjectTmCell({ ...base, runs: 1 }, { doc }).textContent, /· 1 run recorded/, 'singular');
   // A metrics home says which workspaces it carries and that its switch covers them too.
   assert.equal(on.querySelector('.tm-home-for'), null, 'no hint when the project is nobody\'s home');
-  const home = renderProjectTmCell({ ...base, homeFor: ['IoT SP Platform'] }, { doc });
-  assert.equal(home.querySelector('.tm-home-for').textContent, 'Metrics home for IoT SP Platform · "Include my runs" covers its workspace runs too');
+  const home = renderProjectTmCell({ ...base, homeFor: ['IoT Platform'] }, { doc });
+  assert.equal(home.querySelector('.tm-home-for').textContent, 'Metrics home for IoT Platform · "Include my runs" covers its workspace runs too');
   assert.equal(renderProjectTmCell({ ...base, enabled: false, homeFor: ['X'] }, { doc }).querySelector('.tm-home-for'), null, 'an Off project cannot be a live home');
   // "Include my runs" off: still on for the team, but the row must not read as a green "On".
   const mine = renderProjectTmCell({ ...base, record: false }, { doc });
@@ -82,7 +82,7 @@ test('cell copy, actions and the Include my runs switch', () => {
 });
 
 test('enable dialog: record here shows attribution; delegate mode shows the target select and hides attribution', () => {
-  const candidates = [{ slug: 'acme/gateway', label: 'acme/gateway · metrics home of IoT SP Platform · 54 runs' }];
+  const candidates = [{ slug: 'acme/gateway', label: 'acme/gateway · metrics home of IoT Platform · 54 runs' }];
   const here = renderEnableDialogBody({ project: { name: 'internal-tools' }, origin: 'github.com/acme/internal-tools', candidates, mode: 'here', attribution: 'git-user' }, { doc });
   assert.equal(here.querySelectorAll('input[name="tm-where"]').length, 2);
   assert.ok(here.querySelector('input[name="tm-where"][value="here"]').checked);

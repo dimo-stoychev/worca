@@ -1,15 +1,14 @@
 // test/readiness-settings.test.mjs — the project-only `readiness.ignore` setting (a list of check ids to skip).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { readinessIgnore, readinessTools, SETTING_CHECKS } from '../src/core/settings.mjs';
 import { writeProjectSettings, assertProjectSettingsPatch, resolveSetting, settingEntry } from '../src/core/settings-cascade.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const dir = mkdtempSync(join(tmpdir(), 'worca-readiness-settings-'));
+const dir = tmpDir('worca-readiness-settings-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 const scope = { projectDir: dir };
 

@@ -2,19 +2,19 @@
 // and the Files tab's reads of a branch root.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createChatLinks, ChatLinkError, CHAT_LINK_LIMITS, mapLimit, linkRefusal } from '../src/core/chat-links.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let repo, outside, links, dirRoot, branchRoot;
 const sh = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
 const put = (rel, text) => { mkdirSync(join(repo, rel, '..'), { recursive: true }); writeFileSync(join(repo, rel), text); };
 
 before(() => {
-  repo = realpathSync(mkdtempSync(join(tmpdir(), 'chat-links-')));
-  outside = realpathSync(mkdtempSync(join(tmpdir(), 'chat-links-out-')));
+  repo = realpathSync(tmpDir('chat-links-'));
+  outside = realpathSync(tmpDir('chat-links-out-'));
   writeFileSync(join(outside, 'secret.txt'), 'x');
   execFileSync('git', ['init', '-q', '-b', 'dev', repo]);
   put('src/a.js', Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n') + '\n');

@@ -16,7 +16,7 @@ const MID = 'askm_00000001';
 const THREAD = { id: TID, title: 'T', createdAt: 't', updatedAt: 't', model: null, effort: null, sessionId: null, context: null, totals: {} };
 const settle = async (n = 6) => { for (let i = 0; i < n; i += 1) await new Promise((r) => setTimeout(r, 0)); };
 
-async function boot({ hash = '', askDown = false, stored = null, onboarding = null } = {}) {
+async function boot({ hash = '', askDown = false, stored = null, onboarding = null, fetchHandler = null } = {}) {
   const dom = trackDom(new JSDOM(readIndexHtml(), { url: `http://localhost:4317/${hash}` }));
   const { window } = dom;
   window.Element.prototype.scrollIntoView = function () {};
@@ -34,6 +34,7 @@ async function boot({ hash = '', askDown = false, stored = null, onboarding = nu
     const url = String(u);
     const method = ((opts && opts.method) || 'GET').toUpperCase();
     calls.push({ url, opts: opts || {} });
+    if (fetchHandler) { const r = fetchHandler(url); if (r) return r; }   // a test's own answers first
     const ok = (body, status = 200) => Promise.resolve({ ok: true, status, json: async () => body });
     if (askDown && url.includes('/api/ask/')) return Promise.reject(new TypeError('Failed to fetch'));
     if (onboarding && url.startsWith('/api/onboarding')) return ok(onboarding);   // the welcome's status (getting started)
@@ -200,12 +201,6 @@ test('the Chat row with the unread dot opens the chat whose reply is unread, not
   assert.equal(dot.hidden, true, 'Chat on screen: read');
 });
 
-test('a first send under an open run panel keeps the panel\'s tail: #chat/new/run/<id>/<tab> → #chat/<thread>/run/<id>/<tab>', async () => {
-  const { window, doc } = await boot({ hash: '#chat/new/run/aaaa1111/logs' });
-  await send(doc, 'hello');
-  assert.equal(window.location.hash, `#chat/${TID}/run/aaaa1111/logs`);
-});
-
 test('leaving Chat hides the page (an open popover closes); a reply that lands meanwhile lights the Chat row dot; coming back clears it', async () => {
   const { window, doc, recv } = await boot();
   await send(doc, 'hello');
@@ -293,15 +288,6 @@ test('Workflows Back returns to the chat the address was swapped to, even when a
   }
 });
 
-test('a PUSHED move (New chat) under an open run panel drops the panel tail; only a swap keeps it', async () => {
-  const { window, doc } = await boot({ hash: '#chat/new/run/aaaa1111/logs' });
-  await send(doc, 'hello');
-  assert.equal(window.location.hash, `#chat/${TID}/run/aaaa1111/logs`, 'the swap kept the tail');
-  doc.querySelector('.chat-head [data-ask-new-btn]').click();
-  await settle();
-  assert.equal(window.location.hash, '#chat', 'New chat is home: no run panel route');
-});
-
 test('a first send that lands after Chat was left never rewrites the address of the page now shown', async () => {
   const { window, doc } = await boot();
   const real = globalThis.fetch;
@@ -357,4 +343,59 @@ test('the worca logo on Chat home adds no Back step (it is home already); from a
   await settle();
   assert.equal(window.location.hash, '#chat');
   assert.equal(doc.querySelector('.chat-page').dataset.view, 'home');
+});
+
+// The composer's More harnesses in the real app: app.js hands the Chat panel Add model on a harness (openAddModel), which
+// steps the side column aside and opens Add model on #models with that harness picked. (05-7: the old run card's lane
+// picker was its only real-app pin; the form is gone.)
+const HARNESS_CATALOG = {
+  models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['medium', 'high', 'xhigh', 'max'], custom: false }],
+  efforts: ['medium', 'high', 'xhigh', 'max'],
+  default: { model: 'claude-opus-5-5', effort: 'high' },
+  defaults: { claude: { model: 'claude-opus-5-5', effort: 'high' } },
+  askEngine: 'claude',
+};
+const harnessApi = (url) => (url.split('?')[0] === '/api/ask/models' ? Promise.resolve({ ok: true, status: 200, json: async () => HARNESS_CATALOG }) : null);
+test('in the real app the composer\'s More harnesses row opens Add model on #models for that harness', async () => {
+  const { window, doc } = await boot({ hash: `#chat/${TID}`, fetchHandler: harnessApi });
+  await settle(8);
+  doc.querySelector('[data-ask-model-btn]').click();
+  await settle(2);
+  doc.querySelector('.ask-pop-model [data-ask-more-harnesses]').click();
+  await settle(2);
+  doc.querySelector('.ask-pop-model [data-ask-harness="qwen"]').click();
+  await settle(10);
+  assert.deepEqual([window.location.hash, !!doc.querySelector('#model-editor-modal:not(.hidden)'), [...doc.querySelectorAll('.mdl-hx-t[aria-pressed="true"]')].map((e) => e.dataset.engine)],
+    ['#models', true, ['qwen']]);
+});
+
+// Plan 06 (C8, v3 Δ6): the run-question card is registered with the chat run controls, so its Submit reaches
+// POST /api/answer through chatRunControls.answer (the run page's own panel, painted by chatPaintQuestion).
+test('a run-question card in the real app: the run page\'s panel paints, and Submit reaches /api/answer', async () => {
+  const { window, doc, calls, recv } = await boot();
+  const { chatCardBuilder } = await import('../ui/public/chat/extensions.mjs');
+  const PQ = { type: 'question', id: 'q1', kind: 'clarify', nodeId: null, questions: [{ id: 'q', question: 'Write these four plans?', options: ['Yes, all four', 'No'] }] };
+  recv({ type: 'hello', runs: [{ runId: 'run-q1', title: 'Plan team accounts', projectDir: '/repos/proj', status: 'running', startedAt: '10:00:00', kind: 'run',
+    pipelineId: '3f9a1c2e', pendingQuestion: PQ, pauseReason: null }], ask: [] });
+  await settle();
+  const build = chatCardBuilder('run-question');
+  assert.equal(typeof build, 'function', 'registered by app.js');
+  const block = { kind: 'card', id: 'card_0000000e', state: 'proposed', card: { type: 'run-question', run: '3f9a1c2e', runId: 'run-q1', questionId: 'q1',
+    step: '', questionKind: 'clarify', summary: 'A question' } };
+  const { el, dispose } = build(block, { doc, win: window, runStore: window.__np.askRunStore });
+  doc.body.appendChild(el);
+  await settle();
+  const panel = el.querySelector('.qpanel');
+  assert.equal(panel.classList.contains('hidden'), false, 'the run page renderer painted the question');
+  assert.equal(el.querySelector('.chat-run-q-wait').hidden, true);
+  const opt = panel.querySelector('.qopt');
+  assert.ok(opt, 'the clarify options are drawn');
+  opt.click();
+  panel.querySelector('[data-qpanel-submit]').click();
+  await settle();
+  const posts = calls.filter((c) => c.url === '/api/answer' && (c.opts.method || 'GET').toUpperCase() === 'POST');
+  assert.equal(posts.length, 1);
+  const body = JSON.parse(posts[0].opts.body);
+  assert.deepEqual([body.runId, body.id], ['run-q1', 'q1']);
+  dispose();
 });

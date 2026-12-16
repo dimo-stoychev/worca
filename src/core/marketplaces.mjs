@@ -220,7 +220,7 @@ export function checkMarketplaceAdd(url) {
     && existsSync(join(norm, 'worca-cc-plugin.json')) && !existsSync(join(norm, 'worca-cc-marketplace.json'))
     && (!existsSync(join(norm, '.git')) || !gitAvailable())) { // without git a local folder can only be linked
     throw Object.assign(
-      new Error(`${norm} is a single plugin folder, not a marketplace — link it instead: worca plugin link ${norm}`),
+      new Error(`${norm} is a single plugin folder, not a marketplace; link it instead: worca plugin link ${norm}`),
       { code: 'PLUGIN_FOLDER', dir: norm });
   }
   const id = marketplaceId(norm);

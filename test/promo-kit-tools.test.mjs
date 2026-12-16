@@ -4,7 +4,7 @@
 // skip with a reason when the host has neither (they run on a dev Mac and on CI with ffmpeg-static).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -21,13 +21,14 @@ import { readMP4, encodePNG } from '../assets/promo-kit/tools/analyze.mjs';
 import { findChrome, findFfmpeg } from '../assets/promo-kit/tools/find-tools.mjs';
 import { initFilm } from '../assets/promo-kit/tools/init-film.mjs';
 import { buildData } from '../assets/promo-kit/tools/build-data.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CHROME = findChrome();
 const FFMPEG = findFfmpeg();
 const noChrome = CHROME ? false : 'no Chrome-family browser on this host (set WORCA_CHROME)';
 const noFfmpeg = FFMPEG ? false : 'no ffmpeg on this host (ffmpeg-static not installed; set WORCA_FFMPEG)';
 const noBoth = noChrome || noFfmpeg;
-const tmp = (p) => mkdtempSync(join(tmpdir(), p));
+const tmp = (p) => tmpDir(p);
 const ff = (args) => { const r = spawnSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { encoding: 'utf8' }); if (r.status) throw new Error(r.stderr); };
 
 /* ---------- pure ---------- */
@@ -276,6 +277,23 @@ test('exportFilm renders every frame to an H.264 MP4 at 60 fps and muxes the aud
     const probe = spawnSync(FFMPEG, ['-hide_banner', '-i', out], { encoding: 'utf8' }).stderr;
     assert.match(probe, /Audio: aac/);
     assert.ok(progress.length >= 1 && progress.at(-1).done === 60);
+  } finally { rmSync(promo, { recursive: true, force: true }); }
+});
+
+// The audio mux must never cut the copied video where a short AAC track ends (CI saw "55 of its 60 frames").
+test('exportFilm keeps every frame when the audio ends early', { skip: noBoth }, async () => {
+  const promo = fixtureFilm(1, SLIDE);
+  try {
+    const audio = join(promo, 'short-tone.m4a');
+    ff(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.9:sample_rate=48000', '-c:a', 'aac', '-b:a', '128k', audio]);
+    const out = join(promo, 'video', 'short-audio.mp4');
+    const r = await exportFilm({ html: join(promo, 'film', 'index.html'), out, audio, scale: 1, workers: 2, crf: 30, preset: 'ultrafast',
+      chrome: CHROME, ffmpeg: FFMPEG });
+    assert.equal(r.frames, 60, `the export kept ${r.frames} of its 60 frames`);
+    assert.equal(readMP4(out).samples, 60);
+    assert.ok(Math.abs(r.duration - 1) < 0.02, `duration ${r.duration}`);
+    const probe = spawnSync(FFMPEG, ['-hide_banner', '-i', out], { encoding: 'utf8' }).stderr;
+    assert.match(probe, /Audio: aac/);
   } finally { rmSync(promo, { recursive: true, force: true }); }
 });
 

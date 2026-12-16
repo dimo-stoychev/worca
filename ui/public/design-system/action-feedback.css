@@ -2,7 +2,9 @@
    Words use --ink / --ink-2; tone colour is for the icon, the invalid border and the
    done button only. Every status text here is ≥ 4.5:1 in both themes. */
 .toasts{position:fixed;right:20px;bottom:calc(var(--ask-dock-clearance) + env(safe-area-inset-bottom,0px));display:grid;gap:10px;
-  width:min(380px,calc(100vw - 32px));z-index:71;pointer-events:none;}
+  width:min(380px,calc(100vw - 32px));z-index:71;pointer-events:none;
+  /* --toast-lift: set by feedback.mjs while the stack would cover a primary action row. */
+  transform:translateY(calc(-1 * var(--toast-lift, 0px)));transition:transform .16s ease-out;}
 .toasts:empty{display:none;}
 .toast{pointer-events:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-card);
   box-shadow:var(--shadow-sheet);padding:12px 12px 12px 14px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;
@@ -31,7 +33,7 @@
   animation:ws-spin .8s linear infinite;flex:none;}
 .is-done[data-fb-state="done"] .btn-ic{width:13px;height:13px;flex:none;}
 /* After the spinner rule, at the same specificity, so it wins. */
-@media (prefers-reduced-motion:reduce){.toast{animation:none;}.is-busy[data-fb-state="busy"] .btn-spin{animation:none;}}
+@media (prefers-reduced-motion:reduce){.toasts{transition:none;}.toast{animation:none;}.is-busy[data-fb-state="busy"] .btn-spin{animation:none;}}
 .is-busy.is-busy[data-fb-state="busy"]:disabled{opacity:1;cursor:progress;transform:none;filter:none;}
 .is-done[data-fb-state="done"].is-done,.is-done[data-fb-state="done"].is-done:hover{background:var(--green-ink);border-color:var(--green-ink);
   color:var(--on-ink);text-decoration:none;transform:none;box-shadow:none;cursor:default;}

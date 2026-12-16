@@ -86,12 +86,11 @@ test('snapshot: a private repository trusts every commenter; a file conflict mak
   assert.deepEqual(t.handledKeys, [`conflict:${HEAD}@${BASE}`]);
 });
 
-test('triggers: the failing Pipelines check and the trusted comments fire; the stranger never does; no re-run is asked', async () => {
+test('triggers: the failing Pipelines check and the trusted comments fire; the stranger never does', async () => {
   bb._testing.setFetch(fakeFetch(routes()));
   const { pr } = await bb.prWatchSnapshot({ prUrl: PR, env: ENV });
   const t = collectTriggers(pr, []);
   assert.equal(t.fire, true);
-  assert.deepEqual(t.reruns, []);
   assert.deepEqual(t.failures.map((c) => c.databaseId), [41]);
   assert.deepEqual(t.threads.map((x) => x.commentIds), [[1]]);
   assert.deepEqual(t.reviews.map((r) => r.databaseId), [`${REV}:changes_requested`]);

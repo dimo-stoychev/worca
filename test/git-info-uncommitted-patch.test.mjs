@@ -4,19 +4,19 @@
 // its conflicts).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, rm, unlink } from 'node:fs/promises';
+import { writeFile, readFile, rm, unlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { uncommittedPatch } from '../src/core/git-info.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const created = [];
 after(() => Promise.all(created.map((d) => rm(d, { recursive: true, force: true }))));
 const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 const repo = () => { const d = templateRepo('ucp', { branch: 'main', user: true, files: { 'a.txt': 'one\n', 'b.txt': 'bee\n' } }); created.push(d); return d; };
-const outDir = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-ucp-out-')); created.push(d); return d; };
+const outDir = async () => { const d = tmpDir('worca-cc-ucp-out-'); created.push(d); return d; };
 const indexState = (dir) => [git(dir, ['diff', '--cached', '--name-status']).stdout, git(dir, ['status', '--porcelain']).stdout];
 
 test('edits, deletions and untracked files land in the patch; the real index is untouched', async () => {

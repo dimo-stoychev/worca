@@ -378,8 +378,8 @@
 
       if (showNarr) {
         // Narrate first (master switch), then Auto-play.
-        btnNarr = mkOverlayBtn("narr-toggle", SVG_SOUND + "<span>Narrate</span>", "Narration on / off — speak each step as you reach it");
-        btnPlay = mkOverlayBtn("narr-play", SVG_PLAY + "<span>Auto-play</span>", "Auto-play — advance hands-free as each clip ends");
+        btnNarr = mkOverlayBtn("narr-toggle", SVG_SOUND + "<span>Narrate</span>", "Narration on / off: speak each step as you reach it");
+        btnPlay = mkOverlayBtn("narr-play", SVG_PLAY + "<span>Auto-play</span>", "Auto-play: advance hands-free as each clip ends");
         btnNarr.addEventListener("click", function () {
           if (!narrationOn && !Object.keys(clips).length) { openStudio(); return; }
           setNarration(!narrationOn);
@@ -394,7 +394,7 @@
       }
 
       if (showStudio) {
-        btnStudio = mkOverlayBtn("narr-studio studio", SVG_STARS + "<span>Studio</span>", "Authoring tools — generate audio, edit narration, export (hidden after export)");
+        btnStudio = mkOverlayBtn("narr-studio studio", SVG_STARS + "<span>Studio</span>", "Authoring tools: generate audio, edit narration, export (hidden after export)");
         btnStudio.addEventListener("click", function (e) { e.stopPropagation(); toggleStudioMenu(); });
         overlayEl.appendChild(btnStudio);
       }
@@ -463,7 +463,7 @@
       }
       card.appendChild(item("Audio studio", "Generate, re-generate or download voiceover", openStudio));
       card.appendChild(item("Cue overview", "See which steps have text and which have audio", openCueOverview));
-      card.appendChild(item("Build preview", "One self-contained file that keeps the Studio — open it anywhere", function () { runBundle("preview"); }));
+      card.appendChild(item("Build preview", "One self-contained file that keeps the Studio. Open it anywhere", function () { runBundle("preview"); }));
       card.appendChild(item("Publish standalone", "Bake audio + lock everything into one offline file to share", function () { runBundle("publish"); }));
       back.appendChild(card);
       document.body.appendChild(back);
@@ -516,8 +516,8 @@
         msg.appendChild($("div", { style: "background:#F2F6FA;border:1px solid " + LINE + ";border-radius:8px;padding:12px 14px;font-size:14px;font-weight:600;color:" + INK + ";", text: ask }));
         msg.appendChild($("div", { style: "margin-top:10px;color:" + GREY + ";font-size:12px;line-height:1.45;",
           text: isPreview
-            ? "It bundles the slides, narration and fonts into one file that still has the Studio — no setup needed."
-            : "It bakes the audio and locks everything into one shareable file — no setup needed." }));
+            ? "It bundles the slides, narration and fonts into one file that still has the Studio, no setup needed."
+            : "It bakes the audio and locks everything into one shareable file, no setup needed." }));
       }
 
       var fn = window.deckExport && window.deckExport[verb];
@@ -530,7 +530,7 @@
       }
       msg.textContent = "Building… inlining the slides, narration and fonts. The download starts automatically.";
       Promise.resolve().then(function () { return fn(); })
-        .then(function (r) { msg.textContent = "Done — saved " + ((r && r.name) || "the file") + ((r && r.bytes) ? " (" + (r.bytes / 1048576).toFixed(1) + " MB)" : "") + "."; })
+        .then(function (r) { msg.textContent = "Done. Saved " + ((r && r.name) || "the file") + ((r && r.bytes) ? " (" + (r.bytes / 1048576).toFixed(1) + " MB)" : "") + "."; })
         .catch(function () { askAgent("The browser couldn’t finish here."); });
     }
 
@@ -623,7 +623,7 @@
       var m = modal(456);
       m.panel.appendChild($("div", { style: "font-size:16px;font-weight:700;color:" + INK + ";margin-bottom:8px;", text: "Generate on the web" }));
       m.panel.appendChild($("div", { style: "font-size:13px;color:" + INK + ";line-height:1.5;",
-        text: "Opens the OpenDeck Audio Studio with this deck’s narration loaded. Enter your ElevenLabs key there, generate, and download narration-audio.js — then bring it back to bake in. Handy on a phone, or when this page can’t reach ElevenLabs." }));
+        text: "Opens the OpenDeck Audio Studio with this deck’s narration loaded. Enter your ElevenLabs key there, generate, and download narration-audio.js, then bring it back to bake in. Handy on a phone, or when this page can’t reach ElevenLabs." }));
       var input = $("input", { type: "text", readonly: "readonly", value: link,
         style: "width:100%;box-sizing:border-box;margin-top:14px;padding:9px 11px;border:1px solid " + LINE + ";border-radius:8px;font-family:" + FONT + ";font-size:12px;color:" + INK + ";background:#F7F9FB;" });
       input.addEventListener("focus", function () { this.select(); });
@@ -779,7 +779,7 @@
       var dlStatus = $("div", { style: "font-size:12.5px;color:" + GREY + ";margin-top:10px;min-height:1px;" });
       step3.appendChild(dlStatus);
       step3.appendChild($("div", { style: "font-size:12px;color:" + GREY + ";margin-top:8px;line-height:1.45;",
-        html: "Saves <code>narration-audio.js</code> — your whole voiceover in one file." }));
+        html: "Saves <code>narration-audio.js</code>, your whole voiceover in one file." }));
       step3.appendChild(cacheWarnEl());
       var clrBtn = $("button", { type: "button", text: "Clear cached clips",
         style: "margin-top:14px;border:0;background:transparent;cursor:pointer;font-family:" + FONT + ";font-size:12px;font-weight:600;color:#9A1B1B;padding:2px 0;text-decoration:underline;" });
@@ -790,17 +790,17 @@
       step4.appendChild($("p", { style: "margin:0 0 14px;font-size:13.5px;line-height:1.5;color:" + INK + ";",
         text: "Put the downloaded file where your deck can find it." }));
       step4.appendChild($("div", { style: "padding:16px;background:#F2F6FA;border:1px solid " + LINE + ";border-radius:10px;font-size:13.5px;line-height:1.55;color:" + INK + ";",
-        html: "Move <code>narration-audio.js</code> into the <b>same folder as your deck</b> — next to the deck’s <code>.html</code> file." }));
+        html: "Move <code>narration-audio.js</code> into the <b>same folder as your deck</b>, next to the deck’s <code>.html</code> file." }));
 
       // ========== STEP 5 — Publish (ask the agent) ==========
       var step5 = $("div", { style: "display:none;" });
       step5.appendChild($("p", { style: "margin:0 0 14px;font-size:13.5px;line-height:1.5;color:" + INK + ";",
-        text: "Last step — publish everything into one shareable file." }));
+        text: "Last step: publish everything into one shareable file." }));
       step5.appendChild($("div", { style: "margin:0 0 6px;color:" + GREY + ";font-size:12.5px;", text: "Tell your AI agent:" }));
       step5.appendChild($("div", { style: "background:#F2F6FA;border:1px solid " + LINE + ";border-radius:8px;padding:12px 14px;font-size:14px;font-weight:600;color:" + INK + ";",
         text: "“Publish this presentation as a standalone file”" }));
       step5.appendChild($("div", { style: "margin-top:10px;color:" + GREY + ";font-size:12px;line-height:1.45;",
-        text: "It bakes the audio and locks everything into one offline file — no setup needed. (To preview while you tune it, ask for a preview instead — that keeps the Studio.)" }));
+        text: "It bakes the audio and locks everything into one offline file, no setup needed. (To preview while you tune it, ask for a preview instead; that keeps the Studio.)" }));
 
       // ===== WEB-HANDOFF STEPS (shown only after the hand-off) =====
       // ① Generate on the web — launch the hosted Studio, narration pre-loaded.
@@ -811,7 +811,7 @@
         text: "This environment can’t reach the audio service (e.g. the Claude web app preview), so we’ve set you up to generate on the web instead." });
       webStep1.appendChild(webBanner);
       webStep1.appendChild($("p", { style: "margin:0 0 14px;font-size:13.5px;line-height:1.5;color:" + GREY + ";",
-        html: "Your deck’s narration is loaded into the <b>OpenDeck Audio Studio</b> on the web. Open it, enter your ElevenLabs key, generate, then download <code>narration-audio.js</code>. Your key stays in that browser — it’s never sent to us." }));
+        html: "Your deck’s narration is loaded into the <b>OpenDeck Audio Studio</b> on the web. Open it, enter your ElevenLabs key, generate, then download <code>narration-audio.js</code>. Your key stays in that browser; it’s never sent to us." }));
       var webLinkInput = $("input", { type: "text", readonly: "readonly", value: webStudioLink(),
         style: "width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid " + LINE + ";border-radius:8px;font-family:" + FONT + ";font-size:12px;color:" + INK + ";background:#F7F9FB;" });
       webLinkInput.addEventListener("focus", function () { this.select(); });
@@ -833,7 +833,7 @@
         e.preventDefault();
         openLink(webLinkInput.value, function () {
           // New tabs are blocked here — copy the link so the user can paste it.
-          var done = function () { webOpenHint.textContent = "New tabs are blocked here — link copied. Paste it into a browser tab to open the Studio."; webOpenHint.style.display = "block"; };
+          var done = function () { webOpenHint.textContent = "New tabs are blocked here. Link copied. Paste it into a browser tab to open the Studio."; webOpenHint.style.display = "block"; };
           if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(webLinkInput.value).then(done, function () { selectCopy(webLinkInput, done); });
           else selectCopy(webLinkInput, done);
         });
@@ -850,17 +850,17 @@
       webStep2.appendChild($("p", { style: "margin:0 0 14px;font-size:13.5px;line-height:1.5;color:" + INK + ";",
         text: "Got narration-audio.js from the web Studio? Bring it back to your agent." }));
       webStep2.appendChild($("div", { style: "padding:16px;background:#F2F6FA;border:1px solid " + LINE + ";border-radius:10px;font-size:13.5px;line-height:1.55;color:" + INK + ";",
-        html: "Drag <code>narration-audio.js</code> into your <b>chat with the agent</b> (it’s in your device’s Downloads). No need to place it yourself — the agent puts it next to the deck." }));
+        html: "Drag <code>narration-audio.js</code> into your <b>chat with the agent</b> (it’s in your device’s Downloads). No need to place it yourself; the agent puts it next to the deck." }));
 
       // ③ Publish — same ask as local, framed as a hand-over.
       var webStep3 = $("div", { style: "display:none;" });
       webStep3.appendChild($("p", { style: "margin:0 0 14px;font-size:13.5px;line-height:1.5;color:" + INK + ";",
-        text: "Last step — let your agent bake the audio in." }));
+        text: "Last step: let your agent bake the audio in." }));
       webStep3.appendChild($("div", { style: "margin:0 0 6px;color:" + GREY + ";font-size:12.5px;", text: "Tell your AI agent:" }));
       webStep3.appendChild($("div", { style: "background:#F2F6FA;border:1px solid " + LINE + ";border-radius:8px;padding:12px 14px;font-size:14px;font-weight:600;color:" + INK + ";",
         text: "“Integrate this narration audio and publish the deck as a standalone file”" }));
       webStep3.appendChild($("div", { style: "margin-top:10px;color:" + GREY + ";font-size:12px;line-height:1.45;",
-        text: "It places the file, bakes the audio, and locks everything into one offline file you can share — no setup needed." }));
+        text: "It places the file, bakes the audio, and locks everything into one offline file you can share, no setup needed." }));
 
       var stepBody = $("div");
       stepBody.appendChild(step1); stepBody.appendChild(step2); stepBody.appendChild(step3);
@@ -989,14 +989,14 @@
       function next() {
         if (i >= todo.length) {
           genBtn.disabled = false; genBtn.style.opacity = "1"; genBtn.textContent = "Generate narration";
-          setStatus(failed ? (failed + " clip(s) failed — check key/voice and retry.") : "Done. Narration ready.");
+          setStatus(failed ? (failed + " clip(s) failed. Check key/voice and retry.") : "Done. Narration ready.");
           setNarration(true);
           setBarState();
           if (onDone) onDone(failed);
           return;
         }
         var c = todo[i];
-        setStatus("Generating " + (i + 1) + " of " + todo.length + " — slide " + (c.si + 1) + (c.step ? (", step " + c.step) : ""));
+        setStatus("Generating " + (i + 1) + " of " + todo.length + ": slide " + (c.si + 1) + (c.step ? (", step " + c.step) : ""));
         fetch(ttsURL(voice), {
           method: "POST",
           headers: { "xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg" },
@@ -1024,7 +1024,7 @@
           // Stop and say so plainly rather than failing every clip identically.
           if (!/^HTTP \d/.test(msg) && i === 0) {
             genBtn.disabled = false; genBtn.style.opacity = "1"; genBtn.textContent = "Generate narration";
-            setStatus("Can’t reach the audio service from here — this environment blocks it (e.g. the Claude web app preview). Switching to the web hand-off, where it works…");
+            setStatus("Can’t reach the audio service from here; this environment blocks it (e.g. the Claude web app preview). Switching to the web hand-off, where it works…");
             if (onDone) onDone(todo.length);
             if (switchToWebHandoff) switchToWebHandoff(); else openWebStudio();
             return;
@@ -1044,7 +1044,7 @@
     }
     function downloadAudioJs(setStatus) {
       var present = allCues().filter(function (c) { return hasClip(cueKey(c.si, c.step)); });
-      if (!present.length) { setStatus("Nothing to download yet — generate first."); return; }
+      if (!present.length) { setStatus("Nothing to download yet. Generate first."); return; }
       setStatus("Packaging " + present.length + " clips…");
       // Build cue → (lazy) data-URL resolver. Prefer IndexedDB blobs, then fall
       // back to the in-memory clips. The fallback matters: where the cache is
@@ -1120,7 +1120,7 @@
     try {
       console.log(
         "%c🎙 Narration audio studio%c\n\n" +
-        "While authoring, use the blue Studio button in the control bar —\n" +
+        "While authoring, use the blue Studio button in the control bar:\n" +
         "Audio Studio, Cue overview, Build preview, and Publish. (It's hidden\n" +
         "in the published standalone.) Or from the console:\n\n" +
         "%c    deckNarration.studio()    %c\n\n" +
@@ -1130,7 +1130,7 @@
         "  deckNarration.narration(true)   – turn narration on (false = off)\n" +
         "  deckNarration.status()          – how many clips are generated\n\n" +
         "Tip: generate in Chrome or Edge (or over a local http server). Click\n" +
-        "“Download audio” before reloading — until baked, the clips live only\n" +
+        "“Download audio” before reloading; until baked, the clips live only\n" +
         "in this browser. Once baked, the deck plays offline in every browser.\n",
         "background:#007BC0;color:#fff;padding:4px 10px;border-radius:5px;font-weight:700;font-size:13px",
         "color:#2E3033;font-size:12px",

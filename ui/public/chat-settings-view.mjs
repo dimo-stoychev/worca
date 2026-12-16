@@ -175,6 +175,45 @@ export function collectSummariesToggle(root) {
   return { summariseCommands: cb ? cb.checked : true };
 }
 
+/** Settings › Chat "Reply when a run asks or ends" (plan 06 C16): the chat replies by itself when a run it started
+ *  asks, fails or finishes. Default ON; saved with the Chat card. */
+export function renderReplyToRunsToggle({ prefs } = {}, { doc = globalThis.document } = {}) {
+  const wrap = doc.createElement('div');
+  const { row, input } = makeSwitch(doc, { label: 'Reply when a run asks or ends', checked: prefs?.replyToRuns !== false, inputClass: 'ask-run-replies' });
+  input.id = 'askRunReplies';
+  const hint = doc.createElement('small');
+  hint.className = 'hint drow-help';
+  hint.textContent = 'The chat answers by itself, in a sentence or two, when a run started from it asks a question, fails or finishes. Each reply is a paid model call.';
+  wrap.append(row, hint);
+  return wrap;
+}
+
+/** collectReplyToRunsToggle(root) -> the {chat} patch part for the switch: a host with no control means ON. */
+export function collectReplyToRunsToggle(root) {
+  const cb = root && typeof root.querySelector === 'function' ? root.querySelector('input.ask-run-replies') : null;
+  return { replyToRuns: cb ? cb.checked : true };
+}
+
+/** Settings › Chat "Start runs without asking" (chat flow C1): `chat.runStart` 'auto' (ON, the default) starts the work
+ *  the person asks for by itself; 'ask' (OFF) always shows the card first. Only a stored 'ask' turns it off, as
+ *  chatPrefs reads it. Saved with the Chat card. */
+export function renderRunStartToggle({ prefs } = {}, { doc = globalThis.document } = {}) {
+  const wrap = doc.createElement('div');
+  const { row, input } = makeSwitch(doc, { label: 'Start runs without asking', checked: prefs?.runStart !== 'ask', inputClass: 'ask-run-start' });
+  input.id = 'askRunStart';
+  const hint = doc.createElement('small');
+  hint.className = 'hint drow-help';
+  hint.textContent = 'The chat starts the work you ask for. It still shows a card first when it is unsure, when a card needs a choice from you, or when the chat read a web page.';
+  wrap.append(row, hint);
+  return wrap;
+}
+
+/** collectRunStartToggle(root) -> the {chat} patch part for the switch: a host with no control means ON ('auto'). */
+export function collectRunStartToggle(root) {
+  const cb = root && typeof root.querySelector === 'function' ? root.querySelector('input.ask-run-start') : null;
+  return { runStart: !cb || cb.checked ? 'auto' : 'ask' };
+}
+
 /** Ask Worca → Web access (docs/guardrails.md "Web access"): off by default; the allowlist is enforced by worca's server. */
 export function renderAskWebFields({ askWeb } = {}, { doc = globalThis.document } = {}) {
   const w = askWeb || { enabled: false, anyHost: false, allowedDomains: [], search: null };

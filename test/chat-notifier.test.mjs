@@ -6,8 +6,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
@@ -16,12 +15,13 @@ import { createChatContext } from '../src/core/chat/chat-context.mjs';
 import { createNotifier } from '../src/core/chat/notifier.mjs';
 import { chatPrefs, setChatPrefs } from '../src/core/settings.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 const SCHEMA = [{ key: 'notifyChatIds', type: 'text', label: 'Notify', secret: false, required: false }];
 
-async function fixture({ prefs } = {}) {
+async function fixture({ prefs, skipNotice } = {}) {
   await writePluginConfig('tg-chat', SCHEMA, { notifyChatIds: '100, 200' });
   const sent = [];
   const channelHost = {
@@ -33,7 +33,8 @@ async function fixture({ prefs } = {}) {
   };
   const chatContext = createChatContext(join(worcaHome(), `cc-${Math.random().toString(36).slice(2)}.json`));
   const state = { prefs: prefs ?? { notify: { done: true, error: true, question: true, paused: true }, channels: {} } };
-  const notifier = createNotifier({ channelHost, getPrefs: () => state.prefs, chatContext, logger: () => {} });
+  const notifier = createNotifier({ channelHost, getPrefs: () => state.prefs, chatContext, logger: () => {},
+    ...(skipNotice ? { skipNotice } : {}) });
   const orch = new EventEmitter();
   orch.state = { totalCostUsd: 0.5, totalActiveMs: 60000 };
   const entry = { title: 'Notify me' };
@@ -150,10 +151,10 @@ test('sendTest: explicit action, reports per-chat results, errors on missing con
 
 test('chatPrefs/setChatPrefs: defaults ON, merge-patch, unknown keys rejected', async () => {
   const prevHome = process.env.HOME;
-  const home = mkdtempSync(join(tmpdir(), 'worca-cc-chatprefs-'));
+  const home = tmpDir('worca-cc-chatprefs-');
   process.env.HOME = home;
   try {
-    assert.deepEqual(chatPrefs(), { notify: { done: true, error: true, question: true, paused: true, away: true, prWatch: true }, channels: {}, scriptTools: true, suggestions: true, summariseCommands: true, sourceBranch: 'ask' });
+    assert.deepEqual(chatPrefs(), { notify: { done: true, error: true, question: true, paused: true, away: true, prWatch: true }, channels: {}, scriptTools: true, suggestions: true, summariseCommands: true, replyToRuns: true, runStart: 'auto' });
     await setChatPrefs({ notify: { done: false }, channels: { 'tg-chat/main': { enabled: false } } });
     const p = chatPrefs();
     assert.equal(p.notify.done, false);
@@ -178,16 +179,17 @@ test('chatPrefs/setChatPrefs: defaults ON, merge-patch, unknown keys rejected', 
     await setChatPrefs({ notify: { done: false } });
     assert.equal(chatPrefs().suggestions, false, 'a notify patch keeps the suggestions switch');
     await assert.rejects(setChatPrefs({ suggestions: 'no' }), /chat suggestions must be true or false/);
-    // Chat runs: source branch — a mode is stored, null deletes it, anything else throws; other chat saves keep it.
-    await setChatPrefs({ sourceBranch: 'current' });
-    assert.equal(chatPrefs().sourceBranch, 'current');
-    await setChatPrefs({ summariseCommands: false });
-    assert.equal(chatPrefs().sourceBranch, 'current', 'the Chat settings card save keeps sourceBranch');
-    await assert.rejects(setChatPrefs({ sourceBranch: 'x' }), /^Error: chat\.sourceBranch must be one of current \| ask \| require$/);
-    assert.equal(chatPrefs().sourceBranch, 'current', 'a refused value writes nothing');
-    await setChatPrefs({ sourceBranch: null });
-    assert.equal(chatPrefs().sourceBranch, 'ask');
-    assert.equal('sourceBranch' in (JSON.parse(readFileSync(join(home, '.worca-cc', 'settings.json'), 'utf8')).chat || {}), false, 'null deletes the key');
+    // Chat runs: source branch is per project: a user-level write is refused, and a value an older Worca stored stays.
+    const file = join(home, '.worca-cc', 'settings.json');
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...stored, chat: { ...stored.chat, sourceBranch: 'current' } }));
+    for (const value of ['current', 'x', null]) {
+      await assert.rejects(setChatPrefs({ sourceBranch: value }),
+        /^Error: chat\.sourceBranch is set per project\. Set in this project's Settings › Chat › Chat runs: source branch\.$/);
+    }
+    assert.equal('sourceBranch' in chatPrefs(), false);
+    await setChatPrefs({ notify: { done: false } });
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).chat.sourceBranch, 'current', 'another chat save keeps the stale key');
     await setChatPrefs({ suggestions: true });
     assert.equal(chatPrefs().suggestions, true);
     await assert.rejects(setChatPrefs('nope'), /must be an object/);
@@ -244,7 +246,7 @@ test('Watch PR: notifyPrWatch renders started/published as info and needs-person
   notifier.notifyPrWatch({ kind: 'needs-person', title: 'https://github.com/o/r/pull/1', message: 'cap' });
   await settle();
   assert.equal(sent.length, 4);
-  assert.match(sent[0].message.body[0].value, /PR watch — https:\/\/github\.com\/o\/r\/pull\/1:\*\* Fix run 1 of 3 started\./);
+  assert.match(sent[0].message.body[0].value, /PR watch \(https:\/\/github\.com\/o\/r\/pull\/1\):\*\* Fix run 1 of 3 started\./);
   assert.equal(sent[0].message.severity, 'info');
   assert.equal(sent[2].message.severity, 'warning');
   sent.length = 0;
@@ -252,4 +254,37 @@ test('Watch PR: notifyPrWatch renders started/published as info and needs-person
   notifier.notifyPrWatch({ kind: 'published', title: 'x', message: 'Pushed.' });
   await settle();
   assert.equal(sent.length, 0);
+});
+
+// Plan 04 D20 (04-3a): a stop is heard once in a channel that is both a notification target and the chat the sequence's
+// chat is bound to: skipNotice(notification, dest) keeps the notice out of that one destination.
+test('a schedule notice that skipNotice names for one destination is not sent there and is sent to the others', async () => {
+  const asked = [];
+  const skipNotice = (n, dest) => { asked.push({ kind: n.kind, ...dest }); return n.kind === 'sequence_stopped' && dest.chatId === '100'; };
+  const { notifier, sent, settle } = await fixture({ skipNotice });
+  notifier.notifySchedule({ kind: 'sequence_stopped', severity: 'problem', title: 'Team accounts', message: '“Invites” failed. 2 runs after it are waiting.' });
+  await settle();
+  assert.deepEqual(sent.map((s) => s.chatId), ['200']);
+  assert.match(JSON.stringify(sent[0].message.body), /Run sequence:\*\* Team accounts/);
+  assert.deepEqual(asked, [{ kind: 'sequence_stopped', plugin: 'tg-chat', channelId: 'main', chatId: '100' },
+    { kind: 'sequence_stopped', plugin: 'tg-chat', channelId: 'main', chatId: '200' }], 'asked once per destination, outbound channels only');
+  // A notice no skipNotice names reaches every channel as today.
+  sent.length = 0;
+  notifier.notifySchedule({ kind: 'missed', severity: 'problem', title: 'Nightly', message: 'was missed.' });
+  await settle();
+  assert.deepEqual(sent.map((s) => s.chatId).sort(), ['100', '200']);
+});
+
+test('a skipNotice that throws still sends, with no unhandled rejection', async () => {
+  const rejections = [];
+  const onRejection = (e) => rejections.push(e);
+  process.on('unhandledRejection', onRejection);
+  try {
+    const { notifier, sent, settle } = await fixture({ skipNotice: () => { throw new Error('boom'); } });
+    notifier.notifySchedule({ kind: 'sequence_stopped', severity: 'problem', title: 'Team accounts', message: 'x' });
+    await settle();
+    assert.deepEqual(sent.map((s) => s.chatId).sort(), ['100', '200']);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(rejections, []);
+  } finally { process.off('unhandledRejection', onRejection); }
 });

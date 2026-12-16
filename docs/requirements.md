@@ -20,7 +20,8 @@ turn on **Requirements** in Settings › Labs (the `requirements` flag), or star
 4. **The spec** fills in as you answer: goal, actors, main flow, edge cases, business rules, out of scope,
    acceptance criteria (`R-po-1`, `R-po-2`, …), assumptions (`A-1`, …) and open questions. Edit any section:
    Worca keeps your text (**Let Worca rewrite this** hands it back). Add or remove criteria: a criterion
-   you removed never comes back. Confirm or reject each assumption.
+   you removed never comes back. Confirm or reject each assumption. Each item (the goal, the success measure,
+   a criterion or any other line) can be up to 10,000 characters; Worca refuses a longer one rather than cutting it.
 5. **Export ▾** → **Save to specs/** writes `specs/FEAT-<n>-<title>.md` into the project's folder without committing.
    **Copy Markdown** and **Download .md** work for workspaces too.
 
@@ -218,8 +219,8 @@ code look, about $0.12 a round") and offers **Use <model>** when you picked anot
 off while the credential broker is on…", "Copilot isn't installed…"). Only the form does this. A feature that is running never
 moves to Claude by itself. Cursor is not in the harness list, and the API refuses it.
 
-**The list of harnesses.** Claude and every harness Worca can run with its read-only chat lockdown: Codex, Copilot, Gemini CLI and
-the others you have set up. One that is not installed, not signed in, or off while the credential broker is on is greyed with its
+**The list of harnesses.** Claude and every harness Worca can run with its read-only chat lockdown: Codex, Copilot, Goose and
+the others you have set up. Antigravity has no such lockdown, so it is not in the list. One that is not installed, not signed in, or off while the credential broker is on is greyed with its
 reason. Model lists the models that run on the chosen harness, including plugin and bridged ones.
 
 **What a harness can't do.** Worca skips it with a note on the step, and never sends it to Claude instead.
@@ -228,19 +229,19 @@ reason. Model lists the models that run on the chosen harness, including plugin 
 |---|---|---|
 | Claude | yes | images, PDFs and text |
 | Codex, Copilot | yes, read-only | text up to 24 KB |
-| Gemini CLI and others | no: code looks are skipped | text up to 24 KB |
+| Qwen Code and others | no: code looks are skipped | text up to 24 KB |
 
-The notes read "Repo not read: Gemini CLI can't read the repo.", "screen.png skipped: Codex gets files as text only." and
+The notes read "Repo not read: Qwen Code can't read the repo.", "screen.png skipped: Codex gets files as text only." and
 "big.txt skipped: it is too large for Codex." They are grey hint lines under the step, never alerts. The Product brief needs the
 repo, so a harness that cannot read it is greyed under **Who makes it**.
 
 **The copy kept in a harness's history.** On Claude nothing is kept. Codex steps run under a Worca-managed home and Worca removes
-the call's session files when it ends. Copilot, Gemini CLI, Goose and Qwen Code have no way to turn saving off, so the step runs
-and says "Gemini CLI keeps its own copy of this step in its history on this computer." Your text is still sent as data, and
+the call's session files when it ends. Copilot, Goose and Qwen Code have no way to turn saving off, so the step runs
+and says "Qwen Code keeps its own copy of this step in its history on this computer." Your text is still sent as data, and
 Worca stores no more of it than before.
 
 **Cost words.** "$0.03" is billed, "≈$0.04" is estimated from list prices because that harness reports none ("Cost estimated:
-Gemini CLI reports none."), and "cost unknown" means no price is known: never "$0.00". The feature's cost button shows ≈ as soon as any
+Qwen Code reports none."), and "cost unknown" means no price is known: never "$0.00". The feature's cost button shows ≈ as soon as any
 part is estimated, and "Cost unknown so far" when every step's cost is unknown; the dialog's total then reads "cost unknown".
 Estimated costs count toward the Requirements budget; steps with cost unknown cannot. The dialog's budget line says so ("The
 Requirements budget counts nothing of $50.00 this month; the step with cost unknown is not counted."), and the list's line says
@@ -249,7 +250,7 @@ Requirements budget counts nothing of $50.00 this month; the step with cost unkn
 **Changing a running feature.** The button after the cost button names the model and harness; it opens **Model for this feature**
 with the same three selects. A change applies from the next step: a step already running keeps its model, and steps already done
 keep their answers and their cost. When the new choice loses something, or sends your text to another company, Worca asks first
-("Switch this feature to Gemini CLI?", with what changes) and saves nothing if you cancel. A harness that is not signed in stops
+("Switch this feature to Qwen Code?", with what changes) and saves nothing if you cancel. A harness that is not signed in stops
 the step with **Change the model** and **Try again**. A model removed from the catalog falls back to the default model, and the
 step says so.
 
@@ -326,11 +327,12 @@ and the next time you start the feature the box opens with it. A run that starts
   card says so and Auto is used.
 - With any other workflow, **Start in Worca** first opens **Set up this run**: the workflow (fixed here; cancel
   and change it on the card to use another), a **Preset** menu with the run presets saved for that workflow, and
-  each agent's model and effort and each loop's cycle budget. Applying a preset fills in its agent and loop
-  settings only. What you change applies to this run alone: the project's settings and your presets are never
-  written. **Start run** starts it and opens the run page; **Cancel** (or Escape) starts nothing. The overlay
-  opens after the reason when you start before Ready. If the server refuses the picks, the reason is shown in
-  the overlay and you can fix it and try again.
+  each agent's model (the harness › provider › model picker, so a step can run on another harness than the
+  run's) and effort and each loop's cycle budget. Applying a preset fills in its agent and loop settings only.
+  What you change applies to this run alone: the project's settings and your presets are never written.
+  **Start run** starts it and opens the run page; **Cancel** (or Escape) starts nothing. The overlay opens after
+  the reason when you start before Ready. If the server refuses the picks, the reason is shown in the overlay
+  and you can fix it and try again.
 - The files and brief documents whose Send switch is on go with it as attached files ([Files](#files)).
 - Only runs started from Requirements are checked this way. **New run**, **Ask**, schedules and the CLI
   work as before and do not look at Requirements.
@@ -385,7 +387,7 @@ confirm before it starts yours.
 
 **In the chat.** A sent message shows each feature as a card. Click it to read the requirements it carried in place; that text is a
 snapshot from the moment you sent, and does not change when the feature does. If the feature has since been archived or deleted, the card
-says *This feature is no longer available.* A chat proposal card started with **Run** or **Shape it first** carries the features of the
+says *This feature is no longer available.* A chat proposal card started with **Start** carries the features of the
 message it answers.
 
 Both entries are behind the `requirements` flag, like the page: with it off the button and `#` are gone, a card says **Requirements
@@ -486,16 +488,3 @@ Worca. Exporting costs nothing: no model is called.
 - On a phone or a narrow window (900 px and narrower) the export dialogs open as full-screen sheets, with **← FEAT-7** to
   go back and the description folded behind **Show all**.
 - Not in this version: epics and "is blocked by" links, reading changes back from Jira, attachments in Jira.
-
-## Shaper's requirements (small runs)
-
-A Shaper run started with the `shaperSmallRuns` flag on keeps its agreed requirements on the feature, not on this page.
-Each requirement is owned by one run, which builds it and has it checked, or confirmed by a person in a named role
-(Product, Engineering, Design, DevOps, Security, Compliance or QA). A person marks a confirmed requirement Met, Not met
-or Dropped; Not met and Dropped need a one-line reason. Ship is stacked, one PR per run, and is refused with
-`ACCEPTANCE_INCOMPLETE` until each confirmed requirement is marked. With the flag on, it waits for a clean
-Verifier check on record for the exact head it would ship ([Ship](shape-it-first.md#ship)). The feature shows in four places: the Runs list
-group row, the run panel, the Expert run page and the feature page. Its requirements are listed in the run panel, the run
-page and the feature page. With the flag off, a feature that started with it on keeps the marks and their Ship block, but
-those lists go away and no Verifier check starts; see [Off](shape-it-first.md#off). The
-Requirements page is not changed by the flag. See [Small runs](shape-it-first.md#small-runs-shapersmallruns).

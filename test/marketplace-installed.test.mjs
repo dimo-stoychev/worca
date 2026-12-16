@@ -13,7 +13,7 @@ const row = (name, extra = {}) => ({ name, version: '0.1.0', pinnedSha: 'a'.repe
 const L = (version, access = []) => ({ version, sha: 'b'.repeat(40), marketplace: 'worca-cc', access });
 const SECRET = { kind: 'secret', id: 'github.webhookSecret', red: true };
 const CANVAS = [
-  row('atlassian-mcp', { contributions: { ...ZERO, mcpServers: 1 }, mcpSets: ['Havn'], latest: L('0.1.1') }),
+  row('atlassian-mcp', { contributions: { ...ZERO, mcpServers: 1 }, mcpSets: ['Shop'], latest: L('0.1.1') }),
   row('example-models', { version: '0.4.0', contributions: { ...ZERO, models: 2 }, marketplace: 'example', marketplaceName: 'example/worca-marketplace' }),
   row('github-source', { version: '0.2.0', contributions: { ...ZERO, taskSources: 1 }, latest: L('0.3.0', [SECRET]) }),
   row('slack-chat', { contributions: { ...ZERO, chatChannels: 1 }, setup: { ok: false, missing: [{ kind: 'chatChannel', id: 'slack', keys: ['botToken'] }], noProfiles: [] } }),
@@ -239,7 +239,7 @@ test('Remove: Goes away and Changes from the installed detail; the box maps to ?
   assert.equal(doc.getElementById('mk-dialog-title').textContent, 'Remove atlassian-mcp?');
   assert.deepEqual([...dlg.querySelectorAll('.mk-goes > li')].map((li) => [li.querySelector('.mk-goes-k').textContent, li.querySelector('.mk-id').textContent]), [['MCP server', 'atlassian']]);
   assert.deepEqual([...dlg.querySelectorAll('.mk-changes > li')].map((li) => [li.querySelector('.badge').textContent, li.querySelector('.mk-meta').textContent]),
-    [['Havn', 'loses the atlassian server with its values and secrets']]);
+    [['Shop', 'loses the atlassian server with its values and secrets']]);
   dlg.querySelector('.mk-purge-box').checked = true;
   dlg.querySelector('[data-dlg="remove"]').click();
   await settle();

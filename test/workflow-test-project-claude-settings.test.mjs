@@ -2,18 +2,18 @@
 // plugins switched off in a Pretend try's checkout; links never followed.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { strippedSettingsText, strippedFrontmatterText, isTryGuardEnvKey, stripProjectClaudeSettings, PROJECT_SETTINGS_FILES, STRIPPED_SETTINGS_KEYS,
   stripMountedSkillHooks, stripSetSkillHooks, _testing as pcsTesting } from '../src/core/workflow-tests/project-claude-settings.mjs';
 import { RunHarness } from '../src/core/run-harness.mjs';
 import { readTryExcludes } from '../src/core/workflow-tests/try-excludes.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-cc-pcs-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-cc-pcs-'); dirs.push(d); return d; };
 const canLinkFiles = (() => { try { const d = tmp(); writeFileSync(join(d, 't'), 'x'); symlinkSync(join(d, 't'), join(d, 'l')); return true; } catch { return false; } })();
 const FILE_LINKS = { skip: canLinkFiles ? false : 'this machine cannot make file symlinks (EPERM on Windows without developer mode)' };
 

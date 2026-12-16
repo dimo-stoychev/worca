@@ -3,23 +3,23 @@
 // a changed default never reaches an older run.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
-import { writeProjectSettings, utilityModelFor, scopeForRunKey } from '../src/core/settings-cascade.mjs';
+import { writeProjectSettings, utilityModelFor, scopeForRunKey, jobSlotPair } from '../src/core/settings-cascade.mjs';
 import { generateOverview } from '../src/core/overview-agent.mjs';
 import { generatePrDescription } from '../src/core/pr-description.mjs';
 import { resolveAutoModel } from '../src/core/auto/model.mjs';
 import { generateTitle } from '../src/core/title.mjs';
 import { mockSpawnLog } from '../src/core/claude-runner.mjs';
-import { listModels } from '../src/core/config.mjs';
+import { listModels, _setRoleAuthForTests, _resetRoleAuthForTests } from '../src/core/config.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const whome = useTempHome(after);
 const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK, TITLE: process.env.WORCA_TITLE_MODEL };
-const home = mkdtempSync(join(tmpdir(), 'worca-util-home-'));
+const home = tmpDir('worca-util-home-');
 process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 delete process.env.WORCA_TITLE_MODEL;
 after(() => {
@@ -30,7 +30,11 @@ after(() => {
 });
 const writeUser = (obj) => { mkdirSync(join(home, '.worca-cc'), { recursive: true }); writeFileSync(join(home, '.worca-cc', 'settings.json'), JSON.stringify(obj)); };
 const spy = (seen, text = '{"narrative":"x","diffFindings":[],"diffCheckTruncated":false}') => async (o) => { seen.push(o); return { text }; };
-beforeEach(() => writeUser({}));
+// A definite sign-in: a real probe under the temp HOME reads 'signed-out' wherever a claude binary is installed, which
+// turns every empty-role pick into a refusal (Worca's default needs the sign-in).
+beforeEach(() => { writeUser({}); _setRoleAuthForTests('signed-in', Date.now() + 3_600_000); });
+after(() => _resetRoleAuthForTests());
+const pickOf = (p) => ({ model: p.model, effort: p.effort });
 
 test('overview: a Codex run uses Codex\'s overview slot, read-only; a later default change does not reach it', async () => {
   const { id, dir, key } = await seedPipeline(join(whome, 'p-ov-cx'), { engine: 2, runEngine: 'codex', status: 'done' });
@@ -89,37 +93,44 @@ test('overview and PR description of a Cursor run run on Claude, with Claude\'s 
 
 test('classifier: off Claude the slot names a catalog model of the run engine, else no -m', async () => {
   const models = await listModels('');
-  assert.equal(resolveAutoModel(models, { engine: 'codex', setting: 'gpt-5.5' }), 'gpt-5.5');
-  assert.equal(resolveAutoModel(models, { engine: 'codex', setting: '' }), '');
-  assert.equal(resolveAutoModel(models, { engine: 'codex', setting: 'claude-sonnet-5' }), '', 'never a Claude id on Codex');
-  assert.equal(resolveAutoModel(models, { engine: 'codex' }), 'gpt-6-luna', 'the Claude Settings pick is not Codex\'s: an empty Codex quick role takes Worca\'s default (#1450)');
+  assert.equal(resolveAutoModel(models, { engine: 'codex', pick: { model: 'gpt-5.5' } }), 'gpt-5.5');
+  assert.equal(resolveAutoModel(models, { engine: 'codex', pick: { model: '' } }), '');
+  assert.equal(resolveAutoModel(models, { engine: 'codex', pick: { model: 'claude-sonnet-5' } }), '', 'never a Claude id on Codex');
+  const { resolveJobModel } = await import('../src/core/model-roles.mjs');
+  assert.equal(resolveAutoModel(models, { engine: 'codex', pick: resolveJobModel('classifier', { engine: 'codex' }) }), 'gpt-6-luna', 'the Claude Settings pick is not Codex\'s: an empty Codex quick role takes Worca\'s default (#1450)');
 });
 
 test('title: Codex takes its slot; a Claude project override replaces the Settings pick; Claude without one is unchanged', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'worca-util-title-'));
+  const cwd = tmpDir('worca-util-title-');
   mockSpawnLog.length = 0;
   await generateTitle('Fix the login bug', { cwd, mock: true, engine: 'codex', model: 'gpt-5.5', effort: 'low' });
   assert.deepEqual(mockSpawnLog.at(-1), { engine: 'codex', sandbox: 'read-only', model: 'gpt-5.5' });
-  await generateTitle('Fix the login bug', { cwd, mock: true, storedTitle: 'claude-sonnet-5' });
+  await generateTitle('Fix the login bug', { cwd, mock: true, pick: { model: 'claude-sonnet-5', effort: 'low', source: 'slot', stale: null, refusal: null } });
   assert.equal(mockSpawnLog.at(-1).model, 'claude-sonnet-5');
   await generateTitle('Fix the login bug', { cwd, mock: true });
-  assert.equal(mockSpawnLog.at(-1).model, 'claude-haiku-4-5', 'no setting, no run model: the built-in title model');
+  assert.equal(mockSpawnLog.at(-1).model, 'claude-haiku-5-5', 'no setting, no run model: Worca\'s Quick default');
   rmSync(cwd, { recursive: true, force: true });
 
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-util-run-'));
+  const projectDir = tmpDir('worca-util-run-');
   writeUser({ utilityModels: { codex: { title: { model: 'gpt-5.5', effort: 'low' }, memoryDefrag: { model: 'gpt-5.5', effort: 'medium' }, workspaceScan: { model: 'gpt-5.6-luna' } } } });
   const codexRun = createOrchestrator({ projectDir, claude: { mock: true, engine: 'codex' } });
-  assert.equal(codexRun._titleGenOpts().model, 'gpt-5.5');
-  assert.equal(codexRun._titleGenOpts().effort, 'low');
+  assert.equal((await codexRun._titleGenOpts()).model, 'gpt-5.5');
+  assert.equal((await codexRun._titleGenOpts()).effort, 'low');
   const claudeRun = createOrchestrator({ projectDir, claude: { mock: true } });
-  assert.equal('storedTitle' in claudeRun._titleGenOpts(), false, 'byte-identical without a project override');
+  assert.equal((await claudeRun._titleGenOpts()).pick.source, 'worca-default', 'no override: Worca\'s Quick default');
   writeProjectSettings({ projectDir }, { 'models.claude.utility.title': { model: 'claude-haiku-4-5' } });
-  assert.equal(claudeRun._titleGenOpts().storedTitle, 'claude-haiku-4-5');
+  assert.deepEqual([(await claudeRun._titleGenOpts()).pick.model, (await claudeRun._titleGenOpts()).pick.source], ['claude-haiku-4-5', 'slot']);
+  // WORCA_TITLE_MODEL beats every setting on a Claude run's title (the operator escape hatch), never on Codex.
+  process.env.WORCA_TITLE_MODEL = 'env-title-model';
+  try {
+    assert.deepEqual([(await claudeRun._titleGenOpts()).pick.model, (await claudeRun._titleGenOpts()).pick.source], ['env-title-model', 'explicit']);
+    assert.equal((await codexRun._titleGenOpts()).model, 'gpt-5.5');
+  } finally { delete process.env.WORCA_TITLE_MODEL; }
   rmSync(projectDir, { recursive: true, force: true });
 });
 
 test('memory defragment and workspace scan follow their own run\'s engine', async () => {
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-util-defrag-'));
+  const projectDir = tmpDir('worca-util-defrag-');
   writeUser({ utilityModels: { codex: { memoryDefrag: { model: 'gpt-5.5', effort: 'medium' }, workspaceScan: { model: 'gpt-5.6-luna' } } }, memory: { defrag: { model: 'claude-sonnet-5', effort: 'high' } } });
   const codexDefrag = createOrchestrator({ projectDir, workflowId: 'wf_memory_defrag', memoryScope: 'project', claude: { mock: true, engine: 'codex' } });
   assert.deepEqual((await codexDefrag._defragAgentPair()).pair, { model: 'gpt-5.5', effort: 'medium' });
@@ -167,7 +178,7 @@ test('requirementsInterview: assertRequirementsInterviewInput and the codex job 
 test('secondOpinion: Claude reads secondOpinionModel, Codex its utilityModels job; user-only; no model role', async () => {
   const { settingEntry, assertProjectSettingsPatch } = await import('../src/core/settings-cascade.mjs');
   const { roleOf, roleOfSettingId, roleOfJob } = await import('../src/shared/model-roles.mjs');
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-util-2nd-'));
+  const projectDir = tmpDir('worca-util-2nd-');
   assert.deepEqual(utilityModelFor('claude', 'secondOpinion'), { model: null, effort: null, source: 'default' });
   writeUser({ secondOpinionModel: { model: 'claude-haiku-4-5', effort: 'high' }, utilityModels: { codex: { secondOpinion: { model: 'gpt-5.5', effort: 'low' } } } });
   assert.deepEqual(utilityModelFor('claude', 'secondOpinion'), { model: 'claude-haiku-4-5', effort: 'high', source: 'user' });
@@ -184,4 +195,30 @@ test('secondOpinion: Claude reads secondOpinionModel, Codex its utilityModels jo
   assert.equal(roleOfSettingId('models.codex.secondOpinion'), null);
   assert.equal(roleOfJob('codex', 'secondOpinion'), null);
   rmSync(projectDir, { recursive: true, force: true });
+});
+
+test('jobSlotPair: the Ask slot of an Ask engine; a non-Ask engine is an empty pair, no throw', () => {
+  writeUser({ askModels: { codex: { model: 'gpt-5.5', effort: 'high' } } });
+  assert.deepEqual(pickOf(jobSlotPair('codex', 'ask')), { model: 'gpt-5.5', effort: 'high' });
+  assert.equal(jobSlotPair('codex', 'ask').source, 'user');
+  assert.deepEqual(jobSlotPair('cursor', 'ask'), { model: null, effort: null, source: 'default' });
+  assert.deepEqual(pickOf(jobSlotPair('claude', 'ask')), { model: null, effort: null });
+});
+
+test('jobSlotPair(\'claude\',\'title\') equals utilityModelFor', () => {
+  writeUser({ titleModel: 'claude-haiku-4-5' });
+  assert.deepEqual(jobSlotPair('claude', 'title'), utilityModelFor('claude', 'title'));
+  assert.equal(jobSlotPair('claude', 'title').model, 'claude-haiku-4-5');
+  assert.deepEqual(jobSlotPair('codex', 'memoryDefrag'), utilityModelFor('codex', 'memoryDefrag'));
+});
+
+test('jobSlotPair(\'claude\', k) returns the stored pair for naming, agentGen and commandSummary', () => {
+  const keys = { naming: 'namingModel', agentGen: 'agentGenModel', commandSummary: 'commandSummaryModel' };
+  for (const [job, key] of Object.entries(keys)) {
+    writeUser({ [key]: { model: 'claude-sonnet-5-5', effort: 'high' } });
+    assert.deepEqual(jobSlotPair('claude', job), { model: 'claude-sonnet-5-5', effort: 'high', source: 'user' }, job);
+    assert.deepEqual(jobSlotPair('codex', job), { model: null, effort: null, source: 'default' }, `${job} is Claude only`);
+    writeUser({});
+    assert.deepEqual(jobSlotPair('claude', job), { model: null, effort: null, source: 'default' }, `${job} unset`);
+  }
 });

@@ -6,15 +6,15 @@
 // detector (claims → detect → finish) WITHOUT extract's try/catch: a detector
 // that throws fails the test instead of being swallowed. It also stamps each
 // fact with `norm` (normKey) and `test` (isTestPath) exactly as extract does.
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { listMemberFiles, readText, isTestPath } from '../../src/core/workspace-map/files.mjs';
 import { normKey } from '../../src/shared/workspace-map/keys.mjs';
 import { templateRepo } from './git-dir.mjs';
+import { tmpDir } from './tmp.mjs';
 
 const KINDS = ['http', 'grpc', 'graphql', 'topic', 'pkg', 'db', 'service', 'other'];
 
@@ -29,7 +29,7 @@ function git(cwd, args) {
  *  (dir = projectDir) and a cleanup function. spec: { [memberName]: { [relPath]: string } }.
  *  remotes: { [memberName]: originUrl } adds `origin` to that member's repo. */
 export async function makeWorkspace(spec, { prefix = 'worca-cc-wsmap-', remotes = {} } = {}) {
-  const root = await mkdtemp(join(tmpdir(), prefix));
+  const root = tmpDir(prefix);
   const members = [];
   for (const name of Object.keys(spec).sort()) {
     const dir = templateRepo(name, { commit: false, into: join(root, name) });

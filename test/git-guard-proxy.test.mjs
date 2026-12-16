@@ -5,12 +5,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { envProxy, guardEntries, guardedGitEnv } from '../src/core/git-guard.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const created = [];
@@ -74,7 +74,7 @@ const lsRemote = (cwd, env) => new Promise((done) => execFile('git', ['ls-remote
 test('a guarded git call goes through HTTPS_PROXY, and through it when the repository names another proxy', async () => {
   const proxy = await fakeProxy();
   try {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'worca-cc-g2-proxy-')));
+    const repo = realpathSync(tmpDir('worca-cc-g2-proxy-'));
     created.push(repo);
     git(repo, 'init', '-q');
     // Only the env proxy: no global or system http.proxy may get in the way (the temp HOME has no ~/.gitconfig).

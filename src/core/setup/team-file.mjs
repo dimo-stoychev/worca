@@ -88,12 +88,12 @@ export function checkTeamSetup(raw) {
   const refused = scan(raw, '');
   if (refused) return refused;
   const warnings = [];
-  for (const k of Object.keys(raw)) if (!DOC_KEYS.has(k)) warnings.push(`${shownPath(shownSeg(k))}: a team setup file cannot carry it — dropped`);
+  for (const k of Object.keys(raw)) if (!DOC_KEYS.has(k)) warnings.push(`${shownPath(shownSeg(k))}: a team setup file cannot carry it; dropped`);
   const fields = {};
   for (const [k, v] of Object.entries(isObj(raw.fields) ? raw.fields : {})) {
     if (TEAM_SETUP_KEYS.includes(k)) fields[k] = v;
-    else if (TAG_KEYS.has(k)) warnings.push(`${k}: tags come from the project's team policy, not a team setup file — dropped`);
-    else warnings.push(`${shownPath(shownSeg(k))}: not a team setup field — dropped`);
+    else if (TAG_KEYS.has(k)) warnings.push(`${k}: tags come from the project's team policy, not a team setup file; dropped`);
+    else warnings.push(`${shownPath(shownSeg(k))}: not a team setup field; dropped`);
   }
   const norm = normalizePolicyDoc({ schema: raw.schema ?? POLICY_SCHEMA, title: raw.title, notes: raw.notes, fields });
   return { ok: true, doc: { schema: POLICY_SCHEMA, title: norm.doc.title ?? null, notes: norm.doc.notes ?? null, fields: norm.doc.fields }, warnings: [...warnings, ...norm.warnings.map(safeWarning)] };
@@ -210,9 +210,9 @@ export function buildTeamSetup({ settings = {}, catalog = [] } = {}) {
     for (const role of MODEL_ROLES) {
       const p = picks?.[role]; if (!isObj(p) || typeof p.model !== 'string' || !p.model.trim()) continue;
       // A team setup carries Claude's and Codex's roles only (policy registry 'roles'): another engine's would refuse it.
-      if (!TEAM_ROLE_HARNESSES.includes(harness)) { left.push(`models.roles.${harness}.${role}: a team setup shares Claude's and Codex's roles only — left out`); continue; }
+      if (!TEAM_ROLE_HARNESSES.includes(harness)) { left.push(`models.roles.${harness}.${role}: a team setup shares Claude's and Codex's roles only; left out`); continue; }
       const up = shareUpstream(p.model, catalog);
-      if (!up) { left.push(`models.roles.${harness}.${role}: ${p.model} is not a model every machine knows — left out`); continue; }
+      if (!up) { left.push(`models.roles.${harness}.${role}: ${p.model} is not a model every machine knows; left out`); continue; }
       (roles[harness] ||= {})[role] = { model: up, ...(p.effort ? { effort: p.effort } : {}) };
     }
   }

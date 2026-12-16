@@ -9,17 +9,17 @@
 // (30 min) for the rest, unless the operator's env or the model entry sets one.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, readFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withStreamTimeouts, STREAM_TIMEOUT_ENV, STREAM_TIMEOUT_ENV_KEYS, STREAM_TIMEOUT_MS } from '../src/core/model-env.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script' : false };
 
 const dirs = [];
-const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'worca-cc-stream-timeouts-')); dirs.push(d); return d; };
+const tmp = async () => { const d = tmpDir('worca-cc-stream-timeouts-'); dirs.push(d); return d; };
 after(async () => { await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))); });
 
 const withEnv = (kv, fn) => {

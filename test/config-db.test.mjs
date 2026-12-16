@@ -6,9 +6,7 @@
 // the DB singleton. The "project dir" is just a temp dir (projectKey hashes it).
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import {
   readConfig, readRunConfig, listModels,
@@ -21,18 +19,19 @@ import { PREDEFINED_MODELS, CODEX_BUILTIN_MODELS } from '../src/core/config.mjs'
 import { getDb, _resetForTests } from '../src/core/db.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 const projects = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-cfgdb-home-'));
+  const dir = tmpDir('worca-cc-cfgdb-home-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
   return dir;
 }
 async function freshProject() {
-  const d = await mkdtemp(join(tmpdir(), 'worca-cc-cfgdb-proj-'));
+  const d = tmpDir('worca-cc-cfgdb-proj-');
   projects.push(d);
   return d;
 }

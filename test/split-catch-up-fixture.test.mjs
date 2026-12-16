@@ -1,10 +1,10 @@
 // test/split-catch-up-fixture.test.mjs — the fixture "old" PR: three edits at mapped anchors, and where they must land.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fixtureEdits, checkFixture, FIXTURE_ROUTE, FIXTURE_CSS, FIXTURE_HTML } from '../tools/split-catch-up/fixture.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SRC = { server: "const app = x;\napp.get('/api/settings', async (req, res) => {\n  res.json({});\n});\n",
   css: '.x{}\n/* ---------- Settings cards ---------- */\n.settings-card{max-width:760px;}\n/* ---------- Last ---------- */\n.z{}\n',
@@ -31,7 +31,7 @@ test('the real monoliths carry all three anchors, each exactly once', { skip: SP
   for (const [k, v] of [['server', FIXTURE_ROUTE], ['css', FIXTURE_CSS], ['html', FIXTURE_HTML]]) assert.equal(e[k].split(v).length, 2, k);
 });
 test('checkFixture: each edit in exactly one split file, none left in the residual server', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cu-fix-'));
+  const dir = tmpDir('cu-fix-');
   const put = (p, s) => { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), s); };
   put('ui/server.mjs', 'residual\n'); put('ui/routes/settings/config.mjs', FIXTURE_ROUTE);
   put('ui/public/shell/sidebar.css', FIXTURE_CSS); put('ui/public/shell/main.html', FIXTURE_HTML);

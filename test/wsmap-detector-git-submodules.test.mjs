@@ -4,6 +4,7 @@ import { makeWorkspace, runDetector, keysOf, assertEvidence } from './helpers/ws
 import detector from '../src/core/workspace-map/detectors/git-submodules.mjs';
 import { resolveRelativeRemote } from '../src/core/workspace-map/detectors/lib/git-remote.mjs';
 import { remoteSlug } from '../src/shared/workspace-map/keys.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('remoteSlug (P1, the origin alias extract adds) folds every .gitmodules URL form to one slug; local → null', () => {
   const same = ['https://github.com/Acme/Billing.git', 'git@github.com:acme/billing.git', 'ssh://git@github.com:22/acme/billing', 'git+ssh://git@GitHub.com/acme/billing/', 'https://user:tok@github.com/acme/billing', 'http://github.com//acme/billing.git'];
@@ -65,7 +66,7 @@ test('git-submodules: a relative URL in a member dir that is not a git repo (or 
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-nogit-'));
+  const dir = tmpDir('worca-cc-wsmap-nogit-');
   try {
     const m = { key: 'plain', name: 'plain', dir, projectDir: dir };
     const state = { subs: [{ name: 'm', url: '../m.git', urlLine: 3, rel: '.gitmodules', lines: [] }] };
@@ -94,7 +95,7 @@ test('git-submodules: git never borrows an origin — not from an enclosing repo
   const inner = join(member('web').dir, 'vendored-plain'); // a plain dir inside web's checkout (web has an origin)
   await mkdir(inner, { recursive: true });
   assert.deepEqual(call(inner).unresolved.map((u) => u.reason), ['relative submodule url without origin'], 'GIT_CEILING_DIRECTORIES: never the enclosing repo\'s origin');
-  const outside = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-nogit-'));
+  const outside = tmpDir('worca-cc-wsmap-nogit-');
   const prev = process.env.GIT_DIR;
   process.env.GIT_DIR = join(member('web').dir, '.git');
   try {

@@ -4,9 +4,7 @@
 // The policy comes from the discovery CACHE (writeTeamPolicyPrefs), so no git is involved.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { addProject } from '../src/core/projects.mjs';
@@ -17,11 +15,12 @@ import { setPipelineCostLimitUsd, setTotalCostLimitUsd } from '../src/core/setti
 import { recordCostDelta, costWindowStart } from '../src/core/cost-budget.mjs';
 import { teamCapsForTarget, checkTeamTotalGate, checkTeamPipelineGate } from '../src/core/policy/gate.mjs';
 import { readPolicyState, readTotalAck } from '../src/core/policy/state.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome; const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-policy-gate-'));
+  sandboxHome = tmpDir('worca-policy-gate-');
   for (const k of ['HOME', 'USERPROFILE']) { prevEnv[k] = process.env[k]; process.env[k] = sandboxHome; }
 });
 after(async () => {
@@ -37,7 +36,7 @@ const cachePolicy = (fields, extra = {}) => writeTeamPolicyPrefs(projectKey(proj
 const clearLedger = () => getDb().exec('DELETE FROM cost_ledger');
 
 before(async () => {
-  proj = await mkdtemp(join(tmpdir(), 'worca-policy-gate-proj-'));
+  proj = tmpDir('worca-policy-gate-proj-');
   await addProject({ name: 'gateway', path: proj });
 });
 

@@ -128,7 +128,7 @@ export async function refreshAskMemoryMount({ projectKey = null, projectName = n
     // Only the second has a "previous copy"; reporting a store name that way would promise a copy
     // that never existed and name a path the user cannot fix by retrying.
     const onError = (p, err) => console.warn(err?.code === 'ENAME'
-      ? `[worca-ask] memory: ignoring ${JSON.stringify(p)} — ${MEMORY_NAME_HELP}`
+      ? `[worca-ask] memory: ignoring ${JSON.stringify(p)}; ${MEMORY_NAME_HELP}`
       : `[worca-ask] memory mount: ${p} could not be refreshed (${err?.message || err}); the previous copy (if any) is served this turn`);
     const rules = join(base, '.claude', 'rules', 'worca');
     // What the project loads (team-memory-load-choice.md): every local note, or — team notes only — the ones that are

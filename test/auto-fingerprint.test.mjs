@@ -1,15 +1,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fingerprintProject, FINGERPRINT_LIMITS, fingerprintWorkspace, WORKSPACE_FINGERPRINT_LIMITS } from '../src/core/auto/fingerprint.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 async function fixture(files) {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-fp-'));
+  const dir = tmpDir('worca-fp-');
   dirs.push(dir);
   for (const [rel, body] of Object.entries(files)) {
     await mkdir(join(dir, ...rel.split('/').slice(0, -1)), { recursive: true });

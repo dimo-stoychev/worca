@@ -5,10 +5,10 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { mkdtemp, writeFile, readFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, readFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildClaudeArgs, runClaude } from '../src/core/claude-runner.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 
@@ -124,7 +124,7 @@ async function fakeBin(dir, outFile) {
 function splitArgv(dump) { const parts = dump.split('\0'); parts.pop(); return parts; }
 
 test('runClaude forwards all nine options to the spawned argv (five gates)', POSIX_SHIM, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-ask-runner-'));
+  const dir = tmpDir('worca-ask-runner-');
   const out = join(dir, 'argv.txt');
   const bin = await fakeBin(dir, out);
   await runClaude({

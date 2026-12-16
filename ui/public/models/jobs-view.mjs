@@ -59,8 +59,10 @@ function roleTile(doc, r) {
   const hasModel = !!(r.value && str(r.value.model));
   // An empty role reads as its tile text (#1450: "Worca default · Opus 5.5", "Let Claude Code decide", "<tool> decides …").
   const emptyText = str(r.text) === "Each job's own default" ? "each job's own default" : str(r.text);
-  tile.setAttribute('aria-label', hasModel ? `${r.name}: ${r.text}, ${effortText}`
-    : `${r.name}: ${emptyText}${effortText ? `, ${effortText}` : ''}`);
+  // The jobs the role covers (model-jobs.mjs coversOf); none: no line.
+  const covers = Array.isArray(r.covers) && r.covers.length ? `Covers: ${r.covers.join(', ')}` : '';
+  tile.setAttribute('aria-label', (hasModel ? `${r.name}: ${r.text}, ${effortText}`
+    : `${r.name}: ${emptyText}${effortText ? `, ${effortText}` : ''}`) + (covers ? `. ${covers}` : ''));
   const model = make(doc, 'span', 'mdl-tile-model');
   if (r.model) model.append(modelMark(doc, withUpstream(r.model), 'md'));
   model.append(make(doc, 'span', 'mdl-tile-name', str(r.text)), icon(doc, 'chevron-down', 16));
@@ -69,7 +71,9 @@ function roleTile(doc, r) {
   const word = effortText.endsWith(' effort') ? effortText.slice(0, -' effort'.length) : '';
   if (word) eff.append(make(doc, 'b', null, word), doc.createTextNode(' effort'));
   else eff.textContent = effortText;
-  tile.append(make(doc, 'span', 'mdl-tile-role', r.name), make(doc, 'span', 'mdl-tile-sub', str(r.sub)), model, eff);
+  tile.append(make(doc, 'span', 'mdl-tile-role', r.name), make(doc, 'span', 'mdl-tile-sub', str(r.sub)));
+  if (covers) tile.append(make(doc, 'span', 'mdl-tile-covers', covers));
+  tile.append(model, eff);
   return tile;
 }
 
@@ -146,8 +150,8 @@ function jobCard(doc, s) {
  *   div.mdl-jobs-line[data-min-level=expert]: span.mdl-jobs-reason (vm.reason), button.btn.btn-sm.mdl-default-btn
  *     "Default for new runs" (aria-pressed = isDefault; disabled unless canDefault; title = defaultTitle)
  *   div#jobs-roles[data-min-level=simple]: h2.mdl-sect "Roles" + div.mdl-tiles > button.mdl-tile[data-setting]
- *     [aria-haspopup=menu] (span.mdl-tile-role, span.mdl-tile-sub, span.mdl-tile-model with the model's mark, name and
- *     a chevron icon, span.mdl-tile-eff)
+ *     [aria-haspopup=menu] (span.mdl-tile-role, span.mdl-tile-sub, span.mdl-tile-covers "Covers: …" when the role covers
+ *     a job here, span.mdl-tile-model with the model's mark, name and a chevron icon, span.mdl-tile-eff)
  *   section.card.drows.mdl-job-card#jobs-<key>[data-section][data-min-level=advanced] per section:
  *     div.card-head.mdl-card-h: h2, span.badge count, button.btn.btn-sm.mdl-override (plus icon + overrideLabel; only
  *       when overrideLabel)

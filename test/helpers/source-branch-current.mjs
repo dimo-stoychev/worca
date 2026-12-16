@@ -1,23 +1,21 @@
 // test/helpers/source-branch-current.mjs
 // Server suites that start a branchless chat card on a git repo keep today's path under the "Chat runs: source branch"
-// default (ask): the sandbox settings.json says `current`. settings.json resolves through HOME / USERPROFILE (never
-// WORCA_HOME), so the user layer needs a HOME of its own.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+// default (Auto (HEAD), `current`): each project they register says so explicitly. The setting is per project only.
+import { rmSync } from 'node:fs';
+import { tmpDir } from './tmp.mjs';
 
-/** Write `{ chat: { sourceBranch: 'current' } }` into `<home>/.worca-cc/settings.json`. */
-export function seedCurrentSourceBranch(home) {
-  mkdirSync(join(home, '.worca-cc'), { recursive: true });
-  writeFileSync(join(home, '.worca-cc', 'settings.json'), JSON.stringify({ chat: { sourceBranch: 'current' } }));
+/** Set each REGISTERED project's own "Chat runs: source branch" to Auto (HEAD). */
+export async function setCurrentSourceBranch(...projectDirs) {
+  // Imported here: a suite may point HOME / WORCA_HOME at its sandbox before the core is first loaded.
+  const { writeProjectSettings } = await import('../../src/core/settings-cascade.mjs');
+  for (const projectDir of projectDirs) writeProjectSettings({ projectDir }, { 'chat.sourceBranch': 'current' });
 }
 
-/** Point HOME / USERPROFILE at a fresh dir seeded as above (at module-eval time, before the server is imported), and
- *  restore both on the caller's `after` hook. */
-export function useCurrentSourceBranch(after) {
+/** Point HOME / USERPROFILE (where settings.json resolves, never WORCA_HOME) at a fresh dir, at module-eval time,
+ *  before the server is imported, and restore both on the caller's `after` hook. */
+export function useSandboxHome(after) {
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  const home = mkdtempSync(join(tmpdir(), 'worca-cc-srcbranch-current-'));
-  seedCurrentSourceBranch(home);
+  const home = tmpDir('worca-cc-srcbranch-current-');
   process.env.HOME = home; process.env.USERPROFILE = home;
   after(() => {
     for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }

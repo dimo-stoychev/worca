@@ -2,19 +2,18 @@
 // Orphan sandboxes (src/core/exec-env/sweep.mjs) and `worca e2b sweep` (src/cli/e2b.mjs), on the loopback fake.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { createFakeE2b } from '../src/core/exec-env/e2b-fake.mjs';
 import { sweepOrphanSandboxes, countRunningSandboxes } from '../src/core/exec-env/sweep.mjs';
 import { cmdE2b } from '../src/cli/e2b.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'e2b mode is POSIX-only' : false };
 const dirs = []; after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 const conn = { opts: {}, template: 'worca-agent' };
 
 async function world() {
-  const root = mkdtempSync(join(tmpdir(), 'worca-e2b-sweep-')); dirs.push(root);
+  const root = tmpDir('worca-e2b-sweep-'); dirs.push(root);
   const sdk = createFakeE2b({ root });
   const make = (instance, runId) => sdk.Sandbox.create('worca-agent', { metadata: { worca: '1', worcaInstance: instance, worcaRunId: runId } });
   const done = await make('me', 'done-run');

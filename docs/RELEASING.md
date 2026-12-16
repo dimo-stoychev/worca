@@ -1,7 +1,7 @@
 # Releasing
 
-How Worca packages get published, and what has to be configured — once per
-package, and occasionally afterwards — for that to work.
+How Worca packages get published, and what has to be configured, once per
+package, and occasionally afterwards, for that to work.
 
 Everything here is **tag-driven**: you never run `npm publish` by hand for an
 established package. You push a git tag; a GitHub Actions workflow validates,
@@ -19,7 +19,7 @@ name, and it exists solely to break a chicken-and-egg problem described below.
 | `@worca/ui` | `worca-ui/` | `worca-ui-v*` | `.github/workflows/release-npm.yml` |
 
 Every releasable gets its **own tag prefix and its own workflow file**. A bare
-`v1.2.3` tag is not usable here — the repo publishes more than one artifact, and
+`v1.2.3` tag is not usable here; the repo publishes more than one artifact, and
 the tag has to say which one it means.
 
 > The two packages currently live on divergent branch lines: `@worca/ui` and its
@@ -47,7 +47,7 @@ Rules:
   npm dist-tag off the literal substring `-rc.`, so `-beta.1` or `-rc1` will be
   published as `latest`. Use `-rc.N`.
 - Tags are created by `npm version`, which also writes `package.json` and
-  commits — see §4.
+  commits, see §4.
 
 ---
 
@@ -64,9 +64,9 @@ package under it needs no scope-level work. Only a genuinely new scope
 Note that scoped packages default to **restricted** (private), which fails on a
 free org. Two independent guards, and you want both:
 
-- `"publishConfig": { "access": "public" }` in `package.json` — covers manual
+- `"publishConfig": { "access": "public" }` in `package.json`: covers manual
   publishes
-- `--access public` on the `npm publish` line in the workflow — covers CI
+- `--access public` on the `npm publish` line in the workflow: covers CI
 
 ### 3.2 `repository` must match the building repo
 
@@ -88,7 +88,7 @@ a first release failing at the very last step.
 ### 3.3 Bootstrap the name (the one manual publish)
 
 npm's Trusted Publishing is configured **per package**, under that package's
-Settings tab — which means the package has to exist before you can point an
+Settings tab, which means the package has to exist before you can point an
 OIDC publisher at it. So the first version goes up with a token:
 
 ```bash
@@ -97,7 +97,7 @@ npm publish --access public     # version 0.0.1, no --provenance
 ```
 
 That first tarball is unattested and that is expected; it exists to claim the
-name. Publish `0.0.1` — a deliberately inert placeholder — rather than a version
+name. Publish `0.0.1`, a deliberately inert placeholder, rather than a version
 anyone might install.
 
 > Check the package Settings UI first. npm has been adding support for
@@ -116,27 +116,27 @@ npmjs.com → the package → **Settings** → **Trusted Publisher** → GitHub 
 | Environment | *(leave empty unless the job declares one)* |
 | Allowed actions | `npm publish` only |
 
-Leave **`npm stage publish`** unchecked — staged publishing is a separate
+Leave **`npm stage publish`** unchecked; staged publishing is a separate
 review-then-promote flow these workflows do not use. Note that this allowlist
 is the *whole* grant: the OIDC credential can publish and nothing else. It
-cannot move a dist-tag — `npm dist-tag add` under it fails `E401` — which is
+cannot move a dist-tag: `npm dist-tag add` under it fails `E401`, which is
 why no workflow here tries. See §5 for what that means for `rc`.
 
 The workflow filename is matched **exactly**, and the registration covers
-**one package only** — `@worca/ui`'s publisher grants nothing to `@worca/app`,
+**one package only**: `@worca/ui`'s publisher grants nothing to `@worca/app`,
 even though both live in this repo.
 
 ### 3.5 Lock the bootstrap credential down
 
 Once §3.4 is in place, CI no longer needs a token. Revoke the granular token
-used in §3.3 (npmjs.com → Access Tokens), and — recommended — set the package's
+used in §3.3 (npmjs.com → Access Tokens), and, recommended, set the package's
 publishing access to **"Require two-factor authentication or trusted
 publishing"** so a leaked token cannot publish it.
 
 Note that 2FA applies to *interactive* publishes only: the bootstrap in §3.3
 will prompt for a one-time password (`npm publish … --otp=<code>`), while
 tag-driven releases authenticate as the repository over OIDC and never need
-one. That asymmetry is the point — the automated path is the one that stays
+one. That asymmetry is the point; the automated path is the one that stays
 usable without a human holding a phone.
 
 ### 3.6 GitHub side
@@ -173,7 +173,7 @@ to be on the released branch, because the next release computes its number from
 `package.json`.
 
 > The `/worca-release` skill (`.claude/skills/worca-release/`) automates
-> everything in this section — preconditions, version arithmetic, tagging, and
+> everything in this section: preconditions, version arithmetic, tagging, and
 > the post-publish verification in §4.3. Use it in preference to running the
 > commands by hand; what follows is the specification it implements, and the
 > fallback when something goes wrong.
@@ -185,7 +185,7 @@ to be on the released branch, because the next release computes its number from
 ### 4.1 Release candidates
 
 `npm version`'s own tagging writes a bare `v0.2.0`, which is the wrong shape
-for this repo — so bump the version without a tag and create the prefixed tag
+for this repo; so bump the version without a tag and create the prefixed tag
 yourself. That is the whole recipe, for every release:
 
 ```bash
@@ -212,7 +212,7 @@ npm install @worca/app@rc
 ### 4.1b Naming the target explicitly
 
 The arithmetic above infers the next number, which is right for routine
-releases and wrong for a jump the defaults cannot reach — a major line, or a
+releases and wrong for a jump the defaults cannot reach: a major line, or a
 patch line opened as an RC. State the target instead of nudging the inference:
 
 ```bash
@@ -221,7 +221,7 @@ patch line opened as an RC. State the target instead of nudging the inference:
 ```
 
 The target must be strictly greater than the highest published version
-(`npm view @worca/app version`) — anything equal or lower is already burned and
+(`npm view @worca/app version`); anything equal or lower is already burned and
 would fail the publish *after* the tag exists. And closing out an RC line with a
 different number than the RCs rehearsed is refused: if `1.0.0-rc.3` is current,
 `--stable --version:2.0.0` stops and asks.
@@ -235,7 +235,7 @@ git tag -a worca-app-v0.2.0 -m "@worca/app 0.2.0"
 git push origin HEAD && git push origin worca-app-v0.2.0
 ```
 
-The workflow publishes under `latest`. It does **not** touch `rc` — see §5 for
+The workflow publishes under `latest`. It does **not** touch `rc`; see §5 for
 why, and for what `rc` therefore means.
 
 Then the changelog and the docs site, which trail the tag:
@@ -256,20 +256,29 @@ tag. `docs:publish` warns when the newest stable tag has no changelog entry.
 
 > **Do not use `npm version minor` to close out an RC line.** From
 > `0.2.0-rc.3`, semver's rules make `major`, `minor`, and `patch` all collapse
-> to `0.2.0` — you cannot tell from the command which you will get, and from
+> to `0.2.0`; you cannot tell from the command which you will get, and from
 > `0.2.1-rc.1` the same three commands disagree. Always type the target version
 > literally.
 
 ### 4.3 Rules that are not negotiable
 
 - **Versions are permanent.** A published `0.2.0-rc.2` can never be reused, even
-  after unpublishing inside the 24-hour window — the number is burned. Burn RC
+  after unpublishing inside the 24-hour window; the number is burned. Burn RC
   numbers freely; never try to republish over one.
 - **Release from a clean tree.** `--no-git-tag-version` skips npm's own
   clean-tree check, so this one is on you: the tag must describe exactly what
   CI will build.
+- **The tag publishes on dev CI's verdict.** The workflow's first job,
+  `ci-verdict` (`tools/release-ci-verdict.mjs`), checks that the tagged commit
+  changes only the version (`package.json` and `npm-shrinkwrap.json`) and that
+  ci.yml's push run on its parent passed. Then the release skips its own test
+  shards and publishes in a few minutes. A parent whose CI is still running is
+  waited for, up to 45 minutes. A parent whose CI **failed** stops the release:
+  fix dev and tag a new version. Anything else (more than the version changed,
+  no dev run on the parent) runs the release's own 8 test shards, as before.
+  So tag the version bump on top of a dev commit, not a commit with other changes.
 - **Push the tag explicitly, and make it annotated.** `git push` alone pushes
-  no tags, and `--follow-tags` pushes *only annotated* ones — so `git tag <name>`
+  no tags, and `--follow-tags` pushes *only annotated* ones, so `git tag <name>`
   followed by `git push --follow-tags` succeeds, pushes the commit, and silently
   leaves the tag local with no workflow fired. Use `git tag -a … -m …` plus
   `git push origin <tag>`, then verify with `git ls-remote --tags origin`.
@@ -281,7 +290,7 @@ tag. `docs:publish` warns when the newest stable tag has no changelog entry.
   ```
 
   A missing `attestations` field means the tarball published without
-  provenance — treat it as a misconfiguration and investigate before anyone
+  provenance; treat it as a misconfiguration and investigate before anyone
   installs it.
 
 ### 4.4 The browser extension in a release
@@ -309,7 +318,7 @@ tag. `docs:publish` warns when the newest stable tag has no changelog entry.
 
 ## 5. dist-tags and rc semantics
 
-A dist-tag is a **mutable named pointer to one published version** — think git
+A dist-tag is a **mutable named pointer to one published version**, think git
 branch names pointing at commits. The registry stores nothing more than
 `{ latest: "0.2.0", rc: "0.2.0" }`.
 
@@ -327,7 +336,7 @@ Every other tag name is convention. Ours:
 
 `rc` sitting behind `latest` for a while is expected here, not a fault. The
 OIDC credential that publishes these releases is granted `npm publish` and
-nothing else — it cannot run `npm dist-tag add`, so no workflow can promote
+nothing else; it cannot run `npm dist-tag add`, so no workflow can promote
 `rc` on a GA release. Rather than keep a step that fails `E401` on every stable
 release, or hold a long-lived token just to move a pointer, `rc` simply means
 what its name says: the last candidate published. Cutting the next RC moves it
@@ -337,7 +346,7 @@ Two mechanics that explain why this matters:
 
 - **Semver ranges never match pre-releases.** `^0.2.0` will not resolve to
   `0.3.0-rc.1`. A pre-release is reachable only by exact version or by
-  dist-tag — that is the entire reason dist-tags exist.
+  dist-tag; that is the entire reason dist-tags exist.
 - **`npm publish` does not detect pre-releases.** Publishing `0.3.0-rc.1`
   without `--tag` moves `latest` to it and every plain `npm install` in the
   world gets the RC. The version string being a pre-release changes nothing.
@@ -349,7 +358,7 @@ the consumer's `package.json` (`^0.3.0-rc.1`), not a live pointer to the tag.
 Consumers do not follow the tag over time.
 
 Housekeeping: keep the tag list minimal. Tags that stop being maintained
-resolve to ancient versions and quietly mislead — if a tag is not being moved
+resolve to ancient versions and quietly mislead; if a tag is not being moved
 by a workflow, remove it:
 
 ```bash
@@ -372,12 +381,12 @@ previously working pipeline breaks.
 | **Renaming the workflow file** | Update the workflow filename in the package's trusted publisher settings. The match is exact; a rename breaks publishing with an auth error. |
 | **Renaming or transferring the repo** | Update `repository.url` in `package.json` *and* the trusted publisher's org/repo fields. Both are checked. |
 | **Moving the job into a GitHub Environment** | Add the environment name to the trusted publisher config; leaving it blank while the job declares one fails the OIDC exchange. |
-| **Adding another package** | A full pass of §3 — new tag prefix, new workflow, new bootstrap, new trusted publisher registration. Nothing is inherited from a sibling package. |
+| **Adding another package** | A full pass of §3; new tag prefix, new workflow, new bootstrap, new trusted publisher registration. Nothing is inherited from a sibling package. |
 | **Publishing a package in a subdirectory** | Set `repository.directory`, and give the workflow steps a `working-directory`. |
 | **npm/Node upgrade in CI** | Trusted Publishing needs npm >= 11.5.1 (bundled with Node >= 24.5). The workflow asserts this explicitly rather than failing obscurely at publish time. Only `build-and-publish` runs on Node 24 for this; the release's tests and zips run on Node 22, the `engines` floor dev CI proves, and dev CI also runs the fast tests on Node 24. Raising the floor means moving all of them together. |
 | **Adding a maintainer** | npmjs.com → org → members, then grant the team write access to the package. Not needed for CI publishing, which authenticates as the repo, not as a person. |
 | **A release that must go out with the pipeline broken** | Mint a short-lived granular token scoped to the single package, publish locally with `--access public`, revoke it immediately. Do not add a long-lived `NPM_TOKEN` secret to the repo. |
-| **Deprecating a bad version** | `npm deprecate @worca/app@<version> "<reason>"`. Prefer this to unpublishing — it warns installers without breaking anyone already pinned. |
+| **Deprecating a bad version** | `npm deprecate @worca/app@<version> "<reason>"`. Prefer this to unpublishing; it warns installers without breaking anyone already pinned. |
 
 ## 7. The container image
 
@@ -404,7 +413,7 @@ Needs, once: GHCR write for the repository's `GITHUB_TOKEN` (default for a
 package first published by this workflow; make the package public in the
 GitHub Packages settings after the first push).
 
-Release checklist addition — before a stable tag, on the rc image:
+Release checklist addition; before a stable tag, on the rc image:
 
 | Host | Runtime | Check |
 | --- | --- | --- |
@@ -420,10 +429,10 @@ Release checklist addition — before a stable tag, on the rc image:
 | `npm error code E404` / `404 Not Found - PUT https://registry.npmjs.org/@worca%2fapp` at **Publish to npm**, after "Signed provenance statement" | The package has no trusted publisher any more: npmjs.com → the package → Settings shows only "Select your publisher". It has gone missing twice (Oct 2026) with nothing in this repo touching it. Register it again (§3.4, needs 2FA), then `gh run rerun <run-id> --failed`: nothing was published, so the same tag and version still work. |
 | `provenance generation failed` / repository mismatch | `repository.url` does not point at the building repo |
 | `You must sign up for private packages` | Missing `--access public` / `publishConfig.access` on a scoped package |
-| `You cannot publish over the previously published versions` | The version was already published — bump it; it cannot be reused |
-| `npm error code EOTP` | A manual publish against a 2FA-protected account — re-run with `--otp=<code>`. Never seen from CI, which authenticates over OIDC |
+| `You cannot publish over the previously published versions` | The version was already published; bump it; it cannot be reused |
+| `npm error code EOTP` | A manual publish against a 2FA-protected account; re-run with `--otp=<code>`. Never seen from CI, which authenticates over OIDC |
 | Workflow never starts | Only the commit was pushed, not the tag, or the tag does not match the prefix pattern |
-| `@rc` resolves behind `@latest` | Expected between a GA release and the next RC — see §5. Only a concern if it persists across several release lines |
+| `@rc` resolves behind `@latest` | Expected between a GA release and the next RC; see §5. Only a concern if it persists across several release lines |
 
 ## 8. Notifying the worca platform
 

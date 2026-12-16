@@ -4,8 +4,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { installPlugin, listInstalledPlugins } from '../src/core/plugin-store.mjs';
@@ -13,10 +12,11 @@ import { fetchCandidate } from '../src/core/plugin-repo.mjs';
 import { writeMarketplaces, seedBuiltinMarketplace } from '../src/core/marketplaces.mjs';
 import { readPluginsLock, pluginsLockFile } from '../src/core/plugins-lock.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const execFileP = promisify(execFile);
-const scratch = mkdtempSync(join(tmpdir(), 'worca-cc-prov-'));
+const scratch = tmpDir('worca-cc-prov-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 async function git(cwd, ...args) {

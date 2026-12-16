@@ -207,3 +207,22 @@ test('beyond the plan: a build doc takes the rail\'s run doc away; destroy remov
   b.chrome.setDocMode('run');
   assert.equal(b.rails.length, 1, 'a destroyed chrome opens nothing');
 });
+
+test('restore: the slide in view is read, and goes to the next run doc\'s ready as a goto; a build doc\'s ready forgets it', () => {
+  const a = atRun();
+  assert.equal(a.chrome.viewState().slide, null, 'nothing visible yet');
+  a.chrome.onFrameMessage({ t: 'visible', id: 's3' });
+  assert.deepEqual(a.chrome.viewState(), { slide: 1, filmT: null }, 's3 is the second slide of the real deck');
+  const b = rig({ sections: SLIDES.map((s) => ({ ...s, status: 'done' })) });
+  b.chrome.restore({ slide: 2, filmT: null });
+  assert.deepEqual(b.of('goto'), [], 'nothing before the run doc is ready');
+  b.chrome.setDocMode('run');
+  assert.deepEqual(b.of('goto'), [{ index: 2 }]);
+  b.chrome.setDocMode('run');
+  assert.equal(b.of('goto').length, 1, 'once');
+  const c = rig({ sections: SLIDES.map((s) => ({ ...s, status: 'done' })) });
+  c.chrome.restore({ slide: 2, filmT: null });
+  c.chrome.setDocMode('build');
+  c.chrome.setDocMode('run');
+  assert.deepEqual(c.of('goto'), [], 'a build doc\'s ready cleared the queue');
+});

@@ -2,21 +2,20 @@
 // layer, never ignoreProjectOverrides) and records it on the manifest beside the cells it resolved to.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { setNodeModel } from '../src/core/config.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-oro-home-'));
+  sandboxHome = tmpDir('worca-oro-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });
@@ -43,7 +42,7 @@ test('a normal run resolves opts.overlay per node and records it as manifest.run
 });
 
 test('a ticket-shaped overlay (a model, no effort) lets neither the project\'s stored effort nor the template\'s ride under it — in the run or on its record', async () => {
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-oro-'));
+  const projectDir = tmpDir('worca-cc-oro-');
   try {
     const { id } = await writeGraphWorkflow({
       id: 'wf_oro', name: 'ORO', domain: 'coding',
@@ -90,7 +89,7 @@ test('the overlay record is not a model the run dispatches: the credential prefl
 });
 
 test('an overlay\'s loop budgets reach resolveGraph and the record; a wires-only overlay records no nodes', async () => {
-  const projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-oro-w-'));
+  const projectDir = tmpDir('worca-cc-oro-w-');
   try {
     const { id } = await writeGraphWorkflow({
       id: 'wf_oro_w', name: 'ORO wires', domain: 'coding',

@@ -5,9 +5,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { app } from '../ui/server.mjs';
 import { _testing as gitInfo } from '../src/core/git-info.mjs';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
@@ -15,17 +13,18 @@ import { readMemberPrStates, readPrState, persistMemberPrState } from '../src/co
 import { readPrRemotePrefs } from '../src/core/config.mjs';
 import { seedWorkspacePipeline, seedPipeline } from './helpers/db-seed.mjs';
 import { projectKey } from '../src/core/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WK = 'wks-team-a-00000001';
 const KEY = `workspaces/${WK}`;
 let srv, base, home, prevHome, runId, apiDir, webDir;
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-wspr-'));
+  home = tmpDir('worca-cc-wspr-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
-  apiDir = await mkdtemp(join(tmpdir(), 'worca-cc-wspr-api-'));
-  webDir = await mkdtemp(join(tmpdir(), 'worca-cc-wspr-web-'));
+  apiDir = tmpDir('worca-cc-wspr-api-');
+  webDir = tmpDir('worca-cc-wspr-web-');
   const members = [
     { projectKey: 'api-00000001', projectDir: apiDir, projectName: 'api' },
     { projectKey: 'web-00000002', projectDir: webDir, projectName: 'web' },
@@ -174,7 +173,7 @@ test('POST /api/pr/crosslink edits every OPEN member PR to list its siblings, id
 });
 
 test('crosslink refuses a single-project run; single-project /api/pr shape is unchanged', async () => {
-  const repo = await mkdtemp(join(tmpdir(), 'worca-cc-wspr-single-'));
+  const repo = tmpDir('worca-cc-wspr-single-');
   const s = await seedPipeline(repo, { title: 'One', status: 'done', branch: { source: 'main', feature: 'f-one' } });
   const seen = []; stubWs(seen);
   assert.equal((await json('/api/pr/crosslink', { projectKey: s.key, id: s.id })).status, 400);

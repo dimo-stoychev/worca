@@ -4,8 +4,7 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import * as store from '../src/core/workflow-tests/store.mjs';
@@ -13,10 +12,11 @@ import { createTestRunner } from '../src/core/workflow-tests/runner.mjs';
 import { checkTry } from '../src/core/workflow-tests/result.mjs';
 import { beforePlanOf } from '../src/core/workflow-tests/service.mjs';
 import { connectorNotes } from '../src/core/workflow-tests/connectors.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WF = 'wf_bprun';
 const homes = [];
-beforeEach(async () => { const dir = await mkdtemp(join(tmpdir(), 'worca-cc-wftbrun-')); homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir; });
+beforeEach(async () => { const dir = tmpDir('worca-cc-wftbrun-'); homes.push(dir); _resetForTests(); process.env.WORCA_HOME = dir; });
 after(async () => { _resetForTests(); delete process.env.WORCA_HOME; await Promise.all(homes.map((d) => rm(d, { recursive: true, force: true }))); });
 
 const SHA = 'a'.repeat(40);

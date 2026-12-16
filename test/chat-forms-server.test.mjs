@@ -104,14 +104,14 @@ test('a form question is notified, /status names it, and /answer keeps the card 
     const notified = lastReplyText();
     assert.ok(notified, 'the notifier delivered one message to notifyChatIds');
     assert.match(notified, /\*\*Status:\*\* waiting on a form from Designer/);
-    assert.match(notified, /Review mockups — Designer/);
+    assert.match(notified, /Review mockups \(Designer\)/);
     assert.match(notified, /Reply: \/answer \*form verdict=<value>/);
 
     await inject('/status *form');
-    assert.match(lastReplyText(), /waiting on the `review-mockups` form — `\/answer \*form <field>=<value>`/);
+    assert.match(lastReplyText(), /waiting on the `review-mockups` form: `\/answer \*form <field>=<value>`/);
 
     await inject('/answer *form verdict=changes');
-    assert.match(lastReplyText(), /`\*form` — that answer was rejected:/);
+    assert.match(lastReplyText(), /`\*form`: that answer was rejected:/);
     assert.match(lastReplyText(), /`verdict`: must be one of approve, changes/);
     assert.match(lastReplyText(), /The question is still open\./);
     assert.equal(runs.get('run-e2e-form').pendingQuestion, FORM_Q, 'a gate-3 throw propagates BEFORE resolvePending: the card stays open');

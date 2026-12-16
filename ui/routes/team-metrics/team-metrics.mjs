@@ -3,10 +3,34 @@
 import { effectiveHumanRateUsd } from '../../../src/core/human-rate.mjs';
 import { MAX_LOOKUPS as TM_MAX_PR_LOOKUPS, listPrEvents, resolveRunPrs } from '../../../src/core/metrics/prs.mjs';
 import { aggregate, isGroupBy, listScopes, parseScopeParam, readScope, resolveRange, scopeSources } from '../../../src/core/metrics/read.mjs';
-import { discoverAll, flushAll, flushProject, flushSlug, scheduleFlush, slugDirName } from '../../../src/core/metrics/sync.mjs';
+import { personKey, sharedPersonKey } from '../../../src/core/metrics/record.mjs';
+import { labelSharedActors, sharedActorNames } from '../../../src/core/metrics/shared-actors.mjs';
+import { discoverAll, flushAll, flushProject, flushSlug, gitUserEmail, gitUserName, scheduleFlush, slugDirName } from '../../../src/core/metrics/sync.mjs';
+import { joinPeople } from '../../../src/shared/team-metrics/people.mjs';
+import { isSharedIdentity, resolveIdentity } from '../../../src/core/identity.mjs';
 import { listProjects } from '../../../src/core/projects.mjs';
 import { parseTag } from '../../../src/shared/run-tags.mjs';
 import { badRequest, sendMetricsError } from '../../server.mjs';
+
+/**
+ * Who the page's viewer is, as the names and key their runs are recorded under — so the page can mark
+ * the viewer's own row. Only for an install that is one person (local, or an operator-named one): behind a
+ * per-person sign-in the page already knows the name (/api/whoami). A failing git call leaves that part out.
+ */
+async function viewerOf(req, projectDir) {
+  const who = resolveIdentity(req);
+  if (isSharedIdentity(who.source)) return { names: [who.name], actorKey: sharedPersonKey(who.name) };
+  const names = [];
+  if (who.source === 'operator') names.push(who.name);
+  let gitName = null;
+  let gitEmail = null;
+  if (projectDir) {
+    try { gitName = await gitUserName(projectDir); } catch { /* the part is left out */ }
+    try { gitEmail = await gitUserEmail(projectDir); } catch { /* the part is left out */ }
+  }
+  if (gitName && !names.includes(gitName)) names.push(gitName);
+  return { names, actorKey: personKey(gitEmail) };
+}
 
 export function register(app) {
 
@@ -34,21 +58,25 @@ app.get('/api/team-metrics', async (req, res) => {
     // inline fetch and get fresh data in one round trip.
     const read = await readScope(scope, { refresh: req.query.refresh === '1', defer: req.query.defer === '1' });
     const humanRateUsd = effectiveHumanRateUsd(read.rateProjectDir);
+    // `HASH@shared` actors get the name this instance knows for them (display only; the branch never holds it).
+    const who = resolveIdentity(req);
+    const records = joinPeople(labelSharedActors(read.records, sharedActorNames({ extra: isSharedIdentity(who.source) ? [who.name] : [] })));
     // Flush trigger: page open (§4.5). reason:'page-open' backs off for 60 s after a failed flush,
     // so a failing push cannot loop through flush-failed → WS → page reload → GET → flush.
     for (const s of read.sync) if (s.pending > 0) scheduleFlush(s.slug, { reason: 'page-open' });
     res.json({
       scope: read.scope,
-      records: read.records,
+      records,
       humanRateUsd,                                     // the client re-aggregates with it (money-saved §9.2)
       // The page re-aggregates client-side (§4.9 "one fetch serves the session") and asks with
       // aggregate=0: at 12k records the unused aggregate added ~3.9 MB to a ~9.9 MB response.
       // Other clients (and the API tests) still get it by default.
-      aggregate: req.query.aggregate === '0' ? null : aggregate(read.records, { range, from, to, groupBy, filter: tagFilter.length ? { tags: tagFilter } : {}, humanRateUsd }),
+      aggregate: req.query.aggregate === '0' ? null : aggregate(records, { range, from, to, groupBy, filter: tagFilter.length ? { tags: tagFilter } : {}, humanRateUsd }),
       stats: read.stats,
       sync: read.sync,
       refresh: read.refresh,
       fetchError: read.fetchError,
+      viewer: await viewerOf(req, read.identityProjectDir),
     });
   } catch (err) { sendMetricsError(res, err); }
 });

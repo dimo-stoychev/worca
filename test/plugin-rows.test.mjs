@@ -30,7 +30,7 @@ test('rows carry description, ref and the installed manifest\'s notes, worded li
   assert.deepEqual([rows['noted-plugin'].description, rows['noted-plugin'].ref], ['Tools for acme', 'dev']);
   assert.deepEqual(rows['noted-plugin'].notes, [
     'plugins/noted-plugin/worca-cc-plugin.json: unknown field "icon" ignored',
-    'plugins/noted-plugin/worca-cc-plugin.json: models[0] ("nm"): env key "CLAUDE_CODE_SUBAGENT_MODEL" is reserved — ignored',
+    'plugins/noted-plugin/worca-cc-plugin.json: models[0] ("nm"): env key "CLAUDE_CODE_SUBAGENT_MODEL" is reserved; ignored',
   ]);
   assert.deepEqual(rows['root-plugin'].notes, ['./worca-cc-plugin.json: unknown field "icon" ignored'], 'a plugin at the repo root: discovery\'s "<subdir|.>"');
   const b = rows['bare-plugin'];

@@ -3,10 +3,10 @@
 // cache), the host gate. The resolver itself is faked: its own rules are tested with it (P3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveAskSkills, ASK_SKILL_CAP } from '../src/core/ask/mcp.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const PROJECTS = [
   { key: 'billing-00000001', name: 'billing', path: '/p/billing' },
@@ -62,7 +62,7 @@ test('resolveAskSkills: the resolver\'s host gate passes through — a blocked l
 });
 
 test('resolveAskSkills over the real P3 resolver: this host\'s managed settings mark the layer blocked, the rows still resolve', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-ask-skills-'));
+  const dir = tmpDir('worca-ask-skills-');
   const prev = process.env.WORCA_CLAUDE_MANAGED_SETTINGS;
   t.after(() => { if (prev === undefined) delete process.env.WORCA_CLAUDE_MANAGED_SETTINGS; else process.env.WORCA_CLAUDE_MANAGED_SETTINGS = prev; rmSync(dir, { recursive: true, force: true }); });
   process.env.WORCA_CLAUDE_MANAGED_SETTINGS = join(dir, 'managed-settings.json');

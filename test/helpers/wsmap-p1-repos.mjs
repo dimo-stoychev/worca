@@ -2,10 +2,10 @@
 // (P3 adds the general fixture builder test/helpers/wsmap-fixtures.mjs; this one stays P1's.)
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { templateRepo } from './git-dir.mjs';
+import { tmpDir } from './tmp.mjs';
 
 /** git in `dir`, no shell; throws with stderr on a non-zero exit; → trimmed stdout */
 export function git(dir, ...args) {
@@ -29,7 +29,7 @@ export async function writeFiles(dir, files) {
  *  → { root, members: [{key, name, dir, projectDir}] sorted by key, cleanup }.
  *  opts.git false → plain directories (no repo), for the fs-walk fallback. */
 export async function makeRepos(spec, { git: useGit = true } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'worca-cc-wsmap-'));
+  const root = tmpDir('worca-cc-wsmap-');
   const members = [];
   for (const [key, files] of Object.entries(spec)) {
     const dir = join(root, key);

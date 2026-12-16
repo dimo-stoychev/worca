@@ -56,7 +56,7 @@ test('the bench\'s Command field has the shared editor features: gutter, grip, a
   assert.ok(box.querySelector('.code-editor-warnings'), 'the shell warnings list is there too (the bench has no card to mark)');
   box.querySelector('.code-editor-expand').click();
   const modal = doc.querySelector('body > .code-editor-modal');
-  assert.equal(modal.querySelector('h2').textContent, 'Run tests — Command');
+  assert.equal(modal.querySelector('h2').textContent, 'Run tests: Command');
   const inField = [...box.querySelectorAll('.code-editor button'), ...modal.querySelectorAll('button')].map((b) => `${b.textContent} ${b.getAttribute('aria-label') || ''}`);
   for (const label of inField) assert.doesNotMatch(label, /\b(run|test)\b/i);
   assert.equal(box.querySelector('.bench-run'), null, 'the run control stays in the bench bar');

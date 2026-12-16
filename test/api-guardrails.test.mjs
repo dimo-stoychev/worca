@@ -6,13 +6,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { stopAndSettle } from './helpers/stop-and-settle.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // Outer isolation that outlives the per-suite before/after (async orchestrator
 // writes after /api/run must land in temp, not ~) — the api-workflows pattern.
@@ -24,7 +23,7 @@ let homeDir, srv, base, prevHome;
 const JSONH = { 'Content-Type': 'application/json' };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-grapi-'));
+  homeDir = tmpDir('worca-cc-grapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -171,7 +170,7 @@ test('DELETE /api/guardrails/:id: built-in 400, unknown 404, pinned by a paused 
 });
 
 test('POST /api/run validates guardrailsId: unknown 400, non-string 400, a built-in id 200 {runId}', async () => {
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-grrun-'));
+  const projectDir = tmpDir('worca-cc-grrun-');
   const postRun = (guardrailsId) => fetch(`${base}/api/run`, {
     method: 'POST', headers: JSONH,
     body: JSON.stringify({ projectDir, prompt: 'demo task', mock: true, guardrailsId }),
@@ -202,7 +201,7 @@ test('POST /api/run validates guardrailsId: unknown 400, non-string 400, a built
 test('G13: GET /api/guardrails names the default (Normal on a fresh install); POST /api/run without guardrailsId runs it', async () => {
   const { prepare, tx } = await import('../src/core/db.mjs');
   const { runs } = await import('../ui/server.mjs');
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-grdef-'));
+  const projectDir = tmpDir('worca-cc-grdef-');
   const postRun = (extra = {}) => fetch(`${base}/api/run`, {
     method: 'POST', headers: JSONH, body: JSON.stringify({ projectDir, prompt: 'demo task', mock: true, ...extra }),
   });

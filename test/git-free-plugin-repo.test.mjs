@@ -90,7 +90,7 @@ test('a manifest committed as a symlink is read the way git reads it: not JSON, 
   withNoGit(t);
   const viaHttps = await addPluginRepo('https://github.com/acme/linky');
   assert.deepEqual(viaHttps.discovered.map((d) => d.name), ['beta-plugin']);
-  assert.deepEqual(viaHttps.warnings, ['alpha/worca-cc-plugin.json: invalid JSON — skipped']);
+  assert.deepEqual(viaHttps.warnings, ['alpha/worca-cc-plugin.json: invalid JSON; skipped']);
 });
 
 test('the consent inventory over HTTPS equals the git one', async (t) => {
@@ -148,7 +148,7 @@ test('a manifest symlinked inside the repository is not followed either: the sam
   withNoGit(t);
   const viaHttps = await addPluginRepo('https://github.com/acme/inlink');
   assert.deepEqual([viaHttps.discovered.map((d) => d.name), viaHttps.warnings], [viaGit.discovered.map((d) => d.name), viaGit.warnings]);
-  assert.deepEqual(viaHttps.warnings, ['alpha/worca-cc-plugin.json: invalid JSON — skipped']);
+  assert.deepEqual(viaHttps.warnings, ['alpha/worca-cc-plugin.json: invalid JSON; skipped']);
 });
 
 test('a truncated tree listing is refused with its own message', async (t) => {

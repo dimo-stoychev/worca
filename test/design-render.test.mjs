@@ -5,13 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, getEventListeners } from 'node:events';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { staticDoc, renderCsp, runChrome, createRenderQueue, designChrome } from '../src/core/design/render.mjs';
 import { chromeNoSandbox, pdfArgs, screenshot } from '../assets/deck-preview/chrome.mjs';
 import { previewCsp } from '../src/core/design/preview-doc.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const HOSTILE = '<!doctype html><!-- <head> --><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=https://x"><base href="https://x/"></head><body onload="evil()"><script>evil()</script><iframe src="x"></iframe><a href="javascript:evil()">a</a><p>Keep</p></body></html>';
 
@@ -58,14 +58,14 @@ test('pdfArgs is the deck recipe, with no fresh profile', () => {
   assert.ok(pdfArgs({ htmlPath: '/a', pdfPath: '/b', noSandbox: true }).includes('--no-sandbox'));
   assert.equal(chromeNoSandbox({ CHROME_NO_SANDBOX: '1' }), true);
   assert.equal(chromeNoSandbox({}), process.getuid?.() === 0, 'root always runs without the sandbox');
-  const dir = mkdtempSync(join(tmpdir(), 'drc-shot-')); let argv = null;
+  const dir = tmpDir('drc-shot-'); let argv = null;
   screenshot('c', { htmlPath: join(dir, 'a.html'), pngPath: join(dir, 'a.png'), width: 1, height: 1 }, { env: { CHROME_NO_SANDBOX: '1' }, run: (cmd, args) => { argv = args; return { status: 1 }; } });
   assert.ok(argv.includes('--no-sandbox'), 'screenshot reads its own env option');
   rmSync(dir, { recursive: true, force: true });
 });
 const child = (behave) => (file, args, opts) => { const c = new EventEmitter(); Object.assign(c, { pid: 7, exitCode: null, signalCode: null, opts }); queueMicrotask(() => behave(c)); return c; };
 test('runChrome: judged by the file, killed on timeout and abort, never rejects', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'drc-')); const out = join(dir, 'o.png'); const kills = [];
+  const dir = tmpDir('drc-'); const out = join(dir, 'o.png'); const kills = [];
   const kill = (c, sig) => kills.push(sig);
   writeFileSync(out, 'stale');
   let opts = null;
@@ -97,7 +97,7 @@ test('runChrome: judged by the file, killed on timeout and abort, never rejects'
   rmSync(dir, { recursive: true, force: true });
 });
 test('runChrome: Chrome resolves no host name, so a page it renders looks up nothing', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'drc-dns-')); const out = join(dir, 'o.png'); let argv = null;
+  const dir = tmpDir('drc-dns-'); const out = join(dir, 'o.png'); let argv = null;
   await runChrome('c', ['--a', 'file:///x'], { outFile: out, timeoutMs: 50, kill: () => {}, spawnImpl: (f, a, o) => { argv = a; return child((c) => c.emit('close', 1))(f, a, o); } });
   assert.deepEqual(argv, ['--host-resolver-rules=MAP * ~NOTFOUND', '--a', 'file:///x']);
   rmSync(dir, { recursive: true, force: true });

@@ -7,7 +7,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
@@ -17,6 +17,7 @@ import { checkRows } from './helpers/rows.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const CLI = resolve(fileURLToPath(import.meta.url), '..', '..', 'src', 'cli', 'worca-cc.mjs');
 
@@ -92,7 +93,7 @@ test('MIN-51: a near-miss subcommand is refused with a suggestion, and starts no
   assert.equal(r.status, 2, `expected the fail() exit code\n${r.stdout}\n${r.stderr}`);
   assert.equal(
     r.stderr.trim(),
-    'worca: unknown subcommand "reusme" — did you mean "resume"? (to run a prompt, use --prompt "…")',
+    'worca: unknown subcommand "reusme"; did you mean "resume"? (to run a prompt, use --prompt "…")',
   );
   assert.equal(pipelineCount(), before, 'no pipeline row');
   // No worktree, no feature branch: the whole point of refusing before the run.
@@ -115,7 +116,7 @@ test('MIN-51: near-miss tokens (plug, metrcs, versoin, hlep) are refused with th
     assert.equal(r.status, 2, `expected the fail() exit code\n${r.stdout}\n${r.stderr}`);
     assert.equal(
       r.stderr.trim(),
-      `worca: unknown subcommand "${argv[0]}" — did you mean "${meant}"? (to run a prompt, use --prompt "…")`,
+      `worca: unknown subcommand "${argv[0]}"; did you mean "${meant}"? (to run a prompt, use --prompt "…")`,
     );
     assert.equal(pipelineCount(), before, 'no pipeline row');
     assert.equal(branchesOf(repo).trim(), 'main', 'no feature branch');
@@ -139,7 +140,7 @@ test('MIN-51: a group word before a top-level verb (projects list) is refused wi
     assert.equal(r.status, 2, `expected the fail() exit code\n${r.stdout}\n${r.stderr}`);
     assert.equal(
       r.stderr.trim(),
-      `worca: unknown subcommand "${argv.join(' ')}" — did you mean "${meant}"? `
+      `worca: unknown subcommand "${argv.join(' ')}"; did you mean "${meant}"? `
         + 'The project commands are top-level: worca add | list | remove (to run a prompt, use --prompt "…")',
     );
     assert.equal(pipelineCount(), before, 'no pipeline row');
@@ -153,7 +154,7 @@ test('MIN-51: a plural of a subcommand (workflows list) is already refused as a 
   assert.equal(r.status, 2, `${r.stdout}\n${r.stderr}`);
   assert.equal(
     r.stderr.trim(),
-    'worca: unknown subcommand "workflows" — did you mean "workflow"? (to run a prompt, use --prompt "…")',
+    'worca: unknown subcommand "workflows"; did you mean "workflow"? (to run a prompt, use --prompt "…")',
   );
 });
 
@@ -192,7 +193,7 @@ test('HELP (--help and bare `worca help`) documents the bare-positional prompt f
       const before = pipelineCount();
       const r = runCli(['help'], repo);
       assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
-      assert.match(r.stdout, /^worca — node-graph multi-agent pipelines/);
+      assert.match(r.stdout, /^worca: node-graph multi-agent pipelines/);
       assert.match(r.stdout, /Usage:/);
       assert.equal(pipelineCount(), before, 'no pipeline row');
       assert.equal(branchesOf(repo).trim(), 'main', 'no feature branch');
@@ -255,7 +256,7 @@ test('--memory-scope global with --workflow wf_memory_defrag runs a mock defragm
   const repo = freshRepo();
   const r = runCli(['--project', repo, '--workflow', 'wf_memory_defrag', '--memory-scope', 'global', '--mock', '--yes'], repo);
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
-  assert.match(r.stdout, /Memory mounted: \d+ file\(s\) across 1 scope\(s\) — loaded from .*[\\/]\.claude[\\/]rules[\\/]worca, written to .*[\\/]memory/, 'one scope mounted: the rules copy in the cwd, the writable copy under the pipeline dir');
+  assert.match(r.stdout, /Memory mounted: \d+ file\(s\) across 1 scope\(s\); loaded from .*[\\/]\.claude[\\/]rules[\\/]worca, written to .*[\\/]memory/, 'one scope mounted: the rules copy in the cwd, the writable copy under the pipeline dir');
   const row = getDb().prepare('SELECT prompt, status FROM pipelines ORDER BY started_at DESC LIMIT 1').get();
   assert.equal(row.prompt, 'Defragment global memory.');
   assert.equal(row.status, 'done');
@@ -264,7 +265,7 @@ test('--memory-scope global with --workflow wf_memory_defrag runs a mock defragm
 // Settings › Memory: the CLI start path constructs the same orchestrator, so the defragment pair is
 // resolved there too — no CLI-side code. --model is the pair named at start and wins.
 test('a CLI defragment run picks up the Settings › Memory pair; --model named at start wins and drops the setting\'s effort', () => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-cc-cliargs-dmhome-'));
+  const home = tmpDir('worca-cc-cliargs-dmhome-');
   scratch.push(home);
   mkdirSync(join(home, '.worca-cc'), { recursive: true });
   writeFileSync(join(home, '.worca-cc', 'settings.json'), JSON.stringify({ memory: { defrag: { model: 'claude-haiku-4-5', effort: 'high' } } }));

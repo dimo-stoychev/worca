@@ -4,18 +4,17 @@
 // lines (parseMarkers at claude-runner.mjs:341) — NOT `KEY=value`.
 import { test, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { mkdtemp, rm, writeFile, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildClaudeArgs, runClaude } from '../src/core/claude-runner.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX_SHIM = { skip: process.platform === 'win32' ? 'fake claude shim is a POSIX shell script (no .exe stand-in on Windows)' : false };
 
 const tmpDirs = [];
 async function makeTmpDir() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-runner-'));
+  const dir = tmpDir('worca-cc-runner-');
   tmpDirs.push(dir);
   return dir;
 }
@@ -71,7 +70,7 @@ test('buildClaudeArgs: --resume <sid> only when resumeSessionId is set', async (
 });
 
 test('mock emits a session event with a deterministic id', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-runner-'));
+  const dir = tmpDir('worca-cc-runner-');
   const events = [];
   await runClaude({ cwd: dir, prompt: MOCK_PROMPT, mock: true, onEvent: (e) => events.push(e) });
   const s = events.find((e) => e.type === 'session');

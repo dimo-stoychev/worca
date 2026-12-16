@@ -1,11 +1,11 @@
 // test/split-verify.test.mjs — tools/split-verify.mjs in-process with fakes: rows a–l, the table, the gaps and the exit codes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { runVerify, main, parityGaps, renderTable, crawlGaps, ROWS } from '../tools/split-verify.mjs';
 import { EXPECTED_SHOTS, FLOW_NAMES } from '../tools/parity/compare.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const HEAD = 'h'.repeat(40); const DEV = 'd'.repeat(40);
 const goodParity = (timed) => ({ pass: true, routeDiffs: [], visualDiffs: [], failedFlows: [], signedOutProblems: [], problems: [],
@@ -55,10 +55,10 @@ function fakes({ hashes = ['f'.repeat(40), 'f'.repeat(40)], skip = null, shots =
     catchUpAll: async (o) => { calls.push(`catchUpAll ${o.out} splitter=${o.ctx.splitter}`); return prs; },
     register: () => REGISTER, scripts: () => ({ 'e2e:extension': PW_SCRIPT, 'e2e:extension:update-linux': 'y', 'e2e:firefox-smoke': 'node tools/firefox-smoke.mjs' }) } };
 }
-const out = () => join(mkdtempSync(join(tmpdir(), 'split-verify-')), 'out');
+const out = () => join(tmpDir('split-verify-'), 'out');
 // a real root: g and h build extension/dist into it, and h copies that build into the split tree
 const go = (f, extra = {}) => {
-  f.root = mkdtempSync(join(tmpdir(), 'split-verify-root-'));
+  f.root = tmpDir('split-verify-root-');
   const build = f.deps.buildExtension;
   f.deps.buildExtension = (file) => { put(join(f.root, 'extension/dist/chrome/manifest.json'), '{}'); return build(file); };
   return runVerify({ root: f.root, out: out(), log: () => {}, deps: f.deps, ...extra });
@@ -173,7 +173,7 @@ test('main: a bad argument exits 2 and names --firefox-in-ci in the usage, a non
   let got = null;
   assert.equal(await main(['--firefox-in-ci', '--out', out()], { log: () => {}, verify: async (o) => { got = o; return { pass: true }; } }), 0);
   assert.equal(got.firefoxInCi, true);
-  const d = mkdtempSync(join(tmpdir(), 'split-verify-full-')); writeFileSync(join(d, 'x'), '');
+  const d = tmpDir('split-verify-full-'); writeFileSync(join(d, 'x'), '');
   assert.equal(await main(['--out', d], { log: () => {} }), 3);
 });
 
@@ -183,7 +183,7 @@ test('renderTable: one row per check, a pipe in a number is escaped', () => {
 });
 
 test('extension/dist does not leak into parity: g and h remove the build they made, k drops the e2e build before its parity', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'split-verify-root-')); const f = fakes(); const seen = {};
+  const root = tmpDir('split-verify-root-'); const f = fakes(); const seen = {};
   const inner = f.deps.runLogged;
   f.deps.buildExtension = () => { put(join(root, 'extension/dist/chrome/manifest.json'), '{}'); return { code: 0 }; };
   f.deps.runLogged = (cmd, args, file, o) => {
@@ -200,7 +200,7 @@ test('extension/dist does not leak into parity: g and h remove the build they ma
 });
 
 test('g keeps an extension/dist that was there before the run', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'split-verify-root-')); put(join(root, 'extension/dist/mine.txt'), 'x');
+  const root = tmpDir('split-verify-root-'); put(join(root, 'extension/dist/mine.txt'), 'x');
   await runVerify({ root, out: out(), log: () => {}, deps: fakes().deps });
   assert.ok(existsSync(join(root, 'extension/dist/mine.txt')));
 });
@@ -270,20 +270,20 @@ test('two chained --only runs: each carried row keeps the head it ran on, and th
 test('main: --only into an empty --out is a fresh partial run; a non-empty --out without split-verify.json stays exit 3', async () => {
   const seen = [];
   const verify = async (o) => { seen.push(o); return { pass: true }; };
-  const empty = mkdtempSync(join(tmpdir(), 'split-verify-fresh-'));
+  const empty = tmpDir('split-verify-fresh-');
   assert.equal(await main(['--only', 'i,j,k,l', '--firefox-in-ci', '--waive-crawl', 'Emil Angelov:row h waived', '--out', empty], { log: () => {}, verify }), 0);
   assert.equal(seen[0].fresh, true);
   assert.deepEqual([...seen[0].only], ['i', 'j', 'k', 'l']);
   assert.deepEqual(seen[0].waiveCrawl, { owner: 'Emil Angelov', reason: 'row h waived' });
-  const busy = mkdtempSync(join(tmpdir(), 'split-verify-busy-')); writeFileSync(join(busy, 'split-verify.md'), '# t1');
+  const busy = tmpDir('split-verify-busy-'); writeFileSync(join(busy, 'split-verify.md'), '# t1');
   assert.equal(await main(['--only', 'i', '--out', busy], { log: () => {}, verify }), 3);
   assert.equal(await main(['--waive-crawl', 'no-colon'], { log: () => {}, verify }), 2);
 });
 
 test('fresh partial run with the crawl waived: a, i, j, k, l run; h is WAIVED and spawns nothing; b–g are not run; l gets --waive-crawl', async () => {
   const f = fakes(); const calls = f.calls;
-  const out = mkdtempSync(join(tmpdir(), 'split-verify-fresh-'));
-  const r = await runVerify({ root: mkdtempSync(join(tmpdir(), 'split-verify-root-')), out, only: new Set(['i', 'j', 'k', 'l']), fresh: true, firefoxInCi: true,
+  const out = tmpDir('split-verify-fresh-');
+  const r = await runVerify({ root: tmpDir('split-verify-root-'), out, only: new Set(['i', 'j', 'k', 'l']), fresh: true, firefoxInCi: true,
     waiveCrawl: { owner: 'Emil Angelov', reason: 'row h waived' }, log: () => {}, deps: f.deps });
   const by = (id) => r.rows.find((x) => x.id === id);
   assert.deepEqual(r.rows.map((x) => x.id), [...'abcdefghijkl']);

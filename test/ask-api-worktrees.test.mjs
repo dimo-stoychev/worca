@@ -4,22 +4,22 @@
 // ask-api-threads.test.mjs (temp home BEFORE the dynamic import).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 let homeDir, repoDir, srv, base, wsBase, prevHome, projectKey, threadId, wt;
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askwt-'));
-  repoDir = await mkdtemp(join(tmpdir(), 'worca-cc-askwt-repo-'));
+  homeDir = tmpDir('worca-cc-askwt-');
+  repoDir = tmpDir('worca-cc-askwt-repo-');
   const g = (args) => spawnSync('git', args, { cwd: repoDir });
   g(['init', '-q', '-b', 'main']);
   g(['config', 'user.email', 't@t']); g(['config', 'user.name', 't']);
@@ -358,13 +358,15 @@ test('two viewers: anyone removes a safe checkout, only the owner discards one w
 
     const list = await (await fetch(`${base}/api/ask/worktrees`, { headers: B })).json();
     const by = Object.fromEntries(list.items.map((i) => [i.title, i]));
-    assert.equal(by['ada dirty'].createdBy, 'ada@example.com');
-    assert.equal(by['ada dirty'].canDiscard, false);
-    assert.equal(by['ada dirty'].own, false);
+    const adaDirty = list.items.find((i) => i.worktreeId === dirty.w.worktreeId);
+    assert.equal(adaDirty.canDiscard, false);
+    assert.equal(adaDirty.own, false);
+    // B never learns whose chat it is or what it is about
+    for (const k of ['createdBy', 'title', 'ref', 'projectKey']) assert.equal(k in adaDirty, false, k);
     assert.equal(by['legacy dirty'].canDiscard, true);
     // B never sees what A's checkout holds: the chip flags stay, the file names and commit subjects do not
-    assert.equal(by['ada dirty'].dirty, true);
-    assert.deepEqual(by['ada dirty'].lost, { dirtyFiles: [], commits: [], truncated: false, fingerprint: '' });
+    assert.equal(adaDirty.dirty, true);
+    assert.deepEqual(adaDirty.lost, { dirtyFiles: [], commits: [], truncated: false, fingerprint: '' });
     assert.deepEqual(by['legacy dirty'].lost.dirtyFiles, ['wip.txt']);
 
     // B: a safe checkout of A's goes; the chat stays

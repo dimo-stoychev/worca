@@ -4,15 +4,15 @@
 // the fake NTLM proxy; no Docker.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { startFakeUpstream } from './helpers/fake-upstream-proxy.mjs';
 import { startSidecar, echoOrigin, SECRET } from './helpers/egress-sidecar.mjs';
 import { proxyLoginFile } from '../src/core/proxy-credentials.mjs';
 import { readSettings } from '../src/core/settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -29,7 +29,7 @@ const call = async (method, p, b) => {
 };
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-proxy-sidecar-home-'));
+  home = tmpDir('worca-proxy-sidecar-home-');
   for (const k of KEYS) prev[k] = process.env[k];
   for (const k of ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'WORCA_EGRESS_API_URL', 'WORCA_EGRESS_SECRET']) delete process.env[k];
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_MOCK = '1';

@@ -7,8 +7,7 @@
 //     call the bridge forwards, emptied by a daily-limit refusal; and its UI helpers.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { classifyError, isFreeDailyLimit, freeDailyResetAt, untilText, rateLimitHint } from '../src/core/recoverable-error.mjs';
 import { resolveFailure, REASON } from '../src/core/failure-policy.mjs';
@@ -16,6 +15,7 @@ import { mapUpstreamError } from '../src/core/bridge/errors.mjs';
 import { recordBridgeCall, recordBridgeError, bridgeCallsFor, _resetBridgeTelemetry } from '../src/core/bridge/telemetry.mjs';
 import { isOpenRouterFree, keyAccount, nextUtcMidnight, freeDailyStatus, freeModelIds, cachedFreeDailyCounts, _resetFreeDaily } from '../src/core/openrouter-free.mjs';
 import { freeLevel, runFreeRequests, freeRequestsSuffix, typicalFreeRun, FREE_RUN_DEFAULT } from '../ui/public/openrouter-free-view.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 // The exact line worca-01's run log showed on 2026-09-26 when the allowance ran out.
 const WORCA01 = 'claude exited with code 1: API Error: Request rejected (429) · openai: rate limited (429) — Rate limit exceeded: free-models-per-day-high-balance.  [openrouter_free_tier_daily]';
@@ -91,7 +91,7 @@ test('B: the bridge counts every :free call per run, continuations too', () => {
 });
 
 async function withSettings(settings, fn) {
-  const home = await mkdtemp(join(tmpdir(), 'worca-orfree-'));
+  const home = tmpDir('worca-orfree-');
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK, BROKER: process.env.WORCA_BROKER_URL };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   delete process.env.WORCA_BROKER_URL;

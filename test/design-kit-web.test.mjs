@@ -3,12 +3,12 @@
 // through the one defanging function under the fixed header.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stageDesignKit } from '../src/core/design/kit.mjs';
 import { pinsBlock } from '../src/core/design/prompts.mjs';
 import { pinsPromptLines } from '../src/core/ask/design-payload.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 const text = readFileSync(new URL('assets/design-kit/web/CONTRACT.md', ROOT), 'utf8');
@@ -24,7 +24,7 @@ test('package.json ships the kit', () => {
   assert.ok(JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')).files.includes('assets/design-kit/'));
 });
 test('stageDesignKit copies the kit and is a no-op for a kind without one', async () => {
-  const w = mkdtempSync(join(tmpdir(), 'dkit-'));
+  const w = tmpDir('dkit-');
   assert.equal(await stageDesignKit({ kind: 'web', workDir: w }), true);
   assert.equal(readFileSync(join(w, '.kit/CONTRACT.md'), 'utf8'), text);
   assert.equal(await stageDesignKit({ kind: 'nope', workDir: w }), false);
@@ -38,7 +38,7 @@ test('agent prompts render pins through the one defanging function, under the fi
   assert.throws(() => pinsBlock(Array(7).fill(evil), {}), /at most 6 pins/);
 });
 test('stageDesignKit stays inside the kit root and replaces what an earlier round staged', async () => {
-  const w = mkdtempSync(join(tmpdir(), 'dkit-'));
+  const w = tmpDir('dkit-');
   try {
     assert.equal(await stageDesignKit({ kind: '../design-kit/web', workDir: w }), false, 'a kind is lowercase letters only');
     assert.equal(await stageDesignKit({ kind: null, workDir: w }), false, 'and a string');
@@ -52,7 +52,7 @@ test('stageDesignKit stays inside the kit root and replaces what an earlier roun
   }
 });
 test('stageDesignKit run twice at once never fails and leaves the kit whole, on a fresh folder and over a staged one', async () => {
-  const w = mkdtempSync(join(tmpdir(), 'dkit-'));
+  const w = tmpDir('dkit-');
   try {
     for (let i = 0; i < 50; i += 1) {
       const work = join(w, String(i));
@@ -67,7 +67,7 @@ test('stageDesignKit run twice at once never fails and leaves the kit whole, on 
   }
 });
 test('stageDesignKit replaces a .kit that is not a real folder and a link at a kit file, writing nothing through either', { skip: process.platform === 'win32' }, async () => {
-  const w = mkdtempSync(join(tmpdir(), 'dkit-'));
+  const w = tmpDir('dkit-');
   try {
     mkdirSync(join(w, 'out'));
     mkdirSync(join(w, 'work'));
@@ -93,7 +93,7 @@ test('stageDesignKit replaces a .kit that is not a real folder and a link at a k
   }
 });
 test('stageDesignKit sets aside a folder planted at a kit file: every staging lands the kit\'s file, nothing removed (P8 review cycle 4)', async () => {
-  const w = mkdtempSync(join(tmpdir(), 'dkit-'));
+  const w = tmpDir('dkit-');
   try {
     const kit = join(w, 'work', '.kit');
     mkdirSync(join(kit, 'CONTRACT.md'), { recursive: true });

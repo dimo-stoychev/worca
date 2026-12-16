@@ -1,13 +1,11 @@
 // test/ask-scope.test.mjs — P4 chat scope (CONTRACT §4): the pure rules in src/core/ask/scope.mjs.
 import { test, after } from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
 import {
   chatScopeOf, withChatScope, sameScope, scopeBody, scopeRefusalText, targetInScope, scopeCardKeys,
-  validateScopeSwitch, scopeEventPrompt, scopeNoticeText,
+  validateScopeSwitch, scopeEventPrompt, scopeNoticeText, scopeCardTurnOrigin,
 } from '../src/core/ask/scope.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createThread, updateThread, appendMessage } from '../src/core/ask/store.mjs';
@@ -16,14 +14,15 @@ import { buildRestoredPrompt } from '../src/core/ask/prompt.mjs';
 import { addProject, displayPath } from '../src/core/projects.mjs';
 import { createAskTools } from '../src/core/ask/tools.mjs';
 import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
-const A = { key: 'havn-android-0000aaaa', name: 'Havn Android', path: '/p/havn-android', exists: true, vcs: 'git' };
-const I = { key: 'havn-ios-0000bbbb', name: 'Havn IOS', path: '/p/Havn', exists: true };            // vcs NULL reads as git (CONTRACT §1)
+const A = { key: 'shop-android-0000aaaa', name: 'Shop Android', path: '/p/shop-android', exists: true, vcs: 'git' };
+const I = { key: 'shop-ios-0000bbbb', name: 'Shop IOS', path: '/p/Shop', exists: true };            // vcs NULL reads as git (CONTRACT §1)
 const T = { key: 'tax-papers-0000cccc', name: 'Tax papers 2026', path: '/p/tax', exists: true, vcs: 'none' };
 const G = { key: 'gone-0000dddd', name: 'Gone', path: '/p/gone', exists: false, vcs: 'git' };
-const WS = 'wks-havn-0000abcd';
+const WS = 'wks-shop-0000abcd';
 const cardRow = (keys) => ({ role: 'assistant', blocks: [{ kind: 'card', id: 'card_0000ab01', state: 'answered', card: { type: 'scope-switch', candidates: keys.map((projectKey) => ({ projectKey })) } }] });
 const ROOM = 'The room photo on the booking screen is tiny on tablets.\nMake it "bigger".';
 
@@ -36,7 +35,7 @@ test('chatScopeOf / withChatScope / sameScope / scopeBody: pinned true = its key
       assert.equal(chatScopeOf({ pinned: false, projectKey: A.key, workspaceId: WS }), null, 'No project: page targets never count');
       assert.deepEqual(chatScopeOf({ projectKey: A.key }), { projectKey: A.key }, 'a context without `pinned` names its scope by key');
       assert.deepEqual(chatScopeOf({ workspaceId: WS }), { workspaceId: WS });
-      assert.equal(chatScopeOf({ projectDir: '/p/havn-android' }), null, 'a projectDir alone is page data, never a scope');
+      assert.equal(chatScopeOf({ projectDir: '/p/shop-android' }), null, 'a projectDir alone is page data, never a scope');
       for (const v of [null, undefined, 'x', [], 7]) assert.equal(chatScopeOf(v), null);
     } },
     { name: 'withChatScope keeps the run context, drops every target, sets pinned + one key', run: () => {
@@ -60,9 +59,9 @@ test('chatScopeOf / withChatScope / sameScope / scopeBody: pinned true = its key
 
 test('scopeRefusalText: the one refusal, exactly; targetInScope: the scope, or a member of a workspace scope', () => {
   assert.equal(scopeRefusalText(null, { projectKey: A.key }),
-    "this chat's scope is No project and project tools act only on it — project havn-android-0000aaaa is outside it. Another project or workspace means the user changes the chat's scope pill; when you are fairly certain which project the message is about, call propose_scope_switch");
+    "this chat's scope is No project and project tools act only on it — project shop-android-0000aaaa is outside it. Another project or workspace means the user changes the chat's scope pill; when you are fairly certain which project the message is about, call propose_scope_switch");
   assert.equal(scopeRefusalText({ projectKey: A.key }, { workspaceId: WS }),
-    "this chat's scope is project havn-android-0000aaaa and project tools act only on it — workspace wks-havn-0000abcd is outside it. Another project or workspace means the user changes the chat's scope pill");
+    "this chat's scope is project shop-android-0000aaaa and project tools act only on it — workspace wks-shop-0000abcd is outside it. Another project or workspace means the user changes the chat's scope pill");
   assert.equal(scopeRefusalText(null),
     "this chat has No project, so there is no project to act on. The user picks one in the chat's scope pill; when you are fairly certain which project the message is about, call propose_scope_switch");
   assert.equal(targetInScope({ projectKey: A.key }, { projectKey: A.key }), true);
@@ -77,9 +76,9 @@ test('scopeRefusalText: the one refusal, exactly; targetInScope: the scope, or a
 
 test('validateScopeSwitch: No project only, 1–3 known projects, never one this chat already had a card about', () => {
   const ctx = { projects: [A, I, T, G], asked: [] };
-  assert.deepEqual(validateScopeSwitch({ candidates: [A.key, I.key, A.key], reason: '  Both Havn apps\nhave a booking screen. ' }, ctx), { ok: true, card: {
-    type: 'scope-switch', reason: 'Both Havn apps have a booking screen.', summary: 'Havn Android / Havn IOS',
-    candidates: [{ projectKey: A.key, name: 'Havn Android', path: '/p/havn-android', vcs: 'git' }, { projectKey: I.key, name: 'Havn IOS', path: '/p/Havn', vcs: 'git' }] } });
+  assert.deepEqual(validateScopeSwitch({ candidates: [A.key, I.key, A.key], reason: '  Both Shop apps\nhave a booking screen. ' }, ctx), { ok: true, card: {
+    type: 'scope-switch', reason: 'Both Shop apps have a booking screen.', summary: 'Shop Android / Shop IOS',
+    candidates: [{ projectKey: A.key, name: 'Shop Android', path: '/p/shop-android', vcs: 'git' }, { projectKey: I.key, name: 'Shop IOS', path: '/p/Shop', vcs: 'git' }] } });
   assert.equal(validateScopeSwitch({ candidates: [T.key], reason: 'r' }, ctx).card.candidates[0].vcs, 'none', 'a Folder project keeps its kind');
   assert.equal(validateScopeSwitch({ candidates: [T.key], reason: 'r' }, { ...ctx, projects: [{ ...T, displayPath: '~/tax' }] }).card.candidates[0].displayPath, '~/tax',
     'S22: a row\'s displayPath rides along when the registry has one (absent otherwise)');
@@ -94,7 +93,7 @@ test('validateScopeSwitch: No project only, 1–3 known projects, never one this
   assert.deepEqual(validateScopeSwitch({ candidates: ['nope-00000000'], reason: 'r' }, ctx).errors, ['unknown projectKey "nope-00000000" — use list_projects']);
   assert.deepEqual(validateScopeSwitch({ candidates: [G.key], reason: 'r' }, ctx).errors, ['project gone-0000dddd is missing on disk — do not offer it']);
   assert.deepEqual(validateScopeSwitch({ candidates: [I.key, A.key], reason: 'r' }, { ...ctx, asked: scopeCardKeys([cardRow([A.key])]) }).errors,
-    ['this chat already had a card about havn-android-0000aaaa — continue in No project and never ask about it again here']);
+    ['this chat already had a card about shop-android-0000aaaa — continue in No project and never ask about it again here']);
   assert.equal(validateScopeSwitch('x', ctx).ok, false);
   assert.deepEqual(scopeCardKeys([{ role: 'user', text: 'x' }, cardRow([A.key, I.key]),
     { role: 'assistant', blocks: [{ kind: 'card', card: { type: 'web' } }, { kind: 'notice', text: 'n' }] }, cardRow([A.key])]), [A.key, I.key], 'every state counts, each key once');
@@ -102,14 +101,30 @@ test('validateScopeSwitch: No project only, 1–3 known projects, never one this
 });
 
 test('scopeEventPrompt / scopeNoticeText: the event lines that continue the user\'s message', () => {
-  assert.equal(scopeEventPrompt({ cardId: 'card_0000ab01', state: 'switched', projectKey: A.key, name: 'Havn Android', userText: ROOM }),
-    '[worca event] scope card card_0000ab01 switched: this chat\'s scope is now project havn-android-0000aaaa "Havn Android" (the context block\'s project: line). Continue the user\'s message that led to the card — it begins "The room photo on the booking screen is tiny on tablets. Make it \'bigger\'." — now, in that project; do not ask which project again.');
+  assert.equal(scopeEventPrompt({ cardId: 'card_0000ab01', state: 'switched', projectKey: A.key, name: 'Shop Android', userText: ROOM }),
+    '[worca event] scope card card_0000ab01 switched: this chat\'s scope is now project shop-android-0000aaaa "Shop Android" (the context block\'s project: line). Continue the user\'s message that led to the card — it begins "The room photo on the booking screen is tiny on tablets. Make it \'bigger\'." — now, in that project; do not ask which project again.');
   assert.equal(scopeEventPrompt({ cardId: 'card_0000ab01', state: 'declined', keys: [A.key, I.key], userText: ROOM }),
-    '[worca event] scope card card_0000ab01 declined: the chat stays in No project. Continue the user\'s message that led to the card — it begins "The room photo on the booking screen is tiny on tablets. Make it \'bigger\'." — now, without a project, and never ask about havn-android-0000aaaa, havn-ios-0000bbbb again in this chat.');
-  assert.ok(scopeEventPrompt({ cardId: 'card_0000ab01', state: 'switched', projectKey: A.key, name: 'Havn Android' }).includes('led to the card now, in that project'), 'no quote without a user row');
+    '[worca event] scope card card_0000ab01 declined: the chat stays in No project. Continue the user\'s message that led to the card — it begins "The room photo on the booking screen is tiny on tablets. Make it \'bigger\'." — now, without a project, and never ask about shop-android-0000aaaa, shop-ios-0000bbbb again in this chat.');
+  assert.ok(scopeEventPrompt({ cardId: 'card_0000ab01', state: 'switched', projectKey: A.key, name: 'Shop Android' }).includes('led to the card now, in that project'), 'no quote without a user row');
   assert.ok(scopeEventPrompt({ cardId: 'c', state: 'switched', projectKey: A.key, name: 'N', userText: 'y'.repeat(400) }).includes(`"${'y'.repeat(160)}…"`), 'the quote is clipped at 160');
-  assert.equal(scopeNoticeText({ state: 'switched', name: 'Havn Android' }), 'Switched to Havn Android');
+  assert.equal(scopeNoticeText({ state: 'switched', name: 'Shop Android' }), 'Switched to Shop Android');
   assert.equal(scopeNoticeText({ state: 'declined' }), 'Continued without project');
+});
+
+test('scopeCardTurnOrigin: a card posted in the reply to a typed message is the person\'s; one posted in the reply to an event is an event\'s', () => {
+  const typed = (seq, text = ROOM) => ({ seq, role: 'user', text, blocks: [] });
+  const event = (seq) => ({ seq, role: 'user', text: '[worca event] run 1a2b3c4d ended', blocks: [{ kind: 'notice', synthetic: true, quiet: true, text: 'Run finished' }] });
+  const reply = (seq) => ({ seq, role: 'assistant', text: '', blocks: [{ kind: 'card', id: 'card_0000ab01', state: 'proposed', card: { type: 'scope-switch' } }] });
+  const note = (seq) => ({ seq, role: 'system', text: 'Run finished', blocks: [{ kind: 'notice', text: 'Run finished' }] });
+  assert.equal(scopeCardTurnOrigin([typed(1), reply(2)], reply(2)), 'person');
+  assert.equal(scopeCardTurnOrigin([typed(1), note(2), reply(3)], reply(3)), 'person', 'a system row in between is not who asked');
+  assert.equal(scopeCardTurnOrigin([typed(1), reply(2), event(3), reply(4)], reply(4)), 'event', 'the reply to an event row');
+  assert.equal(scopeCardTurnOrigin([event(1), reply(2), typed(3), reply(4)], reply(2)), 'event', 'a later typed message does not count');
+  assert.equal(scopeCardTurnOrigin([reply(4), typed(3), event(1)], reply(4)), 'person', 'the rows in any order: the newest user row before the card');
+  assert.equal(scopeCardTurnOrigin([reply(1)], reply(1)), 'event', 'no user row before the card');
+  for (const [rows, msg] of [[null, reply(2)], [[typed(1)], null], [[typed(1)], { role: 'assistant' }], [[null, 7, typed(1)], { seq: 'x' }]]) {
+    assert.equal(scopeCardTurnOrigin(rows, msg), 'event', 'anything unreadable is an event');
+  }
 });
 
 test('the real tool deps: pinnedScope is the chat scope of the stored row (no reader failure is ever a scope)', async () => {
@@ -127,9 +142,9 @@ test('the real tool deps: pinnedScope is the chat scope of the stored row (no re
 test('the restored prompt replays the divider as a System line (CONTRACT §4)', () => {
   const p = buildRestoredPrompt([
     { role: 'user', text: 'The room photo is tiny on tablets.' },
-    { role: 'system', text: 'Switched to Havn Android', blocks: [{ kind: 'divider', text: 'Switched to Havn Android', scope: { pinned: true, projectKey: A.key } }] },
+    { role: 'system', text: 'Switched to Shop Android', blocks: [{ kind: 'divider', text: 'Switched to Shop Android', scope: { pinned: true, projectKey: A.key } }] },
   ], 'NEXT');
-  assert.ok(p.includes('User: The room photo is tiny on tablets.\n\nSystem: Switched to Havn Android'), p);
+  assert.ok(p.includes('User: The room photo is tiny on tablets.\n\nSystem: Switched to Shop Android'), p);
 });
 
 test('propose_scope_switch: listed only with its bundle and never in the Workflows chat; the handler hands the input to the bundle; the description repeats every gate', async () => {
@@ -151,7 +166,7 @@ test('propose_scope_switch: listed only with its bundle and never in the Workflo
 });
 
 test('the real tool deps: scopeSwitch.validate reads the stored scope, the registry and the thread\'s earlier scope cards', async () => {
-  const projDir = mkdtempSync(join(tmpdir(), 'worca-ask-scope-proj-'));
+  const projDir = tmpDir('worca-ask-scope-proj-');
   after(() => rmSync(projDir, { recursive: true, force: true }));
   const p = (await addProject({ name: 'scopedemo', path: projDir })).find((x) => x.name === 'scopedemo');
   const t = createThread();

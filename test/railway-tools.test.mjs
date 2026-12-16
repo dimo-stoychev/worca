@@ -3,16 +3,16 @@
 // listings; --service always explicit; --yes for every change). Railway, ssh and HTTP are faked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   parseEnvFile, loadTarget, redact, imageRef, main,
 } from '../tools/railway/worca-railway.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const SECRET = 'ghs_' + 'S'.repeat(36);
-const DIR = mkdtempSync(join(tmpdir(), 'worca-targets-'));
+const DIR = tmpDir('worca-targets-');
 const TARGET_TEXT = [
   '# a test target', 'RAILWAY_PROJECT_ID=proj-1', 'RAILWAY_ENVIRONMENT_ID=env-1', 'RAILWAY_WORCA_SERVICE=worca',
   'RAILWAY_WORCA_SERVICE_ID=svc-1', 'WORCA_URL=https://worca.example.com/', 'BRANCH_IMAGE_REPO=ghcr.io/me/worca-e2e',

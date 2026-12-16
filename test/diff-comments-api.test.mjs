@@ -9,13 +9,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { writeStoreMeta } from '../src/core/artifacts.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, srv, base, mod, run, ws;
 
@@ -48,12 +48,12 @@ const patch = (path, obj) => j(path, { method: 'PATCH', headers: { 'Content-Type
 const del = (path) => j(path, { method: 'DELETE' });
 
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-cc-dcapi-'));
+  home = tmpDir('worca-cc-dcapi-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = home;
   process.env.WORCA_MOCK = '1';
   _resetForTests();
-  const projectDir = await mkdtemp(join(tmpdir(), 'worca-cc-dcapi-proj-'));
+  const projectDir = tmpDir('worca-cc-dcapi-proj-');
   const seeded = await seedPipeline(projectDir, { title: 'Run', status: 'done' });
   await writeFile(join(seeded.dir, 'diff-patch.patch'), PATCH + SECRET_PATCH, 'utf8');
   writeStoreMeta(seeded.key, 'project', { key: seeded.key, name: 'Alpha', path: projectDir });
@@ -128,7 +128,7 @@ test('POST: anchor validation refuses a bad path/side/line with a 400 that says 
 });
 
 test("another run's comment is never reachable through this run's URL (DELETE/PATCH/replies all 404)", async () => {
-  const otherDir = await mkdtemp(join(tmpdir(), 'worca-cc-dcapi-other-'));
+  const otherDir = tmpDir('worca-cc-dcapi-other-');
   const other = await seedPipeline(otherDir, { title: 'Other', status: 'done' });
   await writeFile(join(other.dir, 'diff-patch.patch'), PATCH, 'utf8');
   const theirs = (await post(`/api/history/${other.key}/${other.id}/comments`,
@@ -156,7 +156,7 @@ test('GET /api/diff-comments/counts is keyed "<storeKey>/<pipelineId>"', async (
 });
 
 test('workspace runs go through the twin route (the history :key regex forbids the slash)', async () => {
-  const wsDir = await mkdtemp(join(tmpdir(), 'worca-cc-dcapi-ws-'));
+  const wsDir = tmpDir('worca-cc-dcapi-ws-');
   const members = [{ projectKey: 'team-00000001', projectDir: wsDir, projectName: 'team' }];
   const seeded = await seedWorkspacePipeline(wsDir, 'wks-team-0000abcd',
     { title: 'WS run', status: 'done', workspaceName: 'Team' }, members);
@@ -180,7 +180,7 @@ test('run-level error paths: an unknown run 404s on every verb; a run with no pa
     { name: 'a run with no patch: creation refused with 409, list still answers', run: async () => {
       // The archive path deletes comments outright (D1), so this covers the OTHER way a
       // run can be uncommentable: the artifact is simply not there.
-      const dir = await mkdtemp(join(tmpdir(), 'worca-cc-dcapi-nopatch-'));
+      const dir = tmpDir('worca-cc-dcapi-nopatch-');
       const gone = await seedPipeline(dir, { title: 'Gone', status: 'done' });
       const goneUrl = `/api/history/${gone.key}/${gone.id}/comments`;
       const r = await post(goneUrl, { path: 'src/a.js', side: 'new', line: 1, body: 'x' });

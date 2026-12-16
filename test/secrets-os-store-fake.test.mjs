@@ -1,15 +1,15 @@
 // test/secrets-os-store-fake.test.mjs — the six-state OS key store fake, in memory and file-backed.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import {
   FAKE_STATES, createFakeOsStore, fileFakeOsStore, writeFakeState, readFakeCalls, dropItem, fakeAccounts, peekKey,
 } from './helpers/os-store-fake.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const ROOT = mkdtempSync(join(tmpdir(), 'worca-os-store-fake-'));
+const ROOT = tmpDir('worca-os-store-fake-');
 after(() => rmSync(ROOT, { recursive: true, force: true, maxRetries: 5 }));
 let n = 0;
 const statePath = () => join(ROOT, `state-${++n}.json`);

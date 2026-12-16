@@ -4,16 +4,17 @@
 // the output walk.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, utimesSync, rmSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync, utimesSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { mimeForPath } from '../src/shared/artifact-kinds.mjs';
 import { buildThreadOverview, listOutFiles, OVERVIEW_LIMIT } from '../src/core/ask/overview.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const TID = 'ask_0000aaaa';
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'worca-overview-')); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-overview-'); dirs.push(d); return d; };
 
 const row = (id, over = {}) => ({ id, title: `Run ${id}`, status: 'done', phase: 'done', total_cost_usd: 1.5, started_at: `2026-10-0${id.at(-1)}T00:00:00.000Z`,
   project_key: 'app-0000aaaa', target: 'project', branch: JSON.stringify({ source: 'dev', feature: `feat/${id}` }), outcome: null, resume_point: null, deleted_at: null, ...over });
@@ -318,6 +319,17 @@ test('mentioned: tracked links, the followed run and the runs replies named (lin
   assert.deepEqual(started.mentioned, [], 'the followed run that was started here is not repeated');
 });
 
+test('a sequence member\'s run (a link with no card id, origin sequence) is a run the chat started, never a mentioned one', async () => {
+  const o = await buildThreadOverview(TID, deps({
+    listRunLinks: () => [{ threadId: TID, runId: 'r-1', pipelineId: 'aaaa0001', cardId: null, origin: 'sequence' },
+      { threadId: TID, runId: 'r-3', pipelineId: 'aaaa0003', cardId: null, origin: 'track' }],
+    isPrFix: () => false, scheduleRunIds: () => [], followedRunOf: () => null, listMessages: () => [],
+  }));
+  assert.deepEqual(o.runs.map((r) => [r.pipelineId, r.runId]), [['aaaa0001', 'r-1']]);
+  assert.deepEqual(o.mentioned.map((m) => [m.pipelineId, m.source]), [['aaaa0003', 'link']], 'the tracked link stays mentioned');
+  assert.deepEqual(o.prs.map((p) => [p.url, p.source]), [['https://github.com/o/r/pull/7', 'run']], 'its PR is a started run\'s PR');
+});
+
 test('mentioned: cap 50, newest first, one row per pipeline id', async () => {
   const ids = Array.from({ length: 60 }, (_, i) => `c${String(i).padStart(7, '0')}`);
   const o = await buildThreadOverview(TID, deps({
@@ -402,7 +414,7 @@ test('Artifacts › designs: the design chat\'s own, then the ones its side name
   assert.deepEqual(namedDesignIds(msgs), ['d_00000000000b', 'd_00000000000d']);
   const known = { d_00000000000b: { id: 'd_00000000000b', title: 'Launch deck', kind: 'presentation', updatedAt: '2026-10-09T00:00:00.000Z' },
     d_00000000000e: { id: 'd_00000000000e', title: 'Own page', kind: 'web', updatedAt: '2026-10-01T00:00:00.000Z' } };
-  const o = await buildThreadOverview(TID, deps({ listMessages: () => msgs, designOfThread: () => 'd_00000000000e', getDesign: (id) => known[id] || null }));
+  const o = await buildThreadOverview(TID, deps({ listMessages: () => msgs, designIdsOfThread: () => ['d_00000000000e'], getDesign: (id) => known[id] || null }));
   assert.deepEqual(o.artifacts.filter((a) => a.source === 'design').map((a) => [a.designId, a.name, a.kind]),
     [['d_00000000000b', 'Launch deck', 'presentation'], ['d_00000000000e', 'Own page', 'web']], 'newest first, with the files');
 });
@@ -417,4 +429,46 @@ test('Artifacts › designs: the ones the chat asked for (the stored origin) are
     getDesign: (id) => known[id] || null }));
   assert.deepEqual(seen, [TID]);
   assert.deepEqual(o.artifacts.filter((a) => a.source === 'design').map((a) => a.designId), ['d_0000000000a1', 'd_0000000000a2']);
+});
+
+test('Artifacts › designs: a chat with two designs lists both, once each', async () => {
+  const known = { d_0000000000b1: { id: 'd_0000000000b1', title: 'Page', kind: 'web', updatedAt: '2026-10-05T00:00:00.000Z' },
+    d_0000000000b2: { id: 'd_0000000000b2', title: 'Deck', kind: 'presentation', updatedAt: '2026-10-06T00:00:00.000Z' } };
+  const o = await buildThreadOverview(TID, deps({ listMessages: () => [], designIdsOfThread: () => ['d_0000000000b1', 'd_0000000000b2'],
+    originDesignIds: () => ['d_0000000000b2'], getDesign: (id) => known[id] || null }));
+  assert.deepEqual(o.artifacts.filter((a) => a.source === 'design').map((a) => a.designId), ['d_0000000000b2', 'd_0000000000b1']);
+});
+
+test('a conflict-fix run (round marker by: resolve) nests under the run it resolves, never a row of its own', async () => {
+  const mk = (origin, round) => JSON.stringify({ source: 'dev', feature: 'feat/x', resolves: { runId: origin }, roundOf: { pipelineId: origin, round, by: 'resolve', request: 'Resolve conflicts with dev' } });
+  const rows = new Map([
+    ['aaaa0001', row('aaaa0001')],
+    ['aaaa0002', row('aaaa0002')],
+    ['bbbb0001', row('bbbb0001', { branch: mk('aaaa0001', 2), status: 'running', phase: 'implement', started_at: '2026-10-08T00:00:00.000Z' })],
+  ]);
+  const o = await buildThreadOverview(TID, deps({
+    listRunLinks: () => [{ threadId: TID, runId: 'r-1', pipelineId: 'aaaa0001', cardId: 'card_1' }, { threadId: TID, runId: 'r-2', pipelineId: 'aaaa0002', cardId: 'card_2' },
+      { threadId: TID, runId: 'r-b', pipelineId: 'bbbb0001', cardId: 'card_b' }],
+    findPipelineRowById: (id) => rows.get(id) || null,
+    scheduleRunIds: () => [],
+    roundsOf: (ids) => new Map(ids.includes('aaaa0001') ? [['aaaa0001', [{ round: 2, pipelineId: 'bbbb0001', status: 'running', request: '', by: 'resolve' }]]] : []),
+    followedRunOf: () => null,
+  }));
+  assert.deepEqual(o.runs.map((r) => r.pipelineId).sort(), ['aaaa0001', 'aaaa0002'], 'the fix run is not a started row');
+  assert.deepEqual(o.runs.find((r) => r.pipelineId === 'aaaa0001').fixes.map((f) => [f.pipelineId, f.n, f.status]), [['bbbb0001', 1, 'running']]);
+  assert.deepEqual(o.runs.find((r) => r.pipelineId === 'aaaa0002').fixes, [], 'a plain run is unchanged');
+});
+
+test('a conflict-fix run that is NOT linked to the chat is found only through roundsOf and listed under its origin, marked by: resolve', async () => {
+  const mk = JSON.stringify({ source: 'dev', feature: 'feat/x', resolves: { runId: 'aaaa0001' }, roundOf: { pipelineId: 'aaaa0001', round: 2, by: 'resolve', request: 'Resolve conflicts with dev' } });
+  const rows = new Map([['aaaa0001', row('aaaa0001')], ['bbbb0001', row('bbbb0001', { branch: mk, status: 'running', phase: 'implement' })]]);
+  const o = await buildThreadOverview(TID, deps({
+    listRunLinks: () => [{ threadId: TID, runId: 'r-1', pipelineId: 'aaaa0001', cardId: 'card_1' }],
+    findPipelineRowById: (id) => rows.get(id) || null,
+    scheduleRunIds: () => [],
+    roundsOf: (ids) => new Map(ids.includes('aaaa0001') ? [['aaaa0001', [{ round: 2, pipelineId: 'bbbb0001', status: 'running', request: '', by: 'resolve' }]]] : []),
+    followedRunOf: () => null,
+  }));
+  assert.deepEqual(o.runs.map((r) => r.pipelineId), ['aaaa0001']);
+  assert.deepEqual(o.runs[0].fixes.map((f) => [f.pipelineId, f.n, f.by]), [['bbbb0001', 1, 'resolve']]);
 });

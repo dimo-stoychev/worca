@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { renderReadinessChip, chipTooltip, readinessMenuModel, renderLevelLabel, readinessAddedToast } from '../ui/public/readiness-chip.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 
 const doc = () => new JSDOM().window.document;
@@ -90,7 +91,7 @@ describe('renderReadinessChip edge cases', () => {
     const { evaluateReadiness } = await import('../src/core/repo-readiness/evaluate.mjs');
     const { buildReport, summaryOf } = await import('../src/core/repo-readiness/report.mjs');
     const { usedEngines } = await import('../src/core/repo-readiness/used.mjs');
-    const dir = mkdtempSync(join(tmpdir(), 'rd-norepo-'));
+    const dir = tmpDir('rd-norepo-');
     try {
       const base = await evaluateReadiness({ dir });
       const usage = usedEngines({ engines: Object.keys(base.engines), runEngine: 'claude', files: base.files });
@@ -122,6 +123,7 @@ describe('readinessAddedToast', () => {
     assert.strictEqual(o.tone, 'warn');
     assert.strictEqual(o.title, 'Proj is missing agent instructions for codex');  // the server sends the engine's label
     assert.strictEqual(o.key, 'readiness-proj-1');
+    assert.strictEqual(o.subject, 'project:proj-1');                           // leaves with the project
     assert.strictEqual(o.action.label, 'See what to add');
     assert.strictEqual(o.action.run, run);
   });

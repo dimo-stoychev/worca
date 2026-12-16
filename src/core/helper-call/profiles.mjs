@@ -63,7 +63,7 @@ export function stepNotices({ engine, profile, files = [], estimated = false }) 
 export function notReadyWords(engine, reason, { broker = false } = {}) {
   const H = engineLabel(engine);
   const text = String(reason || '');
-  if (engine === 'cursor') {
+  if (engine === 'cursor' || engine === 'gemini') {
     return { short: 'Not available', sentence: `${H} can't run Requirements. Change the model.`,
       startsOn: `Your default engine is ${H}, which can't run Requirements, so this starts on Claude.` };
   }

@@ -35,7 +35,7 @@ export const POLICY_FILE = `${POLICY_DIR}/policy.json`;
 export const REMOTE_REF = `refs/remotes/origin/${POLICY_BRANCH}`;
 export const FETCH_REFSPEC = `+refs/heads/${POLICY_BRANCH}:${REMOTE_REF}`;
 export const MAX_PUSH_ATTEMPTS = 5;
-export const PROTECTION_HINT = `you may not have push rights to \`${POLICY_BRANCH}\` — copy the JSON and open a pull request against that branch, or ask a maintainer`;
+export const PROTECTION_HINT = `you may not have push rights to \`${POLICY_BRANCH}\`; copy the JSON and open a pull request against that branch, or ask a maintainer`;
 export { DISCOVERY_TTL_MS };
 
 const README_TEXT = `# worca-policy\n\nThis branch carries the team policy Worca reads for this repository (\`${POLICY_FILE}\`): cost caps, expected plugins, model and guardrail defaults. Edit it from Worca's Team policy page or by pull request. Protect this branch so only maintainers can push; every teammate's Worca reads it. To turn the policy off for the whole team, delete this branch: \`git push origin --delete ${POLICY_BRANCH}\`.\n`;
@@ -309,7 +309,7 @@ export async function enableTeamPolicy(projectDir, { mode = 'here', delegateTo =
   const { slug, hasOrigin, needsGit, repoInput } = await projectSlug(projectDir);
   if (needsGit) throw policyError('GIT_MISSING', gitMissingMessage(slug));
   if (repoInput) throw policyError('REPO_REQUIRED', 'type the GitHub repository (owner/name)');
-  if (!hasOrigin) throw policyError('NO_ORIGIN', 'this project has no origin remote — a team policy lives on origin, so there is nowhere to put it');
+  if (!hasOrigin) throw policyError('NO_ORIGIN', 'this project has no origin remote; a team policy lives on origin, so there is nowhere to put it');
   const target = mode === 'follow' ? (await validateFollowTarget(delegateTo, slug)).slug : null;
   // The person who asked (identity.mjs) when known; else, as before, the checkout's git user.
   const user = (typeof by === 'string' && by.trim() && by !== 'local' ? by.trim() : null) ?? await gitUserName(projectDir);

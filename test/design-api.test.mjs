@@ -4,8 +4,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import express from 'express';
 import { newDesign, useDesignEnv, waitForFrame, waitUntil } from './helpers/design-fixture.mjs';
@@ -21,6 +20,7 @@ import { designDir, designWorkDir } from '../src/core/design/paths.mjs';
 import { createDesignBuilds, ROUND_STARTING } from '../src/core/design/registry.mjs';
 import { DESIGN_ROUTES, registerDesignRoutes } from '../src/core/design/routes.mjs';
 import { getBuild, getDesign, listAgents, updateBuild, updateDesign } from '../src/core/design/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const servers = [];
 const registries = [];
@@ -69,7 +69,7 @@ let projDir;
 before(async () => {
   call = await mkApp({ designBuilds });
   const { addProject } = await import('../src/core/projects.mjs');
-  projDir = mkdtempSync(join(tmpdir(), 'design-api-shop-'));
+  projDir = tmpDir('design-api-shop-');
   projKey = (await addProject({ name: 'shop', path: projDir })).find((p) => p.name === 'shop').key;
 });
 after(() => { if (projDir) rmSync(projDir, { recursive: true, force: true }); });

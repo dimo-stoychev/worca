@@ -3,8 +3,7 @@
 // the criteria, the link, the turn, the comments file, the second read, D12's unlinked create, the caps, Try again and Remove.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +18,7 @@ import { attachmentFile, isDownloading } from '../src/core/requirements/attachme
 import { worcaHome } from '../src/core/projects.mjs';
 import { registerRequirementsRoutes, REQUIREMENTS_ROUTES } from '../src/core/requirements/routes.mjs';
 import { _resetExportCaches } from '../src/core/requirements/export.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-req-import-api-');
 const prev = { flags: process.env.WORCA_FLAGS, mock: process.env.WORCA_MOCK };
@@ -29,7 +29,7 @@ let srv; let base; let projKey; let projDir;
 
 before(async () => {
   const { addProject } = await import('../src/core/projects.mjs');
-  projDir = mkdtempSync(join(tmpdir(), 'req-import-api-shop-'));
+  projDir = tmpDir('req-import-api-shop-');
   projKey = (await addProject({ name: 'shop', path: projDir })).find((p) => p.name === 'shop').key;
   await linkPlugin('jira-source', fileURLToPath(new URL('../plugins/jira-source', import.meta.url)));
   createProfile('jira-source', 'acme', 'acme.atlassian.net (Cloud)');

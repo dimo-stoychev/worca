@@ -28,7 +28,7 @@ test('a seed id held by an ARCHIVED row is skipped and audited', () => {
   const row = db.prepare('SELECT version, archived_at FROM workflows WHERE id = ?').get('wf_quick-fix');
   assert.equal(row.version, 1, 'the archived squatter is untouched');
   assert.ok(row.archived_at);
-  assert.ok(warnings.includes('[worca] V24: seed wf_quick-fix skipped — id held by an archived template'),
+  assert.ok(warnings.includes('[worca] V24: seed wf_quick-fix skipped: id held by an archived template'),
     `expected the skip audit line, got: ${JSON.stringify(warnings)}`);
   const report = JSON.parse(db.prepare("SELECT data FROM store_meta WHERE key = 'migration:v24'").get().data);
   assert.deepEqual(report.seedsSkipped, ['wf_quick-fix']);
@@ -72,7 +72,7 @@ test('no usable backup, no break: V24 refuses to run and leaves the v23 DB untou
   assert.ok(thrown.message.startsWith(`worca cannot take the pre-v24 database backup at ${realDbFile}.pre-v24.bak: `),
     `unexpected message: ${thrown.message}`);
   assert.ok(thrown.message.endsWith('. The v2 upgrade rewrites saved pipelines, so it refuses to run '
-    + `without one — free disk space or make ${dirname(realDbFile)} writable and start worca again.`),
+    + `without one. Free disk space or make ${dirname(realDbFile)} writable and start worca again.`),
   `unexpected message tail: ${thrown.message}`);
   assert.match(thrown.message, /unable to open database/, 'the sqlite cause is quoted for the user');
   assert.ok(thrown.cause instanceof Error, 'the original sqlite error rides as `cause`');

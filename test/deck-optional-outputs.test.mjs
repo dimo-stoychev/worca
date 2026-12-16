@@ -10,13 +10,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, chmod } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile, readdir, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runScriptExecution } from '../src/core/graph/script-runner.mjs';
 import { loadScriptRegistry } from '../src/core/script-registry.mjs';
 import { probePython } from '../src/core/graph/python-probe.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const REG = loadScriptRegistry({ userScriptsDir: null });
 const GEN = 'Generate narration audio (ElevenLabs)';
@@ -33,7 +33,7 @@ const DECK = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
 </body></html>`;
 
 async function fixture({ answers } = {}) {
-  const pdir = await mkdtemp(join(tmpdir(), 'worca-deckopt-'));
+  const pdir = tmpDir('worca-deckopt-');
   await mkdir(join(pdir, 'deck'), { recursive: true });
   await mkdir(join(pdir, 'deck-narration'), { recursive: true });
   await writeFile(join(pdir, 'deck', 'deck.html'), DECK, 'utf8');

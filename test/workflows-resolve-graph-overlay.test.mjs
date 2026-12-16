@@ -2,20 +2,18 @@
 // merged per node over the project layer, and an effort only travels with the model that named it.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { setNodeModel, setStep } from '../src/core/config.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { writeGraphWorkflow, resolveGraph } from '../src/core/workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome;
 const prevEnv = {};
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-rgo-home-'));
+  sandboxHome = tmpDir('worca-rgo-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 });
@@ -24,7 +22,7 @@ after(async () => {
   await rm(sandboxHome, { recursive: true, force: true });
   await rm(projectDir, { recursive: true, force: true });
 });
-const projectDir = mkdtempSync(join(tmpdir(), 'worca-cc-rgo-'));
+const projectDir = tmpDir('worca-cc-rgo-');
 const REG = () => loadAgentRegistry(undefined, { userAgentsDir: null, includePlugins: false });
 const GRAPH = {
   id: 'wf_rgo', name: 'RGO', domain: 'coding',

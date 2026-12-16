@@ -4,10 +4,10 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const DIR = fileURLToPath(new URL('../src/core/requirements/', import.meta.url));
 const modules = readdirSync(DIR).filter((f) => f.endsWith('.mjs')).sort();
@@ -48,7 +48,7 @@ test('no import cycle among the Requirements modules but the A8 one (attachment-
 });
 
 test('each Requirements module loads alone in a fresh process', () => {
-  const home = mkdtempSync(join(tmpdir(), 'worca-req-graph-'));
+  const home = tmpDir('worca-req-graph-');
   after(() => rmSync(home, { recursive: true, force: true }));
   // one child loads each module in its own fresh child, so a failure names the module
   const failed = [];

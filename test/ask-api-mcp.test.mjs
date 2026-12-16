@@ -4,12 +4,12 @@
 // Boot idiom: test/ask-api-memory-mount.test.mjs (temp home BEFORE the dynamic import).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { withGw } from './helpers/with-env.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -28,7 +28,7 @@ const turnOf = async (threadId) => {
 };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askmcp-'));
+  homeDir = tmpDir('worca-cc-askmcp-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -222,7 +222,7 @@ test('mcp card: Apply adds the definition only and posts the event; Decline writ
   assert.ok(JSON.parse(readFileSync(await serversFile(), 'utf8')).manual.github);
   assert.equal(await setsHold('manual:github'), false, 'applying adds the server to no set');
   assert.match((await eventOf(a.threadId)).text, /^\[worca event\] mcp card \S+ applied; "Add MCP server github \(stdio\)"/);
-  assert.ok((await noticeOf(a.threadId))[0].startsWith('Applied — '));
+  assert.ok((await noticeOf(a.threadId))[0].startsWith('Applied: '));
   assert.equal((await post(`/api/ask/threads/${a.threadId}/cards/${a.cardId}`, { state: 'applied' })).status, 409, 'applied once');
   await idle();
 
@@ -273,7 +273,7 @@ test('mcp card: a stale edit card fails with the store\'s error and the event sa
 // the route's own agentMayBeCaller line is the second layer behind it, as on the actions card.
 test('mcp card: an agent caller cannot apply, and with the UI token (a person) the same request applies', async () => {
   const s = await seedMcpCard(await mcpCard({ ...GH_ADD, name: 'agentx' }));
-  const homeOs = await mkdtemp(join(tmpdir(), 'worca-cc-askmcp-agent-'));
+  const homeOs = tmpDir('worca-cc-askmcp-agent-');
   process.env.WORCA_AGENT_USER = 'worca-agent';
   process.env.WORCA_AGENT_HOME = join(homeOs, 'agent');
   try {

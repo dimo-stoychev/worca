@@ -6,17 +6,17 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import express from 'express';
 import { createPreviewGrants } from '../src/core/design/preview-grants.mjs';
 import { createPreviewGate, parsePreviewPath } from '../src/core/design/preview-gate.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'symlinks' : false };
 
 // The real path of the temp root: macOS /var is a link to /private/var.
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'worca-gate-')));
+const root = realpathSync(tmpDir('worca-gate-'));
 const servers = [];
 after(async () => {
   await Promise.all(servers.map((s) => new Promise((done) => { s.closeAllConnections?.(); s.close(() => done()); })));

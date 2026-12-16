@@ -19,6 +19,8 @@
 //   ID_TAKEN (+ .id) | NOT_FOUND | UNSUPPORTED | SCRIPTS_UNCONFIRMED (+ .scriptNodes)
 
 import { listModels } from './config.mjs';
+import { runsOn, pickEffortsOn } from '../shared/connections.mjs';
+import { MODEL_ENGINE_NAMES, engineLabel } from '../shared/engine-switch.mjs';
 import { EFFORTS, ALL_EFFORTS, subagentModelIssue } from './model-env.mjs';
 import { loadAgentRegistry, DEFAULT_AGENTS_DIR } from './agent-registry.mjs';
 import { loadScriptRegistry } from './script-registry.mjs';
@@ -102,10 +104,18 @@ export function nodeDefaultsError(raw, models, where) {
   // shared helper so a typo is a 400 with the same message every writer uses.
   const subIssue = subagentModelIssue(raw.subagentModel);
   if (subIssue) return subIssue;
+  const engine = raw.engine === undefined || raw.engine === null || raw.engine === '' ? null : raw.engine;
+  if (engine !== null) {
+    if (typeof engine !== 'string') return 'engine must be a string';
+    if (!MODEL_ENGINE_NAMES.includes(engine)) return `unknown harness "${engine.slice(0, 32)}"`;
+    if (!model) return 'select a model before choosing a harness';
+    if (!runsOn(entry, engine)) return `model "${model}" does not run on ${engineLabel(engine)}`;
+  }
   if (!effort) return '';
   if (!ALL_EFFORTS.includes(effort)) return `unknown effort "${effort}"`;
   if (!entry) return 'select a model before choosing an effort';
-  if (!entry.efforts.includes(effort)) return `model "${model}" does not support effort "${effort}"`;
+  const efforts = engine ? pickEffortsOn(entry, engine) : entry.efforts;
+  if (!efforts.includes(effort)) return `model "${model}" does not support effort "${effort}"`;
   return '';
 }
 
@@ -136,9 +146,9 @@ export function exportContentOf(row, use = 'draft') {
 export async function exportGraphJson(id, { use = 'draft' } = {}) {
   const tpl = exportContentOf(await readWorkflow(id), use);
   if (!tpl) throw err(`workflow not found: ${id}`, 'NOT_FOUND');
-  if (tpl.auto) throw err('the Auto entry has no graph to export — it is decided per run', 'UNSUPPORTED');
+  if (tpl.auto) throw err('the Auto entry has no graph to export; it is decided per run', 'UNSUPPORTED');
   if (tpl.version !== 2) {
-    throw err(`workflow ${id} is a v1 template — open and save it in the Workflows view first`, 'UNSUPPORTED');
+    throw err(`workflow ${id} is a v1 template; open and save it in the Workflows view first`, 'UNSUPPORTED');
   }
   const out = {
     version: 2,
@@ -172,7 +182,7 @@ export function summarizeUnknownAgents(errors) {
   }
   if (!keys.length) return null;
   return `this workflow references ${keys.length} agent${keys.length === 1 ? '' : 's'} not installed here `
-    + `(${keys.join(', ')}) — ask its author to share it as a plugin `
+    + `(${keys.join(', ')}); ask its author to share it as a plugin `
     + '(worca workflow export <id> --format plugin), which bundles them';
 }
 
@@ -180,7 +190,7 @@ export function summarizeUnknownAgents(errors) {
  *  re-save of a loaded row; an import never trusts an id from a file. */
 function prepareGraph(body, { keepId, name }) {
   if (Number(body?.version) !== 2) {
-    throw err('v1 pipeline templates are no longer accepted — save a graph (version 2)', 'BAD_REQUEST');
+    throw err('v1 pipeline templates are no longer accepted; save a graph (version 2)', 'BAD_REQUEST');
   }
   const override = typeof name === 'string' ? name.trim() : '';
   const graph = {
@@ -238,7 +248,7 @@ export async function saveGraphWorkflow(body, { registry, agentsDir, origin = nu
   if (confirmScripts === true) {
     const scriptNodes = listScriptNodes(graph, scripts);
     if (scriptNodes.length && !scriptNodesConfirmed(acceptScripts, scriptNodes)) {
-      throw err(`this workflow runs commands on this machine (${scriptNodes.map((n) => `${n.displayName} · ${n.nodeId}`).join(', ')}) — review them on the card, then save again`,
+      throw err(`this workflow runs commands on this machine (${scriptNodes.map((n) => `${n.displayName} · ${n.nodeId}`).join(', ')}); review them on the card, then save again`,
         'SCRIPTS_UNCONFIRMED', { scriptNodes });
     }
   }
@@ -273,7 +283,7 @@ export async function importGraphWorkflow(body, { name, registry, scripts, agent
   const requestedName = graph.name;
   if (dryRun) return { workflow: null, warnings, requestedName, renamed: false, scriptNodes };
   if (scriptNodes.length && acceptScripts !== true) {
-    throw err(`this workflow runs commands on this machine (${scriptNodes.map((n) => `${n.displayName} · ${n.nodeId}`).join(', ')}) — review them, then import again with the scripts accepted`,
+    throw err(`this workflow runs commands on this machine (${scriptNodes.map((n) => `${n.displayName} · ${n.nodeId}`).join(', ')}); review them, then import again with the scripts accepted`,
       'SCRIPTS_UNCONFIRMED', { scriptNodes });
   }
   const m = SUFFIX_RE.exec(requestedName);
@@ -293,5 +303,5 @@ export async function importGraphWorkflow(body, { name, registry, scripts, agent
       candidate = `${base} (${n})`;
     }
   }
-  throw err(`could not find a free name for "${requestedName}" after ${SUFFIX_CAP} tries — pass --name`, 'ID_TAKEN');
+  throw err(`could not find a free name for "${requestedName}" after ${SUFFIX_CAP} tries; pass --name`, 'ID_TAKEN');
 }

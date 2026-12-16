@@ -1,8 +1,7 @@
 // test/graph-template-extras-sites.test.mjs — session membership and settings survive every copy of a template.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -13,6 +12,7 @@ import { buildGraphManifest, manifestTemplate } from '../src/shared/graph/manife
 import { SEED_TEMPLATES } from '../src/core/graph/seed-templates.mjs';
 import { realRegistryIndex, realScriptIndex } from './helpers/graph-ports.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const SID = 's_k3f9a2b1';
@@ -63,7 +63,7 @@ test('import refuses a 5-member session with V26', async () => {
 });
 
 test('plugin workflows/*.json keep sessions and codeGraph', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-sess-plugin-'));
+  const dir = tmpDir('worca-sess-plugin-');
   mkdirSync(join(dir, 'workflows'));
   const { id, ...body } = grouped();
   writeFileSync(join(dir, 'workflows', 'sess.json'), JSON.stringify({ ...body, name: 'Sess Plugin' }));
@@ -110,6 +110,25 @@ test('REVIEW FOCUS 4 — the seed refresh of a pristine seed row keeps membershi
   assert.equal(out.codeGraph, false);
   assert.deepEqual(out.canvas, { x: 40, y: 12, scale: 0.8 }, 'the stored viewport is kept verbatim (db-migrate-v41 pins it)');
   assert.deepEqual(Object.keys(mergeShippedSeed({ nodes: structuredClone(seedT.nodes), wires: [] }, seedT)), ['nodes', 'wires'], 'an ungrouped row writes the same keys as before');
+});
+
+test('a seed refresh keeps a user\'s node time limits on cards that are still agents (#1646, R-qa-10)', async () => {
+  const { mergeShippedSeed } = await import('../src/core/db.mjs');
+  const seedT = SEED_TEMPLATES.find((s) => s.id === 'wf_quick-fix');
+  const stored = { nodes: structuredClone(seedT.nodes), wires: structuredClone(seedT.wires) };
+  const cfg = (nodes, id) => nodes.find((n) => n.id === id).config;
+  cfg(stored.nodes, 'n_impl').timeLimitMinutes = 30;
+  Object.assign(cfg(stored.nodes, 'n_review'), { timeLimitMinutes: 45, idleLimitMinutes: 60 });
+  // The shipped shape turned n_review into a script card: a limit is an agent's setting and does not follow.
+  const shipped = structuredClone(seedT);
+  Object.assign(shipped.nodes.find((n) => n.id === 'n_review'), { kind: 'script', key: 'shell', config: {} });
+  const out = mergeShippedSeed(stored, shipped);
+  assert.equal(cfg(out.nodes, 'n_impl').timeLimitMinutes, 30);
+  assert.equal('idleLimitMinutes' in cfg(out.nodes, 'n_impl'), false);
+  assert.equal('timeLimitMinutes' in cfg(out.nodes, 'n_review'), false);
+  assert.equal('idleLimitMinutes' in cfg(out.nodes, 'n_review'), false);
+  const idle = mergeShippedSeed({ nodes: stored.nodes, wires: stored.wires }, seedT);
+  assert.equal(cfg(idle.nodes, 'n_review').idleLimitMinutes, 60);
 });
 
 test('guard: no copy site spells the extras by hand any more', () => {

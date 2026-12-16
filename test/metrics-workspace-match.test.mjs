@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
 import { matchesWorkspace } from '../src/shared/team-metrics/workspace-match.mjs';
 
-const ws = { id: 'wks-iot-sp-0123abcd', name: 'IoT SP Platform' };
-const rec = (t) => ({ kind: 'workspace', workspace: 'IoT SP Platform', ...t });
+const ws = { id: 'wks-iot-0123abcd', name: 'IoT Platform' };
+const rec = (t) => ({ kind: 'workspace', workspace: 'IoT Platform', ...t });
 
 test('matchesWorkspace: id first both ways, case-insensitive name fallback, never a project/missing/identity-less target', async () => {
   await checkRows([
@@ -17,7 +17,7 @@ test('matchesWorkspace: id first both ways, case-insensitive name fallback, neve
     } },
     { name: 'records without an id fall back to a case-insensitive name match', run: () => {
       assert.equal(matchesWorkspace(rec({}), ws), true);
-      assert.equal(matchesWorkspace(rec({ workspace: 'iot sp platform' }), ws), true);
+      assert.equal(matchesWorkspace(rec({ workspace: 'iot platform' }), ws), true);
       assert.equal(matchesWorkspace(rec({ workspaceId: null, workspace: 'Other WS' }), ws), false);
       assert.equal(matchesWorkspace(rec({ workspaceId: '' }), ws), true, 'an empty id counts as absent');
     } },

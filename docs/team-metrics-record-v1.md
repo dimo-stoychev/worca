@@ -1,4 +1,4 @@
-# Team metrics — RunRecord v1
+# Team metrics: RunRecord v1
 
 This is the authoritative field reference for the `RunRecord` JSON written to the
 `worca-metrics` orphan branch (one JSON-line file per run, see
@@ -69,10 +69,10 @@ alongside `RECORD_VERSION`, `TEXT_MAX`, `RECORD_FIELDS`, `redactPaths` and `clea
 | `interventions` | object | `{questions,pauses,resumes}` | `rp.interventions`, carried across resume |
 | `pr` | object\|null | `{number,url,base}`, usually `null` | `readPrState(pipelineId)` |
 | `git` | object | `{branch,head,base,filesChanged,insertions,deletions}` | see "Git" below |
-| `actor` | string\|null | git user, `null` under `attribution:'none'` | `git config user.name` |
-| `actorKey` | string | optional, right after `actor`: the person key, `sha256("worca:" + lower-cased git email)` first 16 hex. Only when the actor is the checkout's git user; never under `attribution:'none'`; absent on older records | `git config user.email` → `personKey()` |
+| `actor` | string\|null | the git user, or `HASH@shared` (16 hex, `@shared`) for a person signed in through a gate; `null` under `attribution:'none'` | `git config user.name`, or the gate's sign-in name |
+| `actorKey` | string | optional, right after `actor`: the person key, `sha256("worca:" + lower-cased git email)` first 16 hex. For a git user, the key of their git email; for a `HASH@shared` actor, the same hash as in the actor. Never under `attribution:'none'`; absent on older records | `git config user.email` → `personKey()` |
 | `tags` | string[] | optional, right after `actorKey`: the run's normalised tags (`client:acme`, `spike`). Written under every attribution; absent when the run has none and on older records | `run_tags` → `readRunTags(pipelineId)` |
-| `human` | object | `{hours, byPhase}` — optional trailing key, only when hours > 0 | `state.humanHours`, `pipeline_steps.human_hours` |
+| `human` | object | `{hours, byPhase}`; optional trailing key, only when hours > 0 | `state.humanHours`, `pipeline_steps.human_hours` |
 
 ## v1 notes
 
@@ -82,7 +82,7 @@ alongside `RECORD_VERSION`, `TEXT_MAX`, `RECORD_FIELDS`, `redactPaths` and `clea
   agent keys. On the graph engine `step.phase` holds the agent key; `snapshotFromHarness`
   (a later phase) rewrites each agent step's `phase` to its UI phase
   (`graph.nodes[nodeId].uiPhase ?? UI_PHASE[agentKey] ?? agentKey`) before the pure builder
-  in this file ever sees it. `buildRunRecord` itself does no such mapping — it trusts
+  in this file ever sees it. `buildRunRecord` itself does no such mapping; it trusts
   `snap.steps[].phase` to already be a UI phase.
 - **`workflow.version`** is the template/graph format version (today always `2`); it is not
   a count of edits.
@@ -112,7 +112,7 @@ alongside `RECORD_VERSION`, `TEXT_MAX`, `RECORD_FIELDS`, `redactPaths` and `clea
 - **`pr` is usually `null`.** PRs are normally opened later, from the UI, well after the
   run's terminal hook fires. This is expected, not a bug in the builder.
 - **`git.head` is usually `null` in v1.** At every hook site the worktree `HEAD` is still
-  the pre-run checkpoint — the agent's work is committed only by `_commitWork` inside
+  the pre-run checkpoint; the agent's work is committed only by `_commitWork` inside
   `_teardownRunRoot()`'s `finally`, which runs after the hook. Recording `HEAD` at hook time
   would silently record the *previous* run's commit as if it were this run's, so `head` is
   `null` unless the branch record already carries a stamped commit.
@@ -144,7 +144,7 @@ mislabel the column.
 
 `v` is the schema major version and only increments for a breaking change to the meaning or
 shape of an existing field. New, optional fields (e.g. `source.title`, `workflow.rev`) may
-be added to a given `v` without a version bump — readers must ignore fields they do not
+be added to a given `v` without a version bump; readers must ignore fields they do not
 recognise. `RECORD_FIELDS` fixes the serialised key order for `v:1` so that diffs between
 two records of a run stay readable; it is not itself part of the semantic schema.
 
@@ -153,7 +153,7 @@ two records of a run stay readable; it is not itself part of the semantic schema
 For a workspace run, `target` is:
 
 ```json
-{ "kind": "workspace", "workspace": "IoT SP Platform", "workspaceId": "wks-iot-sp-0123abcd", "projects": ["acme/device-registry", "acme/gateway"], "touched": ["acme/gateway"] }
+{ "kind": "workspace", "workspace": "IoT Platform", "workspaceId": "wks-iot-0123abcd", "projects": ["acme/device-registry", "acme/gateway"], "touched": ["acme/gateway"] }
 ```
 
 `workspaceId` is the workspace's stable id on the machine that ran it (additive since 1.x; `null` in older records). The reader matches a record to a workspace by this id first and only falls back to a case-insensitive `workspace` name match when it is absent, so renaming a workspace no longer orphans its history.
@@ -163,7 +163,7 @@ For a workspace run, `target` is:
 member was touched.
 
 `touchedFiles` (additive since 1.x) maps each touched member to *its own* changed-file count
-(`filesNew + filesChanged` of that member's summary — the per-member share of `git.filesChanged`).
+(`filesNew + filesChanged` of that member's summary; the per-member share of `git.filesChanged`).
 The Team metrics page's "By project touched" table sums it per project; a record without it
 counts as unknown there, so the table shows "–" rather than attributing the run's total to every
 project it touched. Spend has no per-project equivalent: a run's cost is not attributable to one
@@ -240,7 +240,7 @@ and ignore files not named `<number>.json`.
 
 One run is one file: `records/YYYY/MM/<YYYYMMDDTHHMMSSZ>-<runId>.jsonl`, where the timestamp
 is the run's `startedAt` in UTC. A run recorded once (e.g. `stopped`) and again after a
-resume (e.g. `done`) has the **same** `startedAt` and therefore lands on the same path — the
+resume (e.g. `done`) has the **same** `startedAt` and therefore lands on the same path, the
 second flush rewrites the file already on the branch, and the last terminal state wins. This
 is a deliberate exception to "records are immutable": the alternative (two files for one
 run) would double-count that run's spend in every KPI. If a caller ever produces two records

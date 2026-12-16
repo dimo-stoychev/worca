@@ -14,7 +14,7 @@
 // The pair rule holds throughout: an effort travels with its model, so an effort without a model
 // is ignored and no lower layer's effort ever rides under a model it was not chosen for.
 
-import { FACTORY_MODELS } from './factory-models.mjs';
+import { roleDefaultFor } from './role-defaults.mjs';
 
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
@@ -77,7 +77,7 @@ export function agentPairText(nodes) {
  */
 export function checkStartPair({ model, effort } = {}, models = null) {
   const blank = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
-  if (blank(model)) return blank(effort) ? { pair: null } : { error: 'effort needs a model — an effort without a model means nothing' };
+  if (blank(model)) return blank(effort) ? { pair: null } : { error: 'effort needs a model: an effort without a model means nothing' };
   if (typeof model !== 'string' || model.length > 200) return { error: 'model must be a catalog model id' };
   if (!blank(effort) && typeof effort !== 'string') return { error: 'effort must be a string' };
   let id = model.trim();
@@ -91,9 +91,9 @@ export function checkStartPair({ model, effort } = {}, models = null) {
   return { pair: { model: id, effort: eff } };
 }
 
-/** What "(default)" means in Settings › Memory: Worca's factory default for the defragment model. */
+/** What "(default)" means in Settings › Memory: Worca's Quick jobs default (the defragmenter is a Quick jobs step). */
 export function defragDefaultModel() {
-  return FACTORY_MODELS.helpers.memoryDefrag.model || null;
+  return roleDefaultFor('claude', 'quick')?.model ?? null;
 }
 
 /**

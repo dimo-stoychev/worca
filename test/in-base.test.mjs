@@ -1,17 +1,17 @@
 // test/in-base.test.mjs — "Merged · in dev": a run branch whose head is already in its base, local refs only (D6).
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { workInBase, _testing } from '../src/core/in-base.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let repo;
 const g = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } }).stdout.trim();
 let start;
 before(async () => {
-  repo = await mkdtemp(join(tmpdir(), 'worca-cc-inbase-'));
+  repo = tmpDir('worca-cc-inbase-');
   g('init', '-q', '-b', 'dev'); g('config', 'user.email', 't@example.test'); g('config', 'user.name', 'Test Person');
   await writeFile(join(repo, 'f.txt'), 'a\n'); g('add', '-A'); g('commit', '-qm', 'init');
   start = g('rev-parse', 'HEAD');

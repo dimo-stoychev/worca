@@ -33,6 +33,13 @@ function efforts(doc, select, spec, modelId, keep) {
   const hit = modelId ? (spec.catalog || []).find((model) => model?.id === modelId) : null;
   const own = hit ? effortsOn(hit, spec.engine || 'claude') : []; const list = own.length ? own : (spec.efforts || []); const inh = spec.inherited || {}; const inhEffort = !modelId && inh.value && inh.value.effort;
   select.replaceChildren(option(doc, '', inhEffort ? inheritText(inh.source, inh.value.effort, inh.label) : 'Model default'));
+  // A role (effortNeedsModel): its effort goes with its model, so with no model, or "Let the tool decide", there is none
+  // to pick (the server refuses a role with an effort and no model).
+  if (spec.effortNeedsModel) {
+    const none = !modelId || modelId === CLI_DECIDES_VALUE;
+    select.disabled = none; select.title = none ? 'Pick a model first: a role\'s effort goes with its model.' : '';
+    if (none) return;
+  }
   // A slot that stores a model only (Claude's title, Auto and PR description settings): the effort is the model's own.
   if (spec.noEffort) { select.replaceChildren(option(doc, '', 'Default')); select.disabled = true; select.title = 'This setting keeps a model only: it runs at the model\'s default effort.'; return; }
   for (const effort of list) select.append(option(doc, effort, effort)); select.value = keep && list.includes(keep) ? keep : '';

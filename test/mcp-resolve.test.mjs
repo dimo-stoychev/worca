@@ -354,14 +354,17 @@ test('tool names: untested only under the 64 limit; an over-long tool is withhel
   assert.deepEqual(run(128, good).disallowedTools, [], `${full.length} chars fit 128`);
 });
 
-test('MCP_TIMEOUT: Ask with ≥1 copy gets 15000 unless worca\'s own is an integer ≥1000; none without copies or without a surface default', () => {
+test('MCP_TIMEOUT: Ask with ≥1 copy gets 15000 unless worca\'s own is an integer ≥1000; also with no copy started (worca\'s own server needs it); none without a surface default', () => {
   const store = { catalog: [PW], sets: GENERAL(mem('manual:pw')) };
   const t = (o) => resolve({ surface: 'ask', store, mcpTimeoutMs: 15000, ...o }).env.MCP_TIMEOUT;
   assert.equal(t({}), '15000');
   assert.equal(t({ env: { MCP_TIMEOUT: '40000' } }), '40000');
   assert.equal(t({ env: { MCP_TIMEOUT: '500' } }), '15000');
   assert.equal(t({ env: { MCP_TIMEOUT: '1500.5' } }), '15000', 'not an integer');
-  assert.equal(t({ store: { catalog: [PW], sets: GENERAL() } }), undefined);
+  assert.equal(t({ store: { catalog: [PW], sets: GENERAL() } }), '15000', 'no copy started: worca\'s own server still gets the limit');
+  assert.equal(t({ store: { catalog: [PW], sets: GENERAL() }, env: { MCP_TIMEOUT: '40000' } }), '40000', 'a user value wins with no copy too');
+  assert.equal(resolve({ surface: 'ask', store: { catalog: [], sets: GENERAL() }, mcpTimeoutMs: 60000 }).env.MCP_TIMEOUT, '60000');
+  assert.equal(resolve({ surface: 'pipeline', targets: [P('p1')], store: { catalog: [], sets: GENERAL() }, mcpTimeoutMs: 120000 }).env.MCP_TIMEOUT, '120000');
   assert.equal(resolve({ targets: [P('p1')], store, mcpTimeoutMs: null }).env.MCP_TIMEOUT, undefined);
 });
 
@@ -403,10 +406,10 @@ test('skipReasonText for every §5.7 reason, skipMessage around it, PROBLEM_REAS
     ['unsafe-text', 'a value would form "${" or a plain-text secret (a token, a URL password, a secret-named query parameter) with the text around it', true],
     ['invalid-url', 'its URL is not https (or loopback http), a secret sits outside its path or query or is not URL-safe (letters, digits, . _ ~ -), or it holds a password or a secret-named query parameter in plain text', true],
     ['command-not-found', 'command not found on PATH', true],
-    ['win-shim-unsupported', 'PowerShell scripts are not supported — use the package\'s node entry point', true],
+    ['win-shim-unsupported', 'PowerShell scripts are not supported; use the package\'s node entry point', true],
     ['win-cmd-metachar', 'an argument holds a character cmd.exe would interpret (& | < > ^ % " !)', true],
     ['name-taken', 'its name and the name with _w are both taken by other MCP servers', true],
-    ['untested', 'not tested — run Test so its tool names can be checked for this model', true],
+    ['untested', 'not tested; run Test so its tool names can be checked for this model', true],
     ['env-collision', 'its secret env name collides with another copy\'s', true],
     ['cap', 'over the MCP server limit for one spawn', true],
   ]) {

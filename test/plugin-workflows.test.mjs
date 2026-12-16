@@ -6,7 +6,7 @@
 // Per-test fresh WORCA_HOME + DB reset, mirroring test/workflows-db.test.mjs.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,10 +23,11 @@ import {
   pluginWorkflowPins,
   ReferencedError,
 } from '../src/core/plugin-workflows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const homes = [];
 async function freshHome() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-pwf-'));
+  const dir = tmpDir('worca-cc-pwf-');
   homes.push(dir);
   _resetForTests();
   process.env.WORCA_HOME = dir;
@@ -182,7 +183,7 @@ test('a user-duplicated copy (origin NULL) is a separate row, untouched by re-im
 test('removePluginWorkflows throws ReferencedError when a project pins the workflow', async () => {
   const versionDir = installFakePlugin('demo', { 'simple.json': TPL });
   await importPluginWorkflows('demo', versionDir);
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-pwf-proj-')); homes.push(proj);
+  const proj = tmpDir('worca-cc-pwf-proj-'); homes.push(proj);
   await setActiveWorkflow(proj, 'wfp_demo_simple'); // config.mjs:465 — writes project_config.active_workflow_id
   await assert.rejects(() => removePluginWorkflows('demo'), (err) => {
     assert.ok(err instanceof ReferencedError);
@@ -196,7 +197,7 @@ test('removePluginWorkflows throws ReferencedError when a project pins the workf
 test('but an ARCHIVED pipeline releases the pin — archive must not strand `worca plugin remove`', async () => {
   const versionDir = installFakePlugin('demo', { 'simple.json': TPL });
   await importPluginWorkflows('demo', versionDir);
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-pwf-proj3-')); homes.push(proj);
+  const proj = tmpDir('worca-cc-pwf-proj3-'); homes.push(proj);
   const { id } = await seedPipeline(proj, { status: 'paused' });
   getDb().prepare('UPDATE pipelines SET resume_point = ? WHERE id = ?')
     .run(JSON.stringify({ version: 1, kind: 'boundary', workflowId: 'wfp_demo_simple' }), id);
@@ -412,14 +413,14 @@ test('referencedPluginScripts skips a key ANOTHER owner holds: the author who li
 test('pluginWorkflowPins names the project and the paused run that pin an imported template — and deletes nothing', async () => {
   const versionDir = installFakePlugin('demo', { 'simple.json': TPL });
   await importPluginWorkflows('demo', versionDir);
-  const proj = await mkdtemp(join(tmpdir(), 'worca-cc-pwf-proj4-')); homes.push(proj);
+  const proj = tmpDir('worca-cc-pwf-proj4-'); homes.push(proj);
   await setActiveWorkflow(proj, 'wfp_demo_simple');
   const { id, key } = await seedPipeline(proj, { status: 'paused', title: 'Paused run' });
   getDb().prepare('UPDATE pipelines SET resume_point = ? WHERE id = ?')
     .run(JSON.stringify({ version: 1, kind: 'boundary', workflowId: 'wfp_demo_simple' }), id);
   getDb().prepare('INSERT INTO projects (key, name, path, created_at) VALUES (?, ?, ?, ?)').run(key, 'Demo project', proj, '2026-10-21T00:00:00.000Z');
   // Another project's pin and another paused run hold a workflow that is not this plugin's: neither is listed.
-  const other = await mkdtemp(join(tmpdir(), 'worca-cc-pwf-proj5-')); homes.push(other);
+  const other = tmpDir('worca-cc-pwf-proj5-'); homes.push(other);
   await setActiveWorkflow(other, 'wf_not_the_plugins');
   const unrelated = await seedPipeline(other, { status: 'paused', title: 'Other run' });
   getDb().prepare('UPDATE pipelines SET resume_point = ? WHERE id = ?')

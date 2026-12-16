@@ -23,7 +23,7 @@ test('a run page: a Run chip and, on Diff, a File chip under it', () => {
 test('list, project and workspace pages', () => {
   assert.deepEqual(pageChips({ view: 'projects' }).map((c) => [c.id, c.caption, c.name, c.leaveOut]), [['page:projects', 'Page', 'Projects', 'Leave this page out']]);
   assert.deepEqual(pageChips({ view: 'project-detail', projectKey: 'worca-cc-551183d0', pageProjectKey: 'worca-cc-551183d0' }, { project: 'worca-cc' }).map((c) => [c.caption, c.name, c.leaveOut]), [['Project', 'worca-cc', 'Leave this project out']]);
-  assert.deepEqual(pageChips({ view: 'workspaces', pageWorkspaceId: 'wks-havn-649ebfe7' }).map((c) => [c.caption, c.name, c.leaveOut]), [['Workspace', 'wks-havn-649ebfe7', 'Leave this workspace out']]);
+  assert.deepEqual(pageChips({ view: 'workspaces', pageWorkspaceId: 'wks-shop-649ebfe7' }).map((c) => [c.caption, c.name, c.leaveOut]), [['Workspace', 'wks-shop-649ebfe7', 'Leave this workspace out']]);
   assert.deepEqual(pageChips({ view: 'team-metrics', tmRange: 'this-month' })[0].keys, ['view', 'tmScope', 'tmRange', 'tmGroupBy', 'tmFilter', 'tpScope']);
 });
 
@@ -56,8 +56,8 @@ test('withoutChips drops a left-out chip, its keys and its children, and nothing
   assert.deepEqual(withoutChips(p, pageChips(p), new Set(['project:worca-cc-551183d0'])), { projectKey: 'worca-cc-551183d0' }, 'the scope key stays for scopedContext');
   const nested = [{ id: 'p', keys: ['a'] }, { id: 'c', keys: ['b'], parent: 'p' }];
   assert.deepEqual(withoutChips({ a: 1, b: 2, z: 3 }, nested, new Set(['p'])), { z: 3 }, 'a child goes with its parent, whatever its keys');
-  const w = { view: 'workspaces', pageWorkspaceId: 'wks-havn-649ebfe7' };
-  assert.deepEqual(withoutChips(w, pageChips(w), new Set(['workspace:wks-havn-649ebfe7'])), {}, 'the workspace chip takes the view with its id, as the project chip does');
+  const w = { view: 'workspaces', pageWorkspaceId: 'wks-shop-649ebfe7' };
+  assert.deepEqual(withoutChips(w, pageChips(w), new Set(['workspace:wks-shop-649ebfe7'])), {}, 'the workspace chip takes the view with its id, as the project chip does');
 });
 
 test('chip names fall back to the whole pipeline id, the project key and the workspace id; a run view with no run is a Page chip', () => {
@@ -69,8 +69,8 @@ test('chip names fall back to the whole pipeline id, the project key and the wor
 test('pageScopeOf: what the page is about, by key or by path', () => {
   assert.deepEqual(pageScopeOf(RUN, PROJECTS), { pinned: true, projectKey: 'worca-cc-551183d0', label: 'worca-cc' });
   assert.deepEqual(pageScopeOf({ view: 'project-detail', pageProjectKey: 'worca-cc-551183d0' }, PROJECTS), { pinned: true, projectKey: 'worca-cc-551183d0', label: 'worca-cc' });
-  assert.deepEqual(pageScopeOf({ view: 'workspaces', pageWorkspaceId: 'wks-havn-649ebfe7' }, PROJECTS, [{ id: 'wks-havn-649ebfe7', name: 'Havn' }]), { pinned: true, workspaceId: 'wks-havn-649ebfe7', label: 'Havn' });
-  assert.deepEqual(pageScopeOf({ view: 'history-detail', pipelineId: 'aaaa1111', workspaceId: 'wks-havn-649ebfe7' }, PROJECTS, [{ id: 'wks-havn-649ebfe7', name: 'Havn' }]).workspaceId, 'wks-havn-649ebfe7');
+  assert.deepEqual(pageScopeOf({ view: 'workspaces', pageWorkspaceId: 'wks-shop-649ebfe7' }, PROJECTS, [{ id: 'wks-shop-649ebfe7', name: 'Shop' }]), { pinned: true, workspaceId: 'wks-shop-649ebfe7', label: 'Shop' });
+  assert.deepEqual(pageScopeOf({ view: 'history-detail', pipelineId: 'aaaa1111', workspaceId: 'wks-shop-649ebfe7' }, PROJECTS, [{ id: 'wks-shop-649ebfe7', name: 'Shop' }]).workspaceId, 'wks-shop-649ebfe7');
   assert.deepEqual(pageScopeOf({ view: 'history-detail', pipelineId: 'aaaa1111', projectKey: 'worca-cc-551183d0' }, PROJECTS).projectKey, 'worca-cc-551183d0');
   assert.deepEqual(pageScopeOf({ view: 'new', projectDir: '/r/w' }, PROJECTS).projectKey, 'worca-cc-551183d0');
   assert.equal(pageScopeOf({ view: 'runs', projectDir: '/r/w', projectSource: 'fallback' }, PROJECTS), null);

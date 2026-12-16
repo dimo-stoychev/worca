@@ -2,15 +2,15 @@
 // resolution through marketplace snapshots. Harness mirrors test/cli-plugin.test.mjs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { tmpdir } from 'node:os';
 import { basename, join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(__dirname, '..', 'src', 'cli', 'worca-cc.mjs');
@@ -18,7 +18,7 @@ const execFileP = promisify(execFile);
 
 useTempHome(after);
 const created = [];
-const scratchCwd = mkdtempSync(join(tmpdir(), 'worca-cc-cli-mkt-cwd-'));
+const scratchCwd = tmpDir('worca-cc-cli-mkt-cwd-');
 created.push(scratchCwd);
 after(() => Promise.all(created.map((d) => rm(d, { recursive: true, force: true }))));
 
@@ -43,7 +43,7 @@ function run(args, { home, builtin = REPO_ROOT } = {}) {
 }
 
 async function makeMarketRepo() {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-cli-mktrepo-'));
+  const dir = tmpDir('worca-cc-cli-mktrepo-');
   created.push(dir);
   await mkdir(join(dir, 'plugins', 'cli-demo'), { recursive: true });
   await writeFile(join(dir, 'worca-cc-marketplace.json'),
@@ -64,7 +64,7 @@ async function makeMarketRepo() {
 }
 
 test('marketplace add/list/refresh/remove lifecycle; builtin seeded on first use', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-cli-mkt-'));
+  const home = tmpDir('worca-cc-cli-mkt-');
   created.push(home);
   const dir = await makeMarketRepo();
 
@@ -96,7 +96,7 @@ test('marketplace add/list/refresh/remove lifecycle; builtin seeded on first use
 });
 
 test('plugin install resolves the repo through marketplace snapshots (no --repo)', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-cli-mkt2-'));
+  const home = tmpDir('worca-cc-cli-mkt2-');
   created.push(home);
   const dir = await makeMarketRepo();
   assert.equal((await run(['marketplace', 'add', dir], { home })).code, 0);
@@ -112,7 +112,7 @@ test('plugin install resolves the repo through marketplace snapshots (no --repo)
 });
 
 test('plugin add is a marketplace-add alias', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-cli-mkt3-'));
+  const home = tmpDir('worca-cc-cli-mkt3-');
   created.push(home);
   const dir = await makeMarketRepo();
   const r = await run(['plugin', 'add', dir], { home });
@@ -122,16 +122,16 @@ test('plugin add is a marketplace-add alias', async () => {
 });
 
 test('bare `worca marketplace` prints help and exits 0 (never starts a pipeline) (B1)', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-cli-mkt0-'));
+  const home = tmpDir('worca-cc-cli-mkt0-');
   created.push(home);
   const r = await run(['marketplace'], { home });
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /worca marketplace — manage plugin marketplaces/);
+  assert.match(r.stdout, /worca marketplace: manage plugin marketplaces/);
   assert.doesNotMatch(r.stdout + r.stderr, /orchestrator|preflight|pipeline/);
 });
 
 test('plugin install of a bundled plugin works on a fresh home with no prior refresh (C5)', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-cli-mkt4-'));
+  const home = tmpDir('worca-cc-cli-mkt4-');
   created.push(home);
   // the builtin is seeded with lastSync:null; install must sync it once and resolve.
   // Runs against the host checkout's plugins/github-source (present since phase 2).
@@ -141,7 +141,7 @@ test('plugin install of a bundled plugin works on a fresh home with no prior ref
 });
 
 test('with no override the builtin marketplace is the GitHub repo on dev (listing seeds it without touching the network)', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-cli-mkt5-'));
+  const home = tmpDir('worca-cc-cli-mkt5-');
   created.push(home);
   const list = await run(['marketplace', 'list'], { home, builtin: null });
   assert.equal(list.code, 0, list.stderr);
@@ -149,9 +149,9 @@ test('with no override the builtin marketplace is the GitHub repo on dev (listin
 });
 
 test('marketplace add / list name a repo without a marketplace manifest by its folder, not its hashed id (G6)', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'worca-cc-cli-mkt6-'));
+  const home = tmpDir('worca-cc-cli-mkt6-');
   created.push(home);
-  const dir = await mkdtemp(join(tmpdir(), 'worca-cc-cli-nameless-'));
+  const dir = tmpDir('worca-cc-cli-nameless-');
   created.push(dir);
   await writeFile(join(dir, 'worca-cc-plugin.json'), JSON.stringify({ name: 'nameless-demo', version: '0.1.0',
     taskSources: [{ id: 'main', displayName: 'Demo', module: './index.mjs', inputs: [{ key: 'task', type: 'task-browser', label: 'Task' }] }] }));

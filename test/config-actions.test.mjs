@@ -3,9 +3,7 @@
 // setup-duration estimate in extra.actionsMeta. Neither may leak into run config.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
@@ -15,12 +13,13 @@ import {
 import { prepare } from '../src/core/db.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-cc-cfg-actions-home-');
 const dirs = [];
 after(async () => { for (const d of dirs) await rm(d, { recursive: true, force: true }); });
 async function freshProject() {
-  const d = await mkdtemp(join(tmpdir(), 'cfg-actions-'));
+  const d = tmpDir('cfg-actions-');
   dirs.push(d);
   return d;
 }

@@ -5,11 +5,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { _resetForTests } from '../src/core/db.mjs';
 import { encodeWav } from '../src/shared/speech.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base, homeDir, worcaHomeDir;
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
@@ -22,8 +21,8 @@ const post = (path, body) => jfetch(path, { method: 'POST', headers: { 'Content-
 const patch = (path, body) => jfetch(path, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apispeech-home-'));
-  worcaHomeDir = await mkdtemp(join(tmpdir(), 'worca-cc-apispeech-whome-'));
+  homeDir = tmpDir('worca-cc-apispeech-home-');
+  worcaHomeDir = tmpDir('worca-cc-apispeech-whome-');
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir; process.env.WORCA_HOME = worcaHomeDir;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   _resetForTests();

@@ -124,7 +124,7 @@ test('_onChatAction: the child\'s request reaches deps.chatAction; its card or n
         push(onEvent, { type: 'user', parent_tool_use_id: 'toolu_task', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_sub', content: JSON.stringify({ ok: true, requested: { kind: 'changes', pipelineId: 'aaaa0001', request: 'x' } }) }] } });
       });
       assert.equal(n, 0, 'never applied');
-      assert.deepEqual(blocks.map((b) => [b.kind, b.text]), [['notice', 'Not applied: a sub-agent asked to propose changes — ask again in this chat']]);
+      assert.deepEqual(blocks.map((b) => [b.kind, b.text]), [['notice', 'Not applied: a sub-agent asked to propose changes; ask again in this chat']]);
     } },
     { name: 'a refusal from the parent is a notice', run: async () => {
       const blocks = await runWith({ chatAction: async () => ({ ok: false, notice: 'Could not pause Fix login: it is paused' }) },
@@ -147,7 +147,7 @@ test('_onChatAction: the child\'s request reaches deps.chatAction; its card or n
         push(onEvent, { type: 'user', parent_tool_use_id: 'toolu_task', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_sub', content: asked('pause') }] } });
       });
       assert.equal(n, 0, 'never applied');
-      assert.deepEqual(blocks.map((b) => [b.kind, b.text]), [['notice', 'Not applied: a sub-agent asked to pause a run — ask again in this chat']]);
+      assert.deepEqual(blocks.map((b) => [b.kind, b.text]), [['notice', 'Not applied: a sub-agent asked to pause a run; ask again in this chat']]);
     } },
     { name: 'a sub-agent\'s pause_schedule already acted in the child: its receipt is posted like the main stream\'s', run: async () => {
       const seen = [];
@@ -177,7 +177,7 @@ test('_onAwaySwitch: the "Done — …" line, then the receipt the host hands ba
   const blocks = await runWith({ awaySwitch: async () => ({ ok: true, line: 'Right now you count as away.', receipt: card }) },
     [['mcp__worca__set_away_now', { mode: 'away' }, JSON.stringify({ ok: true, requested: { kind: 'global', toggle: 'on' } })]]);
   assert.deepEqual(blocks.map((b) => b.kind), ['notice', 'card']);
-  assert.equal(blocks[0].text, 'Done — Right now you count as away.');
+  assert.equal(blocks[0].text, 'Done: Right now you count as away.');
   assert.equal(blocks[1].state, 'applied');
   assert.deepEqual(blocks[1].card, card);
 });
@@ -212,5 +212,5 @@ test('a sub-agent\'s call of each chat action is named in its "Not applied" noti
       push(onEvent, { type: 'user', parent_tool_use_id: 'toolu_task', message: { content: [{ type: 'tool_result', tool_use_id: `toolu_s${i}`, content: JSON.stringify({ ok: true, requested: { kind: 'pause', runId: 'aaaa0001' } }) }] } });
     });
   });
-  assert.deepEqual(blocks.map((b) => b.text), Object.values(WORDS).map((w) => `Not applied: a sub-agent asked to ${w} — ask again in this chat`));
+  assert.deepEqual(blocks.map((b) => b.text), Object.values(WORDS).map((w) => `Not applied: a sub-agent asked to ${w}; ask again in this chat`));
 });

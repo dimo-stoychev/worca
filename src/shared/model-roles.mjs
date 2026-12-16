@@ -1,6 +1,7 @@
 // Model roles (plans/setup-assistant-design.md D1–D5): three kinds of work every model slot falls back to.
 // Pure: shared by src/core (resolution) and ui/public (Models › Jobs: the role picks and the job rows' "From …" text).
 import { MODEL_ENGINE_NAMES } from './engine-switch.mjs';
+import { MODEL_JOBS, jobRole } from './model-jobs.mjs';
 
 export const MODEL_ROLES = Object.freeze(['deep', 'everyday', 'quick']);
 export const ROLE_LABELS = Object.freeze({ deep: 'Deep thinking', everyday: 'Everyday tasks', quick: 'Quick jobs' });
@@ -32,14 +33,11 @@ const DEEP_STEP_KEYS = new Set(['planner', 'planReviewer', 'refiner', 'reviewer'
 const DEEP_STEP_NAMES = new Set(['plan', 'plan review', 'refine plan', 'review implementation', 'bug root cause', 'deck review']);
 // D4 puts memoryDefrag under quick; its step is the defragment run's only agent.
 const QUICK_STEP_KEYS = new Set(['memoryDefragmenter']);
-// D4 by setting key. autoWorkflowModel (Claude's Auto classifier) is everyday; utilityModels.<engine>.* is quick, except
-// the workspace scan: its agent surveys every member and writes the cross-project synthesis, so it is everyday.
-export const SLOT_ROLES = Object.freeze({
-  'nightMode.deciderModel': 'deep', designLead: 'deep',
-  askModels: 'everyday', agentGenModel: 'everyday', requirementsInterview: 'everyday', autoWorkflowModel: 'everyday', designBuilder: 'everyday',
-  titleModel: 'quick', namingModel: 'quick', commandSummaryModel: 'quick', prDescriptionModel: 'quick',
-  memoryDefrag: 'quick', workspaceScan: 'everyday',
-});
+// D4 by setting key, derived from the one job table (model-jobs.mjs MODEL_JOBS, each row's Claude role).
+// autoWorkflowModel (Claude's Auto classifier) is everyday; utilityModels.<engine>.* is quick, except the workspace
+// scan: its agent surveys every member and writes the cross-project synthesis, so it is everyday.
+export const SLOT_ROLES = Object.freeze(Object.fromEntries(
+  MODEL_JOBS.filter((r) => r.settingsKey).map((r) => [r.settingsKey, jobRole('claude', r.id)])));
 
 /** The role a slot falls back to, or null for a slot without one.
  *  `slot`: 'steps.<agentKey>', 'utilityModels.<job>' or a settings key from SLOT_ROLES.

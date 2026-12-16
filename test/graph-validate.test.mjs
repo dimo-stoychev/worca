@@ -73,8 +73,8 @@ test('V1 shape + limits', () => {
   assert.ok(V({ ...ok(), wires: undefined }).errors.some((e) => e.code === 'V1'));
   const big = { ...ok(), nodes: [...ok().nodes, ...Array.from({ length: 3 }, (_, i) => A(`x${i}`, 'clarify'))] };
   assert.match(V(big, { limits: { maxNodes: 4, maxWires: 99 } }).errors.find((e) => e.code === 'V1').message,
-    /template has 8 nodes — the limit is 4/);
-  assert.ok(V(ok(), { limits: { maxNodes: 99, maxWires: 2 } }).errors.some((e) => /wires — the limit is 2/.test(e.message)));
+    /template has 8 nodes; the limit is 4/);
+  assert.ok(V(ok(), { limits: { maxNodes: 99, maxWires: 2 } }).errors.some((e) => /wires; the limit is 2/.test(e.message)));
   assert.equal(V(ok(), { limits: { maxNodes: 99, maxWires: 99 } }).ok, true);
 });
 
@@ -127,10 +127,10 @@ test('V3 kinds and the key rule', () => {
 
 test('V4 unknown agent vs un-ported sidecar vs placeable:false', () => {
   const u = ok(); u.nodes[1] = A('n_plan', 'ghost');
-  assert.match(V(u).errors.find((e) => e.code === 'V4').message, /^unknown agent "ghost" — no such key in the registry$/);
+  assert.match(V(u).errors.find((e) => e.code === 'V4').message, /^unknown agent "ghost"; no such key in the registry$/);
   const l = ok(); l.nodes[1] = A('n_plan', 'legacy');
   assert.match(V(l).errors.find((e) => e.code === 'V4').message,
-    /^agent "legacy" has no v2 ports — port its sidecar to metaVersion 2$/);
+    /^agent "legacy" has no v2 ports; port its sidecar to metaVersion 2$/);
   const p = ok(); p.nodes.push(A('n_hidden', 'hidden'));
   assert.match(V(p).errors.find((e) => e.code === 'V4').message, /placeable: false/);
 });
@@ -168,7 +168,7 @@ test('V6 duplicate wire ids and duplicate (from,to) pairs', () => {
 test('V7 every input takes at most ONE wire — agent, await, inK and end.result alike', () => {
   const a = ok(); a.wires.push(W('w9', 'n_plan', 'plan', 'n_impl', 'plan'));
   assert.match(V(a).errors.find((e) => e.code === 'V7').message,
-    /^input 'n_impl\.plan' already has an inbound wire — every input accepts at most one \(fan in through an or card\)$/);
+    /^input 'n_impl\.plan' already has an inbound wire; every input accepts at most one \(fan in through an or card\)$/);
   const g = ok(); g.wires.push(W('w9', 'n_plan', 'plan', 'n_impl', 'await'),
     W('w10', 'n_task', 'task', 'n_impl', 'await'));
   assert.ok(V(g).errors.some((e) => e.code === 'V7' && /n_impl\.await/.test(e.message)));
@@ -253,7 +253,7 @@ test('V11 deadlock freedom', () => {
   t.wires = [W('w1', 'n_task', 'task', 'n_impl', 'plan'), W('w2', 'n_plan', 'plan', 'n_rev', 'plan'),
     W('w3', 'n_rev', 'review', 'n_plan', 'task', { maxCycles: 3 }), W('w4', 'n_rev', 'pass', 'n_end', 'result')];
   assert.match(V(t).errors.find((e) => e.code === 'V11').message,
-    /^deadlock: no node in cycle n_plan, n_rev can start — every member's required inputs come from inside the cycle$/);
+    /^deadlock: no node in cycle n_plan, n_rev can start; every member's required inputs come from inside the cycle$/);
   assert.equal(V(ok()).errors.filter((e) => e.code === 'V11').length, 0);
   // A member whose meta did NOT resolve is assumed startable — V4 already names
   // it, and piling a deadlock on top would bury the real cause. (Flip the
@@ -277,7 +277,7 @@ test('V12 arity bounds, unwired inK and or homogeneity', () => {
   const u = ok(); u.nodes.push(F('n_and', 'and', { arity: 2 }));
   u.wires.push(W('w7', 'n_plan', 'plan', 'n_and', 'in1'), W('w8', 'n_and', 'out', 'n_impl', 'await'));
   assert.match(V(u).errors.find((e) => e.code === 'V12').message,
-    /^and node 'n_and' has unwired input 'in2' — every inK must be wired$/);
+    /^and node 'n_and' has unwired input 'in2'; every inK must be wired$/);
   const d = ok(); d.nodes.push(F('n_or', 'or'));               // no explicit arity => 2, legal
   assert.equal(V(d).errors.filter((e) => e.code === 'V12' && /arity/.test(e.message)).length, 0);
 });
@@ -299,7 +299,7 @@ test('V14 expands inputs must be json', () => {
   const fn = portsFnFor({ ...REG, impl: { ...REG.impl,
     inputs: REG.impl.inputs.map((i) => (i.id === 'task' ? { ...i, type: 'md' } : i)) } });
   assert.match(validateGraph(ok(), fn).errors.find((e) => e.code === 'V14').message,
-    /^input 'n_impl\.task' declares expands but is 'md' — expands inputs must be json$/);
+    /^input 'n_impl\.task' declares expands but is 'md'; expands inputs must be json$/);
   assert.equal(V(ok()).errors.filter((e) => e.code === 'V14').length, 0);
 });
 
@@ -323,7 +323,7 @@ test('V16 awaitAll no-op counts the wired await port', () => {
   const one = ok();
   one.nodes = one.nodes.map((n) => (n.id === 'n_impl' ? A('n_impl', 'impl', { awaitAll: true }) : n));
   assert.match(V(one).warnings.find((w) => w.code === 'V16').message,
-    /^node 'n_impl' sets awaitAll but has 1 wired non-loop input\(s\) — the barrier is a no-op$/);
+    /^node 'n_impl' sets awaitAll but has 1 wired non-loop input\(s\); the barrier is a no-op$/);
   const two = { ...one, wires: [...one.wires, W('w7', 'n_task', 'task', 'n_impl', 'await')] };
   assert.equal(V(two).warnings.filter((w) => w.code === 'V16').length, 0, 'plan + await = a real barrier');
 });
@@ -333,8 +333,8 @@ test('V17 unknown config keys warn per kind and are preserved', () => {
   t.nodes = t.nodes.map((n) => (n.id === 'n_impl' ? A('n_impl', 'impl', { planStoreSeed: true }) : n));
   t.wires = t.wires.map((w) => (w.id === 'w5' ? { ...w, config: { maxCycles: 3, colour: 'red' } } : w));
   const ws = V(t).warnings.filter((w) => w.code === 'V17').map((w) => w.message);
-  assert.ok(ws.some((m) => /node 'n_impl' has unknown config key 'planStoreSeed' for kind 'agent' — preserved and ignored/.test(m)));
-  assert.ok(ws.some((m) => /wire 'w5' has unknown config key 'colour' — preserved and ignored/.test(m)));
+  assert.ok(ws.some((m) => /node 'n_impl' has unknown config key 'planStoreSeed' for kind 'agent'; preserved and ignored/.test(m)));
+  assert.ok(ws.some((m) => /wire 'w5' has unknown config key 'colour'; preserved and ignored/.test(m)));
   const okTask = ok();
   okTask.nodes = okTask.nodes.map((n) => (n.id === 'n_task' ? F('n_task', 'task', { planStoreSeed: true }) : n));
   assert.equal(V(okTask).warnings.filter((w) => w.code === 'V17').length, 0);
@@ -345,7 +345,7 @@ test('V18 pair count and its four exemptions', () => {
   t.nodes.push(A('n_cl', 'clarify'));
   t.wires.push(W('w7', 'n_task', 'task', 'n_cl', 'task'), W('w8', 'n_cl', 'answers', 'n_impl', 'task'));
   assert.match(V(t).warnings.find((w) => w.code === 'V18').message,
-    /^agent node 'n_impl' has 2 always-sourced payload inputs without awaitAll — it may double-fire on re-runs \(enable Await-all or insert an AND card\)$/);
+    /^agent node 'n_impl' has 2 always-sourced payload inputs without awaitAll; it may double-fire on re-runs \(enable Await-all or insert an AND card\)$/);
   const off = { ...t, nodes: t.nodes.map((n) => (n.id === 'n_impl' ? A('n_impl', 'impl', { awaitAll: true }) : n)) };
   assert.equal(V(off).warnings.filter((w) => w.code === 'V18').length, 0);
   // (a) task-sourced, (b) void, (c) await, (d) loop are all exempt: the base graph
@@ -415,7 +415,7 @@ test('V20/V21 exactly one task and one end', () => {
 test('formatIssue names the offending node or wire', () => {
   const t = ok(); t.wires.push(W('w9', 'n_plan', 'plan', 'n_impl', 'plan'));
   assert.equal(formatIssue(V(t).errors.find((e) => e.code === 'V7')),
-    "V7: input 'n_impl.plan' already has an inbound wire — every input accepts at most one (fan in through an or card) (wire w9)");
+    "V7: input 'n_impl.plan' already has an inbound wire; every input accepts at most one (fan in through an or card) (wire w9)");
   assert.equal(formatIssue({ code: 'V4', message: 'x', nodeId: 'n1' }), 'V4: x (node n1)');
   assert.equal(formatIssue(null), '?: ');
 });
@@ -431,14 +431,14 @@ test('MAJ-2: an over-limit graph short-circuits to a single V1 error', () => {
   assert.equal(r.ok, false);
   assert.equal(r.errors.length, 1, `exactly one issue, got ${JSON.stringify(codes(r.errors))}`);
   assert.equal(r.errors[0].code, 'V1');
-  assert.equal(r.errors[0].message, 'template has 8 nodes — the limit is 4');
+  assert.equal(r.errors[0].message, 'template has 8 nodes; the limit is 4');
   assert.deepEqual(r.warnings, [], 'and no warnings ride along');
 
   const rw = V(ok(), { limits: { maxNodes: 99, maxWires: 2 } });
   assert.equal(rw.ok, false);
   assert.equal(rw.errors.length, 1, `exactly one issue, got ${JSON.stringify(codes(rw.errors))}`);
   assert.equal(rw.errors[0].code, 'V1');
-  assert.equal(rw.errors[0].message, 'template has 6 wires — the limit is 2');
+  assert.equal(rw.errors[0].message, 'template has 6 wires; the limit is 2');
   assert.deepEqual(rw.warnings, []);
 });
 
@@ -446,11 +446,11 @@ test('MAJ-2: the issue list stays O(1) no matter how big the input is', () => {
   const nodes = Array.from({ length: 500 }, (_, i) => A(`x${i}`, 'clarify'));
   const r = V({ ...ok(), nodes }, { limits: { maxNodes: 80, maxWires: 200 } });
   assert.equal(r.errors.length, 1, 'not 500+, not N+3');
-  assert.equal(r.errors[0].message, 'template has 500 nodes — the limit is 80');
+  assert.equal(r.errors[0].message, 'template has 500 nodes; the limit is 80');
   const wires = Array.from({ length: 500 }, (_, i) => W(`x${i}`, 'n_task', 'task', 'n_plan', 'task'));
   const rw = V({ ...ok(), wires }, { limits: { maxNodes: 80, maxWires: 200 } });
   assert.equal(rw.errors.length, 1);
-  assert.equal(rw.errors[0].message, 'template has 500 wires — the limit is 200');
+  assert.equal(rw.errors[0].message, 'template has 500 wires; the limit is 200');
 });
 
 test('MAJ-2: a graph exactly AT the ceilings still runs the whole rule table', () => {
@@ -488,13 +488,13 @@ test('a script gate graph validates clean; V3 wants a key on a script node', () 
 
 test('V4 for scripts: unknown key, config ports missing (incomplete) vs invalid, placeable:false', () => {
   const u = gate(); u.nodes = u.nodes.map((n) => (n.id === 'n_tests' ? S('n_tests', 'ghost') : n));
-  assert.match(V(u).errors.find((e) => e.code === 'V4').message, /^unknown script "ghost" — no such key in the registry$/);
+  assert.match(V(u).errors.find((e) => e.code === 'V4').message, /^unknown script "ghost"; no such key in the registry$/);
   const m = ok(); m.nodes.push(S('n_sh', 'shellLike', { params: { command: 'ls' } }));
   const miss = V(m).errors.find((e) => e.code === 'V4');
-  assert.match(miss.message, /^script "shellLike" takes its ports per card — add them in the inspector$/);
+  assert.match(miss.message, /^script "shellLike" takes its ports per card; add them in the inspector$/);
   assert.equal(miss.incomplete, true);
   const b = ok(); b.nodes.push(S('n_sh', 'shellLike', { params: { command: 'ls' }, ports: { inputs: [{ id: 'x', type: 'md', as: 'file' }], outputs: [] } }));
-  assert.match(V(b).errors.find((e) => e.code === 'V4').message, /^script "shellLike" has invalid ports in its config — fix them in the inspector$/);
+  assert.match(V(b).errors.find((e) => e.code === 'V4').message, /^script "shellLike" has invalid ports in its config; fix them in the inspector$/);
   const p = ok(); p.nodes.push(S('n_h', 'hiddenScript'));
   assert.match(V(p).errors.find((e) => e.code === 'V4').message, /^script "hiddenScript" declares placeable: false/);
 });
@@ -532,7 +532,7 @@ test('V17 knows the script config keys; V22 checks params, ports placement, mock
   const model = gate({ params: { cmd: 'x' }, model: 'claude-opus-5-5' });
   assert.ok(V(model).warnings.some((w) => w.code === 'V17' && /unknown config key 'model' for kind 'script'/.test(w.message)));
   const v22 = (config) => V(gate(config)).errors.filter((e) => e.code === 'V22').map((e) => e.message);
-  assert.deepEqual(v22({ params: { cmd: 'x', nope: 1 } }), ["script node 'n_tests' sets unknown param 'nope' — script \"runTests\" declares passAt, cmd"]);
+  assert.deepEqual(v22({ params: { cmd: 'x', nope: 1 } }), ["script node 'n_tests' sets unknown param 'nope'; script \"runTests\" declares passAt, cmd"]);
   assert.deepEqual(v22({ params: { cmd: 'x', passAt: 'two' } }), ["script node 'n_tests' param 'passAt': must be a finite number (got \"two\")"]);
   const req = V(gate({ params: {} })).errors.find((e) => e.code === 'V22');
   assert.equal(req.message, "script node 'n_tests' is missing required param 'cmd'");
@@ -552,7 +552,7 @@ test('V4: a python card this host cannot run is named with the §7 sentence (W17
   assert.equal(V(t).errors.some((e) => e.code === 'V4' && e.nodeId === 'n_py'), false, 'unstamped: nothing to say');
   const missing = portsFnFor(REG, { ...SCRIPTS, pyCard: { ...SCRIPTS.pyCard, runtimeMissing: true } });
   const issue = validateGraph(t, missing).errors.find((e) => e.code === 'V4');
-  assert.equal(issue.message, 'script "pyCard" needs python 3.8 or newer — none found on this machine (set WORCA_PYTHON)');
+  assert.equal(issue.message, 'script "pyCard" needs python 3.8 or newer; none found on this machine (set WORCA_PYTHON)');
   assert.equal(issue.nodeId, 'n_py');
   assert.equal(issue.incomplete, undefined, 'it is an error, not work-to-do: a duplicate would not fix it');
   const otherRuntime = portsFnFor(REG, { ...SCRIPTS, pyCard: { ...SCRIPTS.pyCard, runtime: 'node', runtimeMissing: true } });
@@ -590,18 +590,14 @@ test('V17/V22: paramsPort is a known key, legal only where a wire has something 
   assert.deepEqual(v22(wired({ params: {}, paramsPort: true }), req), ["script node 'n_tests' is missing required param 'cmd'"], 'a command param is never deferred');
 });
 
-test('V23 Shape-it-first agent config: approve, maxQuestions, promptHints', () => {
+test('V23 agent config: maxQuestions, promptHints; an old saved `approve` is accepted and ignored (S25)', () => {
   const withPlan = (config, key = 'planner') => { const t = ok(); t.nodes = t.nodes.map((n) => (n.id === 'n_plan' ? A('n_plan', key, config) : n)); return t; };
   const v23 = (t) => V(t).errors.filter((e) => e.code === 'V23');
-  assert.equal(v23(withPlan({ approve: { kind: 'plan' } })).length, 1, 'approve without a port');
-  assert.match(v23(withPlan({ approve: { kind: 'plan' } }))[0].message, /config\.approve must be/);
-  assert.equal(v23(withPlan({ approve: 'plan' })).length, 1, 'approve must be an object');
-  assert.equal(v23(withPlan({ approve: { kind: 'nope', port: 'plan' } })).length, 1, 'approve.kind must be plan');
-  assert.match(v23(withPlan({ approve: { kind: 'plan', port: 'nope' } }))[0].message, /'nope' is not an md output/);
-  assert.equal(v23(withPlan({ approve: { kind: 'plan', port: 'pass' } }, 'reviewer')).length, 1, 'pass is a void output');
-  const good = withPlan({ approve: { kind: 'plan', port: 'plan' } });
-  assert.deepEqual(v23(good), []);
-  assert.deepEqual(V(good).warnings.filter((w) => w.code === 'V17'), [], 'approve is a known key');
+  for (const approve of [{ kind: 'plan', port: 'plan' }, { kind: 'plan' }, 'plan', { kind: 'nope', port: 'nope', when: 'now' }]) {
+    const t = withPlan({ approve });
+    assert.deepEqual(v23(t), [], `approve ${JSON.stringify(approve)} is no V23 error`);
+    assert.deepEqual(V(t).warnings.filter((w) => w.code === 'V17'), [], 'approve is still a known key');
+  }
   for (const bad of [9, 0, 2.5, '3']) assert.equal(v23(withPlan({ maxQuestions: bad })).length, 1, `maxQuestions ${bad}`);
   for (const good1 of [1, 8]) assert.deepEqual(v23(withPlan({ maxQuestions: good1 })), []);
   assert.equal(v23(withPlan({ promptHints: 3 })).length, 1, 'promptHints must be a string');
@@ -614,13 +610,33 @@ test('V23 engine safety config: timeLimitMinutes / idleLimitMinutes (E4) and ver
   const withPlan = (config) => { const t = ok(); t.nodes = t.nodes.map((n) => (n.id === 'n_plan' ? A('n_plan', 'planner', config) : n)); return t; };
   const v23 = (t) => V(t).errors.filter((e) => e.code === 'V23');
   for (const k of ['timeLimitMinutes', 'idleLimitMinutes']) {
-    for (const bad of [0, -1, '30', 1441, Number.NaN]) assert.equal(v23(withPlan({ [k]: bad })).length, 1, `${k} ${bad}`);
-    for (const good of [0.5, 30, 1440]) assert.deepEqual(v23(withPlan({ [k]: good })), []);
+    for (const bad of [0, -1, '30', 'abc', Number.NaN]) {
+      const errs = v23(withPlan({ [k]: bad }));
+      assert.equal(errs.length, 1, `${k} ${bad}`);
+      assert.match(errs[0].message, /Enter minutes above 0/);
+      assert.match(errs[0].message, new RegExp(`node 'n_plan' config\\.${k}`));
+      assert.equal(errs[0].nodeId, 'n_plan');
+    }
+    // No maximum (decision d-1): 1441 and more are accepted.
+    for (const good of [0.5, 30, 1440, 1441, 100000]) assert.deepEqual(v23(withPlan({ [k]: good })), [], `${k} ${good}`);
   }
   assert.equal(v23(withPlan({ verdictOptional: 'yes' })).length, 1);
   const fine = withPlan({ timeLimitMinutes: 120, idleLimitMinutes: 30, verdictOptional: true });
   assert.deepEqual(v23(fine), []);
   assert.deepEqual(V(fine).warnings.filter((w) => w.code === 'V17'), [], 'known keys');
+});
+
+test('nodeLimitError: the one rule behind V23 and the inspector field (R-arch-3)', async () => {
+  const { nodeLimitError } = await import('../src/shared/graph/validate.mjs');
+  assert.equal(typeof nodeLimitError, 'function');
+  for (const good of [undefined, 0.5, 30, 1441, 100000]) assert.equal(nodeLimitError(good), null, String(good));
+  for (const bad of [0, -1, '30', 'abc', '0,5', '', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(nodeLimitError(bad), 'Enter minutes above 0, or leave it empty for no limit.', String(bad));
+  }
+});
+
+test('R-rel-2, R-arch-4: a saved workflow that still carries a workflow-wide limit validates with 0 errors', () => {
+  assert.deepEqual(V({ ...ok(), limits: { timeLimitMinutes: 90 } }).errors, []);
 });
 
 test('V24 role reviews: roleReview is a known agent key; onExhausted is clean|gate on a loop wire only', () => {
@@ -687,4 +703,19 @@ test('V33 lints a command text once per validation, however many nodes share it'
   assert.equal(v33.length, 60);
   assert.ok(v33.every((w) => w.count === 1));
   assert.ok(ms < loadBudget(150), `took ${ms} ms (a lint per card: ~350 ms)`);
+});
+
+test('V34: config.engine names a harness beside a model; a role\'s engine fails V31 the same way', () => {
+  const on = (config) => { const t = ok(); t.nodes = t.nodes.map((n) => (n.id === 'n_rev' ? A('n_rev', 'reviewer', config) : n)); return t; };
+  const v34 = (config) => V(on(config)).errors.filter((e) => e.code === 'V34').map((e) => e.message);
+  assert.deepEqual(v34({ model: 'gpt-5.5', engine: 'codex' }), []);
+  assert.deepEqual(v34({ model: 'gpt-5.5', engine: 'codx' }), ["node 'n_rev' config.engine must be one of claude, codex, copilot, cursor, gemini, goose, opencode, qwen"]);
+  assert.deepEqual(v34({ engine: 'codex' }), ["node 'n_rev' config.engine needs config.model beside it"]);
+  assert.equal(V(on({ model: 'gpt-5.5', engine: 'codex' })).warnings.some((w) => w.code === 'V17'), false, 'a known key');
+  const SPEC = { source: 'declared', target: 'plan', sink: 'refiner' };
+  const v31 = (roles) => V(on({ roleReview: { ...SPEC, roles } })).errors.filter((e) => e.code === 'V31').map((e) => e.message);
+  assert.deepEqual(v31([{ key: 'security', label: 'Security', model: 'gpt-5.5', engine: 'codex' }]), []);
+  assert.deepEqual(v31([{ key: 'security', label: 'Security', engine: 'codex' }]), ["node 'n_rev': roleReview.roles[0].engine needs a model beside it"]);
+  assert.deepEqual(v31([{ key: 'security', label: 'Security', model: 'gpt-5.5', engine: 'codx' }]),
+    ["node 'n_rev': roleReview.roles[0].engine must be one of claude, codex, copilot, cursor, gemini, goose, opencode, qwen"]);
 });

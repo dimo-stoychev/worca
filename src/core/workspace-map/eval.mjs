@@ -296,7 +296,7 @@ const edgeLine = (x) => `  [${x.level}] ${safe(x.from)} -> ${safe(x.to)}  ${safe
  */
 export function formatReport(r, { workspace = null } = {}) {
   const out = [
-    `worca workspace map eval${workspace ? ` — ${safe(workspace)}` : ''}: ${r.counts.edges} edges, ${r.counts.pairs} pairs, ${r.counts.labels} labels`,
+    `worca workspace map eval${workspace ? `: ${safe(workspace)}` : ''}: ${r.counts.edges} edges, ${r.counts.pairs} pairs, ${r.counts.labels} labels`,
     '',
     HEAD, row('pair+kind', r.pairs), row('key', r.keys),
     '',

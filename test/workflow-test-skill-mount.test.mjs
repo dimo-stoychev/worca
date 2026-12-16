@@ -3,17 +3,17 @@
 // Without it the mount is as before.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assembleRunContext } from '../src/core/run-context.mjs';
 import { readRunManifest, rescueModifiedMounts } from '../src/core/run-manifest.mjs';
 import { stripMountedSkillHooks } from '../src/core/workflow-tests/project-claude-settings.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const WIN_SYMLINK = { skip: process.platform === 'win32' ? 'creating symlinks needs a privilege (Developer Mode / admin) on Windows' : false };
 const created = [];
 after(() => Promise.all(created.map((d) => rm(d, { recursive: true, force: true }))));
-const tmp = async (p = 'worca-cc-skm-') => { const d = await mkdtemp(join(tmpdir(), p)); created.push(d); return realpath(d); };
+const tmp = async (p = 'worca-cc-skm-') => { const d = tmpDir(p); created.push(d); return realpath(d); };
 const SKILL = '---\nname: deploy\nhooks:\n  Stop: []\n---\nbody\n';
 
 /** Run `fn` with HOME/USERPROFILE sandboxed and Worca's settings.json seeded from `settings` (as run-context.test.mjs). */

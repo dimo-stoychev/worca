@@ -97,3 +97,23 @@ test('auto-fill source: the same person\'s newest tagged run in this project; a 
   assert.deepEqual(lastUsedTags('acme', 'dee@x.io'), ['client:acme', 'team:web']);
   assert.deepEqual(lastUsedTags('initech', 'dee@x.io'), []);
 });
+
+test('changeRunTag: one event per change, none on a no-op; remove drops a bare key', async () => {
+  const { changeRunTag } = await import('../src/core/run-tags-store.mjs');
+  seedPipelineRow({ id: 'd0000001' });
+  insertRunTags('d0000001', ['client:acme', 'team:web']);
+  const r = changeRunTag('d0000001', { set: 'Client:Globex' }, { actor: 'ada@x.io', now: new Date('2026-10-15T10:00:00Z') });
+  assert.deepEqual(r, { tags: ['client:globex', 'team:web'], before: ['client:acme', 'team:web'], changed: true });
+  assert.equal(readTagEvents('d0000001').length, 1);
+  assert.equal(changeRunTag('d0000001', { set: 'client:globex' }).changed, false);
+  assert.equal(changeRunTag('d0000001', { remove: 'nope' }).changed, false);
+  assert.equal(readTagEvents('d0000001').length, 1);
+  assert.deepEqual(changeRunTag('d0000001', { remove: 'team' }).tags, ['client:globex']);
+  assert.throws(() => changeRunTag('d0000001', { set: 'client:' }), (e) => e.code === 'BAD_TAGS');
+  assert.throws(() => changeRunTag('d0000001', { set: 'bare' }), (e) => e.code === 'BAD_TAGS');
+  assert.equal(readTagEvents('d0000001').length, 2);
+  // a grandfathered bare key survives another key's change and can be removed
+  getDb().prepare("INSERT INTO run_tags (pipeline_id, key, value) VALUES ('d0000001', 'legacy', '')").run();
+  assert.deepEqual(changeRunTag('d0000001', { set: 'team:ui' }).tags, ['client:globex', 'legacy', 'team:ui']);
+  assert.deepEqual(changeRunTag('d0000001', { remove: 'legacy' }).tags, ['client:globex', 'team:ui']);
+});

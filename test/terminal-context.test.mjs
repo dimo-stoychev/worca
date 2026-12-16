@@ -1,8 +1,7 @@
 // test/terminal-context.test.mjs — where a run's terminal opens, and what env it starts with (#573).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join, delimiter } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { terminalTargets, terminalEnv, LIVE_WARNING } from '../src/core/terminal/context.mjs';
@@ -10,9 +9,10 @@ import '../src/core/exec-env/index.mjs';   // loads the registry, which register
 import { NO_PROJECT_KEY, noProjectWorkDir } from '../src/core/store.mjs';
 import { createPipeline, newPipelineId, findPipelineRowById } from '../src/core/artifacts.mjs';
 import { membersOfRow } from '../src/core/checkout.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
-const dir = mkdtempSync(join(tmpdir(), 'term-ctx-'));
+const dir = tmpDir('term-ctx-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const projectRow = (extra) => ({ id: 'r1', target: 'project', project_key: 'app-0000aaaa', status: 'running',

@@ -5,17 +5,17 @@
 // metrics…" for nothing.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { projectMetricsStatus } from '../src/core/metrics/sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); dirs.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); dirs.push(d); return d; };
 
 test('undiscovered projects settle hasOrigin up front: plain folder, git without remote, git with origin', async () => {
   const plain = tmp('worca-tm-nogit-');

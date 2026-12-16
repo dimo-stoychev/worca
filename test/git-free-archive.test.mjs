@@ -1,18 +1,18 @@
 // test/git-free-archive.test.mjs — safe .tar.gz extraction for the git-free transports (P6 Task 1).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, existsSync, statSync, readlinkSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, readFileSync, existsSync, statSync, readlinkSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
 import { extractTarGz, isSafeRelPath, ARCHIVE_LIMITS, tarPending, SETTLE_MAX_MS } from '../src/core/git-free/archive.mjs';
 import { tarGz } from './helpers/tar-writer.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const roots = [];
 after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
-const fresh = () => { const d = mkdtempSync(join(tmpdir(), 'worca-gf-arch-')); roots.push(d); return d; };
+const fresh = () => { const d = tmpDir('worca-gf-arch-'); roots.push(d); return d; };
 const TOP = 'acme-tools-abc1234';
 
 test('extracts under the top folder, strips it and a prefix, keeps the exec bit; include decides what lands', async () => {

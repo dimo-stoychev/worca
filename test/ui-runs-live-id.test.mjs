@@ -2,11 +2,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { app, runs, _testing } from '../ui/server.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let srv, base;
 const tmpDirs = [];
@@ -23,7 +22,7 @@ after(async () => {
 });
 
 async function makeProjectDir() {
-  const d = await mkdtemp(join(tmpdir(), 'worca-cc-runs-id-'));
+  const d = tmpDir('worca-cc-runs-id-');
   tmpDirs.push(d);
   return d;
 }

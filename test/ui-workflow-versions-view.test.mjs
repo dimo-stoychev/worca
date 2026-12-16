@@ -10,11 +10,11 @@ const overview = () => ({
   draft: { changed: true, changes: ['New step Fact check', 'Draft brief: AI model opus → sonnet'], partsChanged: [] },
   sinceLatest: { versionNo: 4, changed: true, changes: ['New step Fact check', 'Draft brief: AI model opus → sonnet'] },
   versions: [
-    { id: 30, versionNo: 4, note: 'Shorter briefs', by: 'Tomica Brkovic', createdAt: '2026-10-12T09:00:00Z', inUse: true, runs: 41, changes: ['Removed step Summary'] },
+    { id: 30, versionNo: 4, note: 'Shorter briefs', by: 'Ada Lovelace', createdAt: '2026-10-12T09:00:00Z', inUse: true, runs: 41, changes: ['Removed step Summary'] },
     { id: 20, versionNo: 3, note: null, by: null, createdAt: '2026-10-08T09:00:00Z', inUse: false, runs: 28, changes: ['Review loop: at most 2 rounds → 3'] },
   ],
   history: [{ id: 41, source: 'save', by: null, createdAt: '2026-10-25T10:00:00Z', name: 'Product brief writer' },
-    { id: 40, source: 'restore', by: 'Tomica Brkovic', createdAt: '2026-10-24T10:00:00Z', name: 'Product brief writer' }],
+    { id: 40, source: 'restore', by: 'Ada Lovelace', createdAt: '2026-10-24T10:00:00Z', name: 'Product brief writer' }],
 });
 
 function boot(o = overview()) {
@@ -59,7 +59,7 @@ test('history: each entry is the state from just BEFORE that change, in plain wo
   const items = [...root.querySelectorAll('.wfv-vh-row')];
   assert.match(items[0].querySelector('.wfv-vh-what').textContent, /^Before the save of \S/);
   assert.match(items[1].querySelector('.wfv-vh-what').textContent, /^Before the restore of \S/);
-  assert.match(items[1].textContent, /by Tomica Brkovic/);
+  assert.match(items[1].textContent, /by Ada Lovelace/);
   assert.match(items[2].querySelector('.wfv-vh-what').textContent, /^Before step defaults changed, \S/);
   assert.match(items[3].querySelector('.wfv-vh-what').textContent, /^As it was when deleted, \S/);
   assert.doesNotMatch(root.querySelector('.wfv-vh').textContent, /\b(Saved|Restored|Deleted)\b/, 'never the opposite state');
@@ -107,7 +107,7 @@ test('M4 / (w): a history entry without an actor has no empty "by" span', () => 
   const { root } = boot();
   const rows = [...root.querySelectorAll('.wfv-vh-row')];
   assert.equal(rows[0].querySelector('.wfv-vh-by'), null);
-  assert.equal(rows[1].querySelector('.wfv-vh-by').textContent, 'by Tomica Brkovic');
+  assert.equal(rows[1].querySelector('.wfv-vh-by').textContent, 'by Ada Lovelace');
 });
 
 test('the actor "local" (a local install, identity.mjs) is nobody in particular: never shown as "by local"', () => {

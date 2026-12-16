@@ -6,12 +6,11 @@
 // shipped deckOutputs form uses them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { validateFormDef } from '../src/shared/forms/form-def.mjs';
 import { prepareFormAsk, redactSecrets, formAnswerValidator } from '../src/core/ask-forms.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const META = JSON.parse(await readFile(new URL('../agents/deckOutputs.meta.json', import.meta.url), 'utf8'));
 const FORM = META.ask.forms['deck-outputs'];
@@ -52,7 +51,7 @@ test('gate 1: secret/envDefault are typed, text-widget-only, and a secret field 
 });
 
 async function ask(env) {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-secret-'));
+  const dir = tmpDir('worca-secret-');
   const r = await prepareFormAsk({
     agentMeta: META, payload: { form: 'deck-outputs', data: {} },
     cwd: dir, pipelineDir: dir, askId: 'clarify-n_outputs-1', env,

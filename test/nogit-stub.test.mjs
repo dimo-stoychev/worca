@@ -129,8 +129,8 @@ test('the no-git stub: the claude auth probe, and a PATH that is empty or spelle
   ]);
 });
 
-import { mkdtempSync, rmSync } from 'node:fs';   // ESM hoists it; the lines above stay byte-identical
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';   // ESM hoists it; the lines above stay byte-identical
+import { tmpDir } from './helpers/tmp.mjs';
 
 test('the no-git stub: an unwritable home, a PATH that is the stub dir alone, a stub without its exec bit', async (t) => {
   withNoGit(t);
@@ -139,7 +139,7 @@ test('the no-git stub: an unwritable home, a PATH that is the stub dir alone, a 
   await checkRows([
     { name: 'a home the stub cannot be written to answers null, and the spawn env goes out unchanged', run: () => {
       if (process.platform === 'win32' || process.getuid?.() === 0) return;   // a mode-555 dir stops neither Windows nor root
-      const ro = mkdtempSync(join(tmpdir(), 'worca-p0-rohome-')); made.push(ro); chmodSync(ro, 0o555);
+      const ro = tmpDir('worca-p0-rohome-'); made.push(ro); chmodSync(ro, 0o555);
       assert.equal(ensureNoGitStub({ home: ro, platform: 'darwin', available: false }), null);
       const env = { PATH: '/usr/bin:/bin' };
       assert.equal(withNoGitPath(env, { home: ro, platform: 'darwin', available: false }), env);

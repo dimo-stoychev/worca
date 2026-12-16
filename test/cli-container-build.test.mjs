@@ -3,8 +3,7 @@
 // --status, --reset, and `worca container up` on the built image. No Docker daemon.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -16,11 +15,12 @@ import { cmdContainer, initDir } from '../src/cli/container.mjs';
 import { cmdContainerBuild, checkBoxProject, BOX_SPECS_MAX_BYTES } from '../src/cli/container-build.mjs';
 import { normalizeEnvSpec } from '../src/core/exec-env/env-spec.mjs';
 import { RECORD_FILE } from '../src/core/exec-env/box-image.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 // Nothing here may reach the real settings.json or ~/.docker: HOME is a temp dir too.
 const realHome = process.env.HOME;
-const fakeHome = mkdtempSync(join(tmpdir(), 'worca-build-home-'));
+const fakeHome = tmpDir('worca-build-home-');
 process.env.HOME = fakeHome;
 after(() => { process.env.HOME = realHome; rmSync(fakeHome, { recursive: true, force: true }); });
 
@@ -65,7 +65,7 @@ const io = () => {
   return { out: (s) => lines.push(s), c: (_n, s) => s, fail: (m) => fails.push(m), lines, fails };
 };
 async function containerDir(extraEnv = '') {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-build-'));
+  const dir = tmpDir('worca-build-');
   await initDir(dir, { projects: '/Users/me/dev', exec: fakeRuntime().exec });
   if (extraEnv) writeFileSync(join(dir, '.env'), readFileSync(join(dir, '.env'), 'utf8') + extraEnv);
   return dir;

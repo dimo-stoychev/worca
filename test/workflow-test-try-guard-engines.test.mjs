@@ -6,7 +6,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
@@ -16,11 +15,12 @@ import { runCodexProcess } from '../src/core/engines/codex.mjs';
 import { runGooseProcess } from '../src/core/engines/goose.mjs';
 import { runOpencodeProcess } from '../src/core/engines/opencode.mjs';
 import { getEngine } from '../src/core/engines/index.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 let home, prevHome, prevOpts;
 const fwd = (p) => p.replaceAll('\\', '/');
 before(() => {
-  home = mkdtempSync(join(tmpdir(), 'worca-cc-wftguard-eng-'));
+  home = tmpDir('worca-cc-wftguard-eng-');
   prevHome = process.env.WORCA_HOME;
   prevOpts = process.env.NODE_OPTIONS;
   _resetForTests();
@@ -110,8 +110,8 @@ test('every engine adapter\'s run is its process function, which takes tryGuard 
   assert.equal(getEngine('codex').run, runCodexProcess);
   assert.equal(getEngine('goose').run, runGooseProcess);
   assert.equal(getEngine('opencode').run, runOpencodeProcess);
-  for (const f of ['copilot.mjs', 'cursor.mjs', 'gemini-family.mjs', 'codex.mjs', 'goose.mjs', 'opencode.mjs']) {
+  for (const f of ['copilot.mjs', 'cursor.mjs', 'gemini.mjs', 'gemini-family.mjs', 'codex.mjs', 'goose.mjs', 'opencode.mjs']) {
     assert.match(src(f), /composeSpawnEnv\(\{[^;]*\.\.\.\(tryGuard \? \{ tryGuard \} : \{\}\)/, `${f} hands tryGuard to composeSpawnEnv`);
   }
-  for (const f of ['gemini.mjs', 'qwen.mjs']) assert.match(src(f), /runFamilyProcess\([A-Z_]+_SPEC, \{ \.\.\.opts,/, `${f} forwards every option`);
+  for (const f of ['qwen.mjs']) assert.match(src(f), /runFamilyProcess\([A-Z_]+_SPEC, \{ \.\.\.opts,/, `${f} forwards every option`);
 });

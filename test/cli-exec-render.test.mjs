@@ -61,12 +61,12 @@ test('agent done lines carry duration · cost and the verdict word', () => {
   assert.equal(line({ nodeId: 'n_impl', executionId: 'x:n_impl:2', ordinal: 2, status: 'done', costUsd: 0.12, durationMs: 63000 }),
     '✓ Implementer #2  1m03s · $0.12');
   assert.equal(line({ nodeId: 'n_rev', agentKey: 'reviewer', executionId: 'x:n_rev:1', ordinal: 1, status: 'done',
-    costUsd: 0.02, durationMs: 12000, verdict: { hasBlocking: true } }), '✓ Reviewer #1  12s · $0.02 — blocking');
+    costUsd: 0.02, durationMs: 12000, verdict: { hasBlocking: true } }), '✓ Reviewer #1  12s · $0.02; blocking');
   assert.equal(line({ nodeId: 'n_rev', agentKey: 'reviewer', executionId: 'x:n_rev:2', ordinal: 2, status: 'done',
-    costUsd: 0.02, durationMs: 12000, verdict: { hasBlocking: false } }), '✓ Reviewer #2  12s · $0.02 — clean');
+    costUsd: 0.02, durationMs: 12000, verdict: { hasBlocking: false } }), '✓ Reviewer #2  12s · $0.02; clean');
   // MAJ-10: a verdict file nobody wrote is treated as clean, but it must not READ as an approval.
   assert.match(line({ nodeId: 'n_rev', agentKey: 'reviewer', executionId: 'x:n_rev:1', ordinal: 1, status: 'done', verdict: { hasBlocking: false, missing: true } }),
-    / — no verdict written \(treated as clean\)$/);
+    /; no verdict written \(treated as clean\)$/);
   assert.equal(line({ nodeId: 'n_impl', executionId: 'x:n_impl:1', ordinal: 1, status: 'done', costUsd: 0 }),
     '✓ Implementer #1 · $0.00', 'no durationMs (an un-enriched event) → no duration segment');
 });
@@ -85,8 +85,8 @@ test('flow nodes print ONE dim done line — the marker only for AND/OR/COMBINE 
 
 test('error, paused, skipped, bookend and unattributed events', () => {
   assert.equal(line({ nodeId: 'n_rev', agentKey: 'reviewer', executionId: 'x:n_rev:1', ordinal: 1, status: 'error',
-    durationMs: 12000, error: 'could not parse the verdict' }), '✗ Reviewer #1  12s — could not parse the verdict');
-  assert.equal(line({ nodeId: 'n_rev', agentKey: 'reviewer', executionId: 'x:n_rev:1', ordinal: 1, status: 'error' }), '✗ Reviewer #1 — failed');
+    durationMs: 12000, error: 'could not parse the verdict' }), '✗ Reviewer #1  12s: could not parse the verdict');
+  assert.equal(line({ nodeId: 'n_rev', agentKey: 'reviewer', executionId: 'x:n_rev:1', ordinal: 1, status: 'error' }), '✗ Reviewer #1: failed');
   assert.equal(line({ nodeId: 'n_impl', executionId: 'x:n_impl:1', ordinal: 1, status: 'paused' }), '⏸ Implementer #1  paused');
   assert.equal(line({ nodeId: 'n_impl', executionId: 'x:n_impl:1', status: 'skipped', ordinal: 1 }), '', 'skipped renders nothing');
   // P8's bookend executions (ids from the shared constant) render nothing on any status.
@@ -152,7 +152,7 @@ test('formatRunSummary: v1 renders nothing; v2 counts executions without the boo
   // Quiescence is the reducer's rule: status 'done' AND endReached false.
   assert.deepEqual(
     formatRunSummary({ stepper: { version: 2 }, steps: [], status: 'done', endReached: false, totalActiveMs: 0, totalCostUsd: 0 }),
-    ['Finished at quiescence — End not reached', '0 executions · 0s active · $0.00']);
+    ['Finished at quiescence; End not reached', '0 executions · 0s active · $0.00']);
   // A stopped (or errored) run also has endReached false — it must NOT be sold as
   // a quiescent finish; it falls through to the ordinary result line.
   assert.deepEqual(
@@ -168,13 +168,13 @@ test('formatRunSummary: v1 renders nothing; v2 counts executions without the boo
 test('a script card renders like a keyed card, with the exit code where an agent shows cost', () => {
   const s = (o) => formatExecLine({ kind: 'cycle', agentKey: null, key: 'runTests', trigger: { wireIds: [], freshPorts: [] }, ...o }, M);
   assert.equal(s({ nodeId: 'n_tests', executionId: 'x:n_tests:1', ordinal: 1, status: 'start' }), '▶ Run tests #1');
-  assert.equal(s({ nodeId: 'n_tests', executionId: 'x:n_tests:1', ordinal: 1, status: 'done', durationMs: 1200, costUsd: 0, exitCode: 0, verdict: { hasBlocking: false } }), '✓ Run tests #1  1s · exit 0 — clean');
-  assert.equal(s({ nodeId: 'n_tests', executionId: 'x:n_tests:2', ordinal: 2, status: 'error', durationMs: 300, exitCode: 2, error: 'script "runTests" exited 2' }), '✗ Run tests #2  0s — script "runTests" exited 2');
+  assert.equal(s({ nodeId: 'n_tests', executionId: 'x:n_tests:1', ordinal: 1, status: 'done', durationMs: 1200, costUsd: 0, exitCode: 0, verdict: { hasBlocking: false } }), '✓ Run tests #1  1s · exit 0; clean');
+  assert.equal(s({ nodeId: 'n_tests', executionId: 'x:n_tests:2', ordinal: 2, status: 'error', durationMs: 300, exitCode: 2, error: 'script "runTests" exited 2' }), '✗ Run tests #2  0s: script "runTests" exited 2');
 });
 
 test('formatRunSummary: the Away mode line, only when it answered', () => {
   const base = { stepper: { version: 2 }, steps: [], endReached: true, result: null, totalCostUsd: 0 };
-  assert.ok(formatRunSummary({ ...base, night: { decisions: 3, flagged: 1 } }).includes('Away mode: 3 answers while you were away — 1 to check'));
+  assert.ok(formatRunSummary({ ...base, night: { decisions: 3, flagged: 1 } }).includes('Away mode: 3 answers while you were away, 1 to check'));
   assert.ok(!formatRunSummary({ ...base, night: { decisions: 0, flagged: 0 } }).some((l) => /Away mode/.test(l)));
 });
 
@@ -187,7 +187,7 @@ test('formatResumeHints: the resume command, plus each other engine after a usag
     'Or continue now on Claude Code: worca resume ab12cd34 --engine claude',
     'Or continue now on GitHub Copilot: worca resume ab12cd34 --engine copilot',
     'Or continue now on Cursor: worca resume ab12cd34 --engine cursor',
-    'Or continue now on Gemini CLI: worca resume ab12cd34 --engine gemini',
+    'Or continue now on Antigravity (AGY): worca resume ab12cd34 --engine gemini',
     'Or continue now on Goose: worca resume ab12cd34 --engine goose',
     'Or continue now on OpenCode: worca resume ab12cd34 --engine opencode',
     'Or continue now on Qwen Code: worca resume ab12cd34 --engine qwen',
@@ -197,4 +197,9 @@ test('formatResumeHints: the resume command, plus each other engine after a usag
   assert.equal(bold[1], 'Or continue now on OpenAI Codex: <bold>worca resume x --engine codex');
   assert.equal(bold[2], 'Or continue now on GitHub Copilot: <bold>worca resume x --engine copilot');
   assert.equal(bold[3], 'Or continue now on Cursor: <bold>worca resume x --engine cursor');
+});
+
+test('a step on a harness that reports no cost prints no $0.00, whatever the run\'s engine', () => {
+  const pinned = { ...M, graph: { ...M.graph, nodes: M.graph.nodes.map((n) => (n.id === 'n_impl' ? { ...n, engine: 'cursor' } : n)) } };
+  assert.equal(formatExecLine(ev({ nodeId: 'n_impl', executionId: 'x:n_impl:1', ordinal: 1, status: 'done', costUsd: 0, durationMs: 1000 }), pinned, { engine: 'claude' }), '✓ Implementer #1  1s');
 });

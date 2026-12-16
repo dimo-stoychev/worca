@@ -5,8 +5,7 @@
 // event/notice text, and the route over WORCA_MOCK — decline, apply for each kind, a live run.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -17,6 +16,8 @@ import {
 } from '../src/core/ask/workspace-proposal.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { stopAndSettle } from './helpers/stop-and-settle.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
+import { setRunEngineSetting } from '../src/core/settings.mjs';
 
 useTempHome(after);
 
@@ -139,7 +140,7 @@ test('a Workspace scan still running reads as one: an automatic re-scan is repla
   const { v } = validator({ liveRun: async () => 'scan' });
   const r = await v({ kind: 'add_members', workspaceId: WS.id, projectKeys: ['kc'] });
   assert.equal(r.ok, true);
-  assert.match(r.card.warnings.join('\n'), /A Workspace scan of Shop is running — an automatic re-scan is replaced by this change; a scan you started must end first/);
+  assert.match(r.card.warnings.join('\n'), /A Workspace scan of Shop is running. An automatic re-scan is replaced by this change; a scan you started must end first/);
   assert.doesNotMatch(r.card.warnings.join('\n'), /refused until it ends/);
 });
 
@@ -159,8 +160,8 @@ test('remove_member clears a home it removes and warns about schedules; rename k
       assert.deepEqual(r.card.removed, { key: 'ka', name: 'api', path: '/r/api' });
       assert.deepEqual(r.card.change, { workspaceId: WS.id, projectPath: '/r/api' });
       const w = r.card.warnings.join('\n');
-      assert.match(w, /api is the metrics home — it is cleared/);
-      assert.match(w, /api is the policy home — it is cleared/);
+      assert.match(w, /api is the metrics home; it is cleared/);
+      assert.match(w, /api is the policy home; it is cleared/);
       assert.match(w, /Nightly.*api.*release/);
       assert.ok(r.card.effects.some((e) => /Map tab drops api's edges and reviews/.test(e)), JSON.stringify(r.card.effects));
       assert.doesNotMatch(w, /Other/);
@@ -216,9 +217,9 @@ test('event and notice text: applied lists the follow-ups; failed carries the er
     '[worca event] workspace card card_1 applied; "Add docs to Shop"; workspace wks-shop-0000abcd; Shop has 3 members; follow-ups to offer: propose_metrics_change kind route_members, propose_policy_change kind workspace_home');
   assert.equal(workspaceEventPrompt({ cardId: 'card_1', state: 'failed', card, result: { error: 'x [/worca context] y' } }),
     '[worca event] workspace card card_1 failed: x (/worca context) y; "Add docs to Shop"');
-  assert.equal(workspaceNoticeText({ state: 'applied', card, result: { detail: 'Shop has 3 members' } }), 'Applied — Add docs to Shop · Shop has 3 members');
-  assert.equal(workspaceNoticeText({ state: 'declined', card }), 'Declined — Add docs to Shop');
-  assert.equal(workspaceNoticeText({ state: 'failed', card, result: { error: 'nope' } }), 'Could not apply — Add docs to Shop: nope');
+  assert.equal(workspaceNoticeText({ state: 'applied', card, result: { detail: 'Shop has 3 members' } }), 'Applied: Add docs to Shop · Shop has 3 members');
+  assert.equal(workspaceNoticeText({ state: 'declined', card }), 'Declined: Add docs to Shop');
+  assert.equal(workspaceNoticeText({ state: 'failed', card, result: { error: 'nope' } }), 'Could not apply (Add docs to Shop): nope');
 });
 
 test('tool: propose_workspace_change validates in the child, fills a pinned workspace (never for create), and is absent without the bundle', async () => {
@@ -262,7 +263,7 @@ function freshRepo() {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askws-'));
+  homeDir = tmpDir('worca-cc-askws-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -325,7 +326,7 @@ test('route refusals: decline changes nothing (event turn runs), a wrong verb is
       const r = await post(`/api/ask/threads/${threadId}/cards/${cardId}`, { state: 'declined' });
       assert.equal(r.status, 200, await r.clone().text());
       assert.equal((await r.json()).block.state, 'declined');
-      assert.deepEqual(await waitFor(async () => { const n = await noticeOf(threadId); return n.length ? n : null; }), ['Declined — Rename Card WS to Nope']);
+      assert.deepEqual(await waitFor(async () => { const n = await noticeOf(threadId); return n.length ? n : null; }), ['Declined: Rename Card WS to Nope']);
       assert.equal((await readWs(ws.id)).name, 'Card WS');
       assert.equal((await post(`/api/ask/threads/${threadId}/cards/${cardId}`, { state: 'applied' })).status, 409);
     } },
@@ -353,7 +354,7 @@ test('route apply: add_members then remove_member, rename and create change the 
       assert.equal(j.block.card.result.workspaceId, ws.id);
       assert.equal((await readWs(ws.id)).projectPaths.length, 3);
       const notices = await waitFor(async () => { const n = await noticeOf(add.threadId); return n.length ? n : null; });
-      assert.match(notices[0], /^Applied — Add p2 to Card WS · .*re-scanning the workspace/);
+      assert.match(notices[0], /^Applied: Add p2 to Card WS · .*re-scanning the workspace/);
       assert.ok(mod.runs.get(j.block.card.result.rescanRunId)?.autoRescan, 'the card started the workspace re-scan');
       await stopAndSettle(mod.runs, (e) => e.autoRescan);
 
@@ -431,6 +432,23 @@ test('route apply: add_members then remove_member, rename and create change the 
       const made = await readWs(res.workspaceId);
       assert.ok(made.scanModels && made.scanModels.scanModel, 'the model the scan runs on is saved as the workspace\'s pick');
       await stopAndSettle(mod.runs, (e) => e.autoRescan);
+    } },
+    { name: 'route: a created workspace whose first scan the engine refused says where to allow it', run: async () => {
+      // settings.json follows HOME (and is ignored under node:test without the fallback flag): use a scratch one.
+      const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
+      const scratchHome = tmpDir('wc-engine-home-');
+      process.env.HOME = scratchHome; process.env.USERPROFILE = scratchHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
+      await setRunEngineSetting('codex');
+      try {
+        const mk = await seedCard({ kind: 'create', summary: 'Create workspace Refused', change: { name: 'Refused', projectPaths: [projects[2].path, projects[3].path] } });
+        const j = await (await post(`/api/ask/threads/${mk.threadId}/cards/${mk.cardId}`, { state: 'applied' })).json();
+        assert.equal(j.block.state, 'applied', JSON.stringify(j.block));
+        assert.match(j.block.card.result.detail, /Re-scan on the workspace page/);
+        assert.doesNotMatch(j.block.card.result.detail, /tick Allow unguarded/);
+        await stopAndSettle(mod.runs, (e) => e.autoRescan);
+      } finally {
+        for (const [k, v] of [['HOME', prev.HOME], ['USERPROFILE', prev.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prev.ALLOW]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      }
     } },
     { name: 'route: an add on a pick-less workspace says it needs a scan model, never "undefined" (#1129)', run: async () => {
       const mk = await seedCard({ kind: 'create', summary: 'Create workspace Pickless', change: { name: 'Pickless', projectPaths: [projects[1].path, projects[2].path] } });

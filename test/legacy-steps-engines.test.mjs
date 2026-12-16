@@ -6,17 +6,17 @@
 // but an opencode run discarded every one of them and fell back to the run model.
 import { test, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 // Settings.json lives under HOME and listGlobalModels() is empty under the test runner unless HOME is sandboxed and
 // WORCA_TEST_ALLOW_HOME_FALLBACK says so — required to seed an opencode global model the catalog will hold.
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
-const home = mkdtempSync(join(tmpdir(), 'worca-legacy-steps-home-'));
+const home = tmpDir('worca-legacy-steps-home-');
 process.env.HOME = home;
 process.env.USERPROFILE = home;
 process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
@@ -32,7 +32,7 @@ const { GRAPH_DEFAULT_WORKFLOW, resolveGraph } = await import('../src/core/workf
 const { setStep, resolveStepModels } = await import('../src/core/config.mjs');
 const { addGlobalModel } = await import('../src/core/settings.mjs');
 
-const PROJECT = mkdtempSync(join(tmpdir(), 'worca-legacy-steps-proj-'));
+const PROJECT = tmpDir('worca-legacy-steps-proj-');
 
 const PORTS = {
   metaVersion: 2,

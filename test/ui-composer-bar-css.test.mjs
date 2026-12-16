@@ -93,7 +93,7 @@ test('fit tiers: today\'s width-only hiding is undone for the compact row\'s own
 });
 
 test('the lent gear\'s Lead and Builders pickers keep their words and efforts in a narrow conversation (R5, Task 7 browser proof)', () => {
-  // chat-run-panel.css's @container chat-convo (max-width:520px) and chat-shell.css's phone rules hide every
+  // chat-shell.css's @container chat-convo (max-width:520px) and its phone rules hide every
   // .chat-page .ask-model-btn-engine/-effort, which reaches the gear's popup (composer-settings.mjs) inside the row.
   const rule = `${BAR} .dz-set-pop .dz-model-btn > :is(.ask-model-btn-engine,.ask-model-btn-effort):not([hidden]){display:inline;}`;
   assert.ok(part.includes(rule));

@@ -6,8 +6,7 @@
 // joins settings), and a team cap that refuses the card.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -18,6 +17,7 @@ import { defaultWebDeps } from '../src/core/ask/web-deps.mjs';
 import { redactAskText } from '../src/core/ask/redact.mjs';
 import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -65,7 +65,7 @@ test('event and notice text: scope in words, context tags defused', () => {
     '[worca event] web card card_1 failed: x (worca context) y; "Read jev.example.dev"');
   assert.equal(webNoticeText({ state: 'applied', card, result: { scope: 'chat' } }), 'Allowed jev.example.dev for this chat');
   assert.equal(webNoticeText({ state: 'applied', card, result: { scope: 'always' } }), 'Always allowing jev.example.dev');
-  assert.equal(webNoticeText({ state: 'declined', card }), 'Declined — Read jev.example.dev');
+  assert.equal(webNoticeText({ state: 'declined', card }), 'Declined: Read jev.example.dev');
   assert.equal(webNoticeText({ state: 'failed', card, result: { error: 'nope' } }), 'Could not allow jev.example.dev: nope');
 });
 
@@ -128,8 +128,8 @@ async function waitFor(pred, ms = 10000) {
 }
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askweb-'));
-  osHome = await mkdtemp(join(tmpdir(), 'worca-cc-askweb-os-'));   // settings.json lives under the OS home
+  homeDir = tmpDir('worca-cc-askweb-');
+  osHome = tmpDir('worca-cc-askweb-os-');   // settings.json lives under the OS home
   prevHome = process.env.WORCA_HOME;
   prevOs = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.WORCA_HOME = homeDir;
@@ -178,7 +178,7 @@ test('route: decline flips the card and runs the event turn; wrong verbs, scopes
   const r = await post(`/api/ask/threads/${threadId}/cards/${cardId}`, { state: 'declined' });
   assert.equal(r.status, 200, await r.clone().text());
   assert.equal((await r.json()).block.state, 'declined');
-  assert.deepEqual(await waitFor(async () => { const n = await noticeOf(threadId); return n.length ? n : null; }), ['Declined — Read declined.example']);
+  assert.deepEqual(await waitFor(async () => { const n = await noticeOf(threadId); return n.length ? n : null; }), ['Declined: Read declined.example']);
   assert.equal((await post(`/api/ask/threads/${threadId}/cards/${cardId}`, { state: 'applied', scope: 'chat' })).status, 409);
 });
 

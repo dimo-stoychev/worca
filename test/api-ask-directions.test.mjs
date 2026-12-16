@@ -4,8 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -13,6 +12,7 @@ import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { _resetForTests as closeDbForTests } from '../src/core/db.mjs';
 import { createThread, linkRun } from '../src/core/ask/store.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);                       // WORCA_HOME is a temp dir from here on; db.mjs opens lazily
 let mod, srv, base, wsBase;
@@ -30,7 +30,7 @@ after(async () => {
   closeDbForTests();
   for (const d of tmpDirs) await rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => {});
 });
-async function projectDir() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-ask-dir-')); tmpDirs.push(d); return d; }
+async function projectDir() { const d = tmpDir('worca-cc-ask-dir-'); tmpDirs.push(d); return d; }
 const post = (p, body) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const snapshot = async (id) => (await fetch(`${base}/api/ask/threads/${id}`)).json();
 function openWs() {

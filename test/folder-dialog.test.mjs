@@ -4,11 +4,11 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pickFolderNative, pickAppNative, _testing } from '../src/core/folder-dialog.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 afterEach(() => _testing.reset());
 
@@ -274,7 +274,7 @@ test('the macOS repositories panel script compiles (osacompile only: nothing is 
   _testing.set({ platform: 'darwin', env: {} });
   const calls = runner({ ok: true, stdout: '\n', stderr: '', code: 0, timedOut: false });
   await pickFolderNative({ purpose: 'repos', multiple: true });
-  const dir = mkdtempSync(join(tmpdir(), 'worca-cc-jxa-'));
+  const dir = tmpDir('worca-cc-jxa-');
   try {
     const r = spawnSync('osacompile', ['-l', 'JavaScript', '-o', join(dir, 'pick.scpt'), '-e', calls[0].args[3]], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);

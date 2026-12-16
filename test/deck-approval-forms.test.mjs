@@ -4,12 +4,12 @@
 // user: untouched submits approve, edits reach the agent, and bad answers are refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { autoAnswer, checkAskData } from '../src/shared/forms/answer.mjs';
 import { formAnswerValidator, prepareFormAsk } from '../src/core/ask-forms.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const meta = async (key) => JSON.parse(await readFile(new URL(`../agents/${key}.meta.json`, import.meta.url), 'utf8'));
 const NARR = await meta('deckNarrative');
@@ -31,8 +31,8 @@ test('an untouched submit (and --yes) is an approval that changes nothing', () =
 const slides = (n) => Array.from({ length: n }, (_, i) => ({ id: String(i + 1), title: `Takeaway ${i + 1}`, meta: 'Evidence' }));
 
 async function askSpine(body) {
-  const pdir = await mkdtemp(join(tmpdir(), 'deck-spine-'));
-  const cwd = await mkdtemp(join(tmpdir(), 'deck-spine-cwd-'));
+  const pdir = tmpDir('deck-spine-');
+  const cwd = tmpDir('deck-spine-cwd-');
   await writeFile(join(pdir, 'spine.md'), body);
   const r = await prepareFormAsk({ agentMeta: NARR, payload: { form: 'approve-spine', data: SPINE.example }, cwd, pipelineDir: pdir, askId: 'questions-x-n_narr-c1-r1' });
   await rm(pdir, { recursive: true, force: true });
@@ -75,7 +75,7 @@ test('approve-spine: 60-slide boundary at gate 2, edit validation at gate 3', as
 test('approve-system works without any image (no Chrome) and refuses an unknown change area', async () => {
   const { sheet, compositionsSheet, samples, ...noImages } = SYSTEM.example;
   assert.ok(sheet && compositionsSheet && samples, 'the example shows the images');
-  const pdir = await mkdtemp(join(tmpdir(), 'deck-system-'));
+  const pdir = tmpDir('deck-system-');
   try {
     const r = await prepareFormAsk({ agentMeta: SYS, payload: { form: 'approve-system', data: noImages }, cwd: pdir, pipelineDir: pdir, askId: 'questions-x-n_system-c1-r1' });
     assert.equal(r.ok, true, JSON.stringify(r.errors));

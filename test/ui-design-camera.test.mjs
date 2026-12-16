@@ -268,3 +268,28 @@ test('the person\'s whole-round Stop: each agent\'s own `stopped` frame under `b
   assert.deepEqual(cameraMoves(step(one.state, 2100)), [], 'the crew shrank to b, and the zoom holds');
   assert.equal(cameraMoves(step(run(a, [agent(A1, 'stopped', { sectionId: 'a', job: 'A' })], 2100).state, 2100)).length, 1, 'without a Stop the camera follows b');
 });
+
+test('restore: the saved scale and y come back clamped, the camera stops following, and a live round or a board ignores it', () => {
+  const at = (kind, status) => {
+    let s = initialStage({ designId: DID, kind, canvas: { w: 1440 } });
+    s = reduceUser(s, { type: 'resize', stageW: 1096, stageH: 900 }).state;
+    if (status) s = { ...s, status };
+    s = { ...s, scroll: { ...s.scroll, docH: 6000 } };
+    return s;
+  };
+  const r = reduceUser(at('web'), { type: 'restore', scale: 0.6, y: 640 });
+  assert.deepEqual([r.state.camera.on, r.state.camera.scale, r.state.camera.y, r.state.camera.doneFramed, r.state.camera.force], [false, 0.6, 640, true, false]);
+  assert.deepEqual(r.effects, [{ type: 'camera', scale: 0.6, y: 640, ms: 0 }]);
+  const lo = reduceUser(at('web'), { type: 'restore', scale: 0.1, y: -5 }).state.camera;
+  assert.deepEqual([lo.scale, lo.y], [0.45, 0]);
+  near(reduceUser(at('web'), { type: 'restore', scale: 3, y: 0 }).state.camera.scale, 1096 / 1440);
+  const fit = reduceUser(at('web'), { type: 'restore', scale: null, y: 99999 }).state.camera;
+  assert.equal(fit.scale, null);
+  near(fit.y, 6000 - 900 / (1096 / 1440), 0.5);
+  for (const status of ['building', 'planning', 'integrating', 'paused']) {
+    const live = reduceUser(at('web', status), { type: 'restore', scale: 0.6, y: 640 });
+    assert.deepEqual([live.effects, live.state.camera.on], [[], true], status);
+  }
+  const deck = reduceUser(at('presentation'), { type: 'restore', scale: 0.6, y: 640 });
+  assert.deepEqual([deck.effects, deck.state.camera.on], [[], true]);
+});
