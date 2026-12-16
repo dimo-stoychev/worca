@@ -1,0 +1,15 @@
+{
+  "direction": "runtime->worca",
+  "name": "wrong-version",
+  "why": "frame.v must be 1",
+  "message": {
+    "v": 2,
+    "type": "pong",
+    "sid": "sess-1",
+    "seq": 1,
+    "ts": 1760000000001,
+    "data": {
+      "nonce": "n"
+    }
+  }
+}

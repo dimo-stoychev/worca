@@ -1,0 +1,16 @@
+{
+  "direction": "runtime->worca",
+  "name": "error",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "sid": "sess-1",
+    "seq": 11,
+    "ts": 1760000000011,
+    "data": {
+      "kind": "permission",
+      "message": "screen recording denied",
+      "fatal": true
+    }
+  }
+}

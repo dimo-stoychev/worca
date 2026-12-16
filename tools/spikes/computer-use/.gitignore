@@ -1,0 +1,4 @@
+out/
+proto/target/
+lang/swift/.build/
+Package.resolved

@@ -1,0 +1,30 @@
+{
+  "direction": "runtime->worca",
+  "name": "target-point-x-nan-string",
+  "why": "data.target.point.x must be a finite number",
+  "message": {
+    "v": 1,
+    "type": "action.proposed",
+    "sid": "sess-1",
+    "seq": 3,
+    "ts": 1760000000003,
+    "data": {
+      "actionId": "a1",
+      "kind": "click",
+      "source": "model",
+      "args": {
+        "button": "left",
+        "count": 1
+      },
+      "target": {
+        "app": null,
+        "point": {
+          "x": "1",
+          "y": 2,
+          "space": "screen-points"
+        },
+        "element": null
+      }
+    }
+  }
+}

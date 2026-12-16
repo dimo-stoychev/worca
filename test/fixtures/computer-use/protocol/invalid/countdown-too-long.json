@@ -1,0 +1,19 @@
+{
+  "direction": "runtime->worca",
+  "name": "countdown-too-long",
+  "why": "data.countdownMs > 30000",
+  "message": {
+    "v": 1,
+    "type": "review.request",
+    "sid": "sess-1",
+    "seq": 1,
+    "ts": 1760000000001,
+    "data": {
+      "reviewId": "r",
+      "actionId": "a",
+      "reason": "x",
+      "countdownMs": 30001,
+      "onTimeout": "cancel"
+    }
+  }
+}

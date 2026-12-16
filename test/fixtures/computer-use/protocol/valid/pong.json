@@ -1,0 +1,14 @@
+{
+  "direction": "runtime->worca",
+  "name": "pong",
+  "message": {
+    "v": 1,
+    "type": "pong",
+    "sid": "sess-1",
+    "seq": 13,
+    "ts": 1760000000013,
+    "data": {
+      "nonce": "n1"
+    }
+  }
+}

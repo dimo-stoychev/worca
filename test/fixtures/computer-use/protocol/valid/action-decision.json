@@ -1,0 +1,18 @@
+{
+  "direction": "runtime->worca",
+  "name": "action-decision",
+  "message": {
+    "v": 1,
+    "type": "action.decision",
+    "sid": "sess-1",
+    "seq": 4,
+    "ts": 1760000000004,
+    "data": {
+      "actionId": "a1",
+      "verdict": "confirm",
+      "by": "policy",
+      "rule": "review-words",
+      "reason": "contains \"send\""
+    }
+  }
+}

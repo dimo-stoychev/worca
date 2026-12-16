@@ -1,0 +1,15 @@
+{
+  "direction": "runtime->worca",
+  "name": "takeover",
+  "message": {
+    "v": 1,
+    "type": "takeover",
+    "sid": "sess-1",
+    "seq": 7,
+    "ts": 1760000000007,
+    "data": {
+      "cause": "escape-twice",
+      "at": 1760000000100
+    }
+  }
+}

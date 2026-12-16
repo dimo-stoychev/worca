@@ -1,0 +1,38 @@
+[package]
+name = "cu-proto"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Throwaway computer-use runtime prototype speaking wire protocol v1"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5"
+screencapturekit = "0.3"
+
+[dependencies.freefall-protocol]
+# Pinned: walidboulanouar/freefall @ df37774d3d7c7da9dc87eb2af8f74bdb2ba6e594. Types only.
+git = "https://github.com/walidboulanouar/freefall"
+rev = "df37774d3d7c7da9dc87eb2af8f74bdb2ba6e594"
+package = "freefall-protocol"
+optional = true
+
+[dependencies.freefall-gate]
+git = "https://github.com/walidboulanouar/freefall"
+rev = "df37774d3d7c7da9dc87eb2af8f74bdb2ba6e594"
+package = "freefall-gate"
+optional = true
+
+[dependencies.freefall-client-core]
+git = "https://github.com/walidboulanouar/freefall"
+rev = "df37774d3d7c7da9dc87eb2af8f74bdb2ba6e594"
+package = "freefall-client-core"
+optional = true
+
+[features]
+# The Freefall-library slot, one feature per piece. None is a default; the runtime stays `own`.
+freefall-gate = ["dep:freefall-gate"]
+freefall-client-core = ["dep:freefall-client-core", "dep:freefall-protocol"]

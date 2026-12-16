@@ -1,0 +1,31 @@
+{
+  "direction": "runtime->worca",
+  "name": "usage",
+  "message": {
+    "v": 1,
+    "type": "usage",
+    "sid": "sess-1",
+    "seq": 9,
+    "ts": 1760000000009,
+    "data": {
+      "provider": "gemini-live",
+      "model": "gemini-live-x",
+      "cumulative": {
+        "inputTextTokens": 1,
+        "inputAudioTokens": 2,
+        "inputImageTokens": 3,
+        "outputTextTokens": 4,
+        "outputAudioTokens": 5,
+        "framesSent": 6,
+        "audioSeconds": 7.5,
+        "sessionSeconds": 60
+      },
+      "judge": {
+        "model": "j",
+        "inputTokens": 1,
+        "outputTokens": 2,
+        "calls": 3
+      }
+    }
+  }
+}

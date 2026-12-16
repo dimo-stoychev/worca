@@ -1,0 +1,15 @@
+{
+  "direction": "worca->runtime",
+  "name": "review-reply",
+  "message": {
+    "v": 1,
+    "type": "review.reply",
+    "sid": "sess-1",
+    "seq": 1,
+    "ts": 1760000000001,
+    "data": {
+      "reviewId": "r1",
+      "decision": "proceed"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "direction": "runtime->worca",
+  "name": "action-proposed-wait",
+  "message": {
+    "v": 1,
+    "type": "action.proposed",
+    "sid": "sess-1",
+    "seq": 3,
+    "ts": 1760000000003,
+    "data": {
+      "actionId": "a1",
+      "kind": "wait",
+      "source": "model",
+      "args": {
+        "ms": 500
+      },
+      "target": {
+        "app": null,
+        "point": null,
+        "element": null
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "pinnedCommit": "df37774d3d7c7da9dc87eb2af8f74bdb2ba6e594",
+  "candidate": "prototype+freefall",
+  "decision": "D0: Freefall is a library only; runtime stays own",
+  "components": {
+    "SafetyGate": { "piece": "freefall-gate", "glueLines": "unmeasured", "patchLines": "unmeasured", "globalState": "unmeasured", "reason": "cargo not installed; Rust code written but never compiled" },
+    "AxCheck": { "piece": "ElementTableStore (FreefallCore)", "glueLines": 3, "patchLines": 0, "globalState": false, "note": "only table storage probed; AX query path (FreefallClient AX.swift) not exercised" },
+    "ChangeGate": { "piece": "FrameGate (FreefallClient)", "glueLines": 1, "patchLines": 0, "globalState": false, "note": "typealias; builds. Tests not run: XCTest missing (Command Line Tools only)" },
+    "Input": { "piece": "EventPlanner + RecordingPoster", "glueLines": 14, "patchLines": 0, "globalState": false, "note": "plan/post/release-all; CGEventPoster and InputTap not exercised (need Accessibility permission)" }
+  },
+  "buildFinding": "Freefall's Package.swift is in app/, not the repo root, so it cannot be a SwiftPM git dependency; a path dependency on a checkout (FREEFALL_APP_DIR) is required. It needs swift-tools 6.0 and macOS 14.",
+  "gates": {
+    "G4": "unmeasured",
+    "G5": "unmeasured",
+    "G6": "unmeasured"
+  },
+  "gatesReason": "bench.mjs not re-run with the piece in place; no reference-Mac measurement in this run"
+}

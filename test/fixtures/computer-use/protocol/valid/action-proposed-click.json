@@ -1,0 +1,42 @@
+{
+  "direction": "runtime->worca",
+  "name": "action-proposed-click",
+  "message": {
+    "v": 1,
+    "type": "action.proposed",
+    "sid": "sess-1",
+    "seq": 3,
+    "ts": 1760000000003,
+    "data": {
+      "actionId": "a1",
+      "kind": "click",
+      "source": "model",
+      "args": {
+        "button": "left",
+        "count": 1
+      },
+      "target": {
+        "app": {
+          "id": "com.apple.TextEdit",
+          "name": "TextEdit"
+        },
+        "point": {
+          "x": 120.5,
+          "y": 300,
+          "space": "screen-points"
+        },
+        "element": {
+          "role": "AXButton",
+          "name": "Save",
+          "frame": {
+            "x": 100,
+            "y": 290,
+            "w": 40,
+            "h": 20
+          }
+        }
+      },
+      "providerLatencyMs": 420
+    }
+  }
+}

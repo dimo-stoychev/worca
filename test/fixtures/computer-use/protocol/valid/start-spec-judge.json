@@ -1,0 +1,46 @@
+{
+  "direction": "rest",
+  "kind": "startSpec",
+  "name": "start-spec-judge",
+  "message": {
+    "goal": "Write a note",
+    "mode": "attended",
+    "provider": {
+      "id": "gemini-live",
+      "model": "gemini-live-x",
+      "auth": {
+        "kind": "bearer",
+        "token": "tok-abcdefgh12345678"
+      }
+    },
+    "policy": {
+      "allowApps": [
+        "com.apple.Notes"
+      ],
+      "denyApps": [],
+      "reviewActions": [
+        "type"
+      ],
+      "denyActions": [],
+      "reviewWords": [
+        "send"
+      ],
+      "pauseBeforeMs": 500,
+      "privateApp": {
+        "id": "com.apple.Notes"
+      },
+      "maxActions": 50,
+      "maxDurationMs": 600000,
+      "budgetUsd": 2.5
+    },
+    "locale": "en-US",
+    "judge": {
+      "provider": "openai-realtime",
+      "model": "j",
+      "auth": {
+        "kind": "bearer",
+        "token": "tok-abcdefgh12345678"
+      }
+    }
+  }
+}

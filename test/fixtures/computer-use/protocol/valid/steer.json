@@ -1,0 +1,14 @@
+{
+  "direction": "worca->runtime",
+  "name": "steer",
+  "message": {
+    "v": 1,
+    "type": "steer",
+    "sid": "sess-1",
+    "seq": 2,
+    "ts": 1760000000002,
+    "data": {
+      "text": "use the second tab"
+    }
+  }
+}

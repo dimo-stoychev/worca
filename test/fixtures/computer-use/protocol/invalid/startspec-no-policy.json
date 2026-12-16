@@ -1,0 +1,19 @@
+{
+  "direction": "rest",
+  "kind": "startSpec",
+  "name": "startspec-no-policy",
+  "why": "startSpec.policy is required",
+  "message": {
+    "goal": "Write a note",
+    "mode": "attended",
+    "provider": {
+      "id": "gemini-live",
+      "model": "gemini-live-x",
+      "auth": {
+        "kind": "bearer",
+        "token": "tok-abcdefgh12345678"
+      }
+    },
+    "locale": "en-US"
+  }
+}

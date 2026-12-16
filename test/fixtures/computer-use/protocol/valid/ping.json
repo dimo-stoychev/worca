@@ -1,0 +1,14 @@
+{
+  "direction": "worca->runtime",
+  "name": "ping",
+  "message": {
+    "v": 1,
+    "type": "ping",
+    "sid": "sess-1",
+    "seq": 6,
+    "ts": 1760000000006,
+    "data": {
+      "nonce": "n1"
+    }
+  }
+}

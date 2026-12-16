@@ -1,0 +1,24 @@
+{
+  "direction": "runtime->worca",
+  "name": "hello",
+  "message": {
+    "v": 1,
+    "type": "hello",
+    "sid": "sess-1",
+    "seq": 1,
+    "ts": 1760000000001,
+    "data": {
+      "apiVersion": 1,
+      "runtime": {
+        "name": "own",
+        "version": "0.1.0",
+        "language": "swift"
+      },
+      "platform": "macos",
+      "capabilities": [
+        "ax-check",
+        "takeover-mouse"
+      ]
+    }
+  }
+}

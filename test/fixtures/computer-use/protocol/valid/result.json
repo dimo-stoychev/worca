@@ -1,0 +1,23 @@
+{
+  "direction": "runtime->worca",
+  "name": "result",
+  "message": {
+    "v": 1,
+    "type": "result",
+    "sid": "sess-1",
+    "seq": 12,
+    "ts": 1760000000012,
+    "data": {
+      "status": "done",
+      "summary": "ok",
+      "actions": {
+        "proposed": 3,
+        "allowed": 2,
+        "confirmed": 1,
+        "denied": 0,
+        "done": 3,
+        "failed": 0
+      }
+    }
+  }
+}

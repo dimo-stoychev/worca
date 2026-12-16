@@ -1,0 +1,11 @@
+{
+  "direction": "rest",
+  "kind": "status",
+  "name": "status",
+  "message": {
+    "sid": "sess-1",
+    "phase": "running",
+    "startedAt": 1760000000000,
+    "lastSeq": 12
+  }
+}

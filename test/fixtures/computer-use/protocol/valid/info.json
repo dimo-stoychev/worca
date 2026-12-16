@@ -1,0 +1,26 @@
+{
+  "direction": "rest",
+  "kind": "info",
+  "name": "info",
+  "message": {
+    "apiVersion": 1,
+    "runtime": {
+      "name": "own",
+      "version": "0.1.0",
+      "language": "swift"
+    },
+    "platform": "macos",
+    "capabilities": [
+      "ax-check"
+    ],
+    "permissions": {
+      "screen-recording": "granted",
+      "accessibility": "denied",
+      "input-monitoring": "not-determined",
+      "microphone": "not-applicable"
+    },
+    "providers": [
+      "gemini-live"
+    ]
+  }
+}

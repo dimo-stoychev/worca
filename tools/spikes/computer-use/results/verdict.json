@@ -1,0 +1,17 @@
+{
+  "perCandidate": {},
+  "decisions": {
+    "verdict": "NO-GO",
+    "ran": false,
+    "runtime": "own",
+    "freefallLibraries": [],
+    "portFromOpenSkydive": [],
+    "language": "rust",
+    "macPlatformLanguage": "rust",
+    "providersFirst": [
+      "gemini-live",
+      "openai-realtime"
+    ],
+    "protocolVersion": 1
+  }
+}
