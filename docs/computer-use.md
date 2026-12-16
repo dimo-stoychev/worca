@@ -41,6 +41,8 @@ need the real-desktop opt-in. It needs that sandbox to be set up for the run; wi
 computer use needs a sandbox with a display". This page covers worca's side only; the sandbox and its image are not
 documented here.
 
+See [Computer use in a sandbox](computer-use-sandbox.md) for the setup, limits and differences.
+
 ## Guardrail block reference
 
 A guardrail set may carry a `computerUse` block ([Guardrails](guardrails.md)). Fields you leave out take these

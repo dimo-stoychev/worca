@@ -113,3 +113,16 @@ fn stopping_a_session_frees_the_slot() {
     assert_eq!(stop.status, 200);
     assert_eq!(r.handle(&req("POST", "/v1/sessions", Some(SECRET), spec())).status, 201);
 }
+
+#[test]
+fn a_platform_refusal_ends_start_before_the_permission_check() {
+    let r = router(vec![Permission::Accessibility]).with_start_refusal(Box::new(|b| {
+        (b["mode"] == "attended").then(|| (400, json!({"error": "spec", "message": "nope"})))
+    }));
+    let res = r.handle(&req("POST", "/v1/sessions", Some(SECRET), spec()));
+    assert_eq!(res.status, 400);
+    assert_eq!(res.body["message"], "nope");
+    let mut un = spec();
+    un["mode"] = json!("unattended");
+    assert_eq!(r.handle(&req("POST", "/v1/sessions", Some(SECRET), un)).status, 201);
+}

@@ -31,6 +31,7 @@ const mockProbes = {
   docker: fast({ state: 'not-configured', server: 'Docker on this machine (context default)' }),
   e2b: fast({ keySet: false, installed: true, server: 'E2B Cloud' }),
   computerUse: fast({ platform: 'linux' }),
+  computerUseSandbox: fast({ backend: null, image: null, ready: false }),
 };
 
 test('detectClaude: the tile and the check agree', async () => {
@@ -100,8 +101,8 @@ test('AC-3.1: every check, a state and a line, under 3 s', async () => {
   const { checks } = await detectSetup({ probes: mockProbes });
   assert.ok(Date.now() - t0 < 3000);
   assert.deepEqual(checks.map((c) => c.id), DETECT_CHECKS.map((c) => c.id));
-  assert.equal(checks.length, 12);
-  assert.deepEqual(checks.map((c) => c.id), ['claude', 'git', 'gh', 'proxyEnv', 'direct', 'harnesses', 'ollama', 'apiKey', 'docker', 'e2b', 'computerUse', 'teamSetup']);
+  assert.equal(checks.length, 13);
+  assert.deepEqual(checks.map((c) => c.id), ['claude', 'git', 'gh', 'proxyEnv', 'direct', 'harnesses', 'ollama', 'apiKey', 'docker', 'e2b', 'computerUse', 'computerUseSandbox', 'teamSetup']);
   for (const c of checks) {
     assert.ok(['ok', 'warn', 'no'].includes(c.state), c.id);
     assert.ok(c.line.length > 0, c.id);
@@ -259,13 +260,28 @@ test('Computer use (macOS): not-macOS, not installed, all granted, and some miss
   assert.doesNotMatch(JSON.stringify(boom), /secret|jdoe/);
 });
 
-test('GET /api/setup/detect answers the 12 checks from the injected probes', async () => {
+test('Computer use sandbox: no backend, image not built, no E2B template, ready, and a probe that throws', async () => {
+  const at = (probe) => detectSetup({ probes: { ...mockProbes, computerUseSandbox: probe } }).then(({ checks }) => checks.find((c) => c.id === 'computerUseSandbox'));
+  const none = await at(fast({ backend: null, image: null, ready: false }));
+  assert.deepEqual([none.label, none.state, none.line, none.facts], ['Computer use sandbox', 'no', 'Unattended computer use needs Docker or E2B.', { backend: null }]);
+  const docker = await at(fast({ backend: 'docker', image: 'worca-cu-desktop:1', ready: false }));
+  assert.deepEqual([docker.state, docker.line, docker.facts], ['warn', 'Docker is ready; the desktop image is built on the first unattended session (a few minutes).', { backend: 'docker', ready: false }]);
+  const e2b = await at(fast({ backend: 'e2b', image: 'worca-cu-desktop', ready: false }));
+  assert.deepEqual([e2b.state, e2b.line, e2b.facts], ['warn', 'Build the E2B desktop template once: npm run e2b:build-desktop', { backend: 'e2b', ready: false }]);
+  const ok = await at(fast({ backend: 'docker', image: 'worca-cu-desktop:1', ready: true }));
+  assert.deepEqual([ok.state, ok.line, ok.facts], ['ok', 'Unattended sessions run in Docker (worca-cu-desktop:1).', { backend: 'docker', image: 'worca-cu-desktop:1', ready: true }]);
+  const boom = await at(async () => { throw new Error('secret /Users/jdoe/x failed'); });
+  assert.deepEqual([boom.state, boom.line], ['warn', "Couldn't check this."]);
+  assert.doesNotMatch(JSON.stringify(boom), /secret|jdoe/);
+});
+
+test('GET /api/setup/detect answers the 13 checks from the injected probes', async () => {
   testing.setSetupProbes(mockProbes);
   const r = await fetch(`${base}/api/setup/detect`);
   assert.equal(r.status, 200);
   const body = await r.json();
   assert.deepEqual(body.checks.map((c) => c.id), DETECT_CHECKS.map((c) => c.id));
-  assert.equal(body.checks.length, 12);
+  assert.equal(body.checks.length, 13);
   assert.equal(body.platform, process.platform);
   assert.doesNotMatch(JSON.stringify(body), /secret|jdoe/);
 });

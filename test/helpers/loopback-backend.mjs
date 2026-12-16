@@ -34,7 +34,10 @@ export function createLoopbackBackend({ root, name = 'loopback', failBuild = fal
     if (!background) return wait();
     const handle = { pid: child.pid, wait, kill: async () => { killed = true; killGroup(child); return true; } };
     // stdin: true (the model relay): the handle writes to the command's open stdin
-    if (stdin) handle.sendStdin = (d) => new Promise((res, rej) => child.stdin.write(d, (e) => (e ? rej(e) : res())));
+    if (stdin) {
+      handle.sendStdin = (d) => new Promise((res, rej) => child.stdin.write(d, (e) => (e ? rej(e) : res())));
+      handle.closeStdin = () => { child.stdin.end(); };   // the host side of the exec stream going away
+    }
     return Promise.resolve(handle);
   }
 
@@ -57,7 +60,7 @@ export function createLoopbackBackend({ root, name = 'loopback', failBuild = fal
     countRunning: async () => live.size,
     run,
     async readFile(box, path) { alive(box.id); return readFile(path); },
-    async writeFile(box, path, data) { alive(box.id); await mkdir(dirname(path), { recursive: true }); await writeFile(path, data); },
+    async writeFile(box, path, data, _o) { alive(box.id); await mkdir(dirname(path), { recursive: true }); await writeFile(path, data); },
     async setTimeout(box, ms) { alive(box.id).timeoutMs = ms; events.push({ type: 'setTimeout', id: box.id, ms }); },
     classifyError: (err) => (err?.name === 'LoopbackGoneError' ? 'gone' : null),
     describe: () => 'loopback',

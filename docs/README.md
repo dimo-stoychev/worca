@@ -56,6 +56,7 @@ Start with the [project README](../README.md) for what Worca is and a quick star
 - [Plugin marketplaces](marketplaces.md): publish your own: the repo layout, `worca-cc-marketplace.json`, adding plugins by hand or by pull request, versions, validating and sharing
 - [Models](models.md): engines, the catalog, providers (GitHub Copilot, OpenAI-compatible) and the built-in bridge
 - [Computer use on macOS](computer-use-macos.md): the attended native runtime: install, permissions, private mode, takeover, the not-sandboxed warning, and the Windows and Linux roadmap
+- [Computer use in a sandbox](computer-use-sandbox.md): unattended sessions in a disposable Docker or E2B desktop: set up, network, credentials, reviews, costs, cleanup
 - [Image generation](image-generation.md): the picture service a Design lead can use: presets, price, the key, mock mode
 - [Sound](sound.md): a voice and music for a Design video through ElevenLabs: the two cards, the key, price, files, mock mode
 - [MCP servers](mcp-servers.md): Worca's own MCP registry: catalog, sets, copies, secrets, Test

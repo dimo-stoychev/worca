@@ -11,3 +11,6 @@ cu-core.workspace = true
 cu-server.workspace = true
 cu-macos.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cu-linux-x11.workspace = true

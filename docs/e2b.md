@@ -487,6 +487,10 @@ so `worca run --exec-env e2b`, `worca e2b sweep` and `npm run e2b:build` work th
   warns).
 - Files an agent deletes in the run's folders are not deleted on your machine.
 
+## Computer use
+
+Unattended computer-use sessions can run in an E2B desktop sandbox. Build the template once with `npm run e2b:build-desktop`; see [Computer use in a sandbox](computer-use-sandbox.md).
+
 ## Cleaning up orphan sandboxes
 
 When the server crashes, the sandbox of a working run expires on its own within 30 minutes. A parked sandbox

@@ -16,6 +16,7 @@ import { nextSessionState, scrubRecordArgs, CU_MESSAGES } from '../../shared/com
 import { realtimePriceFor } from '../list-prices.mjs';
 import { hasTokenShape } from '../mcp-secrets.mjs';
 import { redactSecrets, createRedactor } from '../redact.mjs';
+import { unattendedStartPolicy } from './sandbox/policy.mjs';
 import { flagEnabled } from '../flags.mjs';
 import { effectiveComputerUseEnabled } from '../policy/effective.mjs';
 import { computerUseSettings } from '../settings.mjs';
@@ -81,7 +82,9 @@ async function defaultResolveTarget({ mode, runCtx, settings, unattendedRuntimeT
     return binPath ? { kind: 'launch', binPath } : { error: 'noRuntime' };
   }
   const t = typeof unattendedRuntimeTarget === 'function' ? await unattendedRuntimeTarget(runCtx) : null;
-  return t && t.baseUrl && t.secret ? { kind: 'attach', baseUrl: t.baseUrl, secret: t.secret } : { error: 'unattendedMissing' };
+  return t && t.baseUrl && t.secret
+    ? { kind: 'attach', baseUrl: t.baseUrl, secret: t.secret, dispose: t.dispose, sandbox: t.sandbox ?? null }
+    : { error: 'unattendedMissing' };
 }
 
 /**
@@ -92,6 +95,7 @@ export async function startComputerUse(opts) {
   const {
     goal, mode, provider, model, judgeModel, step = {}, setName, runId = null, nodeId = '', executionId = '',
     remainingRunBudgetUsd, signal, emit = () => {}, log = () => {}, book = () => {}, pipelineDir = null,
+    sandbox = null, runExecEnvKind = null, projectExecConfig = null, projectKey = null, mock = false, onPhase = null,
   } = opts;
   const deps = opts.deps ?? {};
   const now = deps.now ?? Date.now;
@@ -112,7 +116,7 @@ export async function startComputerUse(opts) {
   // 3. policy
   const compiled = compileStartPolicy({ guardrail, step, remainingRunBudgetUsd, setName });
   if (!compiled.ok) throw new CuControlError(compiled.code, compiled.message);
-  const policy = compiled.policy;
+  const policy = mode === 'unattended' ? unattendedStartPolicy(compiled.policy) : compiled.policy;
   // 4. prices
   const judgeId = judgeModel ?? DEFAULT_CU_JUDGE[provider];
   for (const id of [model, judgeId]) if (!realtimePriceFor(id)) throw refuse('unpriced', { model: id ?? '' });
@@ -129,8 +133,10 @@ export async function startComputerUse(opts) {
     if (!lock) throw refuse('busy');
   }
   let handle = null;
+  let target = null;
   const abandon = async () => {
     try { await handle?.close(); } catch { /* closing a failed start */ }
+    try { await target?.dispose?.('start failed'); } catch { /* the sandbox is removed best-effort */ }
     lock?.release();
   };
   let session;
@@ -138,10 +144,15 @@ export async function startComputerUse(opts) {
     // 7. halted
     if (halt.isHalted()) throw refuse('halted');
     // 8. target
-    const runCtx = { mode, runId, nodeId, executionId, signal };
+    const sandboxLog = (line, level = 'info') => log({ kind: 'computer-use-log', level, text: redactor.text(String(line)) });
+    const runCtx = {
+      mode, runId, nodeId, executionId, signal, projectKey, sandbox, runExecEnvKind, projectExecConfig, mock,
+      provider, judgeProvider: provider, maxMinutes: Number(policy.maxDurationMs) / 60_000, log: sandboxLog, onPhase: typeof onPhase === 'function' ? onPhase : null,
+    };
     const resolveTarget = deps.resolveTarget ?? ((c) => defaultResolveTarget({ ...c, settings, unattendedRuntimeTarget: deps.unattendedRuntimeTarget }));
-    const target = await resolveTarget({ mode, runCtx });
-    if (!target || target.error) throw refuse(target?.error ?? 'noRuntime');
+    const resolved = await resolveTarget({ mode, runCtx });
+    if (!resolved || resolved.error) throw refuse(resolved?.error ?? 'noRuntime');
+    target = resolved;   // kept before anything else can throw: abandon() removes a sandbox that was made but not used
     const runtime = deps.runtime ?? createWireRuntime();
     const safeLog = (line) => log({ kind: 'computer-use-log', level: 'debug', text: redactor.text(String(line)) });
     try {
@@ -173,11 +184,11 @@ export async function startComputerUse(opts) {
     await abandon();
     throw err;
   }
-  return drive({ ...opts, deps, now, halt, policy, redactor, handle, session, lock, provider, model, step });
+  return drive({ ...opts, deps, now, halt, policy, redactor, handle, session, lock, target, provider, model, step });
 }
 
 function drive(o) {
-  const { goal: _goal, mode, provider, model, nodeId = '', executionId = '', runId = null, signal, emit = () => {}, log = () => {}, book = () => {}, pipelineDir = null, deps, now, halt, policy, redactor, handle, session, lock } = o;
+  const { goal: _goal, mode, provider, model, nodeId = '', executionId = '', runId = null, signal, emit = () => {}, log = () => {}, book = () => {}, pipelineDir = null, deps, now, halt, policy, redactor, handle, session, lock, target } = o;
   const sid = session.sid;
   const killAfterMs = deps.killAfterMs ?? KILL_AFTER_MS;
   const startedAtMs = now();
@@ -216,6 +227,7 @@ function drive(o) {
 
   const snapshot = () => ({
     sid, nodeId, executionId, mode, provider, model, state, endStatus,
+    ...(target?.sandbox ? { sandbox: { ...target.sandbox }, pauseBeforeMs: policy.pauseBeforeMs } : {}),
     startedAt: new Date(startedAtMs).toISOString(),
     review: review ? { reviewId: review.reviewId, actionId: review.actionId, reason: review.reason, onTimeout: review.onTimeout, deadline: review.deadline } : null,
     takenOver: takenOver ? { ...takenOver } : null,
@@ -375,6 +387,7 @@ function drive(o) {
       logLine('error', `internal: ${err?.message ?? err}`);
     } finally {
       try { await handle.close(); } catch { /* the runtime is already gone */ }
+      try { await target?.dispose?.(endStatus === 'done' ? 'session ended' : `session ${endStatus}`); } catch { /* removed best-effort; the sandbox's own timeout is the backstop */ }
       lock?.release();
       unregisterLive(sid);
       resolveDone(R.deep({

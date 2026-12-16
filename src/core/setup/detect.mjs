@@ -72,6 +72,8 @@ export function defaultProbes({ sourceEnv = () => upstreamEnv(process.env), rech
     docker: async () => (await import('../exec-env/backends/docker.mjs')).dockerBackend.status({ env: process.env }),
     e2b: async () => e2bFacts(process.env, (await import('../exec-env/backends/e2b.mjs')).e2bInstalled),
     computerUse: () => computerUseFacts(),
+    // Never builds an image or a template and never prompts: sandboxReadiness only looks (target.mjs).
+    computerUseSandbox: async () => (await import('../computer-use/sandbox/target.mjs')).sandboxReadiness({ env: process.env }),
     vault: () => vaultFacts(),
   };
 }
@@ -184,6 +186,11 @@ export const DETECT_CHECKS = Object.freeze([
       ? ['warn', `Computer use needs: ${missing.map(([, l]) => l).join(', ')}.`, { installed: true, permissions: c.permissions, missing: missing.map(([k]) => k) }]
       : ['ok', 'The computer-use runtime is installed and has the permissions it needs.', { installed: true, permissions: c.permissions }];
   } },
+  { id: 'computerUseSandbox', label: 'Computer use sandbox', budgetFactor: 1, run: (p) => p.computerUseSandbox(), read: (s) =>
+    !s?.backend ? ['no', 'Unattended computer use needs Docker or E2B.', { backend: null }]
+      : s.ready ? ['ok', `Unattended sessions run in ${s.backend === 'docker' ? 'Docker' : 'E2B'} (${s.image}).`, { backend: s.backend, image: s.image, ready: true }]
+        : s.backend === 'docker' ? ['warn', 'Docker is ready; the desktop image is built on the first unattended session (a few minutes).', { backend: 'docker', ready: false }]
+          : ['warn', 'Build the E2B desktop template once: npm run e2b:build-desktop', { backend: 'e2b', ready: false }] },
   // The team setup file (D16, T13): ~/.worca-cc/team-setup.json or WORCA_TEAM_SETUP; a refusal names the field.
   { id: 'teamSetup', label: 'Team setup', run: (p) => p.teamSetup(), read: (t) =>
     !t?.found ? ['no', 'No team setup file was found.']

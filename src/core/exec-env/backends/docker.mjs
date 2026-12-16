@@ -22,6 +22,7 @@ import { REMOTE_ENGINES } from '../../../shared/exec-env.mjs';
 import { parseAllow, parseHostList, hostMatches } from '../../egress-proxy.mjs';
 import { dockerBaseVersion, defaultImageName, projectImageName, renderSandboxDockerfile, renderSandboxProjectDockerfile,
   isImageRef, DEFAULT_IMAGE_REPO } from './docker-image.mjs';
+import { renderDesktopDockerfile, desktopBaseVersion, DESKTOP_IMAGE_REPO } from '../../computer-use/sandbox/desktop-image.mjs';
 
 export const SANDBOX_USER = '1000:1000';   // `user` in the image: every agent and script command
 export const HELPER_USER = '990:990';      // `worca` in the image: the watchdog and the network relay
@@ -409,6 +410,21 @@ export function dockerClient(runner, { env = process.env, resources = null, look
       try { await building.get(image); } finally { onPhase(null); }
       return;
     }
+    if (image.startsWith(`${DESKTOP_IMAGE_REPO}:`)) {
+      if (!building.has(image)) {
+        const p = (async () => {
+          onLog(`building the computer-use desktop image ${image} on this machine (first use; a few minutes, once per Worca upgrade)`);
+          let steps = 0;
+          const id = await buildImage({ name: image, dockerfile: renderDesktopDockerfile(), labels: { 'worca.base': desktopBaseVersion() },
+            onLine: (l) => { const m = /^#\d+ \[(?:\S+ )?(\d+\/\d+)\] (.{0,120})/.exec(l); if (m && ++steps <= 40) onLog(`image build ${m[1]}: ${m[2]}`); } });
+          onLog(`computer-use desktop image ${image} built (${String(id || '').slice(7, 19) || 'ok'})`);
+        })().finally(() => building.delete(image));
+        building.set(image, p);
+      }
+      onPhase('image-build');
+      try { await building.get(image); } finally { onPhase(null); }
+      return;
+    }
     if (image.startsWith(`${DEFAULT_IMAGE_REPO}-`)) {
       throw Object.assign(new Error(`the project image ${image} is not on this machine's Docker. Rebuild it on the project page, or clear the project's build.`), { errorClass: 'config' });
     }
@@ -456,7 +472,7 @@ export function dockerClient(runner, { env = process.env, resources = null, look
       const secs = Math.max(60, Math.ceil((timeoutMs || 30 * 60_000) / 1000));
       const args = ['run', '-d', '--rm', '--name', name, ...Object.entries(labels).flatMap(([k, v]) => ['--label', `${k}=${v}`]),
         ...flags, ...proxyEnv, '--entrypoint', '/bin/sh',
-        ...(environment.startsWith(DEFAULT_IMAGE_REPO) ? ['--pull', 'never'] : []),
+        ...(environment.startsWith(DEFAULT_IMAGE_REPO) || environment.startsWith(`${DESKTOP_IMAGE_REPO}:`) ? ['--pull', 'never'] : []),
         environment, '-c', WATCHDOG_SCRIPT, 'worca-watchdog', `${prefixOf(name)}${DEADLINE_FILE}`, String(secs), String(WATCHDOG_POLL_S)];
       const r = await c(args, { timeoutMs: 10 * 60_000 });   // a first pull of another image can take a while
       if (r.code !== 0) {
@@ -510,7 +526,7 @@ export function dockerClient(runner, { env = process.env, resources = null, look
     },
     run,
     readFile: readFileIn,
-    writeFile: (box, path, data) => writeAs(box, path, data, SANDBOX_USER),
+    writeFile: async (box, path, data, o = {}) => writeAs(box, path, data, userOf(o?.user)),
     async setTimeout(box, ms) {
       const { args } = execArgs(box, { user: HELPER_USER });
       args.push('sh', '-c', DEADLINE_SCRIPT, 'worca-deadline', `${box.prefix || ''}${DEADLINE_FILE}`, String(Math.max(1, Math.ceil(ms / 1000))));

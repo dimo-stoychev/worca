@@ -171,6 +171,10 @@ the build is stale, and the run still uses it. A failed build keeps the previous
 - Images are not removed for you. Remove old ones with `docker image prune`.
 - MCP servers that run a command on your machine are not available in the container, as on E2B.
 
+## Computer use
+
+Unattended computer-use sessions run in a disposable desktop container on this Docker. Nothing extra to set up; see [Computer use in a sandbox](computer-use-sandbox.md).
+
 ## Compared with the E2B sandbox
 
 | | Local sandbox (Docker) | E2B sandbox |

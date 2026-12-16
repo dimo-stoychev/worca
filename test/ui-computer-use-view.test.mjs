@@ -215,3 +215,14 @@ test('settings section: texts, acknowledgement, halted latch', async () => {
   await new Promise((x) => setTimeout(x, 0));
   assert.equal(calls.at(-1)[0], '/api/computer-use/clear-halt');
 });
+
+test('unattended: no Take over or Hand back; the panel line names the sandbox', async () => {
+  const { cuPanelHtml } = await load();
+  const text = (o) => { const { doc } = mk(); const d = doc.createElement('div'); d.innerHTML = cuPanelHtml(snap({ mode: 'unattended', sandbox: { backend: 'docker' }, pauseBeforeMs: 15000, ...o }), { now: () => NOW }); return d; };
+  const run1 = text({});
+  assert.ok(!run1.textContent.includes('Take over'));
+  assert.ok(run1.textContent.includes('Stop session'));
+  assert.ok(run1.textContent.includes('Runs in a Docker sandbox · nobody can take over · reviews cancel if not answered in 15 s'));
+  const taken = text({ state: 'taken-over', takenOver: { cause: 'worca', at: 1 } });
+  assert.equal(taken.querySelector('[data-cu-act="handback"]'), null);
+});

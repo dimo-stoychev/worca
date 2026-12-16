@@ -65,3 +65,18 @@ test('worca e2b: sweep --dry-run prints what it would kill; an unknown verb or o
   assert.equal(await cmdE2b([], { out, fail, sweep }), 0);
   assert.match(lines[0], /worca e2b sweep/);
 });
+
+test('sweep: worcaCu sandbox of an unfinished run is removed', POSIX, async () => {
+  const root = tmpDir('worca-e2b-sweep-'); dirs.push(root);
+  const sdk = createFakeE2b({ root });
+  const base = { worca: '1', worcaInstance: 'me', worcaRunId: 'paused-run' };
+  const cu = await sdk.Sandbox.create('worca-cu-desktop', { metadata: { ...base, worcaCu: '1', worcaCuExec: 'ex-1' } });
+  const agent = await sdk.Sandbox.create('worca-agent', { metadata: base });
+  const dry = await sweepOrphanSandboxes({ sdk, conn, instance: 'me', keepRun, dryRun: true });
+  assert.deepEqual(dry.killed, [{ sandboxId: cu.sandboxId, runId: 'paused-run', kind: 'computer-use' }]);
+  assert.equal(sdk.live.size, 2);
+  const r = await sweepOrphanSandboxes({ sdk, conn, instance: 'me', keepRun });
+  assert.deepEqual(r.killed, [{ sandboxId: cu.sandboxId, runId: 'paused-run', kind: 'computer-use' }]);
+  assert.deepEqual(r.kept, [{ sandboxId: agent.sandboxId, runId: 'paused-run' }]);
+  assert.deepEqual([...sdk.live.keys()], [agent.sandboxId]);
+});

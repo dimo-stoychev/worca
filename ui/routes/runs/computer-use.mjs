@@ -10,6 +10,7 @@ import { haltAll, clearHalt, isHalted } from '../../../src/core/computer-use/hal
 import { liveSessions, killAllLive } from '../../../src/core/computer-use/registry.mjs';
 import { createWireRuntime } from '../../../src/core/computer-use/runtime-adapter.mjs';
 import { CU_MESSAGES } from '../../../src/shared/computer-use/control.mjs';
+import { cuTakeoverAllowed, CU_UNATTENDED_TAKEOVER_ERROR } from '../../../src/shared/computer-use/sandbox.mjs';
 import { badRequest, liveRunEntry, runs } from '../../server.mjs';
 
 const RECORDS_LIMIT = 200;
@@ -63,6 +64,13 @@ function liveController(req, res) {
   return ctrl;
 }
 
+// A sandboxed session has no screen to take over: the controller (and so the runtime) is never asked.
+function takeoverController(req, res) {
+  const ctrl = liveController(req, res);
+  if (ctrl && !cuTakeoverAllowed(ctrl.snapshot())) { res.status(409).json(CU_UNATTENDED_TAKEOVER_ERROR); return null; }
+  return ctrl;
+}
+
 app.get('/api/runs/:id/computer-use', on, async (req, res) => {
   const entry = liveRunEntry(req.params.id);
   const ctrl = entry?.orch?.cuController?.() ?? null;
@@ -87,7 +95,7 @@ app.post('/api/runs/:id/computer-use/review', on, (req, res) => {
 });
 
 app.post('/api/runs/:id/computer-use/takeover', on, (req, res) => {
-  const ctrl = liveController(req, res);
+  const ctrl = takeoverController(req, res);
   if (!ctrl) return;
   try { ctrl.takeover(actorOf(req)); } catch (err) {
     return err?.code === 'not-live' ? res.status(409).json(NOT_LIVE) : res.status(500).json({ error: err?.message || String(err) });
@@ -98,7 +106,7 @@ app.post('/api/runs/:id/computer-use/takeover', on, (req, res) => {
 app.post('/api/runs/:id/computer-use/handback', on, (req, res) => {
   const note = (req.body || {}).note;
   if (note !== undefined && text(note, 500) === null) return badRequest(res, 'note must be a string of at most 500 characters');
-  const ctrl = liveController(req, res);
+  const ctrl = takeoverController(req, res);
   if (!ctrl) return;
   try { ctrl.handback(note || undefined, actorOf(req)); } catch (err) {
     return err?.code === 'not-live' ? res.status(409).json({ error: 'not-taken-over', message: 'The person does not have control.' }) : res.status(500).json({ error: err?.message || String(err) });

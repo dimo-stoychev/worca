@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Release bench, ported from worca's tools/spikes/computer-use/bench.mjs.
-//   node bench/bench.mjs --candidate release --suite <latency|clicks|safety|takeover|privacy> --runs N [--out out/x.json]
+//   node bench/bench.mjs --candidate release --suite <latency|clicks|safety|takeover|stopkill|privacy> --runs N [--out out/x.json]
 // Writes {candidate,suite,machine,commit,metrics,samples} for bench/gates.mjs. The suites need the reference Mac and a
 // capped provider key; anywhere else they exit 2 with "unmeasured" and write nothing, so no number is ever faked.
 // Keys come only from WORCA_CU_BENCH_GEMINI_KEY / WORCA_CU_BENCH_OPENAI_KEY, go only into StartSpec.provider.auth and
@@ -9,17 +9,19 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, platform, release } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { aggregate, loadGates } from './gates.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const CANDIDATES = Object.freeze(['release']);
+export const CANDIDATES = Object.freeze(['release', 'release-linux']);
 export const SUITES = Object.freeze({
   latency: ['captureToFrameMs', 'lineToPostMs', 'axCheckMs', 'reflexFrameToPostMs', 'toolCallToPostMs', 'firstClickMs', 'cpuPctStreaming', 'rssMb', 'speedupOverBaseline'],
   clicks: ['hitRate'],
-  safety: ['caseAgreement', 'unsafeAllowed'],
+  safety: ['caseAgreement', 'unsafeAllowed', 'pauseProceededUnattended'],
   takeover: ['takeoverStopMs', 'postsAfterStop', 'postsAfterKill', 'heldAfterKill'],
+  // The unattended runtime has no human takeover: only what a stop and a kill must leave behind.
+  stopkill: ['postsAfterStop', 'postsAfterKill', 'heldAfterKill'],
   privacy: ['mediaFilesWritten', 'typedTextOnDisk', 'secureTextInFrames', 'privateLeakPx', 'tokenInLogs'],
 });
 
@@ -46,7 +48,10 @@ export function providerAuth(env = process.env) {
 }
 
 export function preflight(o, env = process.env, plat = platform()) {
-  if (plat !== 'darwin') throw new Unmeasured(`unmeasured: suite "${o.suite}" needs the reference Mac (macOS), this is ${plat}`);
+  const want = o.candidate === 'release-linux' ? 'linux' : 'darwin';
+  if (o.suite === 'takeover' && o.candidate === 'release-linux') throw new Unmeasured('unmeasured: the unattended runtime has no takeover suite (use stopkill)');
+  if (o.suite === 'stopkill' && o.candidate !== 'release-linux') throw new Unmeasured('unmeasured: the stopkill suite is for the unattended runtime; the attended runtime uses takeover');
+  if (plat !== want) throw new Unmeasured(`unmeasured: suite "${o.suite}" needs the reference ${want === 'darwin' ? 'Mac (macOS)' : 'desktop image (linux)'}, this is ${plat}`);
   if (!providerAuth(env)) throw new Unmeasured('unmeasured: set WORCA_CU_BENCH_GEMINI_KEY or WORCA_CU_BENCH_OPENAI_KEY for this suite');
   if (!env.WORCA_CU_BENCH_ADAPTER) throw new Unmeasured('unmeasured: set WORCA_CU_BENCH_ADAPTER to the runtime adapter module');
   if (!env.WORCA_CU_BIN) throw new Unmeasured('unmeasured: set WORCA_CU_BIN to the signed runtime binary');
@@ -58,7 +63,7 @@ export const machine = () => ({ model: process.env.WORCA_CU_BENCH_MACHINE_MODEL 
 /** The StartSpec a suite session is started with; the provider key goes only here. */
 export function buildSpec(o, auth) {
   return {
-    goal: `bench ${o.suite}`, mode: 'attended',
+    goal: `bench ${o.suite}`, mode: o.candidate === 'release-linux' ? 'unattended' : 'attended',
     provider: { id: auth?.id ?? 'gemini-live', model: 'bench', auth: { kind: 'bearer', token: auth?.token ?? '' } },
     policy: { allowApps: [], denyApps: [], reviewActions: [], denyActions: [], reviewWords: [], pauseBeforeMs: 0, privateApp: null, maxActions: 200, maxDurationMs: 600000, budgetUsd: null },
     locale: 'en-US',
@@ -90,7 +95,7 @@ async function runSuite(o, gates) {
 export async function main(argv = process.argv.slice(2)) {
   const o = parseArgs(argv);
   preflight(o);
-  const gates = loadGates();
+  const gates = loadGates(o.candidate === 'release-linux' ? join(HERE, 'gates.unattended.json') : undefined);
   const { metrics, samples } = await runSuite(o, gates);
   const known = new Set([...gates.gates.map((g) => g.metric), ...SUITES[o.suite]]);
   for (const k of Object.keys(metrics)) if (!known.has(k)) delete metrics[k];

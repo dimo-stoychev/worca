@@ -6,6 +6,7 @@
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 import { REALTIME_PROVIDERS } from '../../src/shared/computer-use/protocol.mjs';
+import { cuTakeoverAllowed, unattendedPanelLine } from '../../src/shared/computer-use/sandbox.mjs';
 
 export const CU_REAL_DESKTOP_CONFIRM = 'The computer-use runtime runs natively on this Mac and is not sandboxed. An agent will see your screen and move your mouse and keyboard. Video, images and audio are never stored.';
 export const CU_STOP_ALL_CONFIRM = 'Stop every computer-use session now and block new ones?';
@@ -87,7 +88,7 @@ export function cuPanelHtml(snapshot, opts = {}) {
   const priv = s.privateApp ? (s.privateApp.name || s.privateApp.id || s.privateApp) : '';
   let body = '';
   if (s.state === 'review' && s.review) body = reviewHtml(s, opts.records, now);
-  else if (s.state === 'taken-over') {
+  else if (s.state === 'taken-over' && cuTakeoverAllowed(s)) {
     const why = TAKEOVER_WORDS[s.takenOver && s.takenOver.cause] || 'you asked';
     body = `<div class="cu-taken">You have control (${esc(why)}). The agent waits.</div>
       <div class="cu-acts"><input type="text" class="input" data-cu="note" placeholder="Note for the agent (optional)" aria-label="Note for the agent">
@@ -97,7 +98,7 @@ export function cuPanelHtml(snapshot, opts = {}) {
     const text = s.endStatus === 'stopped' ? `${w} ${esc(s.stoppedBy || 'you')}` : esc(w);
     body = `<div class="cu-ended">${text}. <a href="#" data-cu-act="open-tab">See the Computer use tab</a></div>`;
   } else if (live) {
-    body = `<div class="cu-acts"><button type="button" class="btn btn-sm" data-cu-act="take-over">Take over</button>
+    body = `<div class="cu-acts">${cuTakeoverAllowed(s) ? '<button type="button" class="btn btn-sm" data-cu-act="take-over">Take over</button>' : ''}
       <button type="button" class="btn btn-sm" data-cu-act="stop">Stop session</button>
       <input type="text" class="input" data-cu="steer" placeholder="Tell the agent something" aria-label="Steer the agent">
       <button type="button" class="btn btn-sm" data-cu-act="steer">Steer</button></div>`;
@@ -107,6 +108,7 @@ export function cuPanelHtml(snapshot, opts = {}) {
     <div class="cu-stats" data-cu="stats">${esc(statsText(s, now))}</div>
     <div class="cu-say" data-cu="say">${s.lastSay ? esc(s.lastSay) : ''}</div>
     ${live && s.mode === 'attended' ? '<div class="cu-attended">This session controls your real desktop.</div>' : ''}
+    ${live && !cuTakeoverAllowed(s) ? `<div class="cu-sandbox">${esc(unattendedPanelLine(s))}</div>` : ''}
     ${priv ? `<div class="cu-private">Private mode: only ${esc(priv)} is visible to the model.</div>` : ''}
     ${body}<div class="cu-msg" role="status"></div>`;
 }

@@ -1,0 +1,25 @@
+[package]
+name = "cu-linux-x11"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+cu-protocol.workspace = true
+cu-core.workspace = true
+cu-macos.workspace = true
+serde_json.workspace = true
+jpeg-encoder = "0.6"
+
+# The X11 and AT-SPI backends exist only on Linux, so nothing below builds on macOS.
+[target.'cfg(target_os = "linux")'.dependencies]
+serde.workspace = true
+x11rb = { version = "0.13", features = ["shm", "xtest", "damage"] }
+libc = "0.2"
+zbus = "4"
+
+[dev-dependencies]
+cu-providers.workspace = true
+cu-server.workspace = true
+cu-fake-platform.workspace = true

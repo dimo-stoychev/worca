@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 /// Builds the dead-man switch for each new session; it is given the time since the router started.
 pub type DeadmanFactory = Box<dyn Fn(Duration) -> Arc<Deadman> + Send + Sync>;
 
+/// A platform's early refusal of a StartSpec body: `Some((status, body))` ends the request before any permission check.
+pub type StartRefusal = Box<dyn Fn(&Value) -> Option<(u16, Value)> + Send + Sync>;
+
 pub trait PermissionProbe: Send + Sync {
     fn state(&self, p: Permission) -> PermissionState;
 }
@@ -51,6 +54,7 @@ pub struct Router {
     next_sid: AtomicU64,
     info: Option<Value>,
     factory: Option<DeadmanFactory>,
+    refusal: Option<StartRefusal>,
     started: Instant,
 }
 
@@ -65,6 +69,7 @@ impl Router {
             next_sid: AtomicU64::new(1),
             info: None,
             factory: None,
+            refusal: None,
             started: Instant::now(),
         }
     }
@@ -72,6 +77,12 @@ impl Router {
     /// The `RuntimeInfo` body `GET /v1/info` answers with.
     pub fn with_info(mut self, info: Value) -> Self {
         self.info = Some(info);
+        self
+    }
+
+    /// Refuses a StartSpec the platform cannot serve (Linux: attended mode), before the permission check.
+    pub fn with_start_refusal(mut self, f: StartRefusal) -> Self {
+        self.refusal = Some(f);
         self
     }
 
@@ -161,6 +172,9 @@ impl Router {
     }
 
     fn start(&self, body: &Value) -> Response {
+        if let Some((status, refusal)) = self.refusal.as_ref().and_then(|f| f(body)) {
+            return reply(status, refusal);
+        }
         let spec = match parse_start_spec(body) {
             Ok(s) => s,
             Err(e) => return reply(400, json!({"error": "spec", "message": e.to_string()})),

@@ -1,0 +1,10 @@
+{
+  "name": "@worca/computer-use-linux-arm64",
+  "version": "0.1.0",
+  "description": "worca-cu runtime (Linux arm64, glibc 2.36) for the worca unattended computer-use sandbox",
+  "license": "MIT",
+  "os": ["linux"],
+  "cpu": ["arm64"],
+  "files": ["bin/worca-cu"],
+  "publishConfig": { "access": "public" }
+}

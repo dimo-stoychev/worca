@@ -5,6 +5,7 @@ members = [
   "crates/cu-core",
   "crates/cu-providers",
   "crates/cu-macos",
+  "crates/cu-linux-x11",
   "crates/cu-fake-platform",
   "crates/cu-server",
   "crates/worca-cu",
@@ -25,5 +26,6 @@ cu-protocol = { path = "crates/cu-protocol" }
 cu-core = { path = "crates/cu-core" }
 cu-providers = { path = "crates/cu-providers" }
 cu-macos = { path = "crates/cu-macos" }
+cu-linux-x11 = { path = "crates/cu-linux-x11" }
 cu-fake-platform = { path = "crates/cu-fake-platform" }
 cu-server = { path = "crates/cu-server" }

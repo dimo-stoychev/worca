@@ -136,6 +136,14 @@ test('a preflight refusal is a non-retryable policy error with the CU_MESSAGES t
   } finally { await t.cleanup(); }
 });
 
+test('an unattended session resolves its sandbox through the real target by default', async () => {
+  const prev = process.env.E2B_API_KEY; delete process.env.E2B_API_KEY;
+  const t = await setup({ script: HAPPY, config: { sandbox: 'e2b' }, deps: { resolveTarget: undefined } });
+  try {
+    await assert.rejects(runComputerUseExecution(t.ctx), (e) => e instanceof CuStepError && /asked for e2b/.test(e.message));
+  } finally { if (prev !== undefined) process.env.E2B_API_KEY = prev; await t.cleanup(); }
+});
+
 test('cuLine reads like one line', () => {
   const rec = { v: 1, kind: 'click', app: { id: 'a', name: 'Mail' }, element: { role: 'button', name: 'Send' }, args: {}, verdict: 'confirm', outcome: 'done',
     review: { outcome: 'proceed', by: 'dana' }, error: null };

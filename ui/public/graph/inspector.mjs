@@ -68,6 +68,7 @@ function portList(doc, ports) {
 }
 const CU_PROVIDER_LABELS = { 'gemini-live': 'Gemini Live', 'openai-realtime': 'OpenAI Realtime' };
 const CU_MODE_ITEMS = [{ value: 'attended', text: 'Attended on this computer' }, { value: 'unattended', text: 'Unattended in a sandbox' }];
+const CU_SANDBOX_ITEMS = [{ value: '', text: 'Automatic' }, { value: 'docker', text: 'Docker' }, { value: 'e2b', text: 'E2B' }];
 const CU_ATTENDED_NOTE = "Attended controls this computer's real desktop. Move the mouse or press Esc twice to take control.";
 
 /** The text rates of a realtime model's price row (REALTIME_PRICES, handed in by /api/config), as a label suffix. */
@@ -90,6 +91,7 @@ function computerUseSection(doc, node, prices) {
   const provider = REALTIME_PROVIDERS.includes(c.provider) ? c.provider : REALTIME_PROVIDERS[0];
   frag.appendChild(textarea(doc, 'ins-cu-goal', 'goal', 'Goal', c.goal, 4));
   frag.appendChild(select(doc, 'ins-cu-mode', 'mode', 'Mode', CU_MODE_ITEMS, c.mode || 'attended'));
+  if (c.mode === 'unattended') frag.appendChild(select(doc, 'ins-cu-sandbox', 'sandbox', 'Sandbox', CU_SANDBOX_ITEMS, c.sandbox || ''));
   frag.appendChild(h(doc, 'p', 'ins-blurb ins-cu-note', CU_ATTENDED_NOTE));
   frag.appendChild(select(doc, 'ins-cu-provider', 'provider', 'Provider',
     REALTIME_PROVIDERS.map((p) => ({ value: p, text: CU_PROVIDER_LABELS[p] || p })), provider));

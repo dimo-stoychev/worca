@@ -33,7 +33,8 @@ function fakeController() {
   const calls = [];
   const c = {
     sid: 'sess-t', calls, stopped: false, killed: false, review: { reviewId: 'r1' }, takenOver: false,
-    snapshot: () => snapshot(),
+    snapshot: () => snapshot(c.snapOver),
+    snapOver: {},
     records: () => Array.from({ length: 250 }, (_, i) => ({ n: i })),
     reply(reviewId, decision, by) {
       if (!c.review || c.review.reviewId !== reviewId) throw new CuControlError('stale-review', 'That review is no longer open.');
@@ -146,6 +147,21 @@ test('flag on: review, takeover, handback, steer and stop answer as the contract
     assert.equal((await p('stop', { reason: 'enough' })).status, 202);
     assert.ok(ctrl.stopped);
     assert.ok(ctrl.calls.some((c) => c[0] === 'reply' && c[2] === 'proceed'));
+  } finally { dropRun(); delete process.env.WORCA_FLAGS; }
+});
+
+test('unattended session: takeover and handback answer 409 unattended and never reach the controller', async () => {
+  process.env.WORCA_FLAGS = 'computerUse';
+  const ctrl = fakeController();
+  ctrl.snapOver = { mode: 'unattended', sandbox: { backend: 'docker', id: 'c1' } };
+  ctrl.takenOver = true;
+  liveRun(ctrl);
+  try {
+    for (const s of ['takeover', 'handback']) {
+      const r = await api('POST', `/api/runs/${RUN}/computer-use/${s}`, {});
+      assert.deepEqual([r.status, r.body], [409, { error: 'unattended', message: 'This session runs in a sandbox; there is no screen to take over. Stop it or answer its reviews.' }], s);
+    }
+    assert.ok(!ctrl.calls.some((c) => c[0] === 'takeover' || c[0] === 'handback'));
   } finally { dropRun(); delete process.env.WORCA_FLAGS; }
 });
 

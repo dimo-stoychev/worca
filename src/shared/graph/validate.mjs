@@ -29,7 +29,7 @@ const KNOWN_CONFIG = {
   agent: new Set(['model', 'effort', 'engine', 'fanOut', 'askQuestions', 'awaitAll', 'subagentModel', 'subagentEffort',
     'approve', 'maxQuestions', 'promptHints', 'roleReview', 'timeLimitMinutes', 'idleLimitMinutes', 'verdictOptional', 'session', 'extraInputs']),
   script: new Set(['params', 'ports', 'timeoutMs', 'awaitAll', 'mock', 'paramsPort']),
-  'computer-use': new Set(['goal', 'mode', 'provider', 'model', 'judgeModel', 'app', 'maxActions', 'maxMinutes', 'budgetUsd', 'awaitAll']),
+  'computer-use': new Set(['goal', 'mode', 'provider', 'model', 'judgeModel', 'app', 'maxActions', 'maxMinutes', 'budgetUsd', 'sandbox', 'awaitAll']),
   task: new Set(['planStoreSeed']),
   and: new Set(['arity']),
   or: new Set(['arity']),

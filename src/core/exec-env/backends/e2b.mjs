@@ -118,7 +118,7 @@ export function e2bClient(sdk, conn, { mock = false } = {}) {
       }
       return Buffer.concat(parts, n);
     },
-    writeFile: (box, path, data) => box.files.write(path, new Blob([data]), { requestTimeoutMs: FILE_REQUEST_TIMEOUT_MS }),
+    writeFile: (box, path, data, o = {}) => box.files.write(path, new Blob([data]), { requestTimeoutMs: FILE_REQUEST_TIMEOUT_MS, ...(o?.user ? { user: o.user } : {}) }),
     setTimeout: (box, ms) => box.setTimeout(ms),
     classifyError: (err) => (isSandboxGone(err, sdk) ? 'gone' : isSandboxUnreachable(err, sdk) ? 'unreachable' : null),
     describe: () => `key ${conn.keyHint}`,

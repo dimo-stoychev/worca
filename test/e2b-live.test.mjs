@@ -37,3 +37,26 @@ test('live: sandbox lifecycle, pinned claude, mirrored path, bundle clone, metad
     assert.ok(listed.some((s) => s.sandboxId === env.sandboxId));
   } finally { await env.close('live test'); }
 });
+
+const CU_LIVE = process.env.E2B_API_URL && process.env.E2B_API_KEY && process.env.WORCA_E2B_CU_TEMPLATE
+  ? false : 'needs E2B_API_URL, E2B_API_KEY and WORCA_E2B_CU_TEMPLATE (an existing desktop template built with the scripted runtime)';
+
+test('live: an unattended computer-use session with the scripted provider runs in E2B and the sandbox is gone', { skip: CU_LIVE, timeout: 300_000 }, async () => {
+  const { unattendedRuntimeTarget } = await import('../src/core/computer-use/sandbox/target.mjs');
+  const { createWireRuntime } = await import('../src/core/computer-use/runtime-adapter.mjs');
+  const sdk = await loadE2b();
+  const conn = e2bConnection();
+  const runId = `live-cu-${Date.now()}`;
+  const target = await unattendedRuntimeTarget({ runId, projectKey: 'live', executionId: `exec-${runId}`, sandbox: 'e2b', maxMinutes: 5, provider: 'gemini-live', log: () => {} });
+  const listed = async () => (await sdk.Sandbox.list({ ...conn.opts, query: { metadata: { worcaRunId: runId } } }).nextItems()).length;
+  let handle;
+  try {
+    assert.equal(await listed(), 1);
+    handle = await createWireRuntime().attach({ baseUrl: target.baseUrl, secret: target.secret });
+    assert.equal(handle.info.apiVersion >= 1, true);
+  } finally {
+    await handle?.close?.();
+    await target.dispose('live test');
+  }
+  assert.equal(await listed(), 0);
+});

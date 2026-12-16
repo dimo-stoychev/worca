@@ -35,3 +35,28 @@ jobs:
             echo "fixtures/worca-protocol/SOURCE ($source_sha) is older than WORCA_COMPAT ($compat_sha)" >&2
             exit 1
           fi
+
+  # The Linux runtime for the unattended sandbox: builds on the image's base (glibc 2.36)
+  # and runs the X11, AT-SPI and desktop tests under Xvfb.
+  linux:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+      options: --user root
+    env:
+      WORCA_CU_REQUIRE_X11: "1"
+      WORCA_CU_DESKTOP_TESTS: "1"
+    steps:
+      - name: Install the desktop and build packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config \
+            xvfb openbox chromium dbus dbus-x11 at-spi2-core x11-utils util-linux
+          useradd --uid 990 --create-home worca
+          useradd --uid 1000 --create-home runner1000
+          # Same as the desktop image: the runtime dir belongs to the browser user, so a uid 1000 start can write it.
+          install -d -o 1000 -g 1000 -m 0755 /run/worca-cu
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --workspace
+      - run: cargo test --workspace

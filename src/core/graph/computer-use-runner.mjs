@@ -5,6 +5,8 @@
 import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { startComputerUse, CuControlError } from '../computer-use/controller.mjs';
+import { unattendedRuntimeTarget } from '../computer-use/sandbox/target.mjs';
+import { CuSandboxError } from '../computer-use/sandbox/target.mjs';
 import { priceCuUsage } from '../computer-use/cost.mjs';
 import { materializeOutputs } from './script-runner.mjs';
 import { DEFAULT_CU_MODEL } from '../../shared/computer-use/catalog.mjs';
@@ -45,6 +47,12 @@ export function cuLine(rec) {
   return `${mark} ${rec.kind}${target}${where}${why ? ` (${why})` : ''}`;
 }
 
+/** A sandbox that would not start: the step fails with the sandbox's own sentence; its errorClass (config, transient,
+ *  policy) decides what the node's error row does with it. */
+function sandboxFailure(err) {
+  return new CuStepError(err.message, { errorClass: err.errorClass ?? null, code: err.code });
+}
+
 const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
 const usd = (n) => `$${(Number.isFinite(n) ? n : 0).toFixed(2)}`;
 const cell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
@@ -83,7 +91,8 @@ function refusal(err) {
 
 /**
  * @param {object} ctx  the execution context (executor.mjs); `ctx.cu` carries the engine's side of the contract:
- *   `{ log(rec), book(usd), remainingBudgetUsd(), guardrail, setName, machine, teamEnabled, deps? }`
+ *   `{ log(rec), book(usd), remainingBudgetUsd(), guardrail, setName, machine, teamEnabled, deps?,
+ *   runExecEnvKind, projectExecConfig(kind), projectKey, mock }` (the last four feed an unattended session's sandbox)
  * @returns {Promise<{summary:string, outputs:object, verdict:null, warnings:string[], sessionId:null, cu:object}>}
  */
 export async function runComputerUseExecution(ctx) {
@@ -117,10 +126,13 @@ export async function runComputerUseExecution(ctx) {
       signal: ctx.signal, pipelineDir: ctx.pipelineDir ?? null,
       emit: (ev, p) => emitEvent({ type: 'cu', ev, ...p }),
       log: cu.log, book: cu.book, guardrail: cu.guardrail,
-      deps: { settings: cu.machine, teamEnabled: () => cu.teamEnabled !== false, ...(cu.deps || {}) },
+      sandbox: cfg.sandbox ?? null, runExecEnvKind: cu.runExecEnvKind ?? null, projectExecConfig: cu.projectExecConfig ?? null,
+      projectKey: cu.projectKey ?? null, mock: cu.mock === true, onPhase: cu.onPhase ?? null,
+      deps: { settings: cu.machine, unattendedRuntimeTarget, teamEnabled: () => cu.teamEnabled !== false, ...(cu.deps || {}) },
     });
   } catch (err) {
     if (err instanceof CuControlError) throw refusal(err);
+    if (err instanceof CuSandboxError) throw sandboxFailure(err);
     throw err;
   }
 
@@ -139,6 +151,7 @@ export async function runComputerUseExecution(ctx) {
     sid: controller.sid, provider, model, endStatus: res.endStatus, counts: { ...counts },
     usage: Object.fromEntries(USAGE_KEYS.map((k) => [k, Number.isFinite(res.usage?.[k]) ? res.usage[k] : 0])),
     usd: res.usd ?? 0, budgetUsd: snap.budgetUsd ?? null,
+    ...(snap.sandbox ? { sandbox: snap.sandbox } : {}),
   };
   // The realtime/judge split is priced here: the browser holds no price table.
   const priced = priceCuUsage({ provider, model, cumulative: res.usage, judge: res.usage?.judge });

@@ -63,6 +63,8 @@
     "docker/e2b/engine-clis.json",
     "docker/local-sandbox/sandbox.Dockerfile",
     "docker/CLAUDE_CODE_VERSION",
+    "docker/computer-use/desktop.Dockerfile",
+    "docker/computer-use/runtime.json",
     "README.md"
   ],
   "scripts": {
@@ -80,6 +82,7 @@
     "docker:build": "node tools/docker-build.mjs",
     "docker:smoke": "node tools/docker-smoke.mjs",
     "e2b:build": "node docker/e2b/build.mjs",
+    "e2b:build-desktop": "node docker/computer-use/build-e2b.mjs",
     "ask:fixtures": "node --disable-warning=ExperimentalWarning tools/ask-capture-fixtures.mjs",
     "verify:composer": "node --disable-warning=ExperimentalWarning tools/verify-composer-cdp.mjs",
     "verify:run-monitor": "node --disable-warning=ExperimentalWarning tools/verify-run-monitor-cdp.mjs",

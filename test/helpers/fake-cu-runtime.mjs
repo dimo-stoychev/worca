@@ -8,9 +8,15 @@ import { createInterface } from 'node:readline';
 import { writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CU_WS_SUBPROTOCOL, MAX_FRAME_BYTES, isValidStartSpec } from '../../src/shared/computer-use/protocol.mjs';
+import { CU_WS_SUBPROTOCOL, MAX_FRAME_BYTES, PERMISSIONS, isValidStartSpec } from '../../src/shared/computer-use/protocol.mjs';
 
 const SID = 'sess-1';
+
+// WORCA_CU_FAKE_PLATFORM=linux makes the fake report a Linux sandbox runtime: no OS permissions apply and there is no
+// overlay, takeover or voice. Unset, the platform, capabilities and permissions are the historical fixed values.
+const LINUX_CAPABILITIES = ['ax-check', 'reflex', 'judge', 'private-app', 'gemini-live', 'openai-realtime'];
+const linuxMode = () => process.env.WORCA_CU_FAKE_PLATFORM === 'linux';
+const linuxPermissions = () => Object.fromEntries(PERMISSIONS.map((p) => [p, 'not-applicable']));
 
 /**
  * @param {{secret: string, script?: Array<{after: string, send: object|object[]}>, apiVersion?: number,
@@ -64,8 +70,9 @@ export async function startFakeCuRuntime(o) {
     rest.push({ method: req.method, path, ...(body === undefined ? {} : { body }) });
     if (req.method === 'GET' && path === '/v1/info') {
       return json(res, 200, {
-        apiVersion, runtime: { name: 'fake', version: '0.0.1', language: 'node' }, platform: 'linux', capabilities: [],
-        permissions: {}, providers: ['gemini-live'],
+        apiVersion, runtime: { name: 'fake', version: '0.0.1', language: 'node' }, platform: 'linux',
+        capabilities: linuxMode() ? LINUX_CAPABILITIES : [], permissions: linuxMode() ? linuxPermissions() : {},
+        providers: linuxMode() ? ['gemini-live', 'openai-realtime'] : ['gemini-live'],
       });
     }
     if (req.method === 'POST' && path === '/v1/sessions') {
@@ -138,6 +145,13 @@ export function fakeCuRuntimeBin(dir, opts = {}) {
 function runCli(argv, opts) {
   if (argv[0] === 'info' && argv.includes('--json')) {
     if (opts.infoHang) { setInterval(() => {}, 1000); return; }
+    if (linuxMode()) {
+      process.stdout.write(opts.infoStdout ?? `${JSON.stringify({
+        apiVersion: 1, runtime: { name: 'fake', version: '0.0.1', language: 'node' }, platform: 'linux',
+        capabilities: LINUX_CAPABILITIES, permissions: linuxPermissions(), providers: ['gemini-live', 'openai-realtime'],
+      })}\n`);
+      return;
+    }
     process.stdout.write(opts.infoStdout ?? `${JSON.stringify({
       apiVersion: 1, runtime: { name: 'fake', version: '0.0.1', language: 'node' }, platform: 'macos', capabilities: ['ax-check'],
       permissions: { 'screen-recording': 'granted', accessibility: 'denied', 'input-monitoring': 'not-determined', microphone: 'not-applicable' },

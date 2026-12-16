@@ -70,7 +70,7 @@
  *   RemoteExecEnv writes it to a scratch file and redirects.
  * @property {(box: unknown, path: string, o?: {maxBytes?: number}) => Promise<Buffer>} readFile   past maxBytes the read
  *   stops and throws `code` E_TOO_LARGE
- * @property {(box: unknown, path: string, data: Buffer) => Promise<unknown>} writeFile   creates parent dirs
+ * @property {(box: unknown, path: string, data: Buffer, o?: {user?: string}) => Promise<unknown>} writeFile   creates parent dirs; `o.user` writes as that user
  * @property {(box: unknown, ms: number) => Promise<void>} setTimeout   the provider ends the sandbox after ms
  * @property {(box: unknown) => Promise<void>} [pause]
  * @property {(box: unknown) => Promise<void>} [resume]

@@ -9,6 +9,8 @@ import { startComputerUse, CuControlError } from '../src/core/computer-use/contr
 import { liveSessions, killAllLive } from '../src/core/computer-use/registry.mjs';
 import { computerUsePolicyOf } from '../src/core/computer-use/policy.mjs';
 import { CU_MESSAGES, isValidActionRecord, actionRecordError } from '../src/shared/computer-use/control.mjs';
+import { CuSandboxError } from '../src/core/computer-use/sandbox/target.mjs';
+import { CU_SANDBOX_MESSAGES } from '../src/core/computer-use/sandbox/messages.mjs';
 import { startFakeCuRuntime } from './helpers/fake-cu-runtime.mjs';
 
 const SECRET = 's'.repeat(32);
@@ -366,4 +368,89 @@ test('_cuLog maps the log kind and level per record type', async () => {
   assert.equal(seen[1].attr.kind, 'computer-use-say'); assert.equal(seen[1].level, 'info');
   assert.equal(seen[2].attr.kind, 'computer-use-log'); assert.equal(seen[2].level, 'debug');
   assert.equal(seen[3].level, 'info');
+});
+
+/** A target double with the shape unattendedRuntimeTarget returns: attach to the fake runtime, count dispose calls. */
+function sandboxTarget(t, counter) {
+  return { kind: 'attach', baseUrl: t.rt.baseUrl, secret: SECRET, sandbox: { backend: 'docker', id: 'box-1', image: 'worca-cu-desktop' },
+    dispose: async (reason) => { counter.reasons.push(reason); } };
+}
+
+test('unattended: the sandbox backstop gets the compiled session limit, not the card field', async () => {
+  const counter = { reasons: [] }; let seen = null;
+  const t = await setup({ script: HAPPY, opts: { mode: 'unattended', sandbox: 'docker', projectKey: 'pk', step: { budgetUsd: 1 } } });
+  t.opts.deps.resolveTarget = undefined;
+  t.opts.deps.unattendedRuntimeTarget = async (rc) => { seen = rc; return sandboxTarget(t, counter); };
+  try {
+    const ctrl = await t.start();
+    const sent = t.rt.rest.find((r) => r.path === '/v1/sessions').body;
+    assert.ok(sent.policy.maxDurationMs > 0);
+    assert.equal(seen.maxMinutes, sent.policy.maxDurationMs / 60_000);
+    await ctrl.done;
+  } finally { await t.cleanup(); }
+});
+
+test('unattended: attaches through the sandbox target and disposes it', async () => {
+  // done
+  let counter = { reasons: [] }; let seen = null;
+  let t = await setup({ script: HAPPY, opts: { mode: 'unattended', sandbox: 'docker', runExecEnvKind: 'e2b', projectKey: 'pk', step: { budgetUsd: 1, maxMinutes: 3 } } });
+  t.opts.deps.resolveTarget = undefined;
+  t.opts.deps.unattendedRuntimeTarget = async (rc) => { seen = rc; return sandboxTarget(t, counter); };
+  try {
+    const ctrl = await t.start();
+    assert.equal(ctrl.snapshot().mode, 'unattended');
+    assert.deepEqual(ctrl.snapshot().sandbox, { backend: 'docker', id: 'box-1', image: 'worca-cu-desktop' });
+    assert.equal(seen.sandbox, 'docker'); assert.equal(seen.runExecEnvKind, 'e2b'); assert.equal(seen.projectKey, 'pk');
+    assert.equal(seen.provider, 'gemini-live'); assert.equal(seen.maxMinutes, 3); assert.equal(seen.executionId, 'e1');
+    assert.equal(t.calls.attach, 1);
+    const sent = t.rt.rest.find((r) => r.path === '/v1/sessions').body;
+    assert.equal(sent.policy.pauseOnTimeout, 'cancel'); assert.equal(sent.policy.reviewOnTimeout, 'cancel');
+    assert.ok(sent.policy.pauseBeforeMs >= 15000);
+    await ctrl.done;
+    assert.equal(counter.reasons.length, 1);
+  } finally { await t.cleanup(); }
+  // stop
+  counter = { reasons: [] };
+  const ac = new AbortController();
+  t = await setup({ script: [{ after: 'start', send: [running] }, { after: 'frame:stop', send: [F('result', { status: 'stopped', summary: '', actions: { proposed: 0, allowed: 0, confirmed: 0, denied: 0, done: 0, failed: 0 } })] }], opts: { mode: 'unattended', signal: ac.signal } });
+  t.opts.deps.resolveTarget = undefined;
+  t.opts.deps.unattendedRuntimeTarget = async () => sandboxTarget(t, counter);
+  try {
+    const ctrl = await t.start();
+    await until(() => ctrl.snapshot().state === 'running');
+    ac.abort();
+    assert.equal((await ctrl.done).endStatus, 'stopped');
+    assert.equal(counter.reasons.length, 1);
+  } finally { await t.cleanup(); }
+  // halt
+  counter = { reasons: [] }; let fire;
+  t = await setup({ script: [{ after: 'start', send: [running] }], opts: { mode: 'unattended' }, deps: { halt: { isHalted: () => false, onHalt: (cb) => { fire = cb; return () => {}; } } } });
+  t.opts.deps.resolveTarget = undefined;
+  t.opts.deps.unattendedRuntimeTarget = async () => sandboxTarget(t, counter);
+  try {
+    const ctrl = await t.start();
+    await until(() => ctrl.snapshot().state === 'running');
+    fire();
+    assert.equal((await ctrl.done).endStatus, 'killed');
+    assert.equal(counter.reasons.length, 1);
+  } finally { await t.cleanup(); }
+  // a start that fails after the target exists still disposes it
+  counter = { reasons: [] };
+  t = await setup({ opts: { mode: 'unattended' }, info: { apiVersion: 1, runtime: { name: 'f', version: '1', language: 'x' }, platform: 'macos', capabilities: [], providers: [], permissions: { accessibility: 'denied' } } });
+  t.opts.deps.resolveTarget = undefined;
+  t.opts.deps.unattendedRuntimeTarget = async () => sandboxTarget(t, counter);
+  try {
+    await assert.rejects(t.start(), (e) => e.code === 'permission');
+    assert.equal(counter.reasons.length, 1);
+  } finally { await t.cleanup(); }
+});
+
+test('unattended: a thrown CuSandboxError surfaces with its message and class', async () => {
+  const t = await setup({ opts: { mode: 'unattended' } });
+  t.opts.deps.resolveTarget = undefined;
+  t.opts.deps.unattendedRuntimeTarget = async () => { throw new CuSandboxError('sandboxDesktop'); };
+  try {
+    await assert.rejects(t.start(), (e) => e instanceof CuSandboxError && e.message === CU_SANDBOX_MESSAGES.sandboxDesktop({}) && e.errorClass === 'transient');
+    assert.equal(t.calls.attach, 0);
+  } finally { await t.cleanup(); }
 });

@@ -82,8 +82,39 @@ jobs:
           name: bench-results
           path: out/*.json
 
+  # The unattended sandbox runtime: the same bench suites inside the desktop image, against the lower unattended bar.
+  linux-unattended:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    env:
+      WORCA_CU_BENCH_GEMINI_KEY: ${{ secrets.WORCA_CU_BENCH_GEMINI_KEY }}
+      WORCA_CU_BENCH_OPENAI_KEY: ${{ secrets.WORCA_CU_BENCH_OPENAI_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.WORCA_SOURCE_REPO }}
+          ref: ${{ vars.WORCA_SOURCE_REF }}
+          path: worca-source
+      - uses: dtolnay/rust-toolchain@stable
+      # The bookworm build (glibc 2.36), the same binary the npm package ships, so the bench measures what is published.
+      - name: Build the runtime for the desktop image
+        run: scripts/build-linux-package.sh
+      - name: Bench inside the desktop image
+        run: SOURCE="$GITHUB_WORKSPACE/worca-source" WORCA_CU_BIN="$(ls "$PWD"/npm/computer-use-linux-*/bin/worca-cu | head -1)" bench/run-in-desktop.sh
+      - name: Unattended release gates
+        run: node bench/gates.mjs --dir out --gates bench/gates.unattended.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results-unattended-${{ matrix.runner }}
+          path: out/*.json
+
   publish:
-    needs: [bench]
+    needs: [bench, linux-unattended]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

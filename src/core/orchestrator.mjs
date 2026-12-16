@@ -55,7 +55,7 @@ import { computerUsePolicyOf } from './computer-use/policy.mjs';
 import { effectiveComputerUseEnabled } from './policy/effective.mjs';
 import { worcaHome } from './projects.mjs';
 import { renderPromptArtifact } from './phases.mjs';
-import { listModels, modelHasBaseUrlRouting, resolveRunConfig, stepSlotDefaults, slotSourceLines, modelCostConfig, bridgedModelInfo } from './config.mjs';
+import { readProjectExecEnv, listModels, modelHasBaseUrlRouting, resolveRunConfig, stepSlotDefaults, slotSourceLines, modelCostConfig, bridgedModelInfo } from './config.mjs';
 import { isPremiumModel } from './model-tiers.mjs';
 import { noModelLines } from './role-defaults.mjs';
 import { jobSlotPair } from './settings-cascade.mjs';
@@ -1925,6 +1925,11 @@ export class GraphOrchestrator extends RunHarness {
       setName: this.guardrailSetName ?? this.guardrailsId ?? 'permissive',
       machine: computerUseSettings(),
       teamEnabled: effectiveComputerUseEnabled(home),
+      // An unattended session's sandbox: the run's own sandbox kind is its first choice (after the card's own pick).
+      runExecEnvKind: this.execEnv?.kind ?? null,
+      projectKey: this.members?.[0]?.projectKey ?? null,
+      projectExecConfig: (kind) => { try { return readProjectExecEnv(this.members?.[0]?.projectKey).config?.[kind] ?? {}; } catch { return {}; } },
+      mock: !!this.claude?.mock,
       ...(this._cuDeps ? { deps: this._cuDeps } : {}),
     };
   }
@@ -2348,7 +2353,7 @@ export class GraphOrchestrator extends RunHarness {
   _recordCu(ctx, cu) {
     const step = this.state.steps.find((s) => s.key === ctx.executionId);
     // Counters only: no frame, no record, no text of the session.
-    if (step && cu) step.cu = { sid: cu.sid, provider: cu.provider, model: cu.model, endStatus: cu.endStatus, counts: cu.counts, usage: cu.usage, parts: cu.parts, priced: cu.priced, usd: cu.usd, budgetUsd: cu.budgetUsd };
+    if (step && cu) step.cu = { sid: cu.sid, provider: cu.provider, model: cu.model, endStatus: cu.endStatus, counts: cu.counts, usage: cu.usage, parts: cu.parts, priced: cu.priced, usd: cu.usd, budgetUsd: cu.budgetUsd, ...(cu.sandbox ? { sandbox: cu.sandbox } : {}) };
   }
 
   async _afterExecution(nc, ctx, result) {

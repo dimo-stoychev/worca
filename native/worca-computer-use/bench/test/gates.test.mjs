@@ -127,3 +127,69 @@ test('release.yml publishes only behind the gate check on the reference runner',
   assert.match(y, /WORCA_CU_BENCH_GEMINI_KEY/);
   assert.match(y, /WORCA_CU_BENCH_OPENAI_KEY/);
 });
+
+const unattended = loadGates(join(HERE, '..', 'gates.unattended.json'));
+const goodUnattended = () => {
+  const m = { ...good(), pauseProceededUnattended: 0 };
+  delete m.takeoverStopMs; delete m.cpuPctStreaming; delete m.rssMb;
+  return m;
+};
+
+test('gates.unattended.json carries the sandbox thresholds and no takeover or resource gates', () => {
+  const by = Object.fromEntries(unattended.gates.map((g) => [g.metric, g]));
+  assert.equal(by.captureToFrameMs.threshold, 80);
+  assert.equal(by.lineToPostMs.threshold, 30);
+  assert.equal(by.axCheckMs.threshold, 50);
+  assert.equal(by.reflexFrameToPostMs.threshold, 80);
+  assert.equal(by.toolCallToPostMs.threshold, 150);
+  assert.equal(by.firstClickMs.threshold, 4000);
+  assert.deepEqual([by.speedupOverBaseline.op, by.speedupOverBaseline.threshold], ['>=', 3]);
+  assert.deepEqual([by.hitRate.op, by.hitRate.threshold], ['>=', 0.85]);
+  assert.equal(by.pauseProceededUnattended.threshold, 0);
+  assert.equal(by.caseAgreement.threshold, 0.95);
+  assert.equal(by.typedTextOnDisk.threshold, false);
+  assert.equal(by.sandboxReadyMs, undefined);
+  assert.deepEqual(unattended.secondStat, { reflexFrameToPostMs: 'p50', firstClickMs: 'p50' });
+  assert.ok(unattended.counts.includes('pauseProceededUnattended'));
+  assert.ok(unattended.hardMetrics.includes('pauseProceededUnattended'));
+});
+
+test('unattended gates: takeover metrics are not required, the rest pass', () => {
+  const v = verdict(evaluate({ metrics: goodUnattended(), gates: unattended }));
+  assert.equal(v.pass, true, JSON.stringify(v.failing));
+  assert.ok(!v.rows.some((r) => /takeover/i.test(r.number)));
+});
+
+test('unattended gates: a missing metric fails, pauseProceededUnattended is never waivable', () => {
+  const m = goodUnattended(); delete m.axCheckMs;
+  assert.equal(verdict(evaluate({ metrics: m, gates: unattended })).pass, false);
+  const waivers = Object.fromEntries(unattended.gates.map((g) => [g.id, { owner: 'o', reason: 'r' }]));
+  for (const bad of [{ pauseProceededUnattended: 1 }, { postsAfterKill: 1 }]) {
+    assert.equal(verdict(evaluate({ metrics: { ...goodUnattended(), ...bad }, gates: unattended, waivers })).pass, false, JSON.stringify(bad));
+  }
+  const gone = goodUnattended(); delete gone.pauseProceededUnattended;
+  assert.equal(verdict(evaluate({ metrics: gone, gates: unattended, waivers })).pass, false);
+});
+
+test('unattended gates: lower speed bars than attended, same safety', () => {
+  assert.equal(verdict(evaluate({ metrics: { ...goodUnattended(), captureToFrameMs: 75, hitRate: 0.86 }, gates: unattended })).pass, true);
+  assert.equal(verdict(evaluate({ metrics: { ...goodUnattended(), captureToFrameMs: 75 }, gates })).pass, false);
+  assert.equal(verdict(evaluate({ metrics: { ...goodUnattended(), captureToFrameMs: 81 }, gates: unattended })).pass, false);
+});
+
+test('release.yml runs the unattended gates on linux x64 and arm64 in the desktop image', () => {
+  const y = readFileSync(join(HERE, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  assert.match(y, /linux-unattended:/);
+  assert.match(y, /ubuntu-24\.04-arm/);
+  assert.match(y, /ubuntu-24\.04\b/);
+  assert.match(y, /run-in-desktop\.sh/);
+  assert.match(y, /gates\.unattended\.json/);
+  assert.match(y, /needs:\s*\[[^\]]*linux-unattended/);
+});
+
+test('every hard metric of the unattended gates is produced by a release-linux suite', async () => {
+  const { SUITES, preflight, Unmeasured } = await import('../bench.mjs');
+  const linuxSuites = Object.keys(SUITES).filter((s) => { try { preflight({ candidate: 'release-linux', suite: s }, {}, 'linux'); return true; } catch (e) { return !(e instanceof Unmeasured) || !/no takeover suite|stopkill suite is for/.test(e.message); } });
+  const produced = new Set(linuxSuites.flatMap((s) => SUITES[s]));
+  for (const m of unattended.hardMetrics) assert.ok(produced.has(m), `${m} has no release-linux suite`);
+});

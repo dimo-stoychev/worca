@@ -25,8 +25,13 @@ const API_VERSION: u64 = 1;
 /// (cu-macos) and the reflex loop (cu-core). The overlay, the judge, private-app
 /// capture, voice and the provider transports are not built in, so they are not
 /// advertised.
+#[cfg(not(target_os = "linux"))]
 const CAPABILITIES: &[Capability] =
     &[Capability::AxCheck, Capability::Reflex, Capability::TakeoverMouse, Capability::TakeoverEscape];
+
+/// On Linux (the unattended sandbox): no overlay and no takeover.
+#[cfg(target_os = "linux")]
+const CAPABILITIES: &[Capability] = cu_linux_x11::permissions::CAPABILITIES;
 
 fn version_json() -> String {
     format!(
@@ -48,7 +53,12 @@ fn os_state(p: Permission) -> PermissionState {
     PermissionState::ALL.iter().copied().find(|s| s.as_str() == id).unwrap_or(PermissionState::NotDetermined)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn os_state(p: Permission) -> PermissionState {
+    cu_linux_x11::permissions::state(p)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn os_state(_p: Permission) -> PermissionState {
     PermissionState::NotApplicable
 }
@@ -113,9 +123,33 @@ fn input() -> Result<Arc<dyn cu_core::seams::Input>, String> {
     cu_macos::input::MacInput::new().map(|i| Arc::new(i) as Arc<dyn cu_core::seams::Input>).map_err(|e| e.to_string())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn input() -> Result<Arc<dyn cu_core::seams::Input>, String> {
-    Err("the runtime can only serve on macOS".into())
+    let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":99".into());
+    cu_linux_x11::input::X11Input::new(&display).map(|i| Arc::new(i) as Arc<dyn cu_core::seams::Input>).map_err(|e| e.to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn input() -> Result<Arc<dyn cu_core::seams::Input>, String> {
+    Err("the runtime can only serve on macOS and Linux".into())
+}
+
+/// `desktop start|stop`: the sandbox desktop (Linux only).
+#[cfg(target_os = "linux")]
+fn desktop(args: &[&str]) -> Result<i32, String> {
+    use cu_linux_x11::desktop::{parse_args, start, stop, Cmd};
+    match parse_args(args)? {
+        Cmd::Start(a) => {
+            println!("{}", start(&a)?);
+            Ok(0)
+        }
+        Cmd::Stop => stop().map(|()| 0),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn desktop(_args: &[&str]) -> Result<i32, String> {
+    Err("the desktop command exists only on Linux".into())
 }
 
 fn serve() -> Result<(), String> {
@@ -129,7 +163,10 @@ fn serve() -> Result<(), String> {
 
     let factory_input = input.clone();
     let router = Router::new(hello.secret, Arc::new(OsProbe), input)
-        .with_info(info_value(&os_state))
+        .with_info(info_value(&os_state));
+    #[cfg(target_os = "linux")]
+    let router = router.with_start_refusal(Box::new(cu_linux_x11::permissions::attended_refusal));
+    let router = router
         .with_deadman_factory(Box::new(move |started| {
             let latch = Arc::new(cu_core::latch::ControlLatch::new());
             Arc::new(Deadman::new(latch, factory_input.clone(), started))
@@ -168,8 +205,9 @@ fn run(args: &[&str]) -> Result<i32, String> {
             Ok(0)
         }
         ["serve", "--stdio-hello"] => serve().map(|()| 0),
+        ["desktop", rest @ ..] => desktop(rest),
         _ => {
-            eprintln!("usage: worca-cu serve --stdio-hello | info --json | permissions request <permission> | version");
+            eprintln!("usage: worca-cu serve --stdio-hello | info --json | permissions request <permission> | desktop start|stop | version");
             Ok(2)
         }
     }
@@ -204,9 +242,17 @@ mod tests {
         let v = info_value(&|_| PermissionState::Granted);
         let info = cu_protocol::parse_info(&v).expect("a valid RuntimeInfo");
         assert!(!info.capabilities.contains(&Capability::Overlay));
-        assert!(!info.capabilities.contains(&Capability::Judge));
         assert!(!info.capabilities.contains(&Capability::Voice));
         assert!(info.providers.is_empty());
+        #[cfg(not(target_os = "linux"))]
+        assert!(!info.capabilities.contains(&Capability::Judge));
+        #[cfg(target_os = "linux")]
+        assert!(info.capabilities.contains(&Capability::Judge));
+        #[cfg(target_os = "linux")]
+        {
+            assert!(!info.capabilities.contains(&Capability::TakeoverMouse));
+            assert!(!info.capabilities.contains(&Capability::TakeoverEscape));
+        }
     }
 
     #[test]

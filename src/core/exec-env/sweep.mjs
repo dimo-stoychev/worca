@@ -1,6 +1,7 @@
 // src/core/exec-env/sweep.mjs
 // Orphan sandboxes, per backend: tagged with this worca instance's tag but owned by no resumable run.
-// Paused/interrupted runs keep theirs (they expire on their own provider timeout, or reconnect).
+// Paused/interrupted runs keep theirs (they expire on their own provider timeout, or reconnect); a computer-use
+// sandbox (tag worcaCu) is always removed.
 import { getDb } from '../db.mjs';
 import { worcaHome } from '../projects.mjs';
 import { mockEnabled } from '../claude-runner.mjs';
@@ -14,9 +15,11 @@ export async function sweepOrphans({ client, instance, keepRun, dryRun = false, 
   const killed = []; const kept = [];
   for (const item of await client.list({ worca: '1', worcaInstance: instance })) {
     const runId = item.tags?.worcaRunId || null;
-    if (!all && runId && keepRun(runId)) { kept.push({ sandboxId: item.id, runId }); continue; }
+    // A computer-use sandbox never survives a restart, whatever its run is doing: the session it served is gone.
+    const cu = item.tags?.worcaCu === '1';
+    if (!all && !cu && runId && keepRun(runId)) { kept.push({ sandboxId: item.id, runId }); continue; }
     if (!dryRun) await client.remove(item.id).catch(() => false);
-    killed.push({ sandboxId: item.id, runId });
+    killed.push({ sandboxId: item.id, runId, ...(cu ? { kind: 'computer-use' } : {}) });
   }
   return { killed, kept };
 }

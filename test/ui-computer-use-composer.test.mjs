@@ -67,3 +67,19 @@ test('editing the card writes config: text, numbers (empty clears), and a provid
   assert.equal('model' in node.config, false);
   assert.deepEqual([...field(s, 'model').options].map((o) => o.value), ['gpt-realtime', 'gpt-realtime-mini']);
 });
+
+test('Sandbox field: shown only when Mode is Unattended; Automatic clears it, Docker and E2B write it', async () => {
+  const s = await open({ template: null });
+  s.doc.documentElement.dataset.flags = 'computerUse';
+  s.c.setModels({ computerUse: { prices: REALTIME_PRICES } });
+  const node = s.c.spawn({ kind: 'computer-use' });
+  assert.equal(field(s, 'sandbox'), null);
+  edit(s, 'mode', 'unattended');
+  assert.deepEqual([...field(s, 'sandbox').options].map((o) => [o.value, o.textContent]), [['', 'Automatic'], ['docker', 'Docker'], ['e2b', 'E2B']]);
+  edit(s, 'sandbox', 'e2b');
+  assert.equal(node.config.sandbox, 'e2b');
+  edit(s, 'sandbox', '');
+  assert.equal('sandbox' in node.config, false);
+  edit(s, 'mode', 'attended');
+  assert.equal(field(s, 'sandbox'), null);
+});

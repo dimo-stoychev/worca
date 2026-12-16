@@ -13,6 +13,7 @@ import { dockerClient, dockerBackend, dockerPreflight, dockerNetwork, sandboxRes
   _resetDockerProbeForTests, DOCKER_MISSING } from '../src/core/exec-env/backends/docker.mjs';
 import { createFakeDocker } from '../src/core/exec-env/backends/docker-fake.mjs';
 import { defaultImageName } from '../src/core/exec-env/backends/docker-image.mjs';
+import { desktopImageName } from '../src/core/computer-use/sandbox/desktop-image.mjs';
 import { normalizeEnvSpec } from '../src/core/exec-env/env-spec.mjs';
 import { getExecBackend } from '../src/core/exec-env/registry.mjs';
 import { assertBackend } from '../src/core/exec-env/backend.mjs';
@@ -225,6 +226,15 @@ test('writeFile sends the bytes on stdin and makes the parents, with no bind mou
   await client.remove(h.id);
 });
 
+test('writeFile with {user: HELPER_USER} execs as 990:990', async () => {
+  const runner = stubRunner();
+  const client = dockerClient(runner, { resources: {} });
+  await client.writeFile(box, '/run/worca/x.mjs', Buffer.from('x'), { user: HELPER_USER });
+  const w = runner.calls.find((c) => c.args.includes('worca-write'));
+  assert.equal(w.args[w.args.indexOf('-u') + 1], '990:990');
+  await assert.rejects(client.writeFile(box, '/x', Buffer.from('x'), { user: 'nobody' }), /unknown sandbox user/);
+});
+
 test('setTimeout moves the deadline as the watchdog user; list, info, connect, countRunning and remove go by labels and name', async () => {
   const fake = createFakeDocker({ root: tmp() });
   const client = dockerClient(fake.runner, { resources: {} });
@@ -414,4 +424,19 @@ test('status in mock mode counts the fake containers', async () => {
   const s = await dockerBackend.status({ mock: true });
   assert.equal(s.state, 'connected');
   assert.ok(Number.isInteger(s.running));
+});
+
+test('create builds the computer-use desktop image on first use and never pulls it', async () => {
+  const fake = createFakeDocker({ root: tmp(), missingImages: true });
+  const client = dockerClient(fake.runner, { resources: {} });
+  const lines = [];
+  const image = desktopImageName();
+  const h = await client.create({ environment: image, tags: { worca: '1', worcaRunId: 'cu1' }, timeoutMs: 60_000, onLog: (l) => lines.push(l) });
+  const builds = fake.calls.filter((c) => c[0] === 'build');
+  assert.equal(builds.length, 1);
+  assert.deepEqual(builds[0].slice(0, 3), ['build', '-t', image]);
+  assert.ok(lines.some((l) => l.startsWith(`building the computer-use desktop image ${image} on this machine`)), lines.join('\n'));
+  const run = fake.calls.find((c) => c[0] === 'run');
+  assert.equal(run[run.indexOf('--pull') + 1], 'never');
+  await client.remove(h.id);
 });

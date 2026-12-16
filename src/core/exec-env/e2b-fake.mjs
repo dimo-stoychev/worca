@@ -50,7 +50,7 @@ export function createFakeE2b({ root, onCommand = null, logFile = null } = {}) {
       this.children = new Set();
       const self = this;
       this.files = {
-        async write(path, data) { self._alive(); await mkdir(dirname(path), { recursive: true }); await writeFile(path, await toBytes(data)); return { path }; },
+        async write(path, data, _o) { self._alive(); await mkdir(dirname(path), { recursive: true }); await writeFile(path, await toBytes(data)); return { path }; },
         async read(path, { format = 'text' } = {}) {
           self._alive();
           if (format === 'stream') { await stat(path); return Readable.toWeb(createReadStream(path)); }
