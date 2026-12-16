@@ -407,7 +407,10 @@ test('a chat whose checkout is being removed refuses a new turn (409 CHECKOUT_RE
     assert.equal((await del.json()).code, 'CHECKOUT_BUSY');
     assert.ok(existsSync(c.w.path));
     mod._testing.askCheckoutClaim.release(c.t.id);
-    assert.notEqual((await send()).status, 409, 'released: the turn starts');
+    assert.equal((await send()).status, 202, 'released: the turn starts');
+    // let it settle here: it must not outlive WORCA_MOCK (after() removes it) and spawn the real claude
+    for (let i = 0; i < 500 && mod._testing.askJobs.get(c.t.id)?.status === 'running'; i++) await new Promise((r2) => setTimeout(r2, 10));
+    assert.notEqual(mod._testing.askJobs.get(c.t.id)?.status, 'running', 'the turn settled');
   } finally {
     mod._testing.askCheckoutClaim.release(c.t.id);
     await dropAllCheckouts();
