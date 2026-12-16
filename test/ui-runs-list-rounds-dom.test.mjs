@@ -39,6 +39,8 @@ test('roundLine (D7): the request and the outcome, else the status; a live round
   assert.equal(roundLine({ n: 3, request: 'merge dev in', outcome: { kind: 'failed', reason: 'conflict-markers' }, status: 'done' }, NOW),
     'Round 3 · merge dev in · nothing pushed: conflicts remain');
   assert.equal(roundLine({ n: 4, request: 'x', outcome: { kind: 'failed', reason: 'odd-thing' }, status: 'done' }, NOW), 'Round 4 · x · nothing pushed: odd-thing');
+  assert.match(roundLine({ n: 5, request: 'x', outcome: { kind: 'failed', reason: 'base-not-fetched:upstream/dev' }, status: 'done' }, NOW),
+    /nothing pushed: the pull request's base commit is not in upstream\/dev/);
   assert.equal(roundLine({ n: 5, request: 'x', outcome: { kind: 'ended', reason: 'merged' }, status: 'done' }, NOW), 'Round 5 · x · PR merged');
   assert.equal(roundLine({ n: 6, request: 'tighten the copy', status: 'error' }, NOW), 'Round 6 · tighten the copy · failed');
   assert.equal(roundLine({ n: 9, request: 'merge dev in', status: 'running', activityMs: NOW }, NOW), 'Round 9 · merge dev in · running');

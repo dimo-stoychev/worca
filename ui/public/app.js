@@ -251,8 +251,9 @@ import { modelTrigger, columnsValue } from './models/model-columns.mjs';
 import { renderChatSettings, collectChatSettings, renderScriptToolsToggle, collectScriptToolsToggle, renderSuggestionsToggle, collectSuggestionsToggle, renderSummariesToggle, collectSummariesToggle, renderReplyToRunsToggle, collectReplyToRunsToggle, renderRunStartToggle, collectRunStartToggle, renderAskWebFields, collectAskWebFields } from './chat-settings-view.mjs';
 import { renderCredentials } from './credentials-view.mjs';
 import { renderExtensionPairings, browserLabel, formatPairCode, renderExtensionInstall, selectInstallBrowser, detectBrowser } from './extension-settings-view.mjs';
-import { mountNetworkProxyCard } from './settings-network-proxy.mjs';
-import { openSetupAssistant, teamNotice, TEAM_SEEN_KEY } from './setup-assistant.mjs';
+import { mountNetworkProxyCard, fetchJson as proxyFetchJson } from './settings-network-proxy.mjs';
+import { openSetupAssistant, teamNotice, TEAM_SEEN_KEY } from './setup-assistant/guide.mjs';
+import { paintSetupSummary } from './setup-assistant/summary.mjs';
 import { loadCredentials } from './credential-badges.mjs';
 import { freeRequestsSuffix, typicalFreeRun, newRunFreeWarning, providerFreeLine } from './openrouter-free-view.mjs';
 import { PORT_ID_RE, MAX_PORTS_PER_SIDE, PORT_TYPES, SYNC_EXECUTION_ID } from '../../src/shared/graph/constants.mjs';
@@ -432,7 +433,7 @@ import { renderAgreementAsk, AGREEMENT_TITLE, AGREEMENT_CHIP } from './requireme
 import { renderReleaseRow } from './history/release-row.mjs';
 import { renderGateCard, gateTitle } from './ask/gate-card.mjs';
 import { renderRecoveryCard, recoveryTitle } from './ask/recovery-card.mjs';
-import { questionFocusTarget, plainFormDrawn, ownHead } from './ask/card-chrome.mjs';
+import { questionFocusTarget, plainFormDrawn, ownHead, errLine } from './ask/card-chrome.mjs';
 import { installInputMode } from './input-mode.mjs';
 import { noteAnswer, forgetAnswer } from './ask/answer-receipt.mjs';
 import { renderChecklistGroups } from './runs/review-checklists.mjs';
@@ -1865,7 +1866,6 @@ function handleServerMessage(msg) {
   }
 
   if (msg.type === 'automations-changed') {
-    if (!flagOn('gitAutomations')) return;
     if (currentView() === 'settings' && currentSettingsTab === 'automations') void loadAutomationsView();
     const sec = projDetail && projDetail.screen.querySelector('.pd-sec-automations');
     if (sec && sec.isConnected) void buildPdAutomations(sec, projDetail.key);
@@ -1918,6 +1918,11 @@ function handleServerMessage(msg) {
     if (Array.isArray(msg.removedRunIds) && msg.removedRunIds.length) {
       const gone = new Set(msg.removedRunIds);
       dropParkedRuns((e) => gone.has(e.runId));
+    }
+    // A resume that lost the claim never ran: the server withdrew its entry, so the card (still `starting`) goes too.
+    if (Array.isArray(msg.withdrawnRunIds) && msg.withdrawnRunIds.length) {
+      const lost = new Set(msg.withdrawnRunIds);
+      dropParkedRuns((e) => lost.has(e.runId), { anyStatus: true });
     }
     // The Archived feed, once loaded, goes stale on the same change: reloadRunsHistory refetches it while the Runs
     // page is open; elsewhere it is dropped so the next Archived paint fetches afresh. Neither list is reloaded
@@ -2622,10 +2627,10 @@ function dropSupersededPaused(r) {
 // An archived or deleted run's parked (paused / interrupted) live copies leave this tab's runs Map, as the server's
 // leave its (dropParkedEntries, ui/server.mjs): buildRunsModel lists every live row, so one left behind stays in
 // Running as a ghost card. `drop(e)` picks the entries; the caller repaints.
-function dropParkedRuns(drop) {
+function dropParkedRuns(drop, { anyStatus = false } = {}) {
   let n = 0;
   for (const [id, e] of runs) {
-    if ((e.status !== 'paused' && e.status !== 'interrupted') || !drop(e)) continue;
+    if ((!anyStatus && e.status !== 'paused' && e.status !== 'interrupted') || !drop(e)) continue;
     alerts.onResolved(alertRun(e));
     runs.delete(id);
     if (state.selectedRunId === id) state.selectedRunId = '';
@@ -6759,9 +6764,9 @@ function renderWorkflowBody(r, panel, pq) {
   body.appendChild(ta);
   const foot = document.createElement('div'); foot.className = 'qpanel-foot';
   const mk = (cls, text) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; return b; };
-  const cancel = mk('qcancel wf-cancel', 'Cancel run');
-  const revise = tagLevel(mk('qopen wf-revise', 'Revise'), 'advanced');
-  const send = mk('qopen wf-send', 'Send'); send.hidden = true;
+  const cancel = mk('btn btn-danger wf-cancel', 'Cancel run');
+  const revise = tagLevel(mk('btn wf-revise', 'Revise'), 'advanced');
+  const send = mk('btn wf-send', 'Send'); send.hidden = true;
   const accept = mk('btn btn-primary wf-accept', 'Accept & run');
   accept.dataset.qpanelSubmit = '';
   accept.dataset.busyLabel = 'Starting…';                 // A31: setPanelBusy's primary swap reads it
@@ -7103,7 +7108,8 @@ function submitAnswer(r, panel = null) {
 // Returns TRUE only when the POST came back 200 — the workflow panel's Revise
 // echo is recorded off that, so a failed send never claims a round the server
 // never saw. `onFail(reason)` hears why a non-422 failure did not land (a step
-// card says it, shaper-cards D13).
+// card says it, shaper-cards D13). With no `onFail`, the run's panels show the reason
+// themselves, as a "Not sent" line (showAnswerNotTaken).
 async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
   if (!r || !r.pendingQuestion) { if (onFail) onFail('this run is not waiting for an answer'); return false; }
   // Re-entrancy guard: an answer is already in flight for this run. Without
@@ -7118,6 +7124,7 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
   noteAnswer(runId, r.pendingQuestion, payload);
 
   setPanelBusy(r, true);
+  showAnswerNotTaken(r, '');
   r._answering = true;
 
   try {
@@ -7151,7 +7158,8 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
       r._answering = false;
       setPanelBusy(r, false);
       onLog(r, { source: 'ui', level: 'error', text: `answer failed: ${err.error || res.status}`, ts: Date.now() });
-      if (onFail) onFail((err && err.error) || `the server answered ${res.status}`);
+      const reason = (err && err.error) || `the server answered ${res.status}`;
+      if (onFail) onFail(reason); else showAnswerNotTaken(r, reason);
       return false;
     }
     // 200: keep pendingQuestion; wait for the next phase/state to confirm resume.
@@ -7161,7 +7169,7 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
     r._answering = false;
     setPanelBusy(r, false);
     onLog(r, { source: 'ui', level: 'error', text: `answer error: ${e.message}`, ts: Date.now() });
-    if (onFail) onFail('the server could not be reached');
+    if (onFail) onFail('the server could not be reached'); else showAnswerNotTaken(r, 'the server could not be reached');
     return false;
   }
 }
@@ -7189,6 +7197,20 @@ function qpanelsFor(r) {
   const chat = CHAT_QPANELS.get(r.runId);
   if (chat) out.push(...chat);
   return out;
+}
+
+// The "Not sent: <reason>" line (the step cards' errLine) on every panel of a run whose answer was refused and
+// whose caller says nothing itself. Clears the old line first; an empty reason only clears.
+function showAnswerNotTaken(r, reason) {
+  for (const panel of qpanelsFor(r)) {
+    panel.querySelectorAll('[data-answer-err]').forEach((el) => el.remove());
+    if (!reason) continue;
+    const line = errLine(document);
+    line.dataset.answerErr = '';
+    line.textContent = `Not sent: ${reason}`;
+    line.hidden = false;
+    panel.append(line);
+  }
 }
 
 // Disable/enable the panels' interactive controls and reflect a "Resuming…"
@@ -9994,8 +10016,8 @@ const WD_TABS = [
   { key: 'map', label: 'Map', level: 'advanced', badge: () => null, visible: () => true, build: (sec, id) => buildWdMap(sec, id) },
   { key: 'team', label: 'Team', level: 'expert', badge: () => null, visible: () => true, build: (sec, id) => buildWdTeam(sec, id) },
   { key: 'actions', needsGit: true, label: 'Actions', level: 'advanced', badge: () => null, visible: () => true, build: (sec, id) => buildWdActions(sec, id) },
-  // Workspace Git event automations: every member's repository, shown while the gitAutomations flag is on.
-  { key: 'automations', needsGit: true, label: 'Automations', level: 'advanced', badge: () => null, visible: () => flagOn('gitAutomations'), build: (sec, id) => buildWdAutomations(sec, id) },
+  // Workspace Git event automations: every member's repository, always shown (Advanced level, needs Git).
+  { key: 'automations', needsGit: true, label: 'Automations', level: 'advanced', badge: () => null, visible: () => true, build: (sec, id) => buildWdAutomations(sec, id) },
 ];
 function initWdTabs(screen, w) {
   initDetailTabs(screen, WD_TABS.map((t) => ({ ...t, icon: PD_TAB_ICONS[t.key] })), w, {
@@ -10684,6 +10706,20 @@ async function postWsMembers(id, body) {
     } else {
       trackWsRescan(id, { skipped: 'choose a scan model to re-scan the workspace' }, cleared);
     }
+  } else if (data.rescan && data.rescan.engineRefused && data.rescan.engineRefused.overridable === true) {
+    // The engine's guardrail refusal of the automatic re-scan: the same consent the wizard offers. Ticked, the
+    // re-scan is posted again with it (the server keeps it on the stored pick); declined, the skip line reads as before.
+    const refused = data.rescan.engineRefused;
+    const engine = scanRefusalEngine({ error: data.rescan.skipped }, refused.engines && refused.engines[0]);
+    const ok = await engineRefusalRetry({ code: 'engine-refused', overridable: true, error: data.rescan.skipped, engines: refused.engines }, 409, engine, scanLabels(engine));
+    if (ok) {
+      const r = await fetch(`/api/workspaces/${encodeURIComponent(id)}/scan`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoRescan: true, allowUnguardedEngine: true }),
+      }).catch((err) => ({ ok: false, status: 0, json: async () => ({ error: err.message }) }));
+      const d2 = await safeJson(r);
+      if (r.ok && d2.runId) trackWsRescan(id, { runId: d2.runId }, cleared);
+      else trackWsRescan(id, { skipped: (d2 && d2.error) || `HTTP ${r.status}` }, cleared);
+    } else trackWsRescan(id, data.rescan, cleared);
   } else if (data.rescan && (data.rescan.runId || data.rescan.skipped || data.rescan.mode === 'none')) trackWsRescan(id, data.rescan, cleared);
   if (wsDetail && wsDetail.id === id) { setWdError(wsDetail.screen, ''); refreshWdOverview(); }
   tpCache.at = 0;
@@ -14496,8 +14532,8 @@ const PD_TABS = [
   { key: 'settings', label: 'Settings', level: 'simple', badge: () => null, visible: () => true, build: (sec, key) => buildPdSettings(sec, key) },
   { key: 'mcp', label: 'Sets', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdMcp(sec, key) },
   { key: 'actions', needsGit: true, label: 'Actions', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdActions(sec, key) },
-  // Git event automations (#711): shown while the gitAutomations flag is on (read when the page opens).
-  { key: 'automations', needsGit: true, label: 'Automations', level: 'advanced', badge: () => null, visible: () => flagOn('gitAutomations'), build: (sec, key) => buildPdAutomations(sec, key) },
+  // Git event automations (#711): shown at the Advanced level, needs Git.
+  { key: 'automations', needsGit: true, label: 'Automations', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdAutomations(sec, key) },
 ];
 function initPdTabs(screen, p) {
   initDetailTabs(screen, PD_TABS.map((t) => ({ ...t, icon: PD_TAB_ICONS[t.key] })), p, {
@@ -17205,13 +17241,25 @@ function setSettingsLoadMsg(text) {
   else if (el.modelsJobsMsg && el.modelsJobsMsg.textContent.startsWith('Could not load settings: ')) reportStatus(el.modelsJobsMsg, 'form-msg', '');
 }
 
+// A card with unsaved edits is left as it is (the Away card's rule): a settings-changed from another
+// card, tab or the CLI must not redraw it from stored values or mark it clean. Only the load path
+// asks: a card's own save repaints through postSettingsCard's `paint`, while its tracker is still dirty.
+// `whenEdited` refreshes what the page reads from the stored values outside the card's own fields.
+// A paint that awaits before it writes gets `stillClean` and asks again after the await: the person may
+// have typed in the card meanwhile.
+function paintUnlessEdited(saveId, paint, whenEdited = null) {
+  const stillClean = () => !settingsCardDirty(saveId)?.isDirty();
+  if (!stillClean()) return whenEdited?.();
+  return paint(stillClean);
+}
+
 async function loadSettings() {
   if (!el.settingsRoot) return;
   try {
     const res = await fetch('/api/settings');
     const data = await safeJson(res);
     if (!res.ok) { setSettingsLoadMsg(data.error || `HTTP ${res.status}`); return; }
-    paintSettings(data);
+    paintUnlessEdited('settingsSave', () => paintSettings(data));
     paintTheme(data.theme);
     paintScreensaver(data.screensaver);
     levelCtl.confirm(data.uiLevel);
@@ -17219,30 +17267,33 @@ async function loadSettings() {
     setWorcaBox(data.box);
     void loadSecurityStatus(document.getElementById('securityStatusBody'));   // Settings › General › Security
     void loadSecretVaultCard(document, { confirm: confirmModal });   // Settings › General › Secret vault
+    // Settings › General › Setup assistant: its four reads only while Settings is on screen (loadSettings also follows a
+    // save made in another tab, from any page).
+    if (currentView() === 'settings') void paintSetupSummary(document, document.getElementById('setupSummary'), proxyFetchJson);
     if (el.aboutUpdateCheck) el.aboutUpdateCheck.checked = data.updateCheck !== false;
     void refreshVersionStatus();
-    paintBudgetSettings(data);
-    paintAskSettings(data);
-    paintScheduleSettings(data);
-    paintTagDimsSettings(data);
+    paintUnlessEdited('budgetSave', () => paintBudgetSettings(data));
+    paintUnlessEdited('askLimitsSave', () => paintAskSettings(data), () => { setChatSummariesPref(data.chat); void paintAskEngine(data); });
+    paintUnlessEdited('schedDefaultsSave', () => paintScheduleSettings(data));
+    paintUnlessEdited('tagDimsSave', () => paintTagDimsSettings(data));
     paintNightSettings(data);
-    paintSyncSettings(data);
-    paintNetworkWaitSettings(data);
-    paintRunLimitsSettings(data);
-    paintSmartNamingSettings(data);
+    paintUnlessEdited('syncDefaultsSave', () => paintSyncSettings(data));
+    paintUnlessEdited('networkWaitSave', () => paintNetworkWaitSettings(data));
+    paintUnlessEdited('runLimitsSave', () => paintRunLimitsSettings(data));
+    paintUnlessEdited('smartNamingSave', () => paintSmartNamingSettings(data));
     paintMemoryModelLink(data);
-    paintActionsSettings(data);
-    paintE2bSettings(data);
-    paintDebugSpawnSettings(data);
+    paintUnlessEdited('act-save', () => paintActionsSettings(data), () => setPreviewPortGate(data));
+    paintUnlessEdited('e2b-settings-save', () => paintE2bSettings(data));
+    paintUnlessEdited('debugSpawnSave', () => paintDebugSpawnSettings(data));
     paintKeepAwakeRow(data.keepAwake !== false);
-    paintPrSettings(data);
+    paintUnlessEdited('prSettingsSave', () => paintPrSettings(data));
     paintChatLinksSettings(data);
     syncRunEngine(data);
-    await paintWorkspaceScanModelsSettings(data);
+    await paintUnlessEdited('wsScanModelsSave', (stillClean) => paintWorkspaceScanModelsSettings(data, stillClean));
     paintBudgetReadout();
     paintTeamCapsReadout();                 // team policy (design board 7): each home's caps, read-only
     refreshBudget();
-    paintChatSettings(data.chat);
+    paintUnlessEdited('chatSettingsSave', (stillClean) => paintChatSettings(data.chat, stillClean));
     paintCredentials();
     void paintExtensionInstall();
     void paintExtensionPairings();
@@ -17404,13 +17455,14 @@ function pairRequestResolved(requestId) {
   if (pairPromptUncovered(requestId)) el.confirmCancel.click();
 }
 
-async function paintChatSettings(prefs) {
+async function paintChatSettings(prefs, stillClean = () => true) {
   if (!el.chatSettingsHost) return;
   let channels = [];
   try {
     const cs = await safeJson(await fetch('/api/chat/status'));
     channels = cs.channels || [];
   } catch { /* render prefs-only */ }
+  if (!stillClean()) return;
   el.chatSettingsHost.replaceChildren(renderChatSettings({ prefs, channels }));
   settingsCardPainted('chatSettingsSave');
 }
@@ -18131,7 +18183,7 @@ document.getElementById('syncDefaultsReset')?.addEventListener('click', (e) => p
   { sync: null }, { button: e.currentTarget, gate: false, busy: 'Resetting…', done: 'Reset' }));
 settingsCardDirty('syncDefaultsSave');
 
-// Settings › Runs › Wait for the network (network-wait.mjs).
+// Settings › General › Wait for the network (network-wait.mjs).
 function paintNetworkWaitSettings(data) {
   const d = data && data.networkWait;
   const on = document.getElementById('networkWaitEnabled');
@@ -18268,7 +18320,6 @@ async function snPaintCost(naming) {
     if (c && typeof c.estimatedUsd === 'number') out.textContent = `${model}About 300 tokens in, 30 out: ≈ $${c.estimatedUsd.toFixed(5)} per suggestion. ${base}`;
     else if (model) out.textContent = `${model}${base}`;
   }
-  settingsCardPainted('smartNamingSave');
 }
 /** Settings › Memory's link to the Defragment model. A defragment run takes its run engine's own "Memory defragment"
  *  job (orchestrator.mjs defragSlotPair): the line names that harness's Helper jobs when it has the job. A harness
@@ -18613,9 +18664,10 @@ async function testModelRow(id, btn) {
 
 // ---- Settings › Runs › Workspaces: the models every scan starts with (D17). Create workspace
 // can change them for one scan; Re-scan uses them.
-async function paintWorkspaceScanModelsSettings(data) {
+async function paintWorkspaceScanModelsSettings(data, stillClean = () => true) {
   if (!document.getElementById('wsScanModel')) return;
   wsScanCatalog = await fetchTitleModelCatalog();
+  if (!stillClean()) return;
   wsScanData = data || {};
   wsScanEngineTouched = false;
   const pick = scanModelsFrom(data);
@@ -18979,7 +19031,7 @@ async function deletePluginProfile(name, sourceId, profile, showErr) {
 
 // Connect: save the form, then poll validateConfig until it settles. Polling
 // is what lets an interactive sign-in (a browser the connector launched, which
-// outlives the 30s op budget) finish without the user clicking again — the
+// outlives the op time limit) finish without the user clicking again — the
 // connector answers { pending: true } for as long as it is still waiting.
 const CONNECT_POLL_MS = 5000;
 const CONNECT_MAX_MS = 5 * 60 * 1000;
@@ -22224,7 +22276,7 @@ function addFixFlow(btn) {
   const row = btn.dataset.row;
   if (!row) return;
   closeModelEditorDialog();
-  if (row === 'copilot') openSetup({ entry: 'fix', step: 'access' });
+  if (row === 'copilot') openSetup({ entry: 'fix', step: 'models' });
   else goToProviders(row);
 }
 
@@ -22654,7 +22706,7 @@ function onModelsToolbarClick(t) {
   }
   if (t.classList.contains('mdl-fix') && t.dataset.row) {
     // Copilot signs in inside the setup assistant (AC-4.5); a key is set on its Providers row.
-    if (t.dataset.row === 'copilot') openSetup({ entry: 'fix', step: 'access' });
+    if (t.dataset.row === 'copilot') openSetup({ entry: 'fix', step: 'models' });
     else goToProviders(t.dataset.row);
     return true;
   }
@@ -33595,6 +33647,8 @@ function rdStateCopy(r, stepName) {
     // #1450: a premium model nobody chose — never resumed by itself; the person continues on it or switches.
     const id = r.modelConfirm?.model || '';
     const label = id ? (modelById(id)?.label || id) : 'a premium model';
+    // An [init] pause may be a mismatch with a model the person chose: only the recorded reason says which.
+    if (r.modelConfirm?.at === 'init' && r.pauseDetail) return `Paused: ${r.pauseDetail} Continue on ${label}, or switch model.`;
     return `Paused before ${step}: it would run on ${label}, a premium model nobody chose. Continue on it, or switch model.`;
   }
   if (r.pauseReason === 'drain') return 'Paused while worca was stopping. Resume continues from here. The worktree and progress are kept.';
@@ -34847,7 +34901,7 @@ const chatRunControls = {
     const r = chatLiveRun(ref);
     if (!r || !r.pendingQuestion) return Promise.resolve(false);
     if (questionId && r.pendingQuestion.id && r.pendingQuestion.id !== questionId) return Promise.resolve(false);
-    return postAnswer(r, payload);
+    return stepPost(r, payload);
   },
   paintQuestion: chatPaintQuestion,
   releaseQuestion: chatReleaseQuestion,
@@ -41143,12 +41197,13 @@ async function finishSetup() {
   return { missing: gs.status && gs.status.providerSignedIn === false ? ['provider'] : [] };
 }
 /** The setup assistant (D18). A second open while one is up moves it to `step` instead. */
-function openSetup({ entry = 'rerun', step = 'check', team = null, teamHash = null } = {}) {
+function openSetup({ entry = 'rerun', step = 'welcome', team = null, teamHash = null, teamLabel = null } = {}) {
   if (setupDialog) { setupDialog.goTo(step); return; }
   setMobileNavOpen(false);
   const deps = { finishSetup };
-  setupDialog = openSetupAssistant({ doc: document, entry, step, team, deps, onClose: (how, { applied = false, next, readyShown = false, finishing = false } = {}) => {
+  setupDialog = openSetupAssistant({ doc: document, entry, step, team, teamLabel, deps, onClose: (how, { applied = false, next, readyShown = false, finishing = false } = {}) => {
     setupDialog = null;
+    if (applied && currentView() === 'settings') void paintSetupSummary(document, document.getElementById('setupSummary'), proxyFetchJson);
     if (next) location.hash = next;
     // A7: a first start always continues to the welcome; a finished re-run that applied something ends on the
     // doors, and a Finish with nothing applied goes back to the page; a fix-it run (entry 'fix') returns to
@@ -41182,7 +41237,7 @@ async function paintTeamNotice() {
 document.getElementById('acct-team-setup')?.addEventListener('click', () => {
   const n = teamNoticeNow; if (!n) return;
   acctFly.close();
-  openSetup({ entry: 'team', step: 'review', team: n.home, teamHash: n.hash });
+  openSetup({ entry: 'team', step: 'review', team: n.home, teamHash: n.hash, teamLabel: n.label });
 });
 
 function gsShelfHost() { return document.getElementById('getting-started-host'); }
@@ -42163,7 +42218,6 @@ function parseSettingsParam(param = '') {
   const i = param.indexOf('/');
   const tab = i === -1 ? param : param.slice(0, i);
   const sub = i === -1 ? '' : param.slice(i + 1);
-  if (tab === 'automations' && !flagOn('gitAutomations')) return ['general', ''];
   return SETTINGS_TABS.includes(tab) ? [tab, sub] : ['general', ''];
 }
 // The canonical param for a tab: General is plain '#settings', never '#settings/general'; a link to one of its
@@ -42543,6 +42597,22 @@ function paintSearchPlaceholder() {
 // entry point (tab click, hash, deep link, legacy redirect, boot, a direct
 // showView call such as addModelOn) goes through exactly one render.
 // `param` is already canonical: '' | '<tab>' | 'guardrails/<id>'.
+// The open pane's head: its tab's icon and name, at the top of the pane (sticky on a wide screen, where the column
+// scrolls out of reach of the name). Made once per pane from the tab button, so a renamed tab or icon follows.
+function paintSettingsHead(tab) {
+  const pane = settingsPanes.find((p) => p.dataset.tab === tab);
+  const b = el.settingsTabs?.querySelector(`button[data-tab="${tab}"]`);
+  if (!pane || !b || pane.querySelector(':scope > .settings-pane-head')) return;
+  const head = document.createElement('div');
+  head.className = 'settings-pane-head';
+  const svg = b.querySelector('svg')?.cloneNode(true);
+  const h = document.createElement('h1');
+  h.className = 'settings-pane-title';
+  h.textContent = [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() || b.textContent.trim();
+  if (svg) head.append(svg);
+  head.append(h);
+  pane.prepend(head);
+}
 function showSettingsTab(param = '') {
   const [tab, sub] = parseSettingsParam(param);
   currentSettingsTab = tab;
@@ -42555,6 +42625,7 @@ function showSettingsTab(param = '') {
     }
   }
   paintSettingsSub(tab);
+  paintSettingsHead(tab);
   // A narrow screen scrolls the strip sideways: keep the open tab in sight (centred, the page itself does not move).
   const strip = el.settingsTabs, onTab = strip?.querySelector('button.on');
   if (onTab && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = onTab.offsetLeft - (strip.clientWidth - onTab.offsetWidth) / 2;
@@ -44166,7 +44237,7 @@ let pdAutomationsSeq = 0;
 async function buildPdAutomations(sec, key) {
   sec.classList.add('pd-sec-automations');
   const proj = projectByKey(key);
-  if (!proj || !flagOn('gitAutomations')) return;
+  if (!proj) return;
   const seq = ++pdAutomationsSeq;
   await buildAutomationsTab(sec, { target: { projectDir: proj.path }, where: 'this project', stale: () => seq !== pdAutomationsSeq,
     reload: () => buildPdAutomations(sec, key), openRun: (ev) => openAutomationRun(ev, key) });
@@ -44175,7 +44246,6 @@ async function buildPdAutomations(sec, key) {
 let wdAutomationsSeq = 0;
 async function buildWdAutomations(sec, id) {
   sec.classList.add('pd-sec-automations');
-  if (!flagOn('gitAutomations')) return;
   const seq = ++wdAutomationsSeq;
   await buildAutomationsTab(sec, { target: { workspaceId: id }, where: 'this workspace', stale: () => seq !== wdAutomationsSeq,
     reload: () => buildWdAutomations(sec, id),
@@ -44269,7 +44339,7 @@ async function buildAutomationsTab(sec, { target, where, stale, reload, openRun 
 let automationsOverviewSeq = 0;
 async function loadAutomationsView() {
   const host = document.getElementById('automations-body');
-  if (!host || !flagOn('gitAutomations')) return;
+  if (!host) return;
   const seq = ++automationsOverviewSeq;
   if (!(state.projects || []).length) await loadProjects();
   const r = await mcpApi('GET', '/api/automations');

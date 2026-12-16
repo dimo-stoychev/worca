@@ -68,6 +68,17 @@ test("importOptions and searchTickets (D4, D12): the connection's projects; the 
   await assert.rejects(searchTickets(SCOPE, { ...ACME, profile: 'gamma' }, d), (e) => e.code === 'BAD_REQUEST' && e.message === 'Choose a connection from the list.');
 });
 
+test("import ops run in 60 s, or the source's longer timeoutMs (never a shorter one)", async () => {
+  for (const [declared, expected] of [[90_000, 90_000], [45_000, 60_000], [null, 60_000]]) {
+    reset();
+    const asked = [];
+    const d2 = { ...d, sourceTimeoutMs: (plugin, sourceId) => { asked.push([plugin, sourceId]); return declared; } };
+    await searchTickets(SCOPE, ACME, d2);
+    assert.equal(seen.find((c) => c.op === 'searchTickets').timeoutMs, expected, `declared ${declared}`);
+    assert.deepEqual(asked, [['jira-source', 'jira']]);
+  }
+});
+
 test("a tracker failure (D16, U1): A6's reach sentence — fixed phrases for auth and timeout, the connector's own sentence when it is product copy, else \"the Jira plugin stopped unexpectedly\"; the log keeps the first line only; an op the connector lost says it cannot import", async () => {
   reset();
   const logged = [];

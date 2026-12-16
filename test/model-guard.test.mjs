@@ -63,6 +63,21 @@ test('initVerdict: the decision table', () => {
   assert.equal(v({ init: 'claude-fable-5-2', requested: 'claude-fable-5-2', source: 'auto' }).pause, true);
   assert.deepEqual(v({ init: 'claude-fable-5-2', requested: 'claude-fable-5-2', source: 'project' }), { ok: true });
   assert.equal(v({ init: 'claude-fable-5-2', requested: 'claude-fable-5-2', source: undefined }).pause, true, 'undefined source is unchosen');
+  // A model whose env sets ANTHROPIC_MODEL: [init] reports that wire id.
+  const plugged = { requested: 'plugin-claude-opus-5-5', source: 'project' };
+  assert.deepEqual(v({ ...plugged, wire: 'claude-opus-5-5', init: 'claude-opus-5-5' }), { ok: true }, 'the wire id is the same model');
+  const other = v({ ...plugged, wire: 'claude-opus-5-5', init: 'claude-sonnet-5-5' });
+  assert.equal(other.pause, true); assert.equal(other.model, 'claude-sonnet-5-5');
+  assert.equal(other.detail, 'Plan asked for plugin-claude-opus-5-5 (sent to Claude Code as claude-opus-5-5) but Claude Code started claude-sonnet-5-5.');
+  const unwired = v({ ...plugged, init: 'claude-opus-5-5' });
+  assert.equal(unwired.pause, true);
+  assert.equal(unwired.detail, 'Plan asked for plugin-claude-opus-5-5 but Claude Code started claude-opus-5-5.');
+  assert.deepEqual(v({ requested: 'plugin-x', wire: 'opus', init: 'claude-fable-5-2', source: 'project' }), { ok: true }, 'an alias wire is never compared');
+  assert.deepEqual(v({ requested: 'plugin-x', wire: '', init: 'plugin-x', source: 'project' }), { ok: true }, 'a dropped wire id falls back to the catalog id');
+  assert.deepEqual(v({ requested: 'plugin-x', wire: 'claude-opus-5-5', init: 'plugin-x', source: 'project' }), { ok: true }, 'the catalog id still passes beside a wire id');
+  const unchosenWire = v({ requested: 'plugin-fable', wire: 'claude-fable-5-2', init: 'claude-fable-5-2', source: 'auto' });
+  assert.equal(unchosenWire.pause, true);
+  assert.equal(unchosenWire.detail, 'Claude Code started Plan on claude-fable-5-2, a premium model nobody chose.');
 });
 
 test('isAlias: the family words and any id without a dash', () => {

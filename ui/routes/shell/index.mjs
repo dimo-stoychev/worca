@@ -3,7 +3,7 @@
 import * as m_shell_app_update from './app-update.mjs';
 import * as m_shell_health_and_folders from './health-and-folders.mjs';
 export const SEGMENTS = Object.freeze([
-  Object.freeze([]),   // before app.use('/api/automations', requireFlag('gitAutomations'));
+  Object.freeze([]),   // before the Git event automations routes
   Object.freeze([m_shell_app_update, m_shell_health_and_folders]),   // before app.use('/api/mcp', (req, res, next) => {
   Object.freeze([]),   // before app.use((req, res, next) => {
   Object.freeze([]),   // before app.use('/api/skills', (req, res, next) => {

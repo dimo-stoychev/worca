@@ -12,7 +12,7 @@ import { readPluginsLock, writePluginsLock } from '../src/core/plugins-lock.mjs'
 import { setBinding } from '../src/core/source-bindings.mjs';
 import { PluginOpError } from '../src/core/plugin-shim.mjs';
 import { EXPORT_TIMEOUT_MS, exportTrackers, _resetExportCaches } from '../src/core/requirements/export.mjs';
-import { PROBE_TIMEOUT_MS, PROBE_RETRY_MS, trackersWith, warmTrackerProbe, defaultConnection, reachReason, reachSentence } from '../src/core/requirements/trackers.mjs';
+import { PROBE_TIMEOUT_MS, PROBE_RETRY_MS, trackersWith, warmTrackerProbe, defaultConnection, reachReason, reachSentence, trackerTimeoutMs } from '../src/core/requirements/trackers.mjs';
 
 useTempHome(after, 'worca-req-export-trackers-');
 const JIRA_DIR = fileURLToPath(new URL('../plugins/jira-source', import.meta.url));
@@ -70,6 +70,17 @@ test('every source is probed at once, each within 10 s: a slow connector does no
   assert.deepEqual(callSource.calls.map((c) => c.plugin), ['jira-source', 'mock-source'], 'both asked before the first answered');
   release();
   assert.deepEqual((await pending).map((x) => x.plugin), ['jira-source'], "listTaskSources' order is kept");
+});
+
+test('trackerTimeoutMs: d.sourceTimeoutMs, else the shim; a throwing lookup keeps the floor', () => {
+  const conn = { plugin: 'jira-source', sourceId: 'jira', profile: 'acme' };
+  const asked = [];
+  const d = { sourceTimeoutMs: (...a) => { asked.push(a); return 90_000; } };
+  assert.equal(trackerTimeoutMs(d, conn, 60_000), 90_000);
+  assert.deepEqual(asked, [['jira-source', 'jira']]);
+  assert.equal(trackerTimeoutMs({ sourceTimeoutMs: () => { throw new Error('no lock'); } }, conn, 60_000), 60_000);
+  assert.equal(trackerTimeoutMs({}, conn, 60_000), 60_000, 'the shim: the linked jira-source declares none');
+  assert.equal(trackerTimeoutMs(undefined, { plugin: 'not-installed', sourceId: 'x' }, 60_000), 60_000, 'the shim never throws');
 });
 
 test('the cache is per installed version: a new version is asked again', async () => {

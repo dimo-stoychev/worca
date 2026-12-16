@@ -213,8 +213,9 @@ function excerptAround(text, q) {
   return `${from > 0 ? '…' : ''}${flat.slice(from, to)}${to < flat.length ? '…' : ''}`;
 }
 
-/** Whether the chat itself started a link's run: a run card's Start (the link carries its card id) or a member of a
- *  sequence the chat started (run-sequences.mjs linkMemberRun writes those with no card id). A track_run link is neither. */
+/** Whether the chat itself started a link's run: a run card's or a Changes card's Start (the link carries its card id)
+ *  or a member of a sequence the chat started (run-sequences.mjs linkMemberRun writes those with no card id). A
+ *  track_run link is neither. */
 export const linkStartedByChat = (l) => !!l && (!!l.cardId || l.origin === 'sequence');
 /** linkStartedByChat over an ask_run_links row `l`, for SQL. `IS`, never `=`: an older row's origin is NULL, and
  *  NOT (… OR NULL) would be NULL, so that row would count as neither started nor tracked. */
@@ -1144,8 +1145,9 @@ export function readAttachmentRaw(threadId, id) {
 
 // ── run links ───────────────────────────────────────────────────────────────
 
-/** Where a run link came from (S20): a run proposal card's Start, a sequence's member, track_run (the default), and two
- *  with no writer yet. Every link gets question cards (chat flow D16); only card and sequence links wake the chat. */
+/** Where a run link came from (S20): a run proposal card's or a Changes card's Start, a sequence's member, track_run
+ *  (the default), and two with no writer yet. Every link gets question cards (chat flow D16); only card and sequence
+ *  links wake the chat. */
 export const RUN_LINK_ORIGINS = Object.freeze(['card', 'sequence', 'track', 'feature', 'fix']);
 
 export function linkRun(threadId, { runId, cardId = null, pipelineId = null, status = null, phase = null, origin = 'track' } = {}) {

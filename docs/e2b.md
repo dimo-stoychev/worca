@@ -162,7 +162,7 @@ Where it runs is picked with the `run.execEnv` setting, first match wins:
   limits, each with a Revert.
 - **Per project:** the project page → Execution environment → Where runs execute.
 - **For you:** Settings → Runs → Execution environment → Default execution environment (Expert level), or the
-  setup assistant's How you work › Where agents run, which offers E2B once `E2B_API_KEY` is set.
+  setup assistant's Preferences › Where agents run, which offers E2B once `E2B_API_KEY` is set.
 
 A run preset carries no execution environment: `worca run --preset NAME` follows the project and user
 defaults. A saved E2B default applies to runs of one git project on Claude, Codex, Copilot or Cursor; workspace runs,
@@ -415,7 +415,7 @@ so `worca run --exec-env e2b`, `worca e2b sweep` and `npm run e2b:build` work th
 
 ## Limitations
 
-- The claude, codex, copilot and cursor engines only: Gemini CLI, Goose, OpenCode and Qwen Code run locally only for
+- The claude, codex, copilot and cursor engines only: Antigravity, Goose, OpenCode and Qwen Code run locally only for
   now (the engine catalog's `sandbox` flag, `src/shared/engine-switch.mjs`, says which engines a sandbox runs).
   Single-project runs of a git project only (not a Folder project, not a run without a project: the code goes in
   as a git bundle); macOS or Linux hosts only; the detached run-root mode only (`WORCA_RUN_ROOT=legacy` is
@@ -510,7 +510,7 @@ Each refusal names its cause before the run starts:
 
 | Message | Fix |
 |---|---|
-| E2B execution runs the claude, codex, copilot and cursor engines only (this run uses gemini): Gemini CLI runs locally only for now | The engine has no sandbox support yet. Pick Local, or switch the engine. |
+| E2B execution runs the claude, codex, copilot and cursor engines only (this run uses gemini): Antigravity (AGY) runs locally only for now | The engine has no sandbox support yet. Pick Local, or switch the engine. |
 | E2B execution runs single-project runs only | Pick Local for workspace runs. |
 | E2B execution needs a git project; this is a Folder project | Pick Local, or use a git project. |
 | E2B execution needs a project; this run has none | Pick Local, or pick a git project. |

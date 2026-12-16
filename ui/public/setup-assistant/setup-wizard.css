@@ -1,94 +1,9 @@
 
-/* The setup assistant (ui/public/setup-assistant.mjs). Layout only; tokens only.
+/* The setup guide (ui/public/setup-assistant/guide.mjs and its step modules). Layout only; tokens only.
    A new surface scopes its greys to --ink-2 (the .mv-* rule): --ink-3 fails verify:theme here. */
-.setup-modal .card.setup-card{width:min(640px,100%);}
 .setup-card .card-head{flex-direction:column;align-items:flex-start;gap:4px;}
-.setup-card .sa-step-of{font-size:var(--fs-meta);color:var(--ink-2);}
 /* Step titles read as the dialog's heading: one size up from a card section title. */
 .setup-card .card-head h2{font-size:var(--fs-subpage);margin:0;}   /* .card h2's 18px bottom margin would split title from subtitle */
-/* The segmented progress bar above "Step N of 7": done and current filled, the rest the quiet line colour. */
-.setup-card .sa-progress{display:flex;gap:4px;width:100%;margin-bottom:8px;}
-.setup-card .sa-progress-seg{flex:1 1 0;height:4px;border-radius:var(--r-xs);background:var(--line-2);}
-.setup-card .sa-progress-seg[data-state="done"],.setup-card .sa-progress-seg[data-state="current"]{background:var(--ink);}
-@media (forced-colors:active){.setup-card .sa-progress-seg{background:Canvas;border:1px solid CanvasText;}
-  .setup-card .sa-progress-seg[data-state="done"],.setup-card .sa-progress-seg[data-state="current"]{background:CanvasText;}}
-.setup-card .sa-sub{margin:0;color:var(--ink-2);}
-/* The ready screen's one line: no model provider is signed in yet. */
-.setup-card .sa-ready-missing{margin:0;color:var(--ink-2);}
-.setup-card .sa-step{display:flex;flex-direction:column;gap:16px;min-width:0;}
-/* The step's 16px gap spaces its children; .field's own 18px bottom margin on top of it doubled the space between fields. */
-.setup-card .sa-step > .field{margin-bottom:0;}
-/* A titled section inside a step (How you work): title, a one-line hint, its controls; a rule between sections.
-   Fields inside drop .field's own 18px margin: the section's gap spaces them. */
-.setup-card .sa-section{display:flex;flex-direction:column;gap:12px;min-width:0;}
-.setup-card .sa-section + .sa-section{border-top:1px solid var(--line);padding-top:16px;}
-.setup-card .sa-section-title{margin:0;font-size:var(--fs-section);font-weight:600;line-height:var(--lh-title);}
-.setup-card .sa-section-hint{margin:-8px 0 0;}
-.setup-card .sa-section .field{margin-bottom:0;}
-.setup-card .sa-section > .seg{align-self:flex-start;}
-/* Buttons in the step column keep their own width instead of stretching across it. */
-.setup-card .sa-step > .btn,.setup-card .sa-step > .link-btn{align-self:flex-start;}
-/* Copilot's Plan has four choices: at a narrow width they wrap, each label whole. */
-.setup-card .sa-copilot .seg{flex-wrap:wrap;align-self:flex-start;max-width:100%;}
-.setup-card .sa-copilot .seg button{white-space:nowrap;}
-/* Review: group + value | badges | Change, top-aligned, a rule between groups. */
-.setup-card .sa-review{width:100%;border-collapse:collapse;}
-.setup-card .sa-review td{padding:10px 0;vertical-align:top;}
-.setup-card .sa-review tr + tr td{border-top:1px solid var(--line);}
-.setup-card .sa-review-what{min-width:0;overflow-wrap:anywhere;}
-.setup-card .sa-review-name{font-weight:500;}
-.setup-card .sa-review-value,.setup-card .sa-review-lines{color:var(--ink-2);font-size:var(--fs-meta);margin-top:2px;}
-.setup-card .sa-review-lines{list-style:none;padding:0;display:flex;flex-direction:column;gap:2px;}
-.setup-card .sa-review-role{color:var(--ink);}
-.setup-card .sa-review-role::after{content:"·";margin:0 6px 0 2px;color:var(--ink-2);}
-.setup-card .sa-review-marks{width:1%;white-space:nowrap;padding-left:12px;text-align:right;}
-.setup-card .sa-review-marks .badge{margin-left:6px;}
-.setup-card .sa-review-act{width:1%;white-space:nowrap;padding-left:8px;}
-.setup-card .sa-review-act .btn{margin-top:-4px;}   /* the 28px button centres on the 20px name line */
-.setup-card .sa-proxy-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}   /* Test, then Reset to defaults */
-/* Auto-detect under the proxy address, its result line beside it (wrapping below on a narrow card). */
-.setup-card .sa-detect-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;min-width:0;}
-.setup-card .sa-detect-line{min-width:0;flex:1 1 200px;overflow-wrap:anywhere;}
-.setup-card .sa-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;}
-.setup-card .sa-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;min-width:0;}
-/* Team setup (slice 5): the Team line above a step the team filled, and the chip on a row. */
-.setup-card .sa-team-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--ink-2);}
-.setup-card .sa-row .badge.team{margin-left:6px;}
-.setup-card .sa-row-main{flex:1 1 120px;min-width:0;overflow-wrap:anywhere;}
-.setup-card .sa-row-line{font-size:var(--fs-meta);color:var(--ink-2);}
-.setup-card .sa-row .badge{flex:none;white-space:nowrap;}
-/* The Check step's table: badge and name columns size to their content, the details column takes the rest
-   and wraps; engine sub-rows indent under Engines. Under 560px the details drop below the name. */
-.setup-card .sa-check{width:100%;border-collapse:collapse;table-layout:auto;}
-.setup-card .sa-check td{padding:6px 12px 6px 0;vertical-align:top;}
-.setup-card .sa-check td:last-child{padding-right:0;}
-.setup-card .sa-check-mark{width:1%;white-space:nowrap;}
-/* Keep .badge's inline-flex (it centres the text in its 18px); top-aligned, 1px down, it centres on the 19.5px first line. */
-.setup-card .sa-check-mark .badge{justify-content:center;min-width:44px;vertical-align:top;margin-top:1px;}
-.setup-card .sa-check-name{width:1%;white-space:nowrap;}
-.setup-card .sa-check-name .badge.team{margin-left:6px;}
-.setup-card .sa-check-line{min-width:0;color:var(--ink-2);overflow-wrap:anywhere;}
-.setup-card .sa-check tbody tr + tr:not(.sa-check-sub) td{border-top:1px solid var(--line);}
-.setup-card .sa-check-sub td{padding-top:2px;padding-bottom:2px;font-size:var(--fs-meta);}
-.setup-card .sa-check-sub .sa-check-mark .badge{margin-top:0;}   /* the smaller sub-row line is the badge's own 18px */
-.setup-card .sa-check-sub .sa-check-name{padding-left:4px;}
-/* The ↳ marks an engine as part of Engines; decorative, so the alt text after the slash is empty. */
-.setup-card .sa-check-sub .sa-check-name::before{content:"\21B3" / "";display:inline-block;width:16px;color:var(--ink-2);}
-@media (max-width:560px){
-  /* Each row is its own grid, so the badge column is a fixed width (the widest badge, Check) to keep names aligned;
-     the row border moves from the cells to the row, or it would split a name from its details. */
-  .setup-card .sa-check tr{display:grid;grid-template-columns:56px 1fr;column-gap:8px;}
-  .setup-card .sa-check td{padding-right:0;}
-  .setup-card .sa-check tbody tr + tr:not(.sa-check-sub) td{border-top:0;}
-  .setup-card .sa-check tbody tr + tr:not(.sa-check-sub){border-top:1px solid var(--line);}
-  .setup-card .sa-check-mark{grid-row:span 2;}
-  .setup-card .sa-check-mark,.setup-card .sa-check-name{width:auto;white-space:normal;padding-bottom:2px;}
-  .setup-card .sa-check-line{grid-column:2;padding-top:0;}
-  .setup-card .sa-check-sub .sa-check-line{padding-left:16px;}
-}
-.setup-card .sa-pair{display:flex;flex-wrap:wrap;gap:8px;}
-.setup-card .sa-pair > *{flex:1 1 100px;min-width:0;}
-.setup-card .sa-broker{margin:0;color:var(--ink-2);}
 /* The wizard always shows the head and foot rules (other dialogs show them only while content is under them). */
 .setup-card.dlg > .dlg-head::after,.setup-card.dlg > .dlg-foot::before{opacity:1;}
 /* With the rules always on, each needs its own 16px on both sides: the head and foot pad toward them, the body
@@ -97,16 +12,422 @@
 .setup-card.dlg > .dlg-head{padding-bottom:16px;}
 .setup-card.dlg > .dlg-foot{padding-top:16px;}
 .setup-card .dlg-foot .confirm-actions{flex-wrap:wrap;}
-/* Wizard foot: the way out (Cancel / Skip all, Close, Share; Back after a failed network apply) sits on the
-   left; Skip / Discard changes, Back and the primary action stay on the right, Back and the primary side by side,
-   the primary last. paintFoot always appends the left one first. */
+/* The foot: the way out (Skip all / Cancel, Close, Share) sits on the left, .sg-foot-end (the status line, the
+   second button, Back and the primary) on the right. paintFoot always appends the way out first. */
 .setup-card .dlg-foot .confirm-actions > :first-child:not(:last-child){margin-right:auto;}
-/* Back and the primary wrap as one, kept right: at 375px the line breaks before them, never between them. */
-.setup-card .dlg-foot .sa-nav{display:flex;gap:inherit;flex-wrap:nowrap;margin-left:auto;}
-.setup-card .sa-status{min-width:0;overflow-wrap:anywhere;}
 .setup-card .hint{color:var(--ink-2);}
 .setup-card .hint.err{color:var(--red-ink);}
 .setup-card .input::placeholder{color:var(--ink-2);}
 .setup-card .input[aria-invalid="true"].input::placeholder{color:var(--ink-2);}
-/* Where agents run (setup-where-agents-run.mjs): its lines sit on the section's own gap, no paragraph margins. */
-.setup-card :is(.sa-where-line,.sa-where-none,.sa-where-guide){margin:0;overflow-wrap:anywhere;}
+/* The guide: a 920px card, a 7-step nav over the head, the body's own 20px 24px. Its top stays put from step to step:
+   the card hangs from a fixed line near the top instead of centring, so only its bottom edge moves with a step's height. */
+.setup-modal.viewer-modal{place-items:start center;padding-top:clamp(24px,8vh,96px);}
+.setup-modal .card.setup-card.sg-card{width:min(920px,100%);max-height:calc(100dvh - clamp(24px,8vh,96px) - 24px);}
+.setup-card.sg-card{--dlg-gap-head:20px;--dlg-gap-foot:20px;}
+.setup-card .sg-body{display:flex;flex-direction:column;gap:16px;min-width:0;container:sg-body / inline-size;}
+/* The nav: one equal button per step on it (--sg-steps, guide.mjs), each a 4px bar over its label; done and current
+   bars are ink. */
+.setup-card .sg-nav{display:grid;grid-template-columns:repeat(var(--sg-steps,7),minmax(0,1fr));gap:4px;width:100%;margin-bottom:8px;}
+.setup-card .sg-nav-step[hidden]{display:none;}
+.setup-card .sg-nav-step{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;padding:0;border:0;background:none;font:inherit;color:var(--ink-2);text-align:left;cursor:pointer;border-radius:var(--r-xs);}
+.setup-card .sg-nav-step:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.setup-card .sg-nav-step:disabled{cursor:default;}
+.setup-card .sg-nav-bar{display:block;height:4px;border-radius:var(--r-xs);background:var(--line-2);}
+.setup-card .sg-nav-step:is([data-state="done"],[data-state="current"]) .sg-nav-bar{background:var(--ink);}
+.setup-card .sg-nav-label{font-size:var(--fs-caption);line-height:1.3;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.setup-card .sg-nav-step[aria-current="step"] .sg-nav-label{font-weight:600;color:var(--ink);}
+/* The head: the title, with the step's harness (Roles) and the entry tag at its end. */
+.setup-card .sg-title-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;width:100%;min-width:0;min-height:28px;}
+.setup-card .sg-title-side{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.setup-card .sg-title-side[hidden]{display:none;}
+.setup-card .sg-run-tag{display:flex;align-items:center;gap:8px;min-width:0;}
+.setup-card .sg-run-name{font-weight:600;overflow-wrap:anywhere;}
+.setup-card .sg-sub{margin:0;font-size:var(--fs-body);color:var(--ink-2);}
+/* The foot's right group: the status line, the second button, Back and the primary. It is laid out from the right
+   (order) and wraps upward, so on a narrow foot the status and the second button take a row above and Back and the
+   primary never split. On one row it reads as the DOM order. */
+.setup-card .sg-foot-end{display:flex;flex-direction:row-reverse;flex-wrap:wrap-reverse;align-items:center;gap:8px;margin-left:auto;min-width:0;}
+.setup-card .sg-foot-end > .sg-primary{order:1;}
+.setup-card .sg-foot-end > .sg-back{order:2;}
+.setup-card .sg-foot-end > .sg-second{order:3;}
+.setup-card .sg-foot-end > .sg-status{order:4;}
+.setup-card .sg-status{flex:0 1 auto;margin:0;min-width:0;overflow-wrap:anywhere;text-align:right;}
+.setup-card .sg-net-saved{margin:0;}
+/* Result rows (loading, Applying, Ready): a mark, then the name and its line. */
+.setup-card .sg-rows{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none;min-width:0;}
+.setup-card .sg-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;min-width:0;}
+.setup-card .sg-row-main{display:flex;flex-direction:column;gap:2px;flex:1 1 200px;min-width:0;}
+.setup-card .sg-row-name{font-weight:500;overflow-wrap:anywhere;}
+.setup-card .sg-row-line{font-size:var(--fs-meta);color:var(--ink-2);overflow-wrap:anywhere;}
+.setup-card .sg-row-busy{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-meta);color:var(--ink-2);}
+/* A sign-in command to copy: the command in mono, its copy button beside it. */
+.setup-card .sg-command{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--field);}
+.setup-card .sg-command-text{flex:1 1 200px;min-width:0;font-family:var(--mono);font-size:var(--fs-meta);overflow-wrap:anywhere;}
+/* A bordered list of rows with a rule between them (Welcome's checks, Harness' fixes, Models' providers): a row is a
+   mark, its name over one line, and what it needs at the end. What a row is sits on the panel; its state sits at the
+   end or in a tinted strip. */
+.setup-card .sg-list{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);overflow:hidden;}
+.setup-card .sg-list[hidden]{display:none;}
+.setup-card .sg-list > * + *{border-top:1px solid var(--line);}
+.setup-card :is(.sg-line,.sg-list-head){display:flex;align-items:center;gap:14px;min-width:0;min-height:56px;box-sizing:border-box;padding:8px 16px;}
+.setup-card .sg-line{flex-wrap:wrap;row-gap:8px;}
+.setup-card .sg-list-head{width:100%;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+.setup-card .sg-list-head:hover{background:var(--field);}
+.setup-card .sg-list-head:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
+.setup-card .sg-line-text{display:flex;flex-direction:column;gap:2px;flex:1 1 180px;min-width:0;}
+.setup-card .sg-line-name{font-size:var(--fs-section);line-height:var(--lh-title);font-weight:600;overflow-wrap:anywhere;}
+.setup-card .sg-line-sub{color:var(--ink-2);overflow-wrap:anywhere;}
+.setup-card .sg-line-side{font-size:var(--fs-meta);color:var(--ink-2);overflow-wrap:anywhere;}
+.setup-card .sg-chev{flex:none;color:var(--ink-2);}
+.setup-card .sg-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;min-width:0;padding:8px 16px;background:var(--field);}
+/* A narrow guide: a row's mark and name on one line, its state under them. */
+@container sg-body (max-width:560px){
+  .setup-card .sg-missing > :is(.sg-stack,.sg-line-side){display:none;}
+  .setup-card .sg-src{display:grid;grid-template-columns:auto minmax(0,1fr) auto 16px;gap:6px 12px;padding:10px 12px;}
+  .setup-card .sg-src > .sg-line-text{grid-column:2 / 4;}
+  .setup-card .sg-src > .sg-count{grid-row:2;grid-column:3 / 5;min-width:0;}
+  .setup-card .sg-src > .sg-count[data-empty]{display:none;}
+}
+.setup-card .sg-strip-line{font-size:var(--fs-meta);color:var(--ink-2);}
+/* Commands in a row hug their text; a long one takes a line of its own. */
+.setup-card :is(.sg-line,.sg-signin-actions,.sg-look-card) > .sg-command{flex:0 1 auto;flex-wrap:nowrap;gap:4px;padding:2px 2px 2px 10px;}
+.setup-card :is(.sg-line,.sg-signin-actions,.sg-look-card) .sg-command-text{flex:0 1 auto;}
+/* Welcome (step-welcome.mjs): the two words, the found items with the team item, the list of what needs a look. */
+/* A section's small title (Found on this machine, Needs a look): .card h3 margins never reach it. */
+.setup-card .sg-section-title{margin:0;font-size:var(--fs-meta);line-height:1.3;font-weight:600;color:var(--ink-2);}
+.setup-card :is(.sg-found-group,.sg-look-group){display:flex;flex-direction:column;gap:8px;min-width:0;}
+/* Found items wrap as 28px chips: an optional mark, the name; the team item adds its Undo / Use it link. */
+.setup-card .sg-found-panel{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-found-row{display:grid;grid-template-columns:210px minmax(0,1fr);align-items:center;gap:12px;padding:12px 14px;min-width:0;}
+.setup-card .sg-found-row + .sg-found-row{border-top:1px solid var(--line-2);}
+.setup-card .sg-found-head{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.setup-card .sg-found-name-row{display:flex;align-items:center;gap:6px;min-width:0;}
+.setup-card .sg-found-name-row > h3{margin:0;}
+.setup-card .sg-found{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;min-width:0;}
+.setup-card .sg-found-item{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;min-height:28px;box-sizing:border-box;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);}
+.setup-card .sg-found-item > .mdl-mark{margin-left:-4px;}
+.setup-card :is(.sg-found-name,.sg-team-line){min-width:0;overflow-wrap:anywhere;}
+/* A row: mark, title with its one badge over the body, the command, the action; the last two wrap below when narrow. */
+.setup-card .sg-look-card{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;min-width:0;padding:10px 16px;}
+.setup-card .sg-look-main{display:flex;flex-direction:column;gap:2px;flex:1 1 260px;min-width:0;}
+.setup-card .sg-look-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.setup-card .sg-look-title{min-width:0;font-weight:600;overflow-wrap:anywhere;}
+.setup-card .sg-look-body{margin:0;font-size:var(--fs-meta);color:var(--ink-2);overflow-wrap:anywhere;}
+.setup-card .sg-check-line{margin:0;}
+/* Network (step-network.mjs): the route diagram, Direct | Corporate proxy with the direct line, the proxy form in
+   wrapping rows, Test / Reset / More, the found-proxy card and the operator-managed status. */
+.setup-card .sg-route{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;row-gap:8px;min-width:0;padding:20px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--field);}
+.setup-card .sg-route-node{display:flex;align-items:center;gap:8px;height:36px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);font-weight:500;white-space:nowrap;}
+.setup-card .sg-route-node.sg-route-proxy{border-color:var(--ink);}
+.setup-card .sg-route-wire{flex:0 1 56px;min-width:20px;height:1.5px;background:var(--ink);}
+.setup-card .sg-net-mode{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0;}
+.setup-card .sg-net-mode > .seg{flex:none;}
+.setup-card .sg-direct{display:flex;align-items:center;gap:6px;margin:0;min-width:0;}
+.setup-card .sg-direct > :is(.badge,.ic){flex:none;}
+.setup-card .sg-direct-ok{color:var(--green-ink);}
+/* Not a flex box: the " · " between the name and the line keeps its spaces. */
+.setup-card .sg-direct-text{min-width:0;overflow-wrap:anywhere;}
+.setup-card .sg-direct-name{font-weight:500;}
+.setup-card .sg-direct[data-state="ok"] .sg-direct-name{color:var(--green-ink);}
+.setup-card .sg-direct-what{color:var(--ink-2);}
+/* The proxy found in the environment, collapsed: its name, the host:port in mono, Change at the end. */
+.setup-card .sg-env{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0;padding:8px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-env-name{font-weight:600;}
+.setup-card .sg-env-value{min-width:0;padding:4px 8px;border-radius:var(--r-sm);background:var(--field);font-family:var(--mono);font-size:var(--fs-meta);overflow-wrap:anywhere;}
+.setup-card .sg-env .sg-change{margin-left:auto;}
+/* Fields sit side by side and wrap; the body's gap spaces the rows, so .field's own bottom margin goes. */
+.setup-card .sg-net-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;min-width:0;}
+.setup-card .sg-field{margin:0;min-width:0;}
+.setup-card .sg-field > label{margin-bottom:6px;}
+.setup-card .sg-field :is(.input,.select){width:100%;box-sizing:border-box;}
+.setup-card .sg-net-host{flex:3 1 220px;}
+.setup-card .sg-net-port{flex:1 1 80px;}
+.setup-card .sg-net-auth{flex:2 1 200px;}
+.setup-card :is(.sg-net-account,.sg-net-timeout){flex:1 1 140px;}
+.setup-card .sg-net-fixed{flex:1 1 100%;}
+.setup-card .sg-net-row > .sg-detect{flex:none;}
+.setup-card .sg-net-port-hint{display:block;margin-top:6px;}
+.setup-card :is(.sg-detect-line,.sg-login-hint,.sg-sidecar-note,.sg-test-login){margin:0;overflow-wrap:anywhere;}
+.setup-card .sg-net-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.setup-card .sg-net-actions > .sg-more{margin-left:auto;}
+.setup-card .sg-results{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none;font-size:var(--fs-meta);min-width:0;}
+.setup-card .sg-results li{overflow-wrap:anywhere;}
+.setup-card .sg-results li[data-ok="false"]{color:var(--red-ink);}
+/* Managed by the operator: one bordered block of status lines, each after a 16px mark column. */
+.setup-card .sg-managed{gap:0;padding:8px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-managed .sg-row{flex-wrap:nowrap;align-items:center;gap:10px;min-height:28px;}
+.setup-card .sg-managed-mark{display:flex;justify-content:center;flex:none;width:16px;}
+.setup-card .sg-managed-ok{color:var(--green-ink);}
+.setup-card .sg-managed-text{min-width:0;overflow-wrap:anywhere;}
+.setup-card .sg-managed .sg-row:first-child .sg-managed-text{font-weight:600;}
+/* The tile that Harness, the level and the place share. What is picked has an ink outline, never a fill. */
+.setup-card .sg-tiles{display:flex;flex-wrap:wrap;gap:12px;min-width:0;}
+.setup-card .sg-tile{display:flex;flex-direction:column;align-items:stretch;gap:12px;min-width:0;box-sizing:border-box;padding:14px;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+.setup-card .sg-tile:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.setup-card .sg-tile[aria-pressed="true"]{border-color:var(--ink);}
+.setup-card .sg-tile[aria-pressed="true"]:not(:focus-visible){outline:1px solid var(--ink);outline-offset:-2px;}
+/* The pick mark: an empty ring, filled with the tick once the card is pressed. */
+.setup-card .sg-tile-dot{display:flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;box-sizing:border-box;border:1px solid var(--line-2);border-radius:50%;color:var(--panel);}
+.setup-card .sg-tile[aria-pressed="true"] .sg-tile-dot{border-color:var(--ink);background:var(--ink);}
+.setup-card .sg-tile-text{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0;}
+.setup-card .sg-tile-name{font-size:var(--fs-section);line-height:var(--lh-title);font-weight:600;overflow-wrap:anywhere;}
+.setup-card .sg-tile-line{color:var(--ink-2);overflow-wrap:anywhere;}
+/* Harness (step-harness.mjs): a card per installed harness. The top picks it, the strip says its state here; the one
+   runs start on has the ink outline. Then How to fix and Not on this machine, as lists. */
+.setup-card .sg-hcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px;min-width:0;}
+.setup-card .sg-hc{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);overflow:hidden;}
+.setup-card .sg-hc[data-start]{border-color:var(--ink);outline:1px solid var(--ink);}
+.setup-card :is(.sg-harness,.sg-hc-top){display:flex;flex-direction:row;align-items:flex-start;gap:12px;flex:1 1 auto;padding:14px;}
+.setup-card .sg-harness,.setup-card .sg-harness[aria-pressed="true"]{border:0;border-radius:0;}
+.setup-card .sg-harness[aria-pressed="true"]:not(:focus-visible){outline:none;}
+.setup-card .sg-harness:focus-visible{outline-offset:-2px;}
+.setup-card .sg-hc[data-off] :is(.mdl-mark,.sg-tile-text){opacity:.7;}
+.setup-card .sg-hc-state{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;box-sizing:border-box;padding:4px 6px 4px 14px;border-top:1px solid var(--line);background:var(--field);font-size:var(--fs-meta);}
+.setup-card .sg-dot{display:inline-flex;align-items:center;gap:7px;font-weight:500;color:var(--green-ink);}
+.setup-card .sg-dot::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;}
+.setup-card .sg-dot[data-state="not-ready"]{color:var(--amber-ink-strong);}
+.setup-card .sg-start{padding:2px 8px;margin-right:4px;border-radius:var(--r-xs);background:var(--ink);color:var(--on-ink);font-size:var(--fs-caption);font-weight:600;}
+.setup-card .sg-not-used{margin-right:8px;color:var(--ink-2);}
+.setup-card .sg-stack{display:flex;flex:none;gap:4px;}
+.setup-card .sg-missing-rows > * + *{border-top:1px solid var(--line);}
+/* Models (step-models.mjs): the search with Add a provider, then a row per provider; an open row holds its connection
+   and its checklist. A search swaps the rows for the matches. */
+.setup-card .sg-find-bar{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;min-width:0;}
+.setup-card .sg-search{position:relative;flex:1 1 240px;min-width:0;}
+.setup-card .sg-search > .ic{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--ink-2);pointer-events:none;}
+.setup-card .sg-search > .input{width:100%;box-sizing:border-box;padding-left:36px;}
+.setup-card .sg-add-provider{align-self:center;}
+.setup-card .sg-add-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:8px;min-width:0;}
+.setup-card .sg-add-tile{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+.setup-card .sg-add-tile:hover{border-color:var(--ink);}
+.setup-card .sg-add-tile:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.setup-card .sg-add-tile .sg-line-text{flex-basis:0;}
+.setup-card .sg-add-tile .sg-line-name{font-size:var(--fs-body);}
+.setup-card .sg-add-tile .sg-line-sub{font-size:var(--fs-meta);}
+/* The count keeps one column; a connected provider with nothing added asks for it in amber. */
+.setup-card .sg-count{display:inline-flex;align-items:baseline;justify-content:center;gap:4px;flex:none;min-width:118px;box-sizing:border-box;padding:4px 10px;border-radius:var(--r-sm);background:var(--field);font-size:var(--fs-meta);color:var(--ink-2);font-variant-numeric:tabular-nums;}
+.setup-card .sg-count b{font-size:var(--fs-section);font-weight:600;color:var(--ink);}
+.setup-card .sg-count[data-todo]{background:var(--amber-bg);color:var(--amber-ink-strong);font-weight:500;}
+.setup-card .sg-count[data-empty]{visibility:hidden;}
+.setup-card .sg-prov-body{display:flex;flex-direction:column;gap:12px;min-width:0;padding:4px 16px 16px;}
+.setup-card .sg-provider-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;min-width:0;}
+.setup-card .sg-url{flex:3 1 240px;}
+.setup-card .sg-key-field{flex:2 1 180px;}
+.setup-card .sg-cp-host-field{flex:1 1 240px;}
+.setup-card .sg-provider-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.setup-card :is(.sg-broker,.sg-key-saved,.sg-find-line,.sg-claude-checked,.sg-claude-where,.sg-cp-nohost,.sg-cp-saved,.sg-cp-host-hint,.sg-only-claude){margin:0;overflow-wrap:anywhere;}
+/* The sign-in of a built-in row: the line, the command to copy and Check again. */
+.setup-card .sg-signin{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0;}
+.setup-card .sg-signin-line{flex:1 1 260px;margin:0;overflow-wrap:anywhere;}
+.setup-card .sg-signin-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto;}
+.setup-card .sg-signin > .hint{flex:1 1 100%;margin:0;}
+.setup-card .sg-cp-on{align-items:center;}
+.setup-card .sg-cp-plans{flex-wrap:wrap;max-width:100%;}
+/* The checklist: what is added with Add all and Clear, then two columns of models that scroll. */
+.setup-card .sg-pick-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.setup-card .sg-pick-words{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0;}
+.setup-card .sg-pick-title{font-weight:600;}
+.setup-card .sg-pick-list{columns:3 200px;column-gap:16px;margin:0;padding:4px 12px;list-style:none;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--panel);}
+.setup-card .pick-scroll{max-height:196px;overflow-y:auto;}
+.setup-card .sg-pick-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-width:0;}
+.setup-card .sg-pick-acts{display:flex;align-items:center;gap:8px;margin-left:auto;}
+.setup-card .sg-pager{display:flex;align-items:center;gap:4px;}
+.setup-card .sg-pager-at{margin-left:6px;}
+.setup-card .sg-pick-row{min-width:0;break-inside:avoid;}
+.setup-card .sg-pick-label{display:flex;align-items:center;gap:10px;min-width:0;min-height:32px;}
+.setup-card label.sg-pick-label{cursor:pointer;}
+.setup-card .sg-pick-cb{flex:none;width:16px;height:16px;margin:0;}
+.setup-card .sg-pick-name{min-width:0;overflow-wrap:anywhere;}
+.setup-card .sg-pick-why{flex:none;margin-left:auto;font-size:var(--fs-meta);color:var(--ink-2);}
+.setup-card :is(.sg-pick-none,.sg-pick-cap){margin:0;}
+/* What a search found: a group per provider, its head in a tinted strip that stays while its matches scroll. */
+.setup-card .sg-found-models{min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-found-models.pick-scroll{max-height:380px;}
+.setup-card .sg-found-models[hidden]{display:none;}
+.setup-card .sg-found-models > .sg-pick-none{padding:16px;}
+.setup-card .sg-group + .sg-group{border-top:1px solid var(--line);}
+.setup-card .sg-group-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;min-height:40px;box-sizing:border-box;padding:4px 8px 4px 16px;border-bottom:1px solid var(--line);background:var(--field);}
+.setup-card .sg-group-name{flex:1 1 auto;min-width:0;margin:0;font-size:var(--fs-body);line-height:var(--lh-title);font-weight:600;overflow-wrap:anywhere;}
+.setup-card .sg-group-count{flex:none;margin-right:8px;font-size:var(--fs-meta);color:var(--ink-2);}
+.setup-card .sg-group-list{margin:0;padding:4px 16px;list-style:none;}
+/* Keys are saved: the title, In files | In the vault, the line and the docs link. */
+.setup-card .sg-keys{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.setup-card .sg-keys-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;min-width:0;}
+.setup-card :is(.sg-keys-line,.sg-keys-docs){margin:0;overflow-wrap:anywhere;}
+/* The vault on: a card as a provider row reads. Keys in files: two tiles as the harness tiles, side by side. */
+.setup-card .sg-keys-card{display:flex;align-items:center;gap:14px;min-width:0;padding:12px 16px;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-keys-pick > .sg-keys-tile{flex:1 1 260px;}
+.setup-card .sg-keys-tile-top{display:flex;align-items:flex-start;gap:12px;min-width:0;}
+/* Roles (step-roles.mjs): the three choices. The chosen one has the ink outline and holds its rows. */
+.setup-card .sg-team-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;}
+.setup-card .sg-opts{display:flex;flex-direction:column;gap:10px;min-width:0;}
+.setup-card .sg-opt{min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);overflow:hidden;}
+.setup-card .sg-opt[data-on]{border-color:var(--ink);outline:1px solid var(--ink);}
+.setup-card .sg-opt-head{display:flex;align-items:flex-start;gap:14px;margin:0;padding:14px 16px;cursor:pointer;}
+.setup-card .sg-opt-radio{flex:none;width:18px;height:18px;margin:1px 0 0;}
+.setup-card .sg-opt-text{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.setup-card .sg-opt-name{font-size:var(--fs-section);line-height:var(--lh-title);font-weight:600;}
+.setup-card .sg-opt-name > .badge{margin-left:4px;vertical-align:middle;}
+.setup-card .sg-opt-line{color:var(--ink-2);overflow-wrap:anywhere;}
+.setup-card .sg-opt[data-off] .sg-opt-head{cursor:default;}
+.setup-card .sg-opt[data-off] .sg-opt-name{color:var(--ink-2);}
+/* Worca's picks: what each job runs on, in a tinted strip. */
+.setup-card .sg-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px;min-width:0;padding:12px 16px 12px 48px;border-top:1px solid var(--line);background:var(--field);}
+.setup-card .sg-picks-item{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--panel);}
+.setup-card .sg-picks-top{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;}
+.setup-card .sg-picks-text{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0;}
+/* The foot band, as the Harness tile's state band (.sg-hc-state) and Settings' summary tiles. */
+.setup-card .sg-picks-foot{display:flex;align-items:center;min-height:30px;box-sizing:border-box;margin-top:auto;padding:4px 12px;border-top:1px solid var(--line);background:var(--field);font-size:var(--fs-meta);color:var(--ink-2);}
+.setup-card .sg-picks-effort{display:inline-flex;align-items:center;gap:6px;}
+.setup-card .sg-picks-effort > .ic{display:inline-flex;flex:none;}
+/* The job rows: the job, its model, its effort. They stack where the guide is narrow. */
+.setup-card .sg-jobs{min-width:0;container:sg-jobs / inline-size;}
+.setup-card .sg-job{display:grid;grid-template-columns:minmax(0,1fr) 236px 366px;align-items:center;gap:8px 16px;min-width:0;padding:9px 14px 9px 48px;border-top:1px solid var(--line);}
+.setup-card .sg-job-head{padding-top:6px;padding-bottom:6px;background:var(--field);font-size:var(--fs-caption);font-weight:500;color:var(--ink-2);}
+.setup-card .sg-job-text{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.setup-card .sg-job-name{font-weight:600;}
+.setup-card .sg-job-sub{font-size:var(--fs-meta);color:var(--ink-2);}
+@container sg-jobs (max-width:800px){
+  .setup-card .sg-job{grid-template-columns:minmax(0,1fr);padding-left:16px;padding-right:16px;}
+  .setup-card .sg-job-head{display:none;}
+  .setup-card .sg-job > .sg-effort{padding-top:0;}
+}
+/* The model trigger: the model's mark, its name over where it comes from, a chevron. */
+.setup-card .sg-role-pick{display:flex;align-items:center;gap:10px;width:100%;min-width:0;min-height:46px;box-sizing:border-box;padding:4px 10px 4px 8px;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+.setup-card .sg-role-pick:hover{background:var(--field);}
+.setup-card .sg-role-pick:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.setup-card .sg-role-pick[aria-expanded="true"]{border-color:var(--ink);}
+.setup-card .sg-role-pick > .mdl-mark{flex:none;}
+.setup-card .sg-role-words{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;}
+.setup-card :is(.sg-role-model,.sg-role-source){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.setup-card .sg-role-model{font-weight:600;}
+.setup-card .sg-role-source{font-size:var(--fs-meta);color:var(--ink-2);}
+.setup-card .sg-role-chev{flex:none;color:var(--ink-2);}
+/* Effort: Default as a pill, then a track with a stop per level (--n), filled (--f) up to the picked one. */
+.setup-card .sg-effort{display:flex;align-items:flex-start;gap:6px;min-width:0;}
+/* The effort gauge (icons.mjs gauge): it leads each job's effort track and every effort band. */
+.setup-card .sg-effort-icon{display:inline-flex;flex:none;margin:4px 2px 0 0;color:var(--ink-2);}
+.setup-card .sg-job > .sg-effort{padding-top:calc(var(--fs-caption) * 1.3);}
+.setup-card .sg-effort-none{margin:0;}
+.setup-card .sg-track{position:relative;display:flex;flex:1 1 auto;min-width:0;}
+/* Stop 0 is Default; the solid line and its fill run from stop 1 (the lowest effort) to the last. */
+.setup-card .sg-track::before,.setup-card .sg-track::after{content:"";position:absolute;left:calc(150% / var(--n));top:10px;height:4px;border-radius:var(--r-xs);}
+.setup-card .sg-track::before{width:calc(100% - 200% / var(--n));background:var(--line-2);}
+.setup-card .sg-track::after{width:calc((100% - 200% / var(--n)) * var(--f));background:var(--ink);}
+/* Default → the lowest effort: dashed, as the default is not necessarily less effort. */
+.setup-card .sg-track-dash{position:absolute;left:calc(50% / var(--n));top:11px;width:calc(100% / var(--n));height:0;border-top:2px dashed var(--line-2);}
+.setup-card .sg-stop{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;flex:1 1 0;min-width:0;margin:0;font-size:var(--fs-caption);font-weight:400;line-height:1.3;color:var(--ink-2);white-space:nowrap;cursor:pointer;}
+.setup-card .sg-stop:hover{color:var(--ink);}
+.setup-card .sg-stop:has(:checked){font-weight:600;color:var(--ink);}
+.setup-card .sg-stop > .sg-effort-radio{appearance:none;width:16px;height:16px;box-sizing:border-box;margin:4px 0;border:2px solid var(--line-2);border-radius:50%;background:var(--panel);cursor:pointer;}
+.setup-card .sg-stop:hover > .sg-effort-radio{border-color:var(--ink);}
+.setup-card .sg-stop[data-past] > .sg-effort-radio{border-color:var(--ink);background:var(--ink);transform:scale(.6);}
+.setup-card .sg-stop > .sg-effort-radio:checked{border-color:var(--ink);background:var(--ink);transform:scale(1.2);}
+.setup-card .sg-stop > .sg-effort-radio:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.setup-card .sg-role-team{margin:0;overflow-wrap:anywhere;}
+.setup-card .sg-role-team-name{font-weight:600;color:var(--ink);}
+/* Pictures (pictures.mjs), on Ready: a card with its name, line and button, then the open form. */
+.setup-card .sg-extra{display:flex;flex-direction:column;gap:10px;min-width:0;box-sizing:border-box;padding:12px 16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-extra-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0;}
+.setup-card .sg-extra-text{display:flex;flex-direction:column;gap:2px;flex:1 1 160px;min-width:0;}
+.setup-card .sg-extra-title{display:flex;align-items:center;gap:6px;}
+.setup-card .sg-extra-name{font-weight:600;}
+.setup-card .sg-pic-line{font-size:var(--fs-meta);color:var(--ink-2);overflow-wrap:anywhere;}
+/* The Pictures form: the service seg, the fields that wrap, the buttons at the end, the Test answer. */
+.setup-card .sg-pic-form{display:flex;flex-direction:column;gap:10px;min-width:0;padding-top:10px;border-top:1px solid var(--line);}
+.setup-card .sg-pic-service{flex-wrap:wrap;align-self:flex-start;max-width:100%;}
+.setup-card .sg-pic-fields{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;min-width:0;}
+.setup-card .sg-pic-model-field{display:flex;flex-direction:column;gap:6px;flex:2 1 170px;}
+.setup-card .sg-pic-model-field > label{margin-bottom:0;}
+.setup-card .sg-pic-price-field{flex:1 1 150px;}
+.setup-card :is(.sg-pic-url-field,.sg-pic-key-field){flex:1 1 100%;}
+.setup-card .sg-pic-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;}
+.setup-card .sg-pic-result{margin:0;overflow-wrap:anywhere;}
+/* Preferences (step-preferences.mjs): the level tiles with one line for the picked one, then Where agents run, Spending
+   limits and AI helpers as cards (mark, title, Team chip) that wrap. */
+.setup-card .sg-pref{display:flex;flex-direction:column;gap:12px;min-width:0;box-sizing:border-box;padding:16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-pref-head{display:flex;align-items:center;gap:8px;min-width:0;}
+.setup-card .sg-pref-head > .ic{flex:none;color:var(--ink-2);}
+.setup-card .sg-pref-title{flex:1 1 auto;min-width:0;margin:0;font-size:var(--fs-body);line-height:var(--lh-title);font-weight:600;overflow-wrap:anywhere;}
+.setup-card :is(.sg-pref-hint,.sg-where-guide,.sg-posture-line){margin:0;overflow-wrap:anywhere;}
+.setup-card .sg-pref-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:12px;min-width:0;}
+/* The level tiles: the pick mark, the name over who it is for. */
+.setup-card .sg-level-group{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.setup-card .sg-level{flex:1 1 200px;flex-direction:row;align-items:flex-start;}
+.setup-card .sg-level-adds{margin:0;}
+/* The place tiles: three equal columns, each the mark over its short name; an unavailable one is quiet and dashed. */
+.setup-card .sg-places{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:0;position:relative;}
+.setup-card .sg-place{align-items:center;gap:6px;padding:10px 4px;font-size:var(--fs-meta);font-weight:500;text-align:center;}
+.setup-card .sg-place-name{min-width:0;overflow-wrap:anywhere;}
+.setup-card .sg-place:disabled{border-style:dashed;color:var(--ink-2);cursor:not-allowed;}
+/* A place tile's tip (data-tip): what the place is and, on a tile that is off, why on a line above. One box as wide
+   as the three tiles, right above them: the card is short, so under them the box would run past the dialog body's
+   bottom, while above there is always the Interface section. It shows on hover (a disabled tile too: CSS hover needs
+   no event) and on keyboard focus; a hovered tile's tip wins over the focused one's. */
+.setup-card .sg-place[data-tip]::after{content:attr(data-tip);display:none;position:absolute;z-index:9;bottom:calc(100% + 6px);left:0;right:0;box-sizing:border-box;padding:8px 10px;border-radius:var(--r-sm);background:var(--ink);color:var(--on-ink);font:500 12px/1.4 var(--sans);text-align:left;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;}
+.setup-card .sg-place[data-tip]:is(:hover,:focus-visible)::after{display:block;}
+.setup-card .sg-places:has(.sg-place:hover) .sg-place:not(:hover)::after{display:none;}
+/* Spending limits: the two fields side by side (wrapping), then Total resets with its seg at the end. */
+.setup-card .sg-pref-pair{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;min-width:0;}
+.setup-card .sg-pref-money{flex:1 1 90px;}
+.setup-card .sg-pref-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-width:0;}
+.setup-card .sg-pref-label{color:var(--ink-2);}
+.setup-card .sg-pref-row > .seg{flex:none;}
+.setup-card .sg-pref-switch{min-height:28px;}
+/* In a box: the posture rows, a rule between them, the label column then its chip and line. */
+.setup-card .sg-posture{display:flex;flex-direction:column;min-width:0;}
+.setup-card .sg-posture-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:28px;padding:6px 0;border-top:1px solid var(--line);}
+.setup-card .sg-posture-row:first-child{border-top:0;}
+.setup-card .sg-posture-label{flex:0 0 150px;font-weight:600;}
+.setup-card .sg-posture-detail{flex:1 1 200px;min-width:0;color:var(--ink-2);overflow-wrap:anywhere;}
+/* Review (step-review.mjs): one bordered card of rows, a rule between them; per row the name, the value over its line,
+   the marks, then Change. The role-test switch with its hint, the empty line in a dashed box, the unmapped team roles. */
+.setup-card .sg-review{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-review :is(th,td){padding:10px 0;vertical-align:top;}
+/* The side paddings below are written on td.<class>: a bare class loses to the `td` rule above and the text sits on the border. */
+.setup-card .sg-review tr + tr :is(th,td){border-top:1px solid var(--line);}
+.setup-card .sg-review td.sg-review-what{width:100%;padding-left:16px;min-width:0;}
+.setup-card .sg-review th.sg-review-name{width:104px;padding-left:16px;font-weight:400;text-align:left;color:var(--ink-2);white-space:nowrap;}
+.setup-card .sg-review-value{font-weight:600;overflow-wrap:anywhere;}
+.setup-card .sg-review-line{font-size:var(--fs-meta);color:var(--ink-2);overflow-wrap:anywhere;}
+.setup-card .sg-review td.sg-review-marks{padding-left:12px;white-space:nowrap;}
+.setup-card .sg-review-marks .badge + .badge{margin-left:6px;}
+.setup-card .sg-review td.sg-review-act{padding:6px 8px 6px 12px;}
+@container sg-body (max-width:560px){
+  .setup-card .sg-review :is(tbody,tr){display:block;}
+  .setup-card .sg-found-row{grid-template-columns:minmax(0,1fr);gap:8px;}
+  .setup-card .sg-review tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;padding:8px 8px 10px 14px;}
+  .setup-card .sg-review tr + tr{border-top:1px solid var(--line);}
+  .setup-card .sg-review tr + tr :is(th,td){border-top:0;}
+  .setup-card .sg-review tr > :is(th,td){width:auto;padding:0;}
+  .setup-card .sg-review th.sg-review-name{padding:0;}
+  .setup-card .sg-review td.sg-review-what{order:4;grid-column:1 / -1;width:auto;padding:0 8px 0 0;}
+}
+.setup-card .sg-review-test{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.setup-card .sg-review-switch{min-height:28px;}
+.setup-card :is(.sg-review-test-hint,.sg-review-unmapped){margin:0;overflow-wrap:anywhere;}
+.setup-card .sg-review-unmapped-name{color:var(--ink);font-weight:600;}
+.setup-card .sg-review-empty{margin:0;padding:20px 14px;border:1px dashed var(--line-2);border-radius:var(--r-md);text-align:center;}
+/* Applying (screen-apply.mjs): the job's rows in one bordered card, a rule between them. Scoped to the Applying body:
+   Network's inline save rows use the same list class. */
+.setup-card .sg-body[data-step="apply"] .sg-apply{gap:0;padding:2px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-body[data-step="apply"] .sg-apply .sg-row{align-items:center;gap:4px 10px;min-height:28px;padding:7px 0;}
+.setup-card .sg-body[data-step="apply"] .sg-apply .sg-row + .sg-row{border-top:1px solid var(--line);}
+/* Ready (screen-apply.mjs): one bordered card: the run harness with its count, a row per role and Pictures (the name,
+   the model over its source, the answer), then the summary items that wrap. */
+.setup-card .sg-ready-missing{margin:0;color:var(--ink-2);}
+.setup-card .sg-ready-card{display:flex;flex-direction:column;min-width:0;padding:2px 16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);}
+.setup-card .sg-ready-harness{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 0;}
+.setup-card .sg-ready-harness-text{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.setup-card .sg-ready-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px;margin:0 0 12px;padding:0;list-style:none;min-width:0;}
+/* A job as a tile, as Worca's picks on Roles: the model on top, a foot band with the effort and the test's answer. */
+.setup-card .sg-ready-role{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--panel);}
+.setup-card .sg-ready-role-what{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;}
+.setup-card .sg-ready-role-model{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0;}
+.setup-card .sg-ready-role-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;min-height:34px;box-sizing:border-box;margin-top:auto;padding:4px 8px 4px 12px;border-top:1px solid var(--line);background:var(--field);font-size:var(--fs-meta);color:var(--ink-2);}
+.setup-card .sg-ready-role-effort{display:inline-flex;align-items:center;gap:6px;}
+.setup-card :is(.sg-ready-role-effort,.sg-ready-works) > .ic{display:inline-flex;flex:none;}
+.setup-card .sg-ready-works{display:inline-flex;align-items:center;gap:4px;}
+.setup-card .sg-ready-role-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto;}
+.setup-card .sg-ready-summary{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:12px 0;list-style:none;border-top:1px solid var(--line);}
+.setup-card .sg-ready-item{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-sm);font-size:var(--fs-meta);color:var(--ink-2);}

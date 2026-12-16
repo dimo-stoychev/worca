@@ -12,9 +12,10 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
-import { writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
+import { readPluginsLock, writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import { writePluginConfig, writePluginState, readPluginState, createProfile, deleteProfile } from '../src/core/plugin-config.mjs';
-import { callSource, PluginOpError, setMockSourceResponses, _resetWithheldProxyNotice, scrubbedEnv, pluginChildSpawn } from '../src/core/plugin-shim.mjs';
+import { callSource, PluginOpError, setMockSourceResponses, _resetWithheldProxyNotice, scrubbedEnv, pluginChildSpawn,
+  DEFAULT_OP_TIMEOUT_MS, opTimeoutMs, raisedTimeoutMs, sourceTimeoutMs } from '../src/core/plugin-shim.mjs';
 import { egressChildEnv } from '../src/core/egress-policy.mjs';
 import { startProxyNet, setProxyEnv, assertProxyRouting, NO_PROXY_HOST } from './helpers/proxy-net.mjs';
 import { importClosure } from './helpers/import-closure.mjs';
@@ -46,6 +47,8 @@ const CONNECTOR = [
   '    },',
   "    async boom() { const e = new Error('token expired'); e.kind = 'auth'; throw e; },",
   '    async never() { return new Promise(() => {}); },',
+  // Answers after args.ms: an op slower than a source's declared limit.
+  '    async listTasks(args) { await new Promise((r) => setTimeout(r, args.ms || 0)); return { tasks: [] }; },',
   "    async noisy() { console.log('junk before the frame'); return { fine: true }; },",
   // Answers, then the process dies non-zero AFTER the frame is written: the
   // platform-independent stand-in for Node 24 on Windows asserting in libuv
@@ -97,6 +100,10 @@ const CONNECTOR = [
 async function installFixture() {
   const cur = pluginCurrentDir(NAME);
   mkdirSync(join(cur, 'connector'), { recursive: true });
+  const timed = (id, timeoutMs) => ({
+    id, module: './connector/index.mjs', timeoutMs, configSchema: SCHEMA,
+    inputs: [{ key: 'task', type: 'task-browser', label: 'Task' }],
+  });
   writeFileSync(join(cur, 'worca-cc-plugin.json'), JSON.stringify({
     name: NAME,
     engines: { 'worca-cc-api': '>=1 <2' }, // API-1 plugin: must negotiate apiVersion 1 on an API-2 host
@@ -115,7 +122,9 @@ async function installFixture() {
       multiProfile: true,
       configSchema: SCHEMA,
       inputs: [{ key: 'task', type: 'task-browser', label: 'Task' }],
-    }],
+    },
+    // A source asking for its own op limit, and one asking out of range (dropped by the normalizer).
+    timed('patient', 5000), timed('overlong', 999999)],
   }));
   writeFileSync(join(cur, 'connector', 'index.mjs'), CONNECTOR);
   writePluginsLock({
@@ -217,6 +226,74 @@ test('timeout kills the child and rejects with kind timeout', async () => {
     'timeout', /300ms/,
   );
   assert.ok(Date.now() - t0 < 5000, 'rejected promptly after the kill, not at some default');
+});
+
+// ── the op time limit: the caller's, then the source's timeoutMs, then 30 s ──
+
+test('opTimeoutMs: no caller value and no source value is 30 s (DEFAULT_OP_TIMEOUT_MS)', () => {
+  assert.equal(DEFAULT_OP_TIMEOUT_MS, 30_000);
+  assert.equal(opTimeoutMs({ id: 'main' }, undefined), 30_000);
+  assert.equal(opTimeoutMs({ id: 'main' }, null), 30_000);
+  assert.equal(opTimeoutMs(undefined, undefined), 30_000);
+});
+
+test('opTimeoutMs: a source timeoutMs applies when the caller passes none (undefined, null, 0, NaN)', () => {
+  for (const none of [undefined, null, 0, NaN, -1, Infinity, '300']) {
+    assert.equal(opTimeoutMs({ timeoutMs: 90_000 }, none), 90_000, `caller ${String(none)}`);
+  }
+});
+
+test("opTimeoutMs: an explicit caller value wins, shorter or longer than the source's", () => {
+  assert.equal(opTimeoutMs({ timeoutMs: 90_000 }, 300), 300);
+  assert.equal(opTimeoutMs({ timeoutMs: 5000 }, 20_000), 20_000);
+  assert.equal(opTimeoutMs({}, 60_000), 60_000);
+});
+
+test('raisedTimeoutMs: a fixed limit is raised to a longer source value, never lowered; undefined, null or non-integer keeps the floor', () => {
+  assert.equal(raisedTimeoutMs(60_000, 90_000), 90_000);
+  for (const declared of [45_000, 60_000, undefined, null, NaN, 90_000.5, '90000', Infinity]) {
+    assert.equal(raisedTimeoutMs(60_000, declared), 60_000, `declared ${String(declared)}`);
+  }
+});
+
+test("sourceTimeoutMs: the installed source's value; null for no declared value, an out-of-range value (overlong), an unknown source, a plugin not installed, or a disabled plugin (never throws)", () => {
+  assert.equal(sourceTimeoutMs(NAME, 'patient'), 5000);
+  assert.equal(sourceTimeoutMs(NAME, 'main'), null, 'none declared');
+  assert.equal(sourceTimeoutMs(NAME, 'overlong'), null, 'out of range: the normalizer dropped it');
+  assert.equal(sourceTimeoutMs(NAME, 'nope'), null, 'unknown source');
+  assert.equal(sourceTimeoutMs('not-installed', 'main'), null);
+  const lock = readPluginsLock();
+  try {
+    writePluginsLock({ ...lock, [NAME]: { ...lock[NAME], enabled: false } });
+    assert.equal(sourceTimeoutMs(NAME, 'patient'), null, 'disabled');
+  } finally {
+    writePluginsLock(lock);
+  }
+});
+
+test('a source timeoutMs is the kill limit when the caller passes none', async () => {
+  const t0 = Date.now();
+  await rejectsKind(
+    callSource({ plugin: NAME, sourceId: 'patient', op: 'never' }),
+    'timeout', /exceeded 5000ms \(child killed\)/,
+  );
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed >= 4500 && elapsed < 20_000, `killed at the source's 5 s, not the 30 s default: ${elapsed} ms`);
+});
+
+test('an explicit caller timeoutMs wins over the source timeoutMs', async () => {
+  const t0 = Date.now();
+  await rejectsKind(
+    callSource({ plugin: NAME, sourceId: 'patient', op: 'never', timeoutMs: 300 }),
+    'timeout', /300ms/,
+  );
+  assert.ok(Date.now() - t0 < 4500, "killed at the caller's 300 ms, before the source's 5 s");
+});
+
+test('Ask sourceCall keeps its own 20 s over a shorter source timeoutMs', async () => {
+  const { sourceCall } = await import('../src/core/ask/source-deps.mjs');
+  // The op answers after 5.6 s: had the source's 5 s beaten the caller's 20 s, the child would be dead.
+  assert.deepEqual(await sourceCall({ plugin: NAME, sourceId: 'patient', op: 'listTasks', args: { ms: 5600 } }), { tasks: [] });
 });
 
 test('the connector child loads no worca module but env-proxy, and no node:http until a proxy is set', () => {

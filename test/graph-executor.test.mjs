@@ -5,11 +5,12 @@
 // Every fixture uses CUSTOM agent keys — no builtin name appears in this file.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { posix } from './helpers/posix-path.mjs';
+import { readPluginsLock, writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import {
   allocateOutputs, allocateVerdict, portIoBlock, changesInstruction, selectMode, taskSourcedPorts,
   expandsOutputPort, normalizeDecomposition, readDecomposition, resolveMockRole, readVerdict,
@@ -1039,6 +1040,37 @@ test('#1450 init guard: a premium [init] model nobody chose stops the spawn with
   seenEvents.length = 0;
   await run({ modelGuard: guard({ source: 'cli-decides' }) }, 'claude-fable-5-2');
   assert.equal(seenEvents.find((e) => e.type === 'session')?.modelNote, 'Claude Code picked claude-fable-5-2 (premium).');
+});
+
+test('#1450 init guard: a plugin model whose env sets ANTHROPIC_MODEL is compared with that wire id', async () => {
+  // A Vertex-routed plugin model: no ANTHROPIC_BASE_URL, and Claude Code is started with the env's ANTHROPIC_MODEL.
+  const cur = pluginCurrentDir('vx-models');
+  mkdirSync(cur, { recursive: true });
+  writeFileSync(join(cur, 'worca-cc-plugin.json'), JSON.stringify({ name: 'vx-models', models: [{ id: 'vx-opus', label: 'VX Opus', env: {
+    CLAUDE_CODE_USE_VERTEX: '1', CLOUD_ML_REGION: '_', ANTHROPIC_VERTEX_PROJECT_ID: '_',
+    ANTHROPIC_VERTEX_BASE_URL: 'https://vertex.invalid/v1', ANTHROPIC_MODEL: 'claude-opus-5-5' } }] }));
+  writePluginsLock({ ...readPluginsLock(),
+    'vx-models': { repo: 'https://example.com/r', subdir: '', pinnedSha: 'x'.repeat(40), version: '1', enabled: true } });
+  const run = async (initModel) => {
+    let sentModel;
+    const c = ctx8({ node: { id: 'n_c', kind: 'agent', key: 'custom', config: {}, agentPrompt: 'x', tools: [] }, signal: new AbortController().signal,
+      claudeOpts: { mock: true, model: 'vx-opus', modelGuard: { requested: 'vx-opus', source: 'project', step: 'Plan', nodeId: 'n_c', stepKey: 'custom',
+        confirmed: [], premium: () => false, routed: () => false } } });
+    _testing.runClaude = async (opts) => new Promise((resolve, reject) => {
+      sentModel = opts.modelEnv?.ANTHROPIC_MODEL;
+      opts.onEvent({ type: 'session', sessionId: 's-1', model: initModel, init: true });
+      if (opts.signal.aborted) { reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); return; }
+      resolve({ text: 'done' });
+    });
+    try { return { err: await runAgentExecution(c).then(() => null, (e) => e), sentModel }; } finally { _testing.runClaude = null; }
+  };
+  const same = await run('claude-opus-5-5');
+  assert.equal(same.sentModel, 'claude-opus-5-5', 'the plugin env reached the spawn');
+  assert.notEqual(same.err?.errorClass, 'model_confirm');
+  const other = await run('claude-sonnet-5-5');
+  assert.equal(other.err?.errorClass, 'model_confirm');
+  assert.deepEqual(other.err.modelConfirm, { nodeId: 'n_c', stepKey: 'custom', model: 'claude-sonnet-5-5', requested: 'vx-opus', at: 'init' });
+  assert.equal(other.err.message, 'Plan asked for vx-opus (sent to Claude Code as claude-opus-5-5) but Claude Code started claude-sonnet-5-5.');
 });
 
 test('E4: a silent agent whose process tree is still working gets another idle window; an idle tree is stopped', async () => {

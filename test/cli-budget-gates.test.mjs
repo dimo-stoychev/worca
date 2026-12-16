@@ -9,7 +9,7 @@
 // child gets the sandboxed HOME/USERPROFILE too.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { rm, mkdir } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,11 +54,11 @@ async function freshProjectDir() {
 }
 
 /** Spawn the CLI with BOTH sandboxes pinned: WORCA_HOME (db) + HOME (settings). */
-function runCli(args) {
+function runCli(args, cwd = process.cwd()) {
   return new Promise((res) => {
     const child = spawn(process.execPath, [CLI, ...args], {
       env: { ...process.env, WORCA_HOME: home, HOME: sandboxHome, USERPROFILE: sandboxHome },
-      cwd: process.cwd(),
+      cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -79,20 +79,22 @@ function clearLedger() {
 }
 
 /** A paused pipeline with a resume point — passes both pre-budget resume guards. */
-async function seedPausedPipeline({ totalCostUsd = 0 } = {}) {
+async function seedPausedPipeline({ totalCostUsd = 0, worktreeExists = false } = {}) {
   const projectDir = await freshProjectDir();
+  const worktreeDir = join(projectDir, 'gone-wt');
+  if (worktreeExists) await mkdir(worktreeDir, { recursive: true });
   const { id } = await seedPipeline(projectDir, {
     title: 'paused budget run',
     status: 'paused',
     totalCostUsd,
-    branch: { source: 'main', feature: 'f', worktreeDir: join(projectDir, 'gone-wt'), reusedExisting: false },
+    branch: { source: 'main', feature: 'f', worktreeDir, reusedExisting: false },
     resumePoint: {
       version: 2, kind: 'boundary', stepIndex: 0, stepCycle: [], loopState: {},
       bus: null, stepModels: null, workflowId: 'wf_default', plan: null, nodes: [], gate: null,
       pipelineDir: projectDir, pausedAt: '2026-08-07T00:00:00Z',
     },
   });
-  return id;
+  return { id, projectDir };
 }
 
 function readOverride(id) {
@@ -115,17 +117,28 @@ test('run path refuses when total-blocked: exit 1, message names limit + reset +
   clearLedger();
 });
 
-test('resume refuses per-pipeline cap without the flag; --ignore-cost-cap sets the override', async () => {
+test('resume: the per-run cap refuses without the flag; --ignore-cost-cap sets the override only once the run starts', async () => {
   await runCli(['config', 'set', 'pipelineCostLimitUsd', '1']);
-  const id = await seedPausedPipeline({ totalCostUsd: 2 });
+  const { id, projectDir } = await seedPausedPipeline({ totalCostUsd: 2 });
   let r = await runCli(['resume', id, '--mock', '--yes']);
   assert.equal(r.code, 1, `stdout: ${r.stdout}\nstderr: ${r.stderr}`);
   assert.match(r.stderr, /pipeline cost limit reached: \$2\.00 spent >= \$1\.00 cap/);
   assert.match(r.stderr, /--ignore-cost-cap/);
+  // Refused later (the project is not onboarded from this cwd): nothing is armed.
   r = await runCli(['resume', id, '--ignore-cost-cap', '--mock', '--yes']);
-  // The column is set even though the resume itself then fails on the sandbox
-  // worktree checks — the override is persisted before projectDir resolution.
-  assert.equal(readOverride(id), 1, `stderr: ${r.stderr}`);
+  assert.equal(r.code, 1, `stdout: ${r.stdout}\nstderr: ${r.stderr}`);
+  assert.match(r.stderr, /not onboarded/);
+  assert.equal(readOverride(id), 0, 'a refused resume must not arm the override');
+  // From the project's own folder the worktree is still missing: refused, nothing armed.
+  r = await runCli(['resume', id, '--ignore-cost-cap', '--mock', '--yes'], projectDir);
+  assert.equal(r.code, 1, `stdout: ${r.stdout}\nstderr: ${r.stderr}`);
+  assert.match(r.stderr, /worktree missing/);
+  assert.equal(readOverride(id), 0, 'a missing worktree must not arm the override');
+  // With the worktree present every CLI gate passes and the run starts: the override is armed.
+  const ok = await seedPausedPipeline({ totalCostUsd: 2, worktreeExists: true });
+  r = await runCli(['resume', ok.id, '--ignore-cost-cap', '--mock', '--yes'], ok.projectDir);
+  assert.doesNotMatch(r.stderr, /worktree missing/);
+  assert.equal(readOverride(ok.id), 1, `stderr: ${r.stderr}`);
   await runCli(['config', 'unset', 'pipelineCostLimitUsd']);
 });
 
@@ -135,7 +148,7 @@ test('resume refuses per-pipeline cap without the flag; --ignore-cost-cap sets t
 test('resume --ignore-cost-cap still refuses when total-blocked, without arming the override', async () => {
   await runCli(['config', 'set', 'totalCostLimitUsd', '1']);
   seedLedgerRow(2);
-  const id = await seedPausedPipeline({ totalCostUsd: 2 });
+  const { id } = await seedPausedPipeline({ totalCostUsd: 2 });
   const r = await runCli(['resume', id, '--ignore-cost-cap', '--mock', '--yes']);
   assert.equal(r.code, 1, `stdout: ${r.stdout}\nstderr: ${r.stderr}`);
   assert.match(r.stderr, /total cost limit reached: \$2\.00 of \$1\.00/);
@@ -145,7 +158,7 @@ test('resume --ignore-cost-cap still refuses when total-blocked, without arming 
 });
 
 test('resume refuses archived pipelines', async () => {
-  const id = await seedPausedPipeline({});
+  const { id } = await seedPausedPipeline({});
   archiveRow(id);
   const r = await runCli(['resume', id, '--mock', '--yes']);
   assert.equal(r.code, 1, `stdout: ${r.stdout}\nstderr: ${r.stderr}`);

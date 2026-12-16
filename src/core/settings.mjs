@@ -1459,7 +1459,7 @@ export const SETTINGS_POST_KEYS = Object.freeze([
   'nightMode',                               // night mode user layer (night/config.mjs fields)
   'nightModeToggle',                         // night mode live switch: auto | on | off
   'sync',                                    // sync before run (#527) { beforeRun, remote, refreshMinutes, onDiverged }
-  'networkWait',                             // Settings › Runs › Wait for the network {enabled, maxWaitMin}
+  'networkWait',                             // Settings › General › Wait for the network {enabled, maxWaitMin}
   'runLimits',                               // Settings › Runs › Machine load { maxConcurrentRuns, testWorkers, keepRunsDays }
   'actions',                                 // Settings › Runs › Actions { keep, portLow, portHigh, editor, terminal, maxCheckouts, previewPorts }
   'runEngine', 'stepModels', 'utilityModels',

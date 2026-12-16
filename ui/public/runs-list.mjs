@@ -34,7 +34,7 @@ import { renderStatusRing, paintStatusRing } from './status-ring.mjs';
 import { fmtUsd } from './graph/run-decor.mjs';
 import { engineLabel } from '../../src/shared/engine-switch.mjs';
 import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
-import { runModel, groupModel, finishedNeedsYou, WATCH_WHY } from '../../src/shared/run-model.mjs';
+import { runModel, groupModel, finishedNeedsYou, watchWhy } from '../../src/shared/run-model.mjs';
 import { runRing, groupRing, stepAt } from '../../src/shared/run-ring.mjs';
 import { kindChip } from './run-kind.mjs';
 import { groupRowLine } from '../../src/shared/run-group-row-words.mjs';
@@ -628,7 +628,7 @@ export function roundOutcomeWords(round) {
   const o = round && round.outcome && typeof round.outcome === 'object' ? round.outcome : null;
   if (o && o.kind === 'pushed') return o.sha ? `pushed ${o.sha}` : 'pushed';
   if (o && o.kind === 'failed') {
-    const why = o.reason ? WATCH_WHY[o.reason] || o.reason : '';
+    const why = o.reason ? watchWhy(o.reason) || o.reason : '';
     return why ? `nothing pushed: ${why}` : 'nothing pushed';
   }
   if (o && o.kind === 'ended') return `PR ${o.reason || 'ended'}`;

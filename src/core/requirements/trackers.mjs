@@ -3,7 +3,7 @@
 // D15, D16): which plugin task sources say they can export or import (one cached capabilities() probe), where a scope's
 // Connection starts, how a connection is named, and the product sentence for a tracker that could not be reached. Export
 // (export.mjs) and import (import.mjs) both use these; neither owns them. The log keeps a failure's first line only (firstLine).
-import { callSource as shimCallSource } from '../plugin-shim.mjs';
+import { callSource as shimCallSource, sourceTimeoutMs as shimSourceTimeoutMs, raisedTimeoutMs } from '../plugin-shim.mjs';
 import { listTaskSources } from '../sources.mjs';
 import { readPluginsLock } from '../plugins-lock.mjs';
 import { listProfiles, configStamp } from '../plugin-config.mjs';
@@ -19,6 +19,15 @@ export const PROBE_RETRY_MS = 60_000;
 const callOf = (d) => (d && typeof d.callSource === 'function' ? d.callSource : shimCallSource);
 /** Milliseconds now, or a test's clock (d.now() → a Date or a number). */
 const msOf = (d) => (d && typeof d.now === 'function' ? Number(d.now()) : Date.now());
+
+/** An import or export op's time limit: `floorMs`, or the connection's source's longer manifest `timeoutMs`
+ *  (read by the shim, or a test's stand-in d.sourceTimeoutMs). A lookup that throws keeps `floorMs`. */
+export function trackerTimeoutMs(d, conn, floorMs) {
+  const lookup = d && typeof d.sourceTimeoutMs === 'function' ? d.sourceTimeoutMs : shimSourceTimeoutMs;
+  let declared = null;
+  try { declared = lookup(conn.plugin, conn.sourceId); } catch { /* the floor stands */ }
+  return raisedTimeoutMs(floorMs, declared);
+}
 
 // D3: capabilities() answers per plugin, source id and what is installed (installOf), for the process's life ("yes" and
 // "no" alike); an update, a link or a re-link changes installOf, so the source is asked again.

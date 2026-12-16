@@ -3,13 +3,14 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { readServerSource } from '../src/core/read-server-source.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb } from '../src/core/db.mjs';
 import {
   validateRule, normalizeFilter, normalizeLimits, decide, isTrusted, limitDecision, verifyGithubSignature, webhookEvents,
   issueEvent, prEvent, subjectFor, buildTask, buildReview, foldReview, isApproval, planComment, createRule, updateRule, listRules,
   claimEvent, getEvent, listEvents, recordDelivery, hasTriggerLabel, labelGoAhead, setAutoHandle, autoHandleState, pollTargets, createAutomationEngine, createAutomationRunner,
-  setCursor, trustOf, hasUntrustedLabel, skipWords,
+  setCursor, trustOf, hasUntrustedLabel, skipWords, automationsWasOn, graduateAutomations, getRule,
   AUTOMATION_MARKER, MISSED_GRACE_MS, DEFAULT_GUARDRAILS, MAX_QUEUED_PER_RULE,
 } from '../src/core/automations.mjs';
 import { WATCH_MARKER } from '../src/core/pr-watch.mjs';
@@ -21,7 +22,7 @@ const T0 = Date.parse('2026-10-22T10:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
 
 beforeEach(() => {
-  getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM automation_cursors; DELETE FROM automation_deliveries');
+  getDb().exec("DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM automation_cursors; DELETE FROM automation_deliveries; DELETE FROM store_meta WHERE key = 'automations-graduated'");
 });
 
 const issue = (n, over = {}) => ({
@@ -897,4 +898,93 @@ test('engine: an issue skipped as missed starts once the trigger label is added;
   h.clock.t += 3 * 60_000 + 1000;
   await h.engine.tick({ force: true });
   assert.equal(h.calls.start.length, 1);
+});
+
+// ── the graduated gitAutomations flag: the one-time upgrade step ────────────────────────────────────────────
+const markerOf = () => { const r = getDb().prepare("SELECT data FROM store_meta WHERE key = 'automations-graduated'").get(); return r ? JSON.parse(r.data) : null; };
+const seedOpenEvents = (r) => ['debouncing', 'queued', 'starting', 'running', 'awaiting-approval', 'done'].map((status, i) => claimEvent(r, issueEvent(REPO, issue(10 + i)), { via: 'poll', status, now: T0 }).event);
+
+test('graduation: an off install (key absent, or stored false) keeps its rules and switches, turned off', () => {
+  for (const settings of [{}, { flags: { gitAutomations: false } }]) {
+    getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM store_meta WHERE key = \'automations-graduated\'');
+    const r = rule();
+    const w = rule({ workspaceId: 'ws1', projectKey: 'x', event: 'pr.opened', action: 'review' });
+    setAutoHandle({ projectKey: 'proj-2', projectDir: '/p2', repo: 'o/p2', key: 'propose', on: true, now: T0 });
+    seedOpenEvents(r);
+    const before = { rules: listRules().length, events: listEvents().length };
+    const out = graduateAutomations({ settings, env: '', now: T0 + 5 });
+    assert.deepEqual(out, { ran: true, wasOn: false, rulesOff: 3, eventsSettled: 5 });
+    assert.ok(listRules().every((x) => !x.enabled));
+    assert.equal(autoHandleState('proj-2').propose, false);
+    assert.equal(listRules().length, before.rules);
+    assert.equal(listEvents().length, before.events);
+    assert.equal(listEvents().filter((e) => e.status === 'skipped' && e.reason === 'rule-off').length, 5);
+    assert.equal(listEvents().filter((e) => e.status === 'done').length, 1);
+    assert.ok(getRule(w.id) && !getRule(w.id).enabled);
+    assert.deepEqual(markerOf(), { at: iso(T0 + 5), wasOn: false, rulesOff: 3, eventsSettled: 5 });
+  }
+});
+
+test('graduation: stored true or WORCA_FLAGS=gitAutomations leaves everything as it was; env "-" over stored true turns it off', () => {
+  const on = (settings, env) => { getDb().exec('DELETE FROM automation_rules; DELETE FROM store_meta'); rule(); return { out: graduateAutomations({ settings, env }), enabled: listRules()[0].enabled }; };
+  assert.deepEqual([on({ flags: { gitAutomations: true } }, '').out.wasOn, on({ flags: { gitAutomations: true } }, '').enabled], [true, true]);
+  assert.equal(on({}, 'gitAutomations').enabled, true);
+  assert.deepEqual(on({ flags: { gitAutomations: true } }, '-gitAutomations'), { out: { ran: true, wasOn: false, rulesOff: 1, eventsSettled: 0 }, enabled: false });
+  assert.equal(automationsWasOn({ flags: { gitAutomations: true } }, 'other'), true);
+  assert.equal(automationsWasOn({ flags: { gitAutomations: false } }, 'gitAutomations'), true);
+  assert.equal(automationsWasOn(undefined, ''), false);
+  getDb().exec('DELETE FROM store_meta'); getDb().exec('DELETE FROM automation_rules'); rule(); seedOpenEvents(listRules()[0]);
+  assert.equal(graduateAutomations({ settings: { flags: { gitAutomations: true } }, env: '' }).eventsSettled, 0);
+  assert.equal(listEvents({ status: 'running' }).length, 1);
+});
+
+test('graduation runs once: a second call is ran:false and a rule turned on in between stays on', () => {
+  const r = rule();
+  assert.equal(graduateAutomations({ settings: {}, env: '' }).rulesOff, 1);
+  updateRule(r.id, { enabled: true }, { now: T0 + 10_000 });
+  assert.deepEqual(graduateAutomations({ settings: {}, env: '' }), { ran: false });
+  assert.equal(listRules()[0].enabled, true);
+});
+
+test('graduation: no rules changes nothing but the marker; no store_meta is ran:false; a throwing write leaves rules on and no marker', () => {
+  assert.deepEqual(graduateAutomations({ settings: {}, env: '' }), { ran: true, wasOn: false, rulesOff: 0, eventsSettled: 0 });
+  assert.equal(markerOf().rulesOff, 0);
+  getDb().exec("DELETE FROM store_meta WHERE key = 'automations-graduated'");
+  const r = rule();
+  const db = getDb();
+  db.exec('ALTER TABLE automation_events RENAME TO automation_events_gone');
+  try { assert.throws(() => graduateAutomations({ settings: {}, env: '' })); }
+  finally { db.exec('ALTER TABLE automation_events_gone RENAME TO automation_events'); }
+  assert.equal(getRule(r.id).enabled, true);
+  assert.equal(markerOf(), null);
+  db.exec('ALTER TABLE store_meta RENAME TO store_meta_gone');
+  try { assert.deepEqual(graduateAutomations({ settings: {}, env: '' }), { ran: false }); }
+  finally { db.exec('ALTER TABLE store_meta_gone RENAME TO store_meta'); }
+});
+
+test('after graduation a tick polls no host; an approval of a formerly waiting event starts nothing; turning a rule on does not replay', async () => {
+  const h = harness();
+  const r = rule();
+  const [, , , , waiting] = seedOpenEvents(r);
+  graduateAutomations({ settings: {}, env: '', now: T0 });
+  let hostCalls = 0;
+  for (const k of Object.keys(h.deps.host)) { const f = h.deps.host[k]; h.deps.host[k] = (...a) => { hostCalls++; return f(...a); }; }
+  await h.engine.tick({ force: true });
+  assert.equal(hostCalls, 0);
+  assert.equal((await h.engine.approve(waiting.id)).code, 'NOT_WAITING');
+  assert.equal(h.calls.start.length, 0);
+  const on = updateRule(r.id, { enabled: true }, { now: T0 + 60_000 });
+  assert.equal(on.enabledAt, iso(T0 + 60_000));
+});
+
+test('server boot: graduateAutomations runs after migrateSecretVaultFlag, before listen and the runner; a failure holds the runner and both webhooks', () => {
+  const src = readServerSource(undefined, { routes: false });
+  const at = (needle, from = 0) => { const i = src.indexOf(needle, from); assert.ok(i >= 0, needle); return i; };
+  const vault = at('await migrateSecretVaultFlag();');
+  const grad = at('graduateAutomations({ settings: readSettings() })', vault);
+  assert.ok(at('automationsHeld = true;', grad) > grad);
+  const runner = at('if (!automationsHeld) automations.runner.start()', grad);
+  assert.ok(at('server.listen(PORT', grad) > grad && at('server.listen(PORT', grad) < runner);
+  assert.equal(src.split('if (automationsHeld) return notFound();').length - 1, 2);
+  assert.ok(!src.includes("flagEnabled('gitAutomations')"));
 });

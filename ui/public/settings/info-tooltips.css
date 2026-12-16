@@ -110,6 +110,16 @@
 }
 /* A pane is a plain block — it is deliberately NOT .view (see index.html). */
 .settings-pane{display:block;}
+/* The open pane's head (app.js paintSettingsHead): its tab's icon and name. On a wide screen it stays at the top while
+   the pane scrolls, on the page's own background, and a card a link scrolls to lands below it with room for its ring. */
+.settings-pane-head{display:flex;align-items:center;gap:10px;margin:0 0 12px;}
+.settings-pane-head > svg{width:20px;height:20px;flex:none;color:var(--ink-2);}
+.settings-pane-title{margin:0;font:600 var(--fs-subpage)/var(--lh-title) var(--sans);color:var(--ink);}
+@media (max-width:1271px){.settings-pane-head{display:none;}}
+@media (min-width:1272px){
+  [data-view="settings"] .settings-pane-head{position:sticky;top:calc(-1 * var(--main-pad-y));z-index:2;margin:calc(-1 * var(--main-pad-y)) 0 12px;padding:calc(var(--main-pad-y) + 4px) 0 12px;background:var(--bg);}
+  [data-view="settings"] .settings-card{scroll-margin-top:86px;}
+}
 
 /* task-source fieldset (old markup) */
 fieldset.source{border:1.5px solid var(--line);border-radius:var(--r-ctrl);padding:16px;margin:0 0 18px;}

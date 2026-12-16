@@ -268,7 +268,8 @@ branch are skipped, counted apart on the checks line ("· 2 also failing on dev"
 and named in the fix brief as not the PR's to fix. A failed check is never re-run on the same
 commit: it goes straight to a fix. A failure the base head has no result for
 yet waits up to 30 minutes for it; and when the PR is behind its base and the base
-head passes the failing check, the base is merged in first. When it merges cleanly
+head passes the failing check, the base is merged in first, taken from the remote of the PR's own repository (else the
+project's Sync remote). When it merges cleanly
 Worca writes the merge commit itself and pushes it: no agent, and no fix run used.
 Only a conflicting merge starts a fix run, which merges the base in and nothing else. Review
 text is untrusted code feedback. Each fix run is an unattended
@@ -338,14 +339,14 @@ inside the view.
 | Project Memory tab › Team view (Local · Team · Both choice, note states, share existing notes, Compare, Undo seeding); project Settings › Team memory | A |
 | Project page Overview › "Your team shares memory for this repository" (Turn on, Not now); the "team memory available" mark in the Projects list and the workspace wizard's import list | A |
 | Project page Actions tab | A |
-| Project page Automations tab (flag gitAutomations: Auto-handle switches with what each does and its limits, your own rules with Add / Turn off / Delete, each switch's and rule's limits with Edit limits, Waiting (the queue, in order, with Start now and Remove), Recent with Approve and Open run, Check now; a note naming the workspace whose rules take this repository's events over) | A; "Approve" waits on a person, but a `/worca approve` comment on GitHub or Azure DevOps answers it too |
+| Project page Automations tab (Auto-handle switches with what each does and its limits, your own rules with Add / Turn off / Delete, each switch's and rule's limits with Edit limits, Waiting (the queue, in order, with Start now and Remove), Recent with Approve and Open run, Check now; a note naming the workspace whose rules take this repository's events over) | A; "Approve" waits on a person, but a `/worca approve` comment on GitHub or Azure DevOps answers it too |
 | Project page Settings › Execution environment: where this project's runs execute, its E2B template field, the Local sandbox (Docker) image and network fields, the environment spec form (Tools rows of mise name + pinned version with Add tool / Remove, Apt packages, Save spec / Clear spec, the server's refusal inline), the last build and Build / Rebuild environment with its log | A |
 | Add project in the hardened box: Clone from URL only, with the line saying why (no New or Folder tab) | S, as Add project |
 | Workspaces list, create wizard (with its Add… / paste-box import), workspace page Overview (projects, the Remove confirm's re-scan choice and recommendation, description, re-scan, delete) | A |
 | Workspace header "Scan model" control (view / change / clear the saved re-scan model); the choose-a-model window a re-scan opens when the workspace has no usable pick; it unblocks the re-scan, so it shows at any level | A |
 | Workspace page Map tab (coverage, graph, edges, confirm / reject / clear, add / delete manual edges, Regenerate description) | A |
 | Workspace page Actions tab | A |
-| Workspace page Automations tab (flag gitAutomations: the project tab's switches, rules and Recent over every member's repository, the repositories watched, View PR, or View PRs ▾ listing each changed repository's PR) | A; as the project page's |
+| Workspace page Automations tab (the project tab's switches, rules and Recent over every member's repository, the repositories watched, View PR, or View PRs ▾ listing each changed repository's PR) | A; as the project page's |
 | Memory health, Defragment, snapshot restore | E; the health card stays visible when overdue or failing |
 | Projects-row team chips; project page Team tab and its TEAM METRICS / TEAM POLICY cards; KEY card | E |
 | Workspace page Team tab (members table, metrics home, policy home) and its METRICS HOME / POLICY HOME cards | E |
@@ -363,17 +364,17 @@ inside the view.
 | Runs tab: Budget & cost limits (incl. Resume runs automatically when a usage limit resets) | S |
 | Runs tab: Pull requests (Draft the PR description with AI automatically) | S |
 | Runs tab: the filter box above its cards | S |
-| Runs tab: Network proxy | S; timeouts and the local port under More; in a container a line says the egress sidecar holds the login (no local port), and a login the operator manages shows status only (a rejected one says the operator must replace the login file); when the egress sidecar cannot be reached the line says so, its buttons are off and Retry checks again |
+| General tab: Network proxy | S; timeouts and the local port under More; in a container a line says the egress sidecar holds the login (no local port), and a login the operator manages shows status only (a rejected one says the operator must replace the login file); when the egress sidecar cannot be reached the line says so, its buttons are off and Retry checks again |
 | Labs tab (feature flags) | S; flags are independent of levels (docs/feature-flags.md) |
 | General: root folders; Runs tab: Scheduled runs defaults, Workspaces (scan models), chat notifications; Chat tab (limits, tools, web access, chat history) | A |
 | Runs tab: Actions (keep policy, port range, editor/terminal, cap) | A |
 | Runs tab › Actions: Preview ports (All local ports / Actions range only; locked to the range on a hosted Worca) | A, with its card |
-| Runs tab: Wait for the network | A |
+| General tab: Wait for the network | A |
 | Runs tab: Machine load (runs at once, test workers per run, archive finished runs after) | A |
 | Runs tab: Execution environment (default execution environment; the selected backend's copy, docs links, status chip and "Server: …" line; its Sandboxes at once and Max wait for an answer; for the Local sandbox (Docker) also Memory, CPUs and Processes per sandbox and Container runtime) | E |
 | Guardrails tab (list, details); Memory tab (files) | A |
 | Presets tab (every preset: Use, Rename, Duplicate, Edit scope, Delete) | A |
-| Automations tab (flag gitAutomations: the overview; delivery, the projects and workspaces that automate something with Open, Waiting across them with Start now and Remove, Recent across them with Approve and Open run) | A |
+| Automations tab (the overview; delivery, the projects and workspaces that automate something with Open, Waiting across them with Start now and Remove, Recent across them with Approve and Open run) | A |
 | General: spawn diagnostics; Memory tab: the line linking to Helper jobs | E |
 | Guardrails create / delete | E |
 
@@ -438,9 +439,13 @@ missing (`data-needs-git`), at every level.
 
 | Element | Level |
 |---|---|
-| Setup assistant › Check this machine: the Docker and E2B sandbox rows | S |
-| Setup assistant › Model access › Secret vault (a native install with a usable key store and keys in their files): Keep in files or Move into the vault, and the docs link; with the vault on, one line | S |
-| Setup assistant › How you work › Where agents run: Local (not sandboxed), Local sandbox (Docker) when Docker answers, E2B sandbox when set up, and the Choose a setup link; in a container or the hardened box the posture rows instead | S |
+| Setup assistant › Welcome: the Docker and E2B key found items, and the Docker needs-a-look cards | S |
+| Setup assistant › Harness: the harness cards with Start runs here and How to fix, and the Not on this machine list | S |
+| Setup assistant › Models: the model search, Add a provider, and one row per provider with its checklist | S |
+| Setup assistant › Roles: Worca’s picks, One model for everything, Choose for each job, with the effort track | S |
+| Setup assistant › Ready: the Pictures row with its form | S |
+| Setup assistant › Models › Keys are saved (a native install with a usable key store and keys in their files): In files or In the vault, and the docs link; with the vault on, one line | S |
+| Setup assistant › Preferences › Where agents run: Local, Docker and E2B tiles (one that is not available here is disabled, with the reason), and the Which setup fits you? link; in a container or the hardened box the posture rows instead | S |
 | Setup assistant › Network, managed view: the proxy login the operator manages, status only (a rejected login says the operator must replace the login file) | S |
 | Statistics page | A |
 | Statistics: the Requirements tile (spend, features, a link to the page; behind the `requirements` flag), the Requirements row in the Group by tables and in the Cost report (money already spent there stays listed while the flag is off) | A, with the page |

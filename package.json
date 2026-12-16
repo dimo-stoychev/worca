@@ -105,6 +105,7 @@
     "verify:schedules": "node tools/verify-schedules-cdp.mjs",
     "verify:schedules-line": "node tools/verify-schedules-line-cdp.mjs",
     "verify:schedule-dialog": "node tools/verify-schedule-dialog-cdp.mjs",
+    "verify:setup-guide": "node --disable-warning=ExperimentalWarning tools/verify-setup-guide-cdp.mjs",
     "split:verify": "node --disable-warning=ExperimentalWarning tools/split-verify.mjs",
     "split:go-no-go": "node --disable-warning=ExperimentalWarning tools/split-go-no-go.mjs",
     "split:catch-up": "node --disable-warning=ExperimentalWarning tools/split-catch-up.mjs",

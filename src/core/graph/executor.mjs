@@ -726,7 +726,9 @@ async function spawnAgent(full, { role, prompt, systemPrompt, allowedTools }) {
   const limit = timeLimitGuard(nodeTimeLimits(full), opts.signal, full.node?.id);
   // #1450: the [init] guard (armed by the orchestrator for Claude agent nodes off a session host): stops the step when
   // Claude Code started a premium model nobody chose, or another model than asked for.
-  const modelGuard = initModelGuard(full.claudeOpts?.modelGuard, limit.signal);
+  const envModel = opts.modelEnv?.ANTHROPIC_MODEL;   // runClaude's --model when set (the guard's wire id)
+  const modelGuard = initModelGuard(full.claudeOpts?.modelGuard, limit.signal,
+    typeof envModel === 'string' ? envModel.trim() || undefined : undefined);
   opts.signal = modelGuard ? modelGuard.signal : limit.signal;
   const scope = createScopeWatch(full);            // E9: paths outside the checkout, from the tool calls
   const startedAt = new Date().toISOString();
@@ -778,11 +780,12 @@ async function spawnAgent(full, { role, prompt, systemPrompt, allowedTools }) {
 
 /**
  * `guard` is the orchestrator's claudeOpts.modelGuard: `{ requested, source, step, nodeId, stepKey, confirmed,
- * premium(id), routed(id) }`; none → no guard. `check(init)` runs initVerdict once, on the first session event that
+ * premium(id), routed(id) }`; none → no guard. `wire` is the model env's ANTHROPIC_MODEL, which `init` may report
+ * instead of the requested catalog id. `check(init)` runs initVerdict once, on the first session event that
  * names a model: on a pause it aborts the spawn with a `model_confirm` error (the failure policy pauses on it) and the
  * caller rethrows that error; it returns the verdict's `note` (a cli-decides premium pick), else null.
  */
-function initModelGuard(guard, outer) {
+function initModelGuard(guard, outer, wire) {
   if (!guard || typeof guard !== 'object') return null;
   const ac = new AbortController();
   const g = { error: null, signal: outer ? AbortSignal.any([outer, ac.signal]) : ac.signal, done: false };
@@ -790,7 +793,7 @@ function initModelGuard(guard, outer) {
     if (g.done || outer?.aborted) return null;
     g.done = true;
     const v = initVerdict({ requested: guard.requested, init, source: guard.source, step: guard.step || guard.nodeId || 'the step',
-      confirmed: guard.confirmed, premium: guard.premium || (() => false), routed: guard.routed || (() => false) });
+      confirmed: guard.confirmed, premium: guard.premium || (() => false), routed: guard.routed || (() => false), wire });
     if (!v.pause) return v.note || null;
     g.error = Object.assign(new Error(v.detail), {
       errorClass: 'model_confirm',

@@ -170,6 +170,7 @@ const JS_CHECKBOX_OK = [
   ['mcp-server-import.mjs', 'mcp-imp-pick', 'picks servers to import'],
   ['mcp-api-connect.mjs', 'mcp-api-pick', 'picks API operations to turn into tools'],
   ['new-run/plan-pane.mjs', 'plan-file-opt', 'picks the attached files that go with the plan'],
+  ['setup-assistant/step-models.mjs', 'sg-pick-cb', 'picks models to import'],
 ].map(([file, token, reason]) => ({ file: `ui/public/${file}`, token, reason }));
 function checkboxEmitters(files) {
   const out = [];

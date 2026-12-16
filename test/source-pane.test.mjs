@@ -67,6 +67,25 @@ test('search -> pick a row: taskId set, preview rendered, collect round-trips', 
   assert.deepEqual(picked.inputs, { repo: '', filter: 'assignee:@me state:open', kind: 'issue' });
 });
 
+test('a row shows the task id before its title unless the task gives its own key; an empty key shows none', async () => {
+  const clock = manualTimers();
+  const call = async (op) => (op === 'listTasks' ? { tasks: [
+    { id: 'o/r#7', title: 'Fix the flaky test', labels: [], updatedAt: '' },
+    { id: 'AAQkAGZjOTAx=/mail', key: 'Anna Example', title: 'Release notes', labels: [], updatedAt: '' },
+    { id: 'AAQkAGZjOTAy=/mail', key: '', title: 'No key at all', labels: [], updatedAt: '' },
+    { id: 'x-1', key: 42, title: 'A key that is not a string', labels: [], updatedAt: '' },
+  ] } : null);
+  const pane = renderSourcePane(SOURCE, { call, doc, timers: clock, now: () => 0 });
+  clock.flush();
+  await new Promise((r) => setTimeout(r, 0));
+  const keys = [...pane.querySelectorAll('.sp-row')].map((r) => r.querySelector('.sp-key')?.textContent ?? null);
+  assert.deepEqual(keys, ['o/r#7', 'Anna Example', null, 'x-1']);
+  const titles = [...pane.querySelectorAll('.sp-row-title')].map((t) => t.textContent);
+  assert.deepEqual(titles, ['o/r#7Fix the flaky test', 'Anna ExampleRelease notes', 'No key at all', 'x-1A key that is not a string']);
+  assert.deepEqual([...pane.querySelectorAll('.sp-row')].map((r) => r.dataset.taskId),
+    ['o/r#7', 'AAQkAGZjOTAx=/mail', 'AAQkAGZjOTAy=/mail', 'x-1']); // the id still picks the task
+});
+
 test('a task body renders through the injected markdown seam; without it (or before it is ready) it is a verbatim <pre>', async () => {
   const clock = manualTimers();
   const call = async (op, args) => {

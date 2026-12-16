@@ -1891,16 +1891,22 @@ test('History glance PR lookup pending: a busy placeholder morphs in place into 
     } },
     { name: 'History glance: a pending lookup that finds no PR morphs into Create, which forwards to the header\'s button', run: async () => {
       const { ctx, slot } = await pendingGlance();
-      prBatch(ctx, [{ projectKey: KEY, id: ROW.id, pr: null }]);
-      await settle(ctx.window, 4);
-      assert.ok(slot.classList.contains('is-morph'), slot.className);
-      const btn = slot.querySelector('button[data-rd-cta].hd-g-pr');
-      assert.ok(btn, slot.innerHTML);
-      assert.equal(btn.textContent, 'Create PR');
-      let forwarded = 0;
-      ctx.window.document.querySelector('#hist-detail .hd-pr').onclick = () => { forwarded += 1; };
-      click(ctx.window, btn);
-      assert.equal(forwarded, 1, 'the one wiring: .hd-pr opens the ship-it modal');
+      // The morph class lives on a real 420 ms timer: a fake clock keeps a loaded shard from outrunning it.
+      const timers = useAppTimers(t);
+      try {
+        prBatch(ctx, [{ projectKey: KEY, id: ROW.id, pr: null }]);
+        await timers.settle();
+        assert.ok(slot.classList.contains('is-morph'), slot.className);
+        const btn = slot.querySelector('button[data-rd-cta].hd-g-pr');
+        assert.ok(btn, slot.innerHTML);
+        assert.equal(btn.textContent, 'Create PR');
+        let forwarded = 0;
+        ctx.window.document.querySelector('#hist-detail .hd-pr').onclick = () => { forwarded += 1; };
+        click(ctx.window, btn);
+        assert.equal(forwarded, 1, 'the one wiring: .hd-pr opens the ship-it modal');
+      } finally {
+        t.mock.timers.reset();
+      }
     } },
   ]);
 });

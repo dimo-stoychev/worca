@@ -23,6 +23,7 @@ import { ACTION_DONE } from './receipts.mjs';
 
 const md = (value) => ({ kind: 'markdown', value });
 const reply = (text, severity = 'info') => ({ title: null, body: [md(text)], severity });
+const notTaken = (ref) => reply(`\`${ref}\`: the answer was not taken: the question is no longer pending or the answer does not fit it. \`/status ${ref}\` shows what it is waiting on.`, 'warning');
 /** A completed action that still reads as a warning (pause, stop): the message's receipt is ✅, not "refused". */
 const doneReply = (text) => ({ ...reply(text, 'warning'), [ACTION_DONE]: true });
 
@@ -390,7 +391,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
         const hasRefArg = !!(args[0] && args[0].startsWith('*'));
         const change = (hasRefArg ? args.slice(1) : args).join(' ').trim();
         if (!change) return reply(`Say what to change: \`/answer ${formRef} <what to change>\`; or \`/approve ${formRef}\` to accept, \`/cancel ${formRef}\` to cancel.`, 'warning');
-        await actions.answer(t.run.runId, pq.id, { decision: 'revise', text: change }, actor);
+        if (await actions.answer(t.run.runId, pq.id, { decision: 'revise', text: change }, actor) === false) return notTaken(formRef);
         return reply(`✏️ \`${formRef}\`: asked Auto to revise the workflow: “${change.slice(0, 120)}”`, 'success');
       }
       if (pq.kind === 'form') {
@@ -418,14 +419,16 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
             ...parsed.errors.map((e) => `• ${e.path ? `\`${e.path}\`: ` : ''}${e.message}`),
             '', `Reply: \`/answer ${formRef} ${example}\``].join('\n'), 'warning');
         }
+        let taken;
         try {
-          await actions.answer(t.run.runId, pq.id, { values: parsed.values }, actor);
+          taken = await actions.answer(t.run.runId, pq.id, { values: parsed.values }, actor);
         } catch (err) {
           if (!err || err.code !== 'INVALID_ANSWER') throw err;   // the handler's catch owns everything else
           return reply([`\`${formRef}\`: that answer was rejected:`,
             ...(Array.isArray(err.errors) ? err.errors : []).map((e) => `• ${e.path ? `\`${e.path}\`: ` : ''}${e.message}`),
             '', 'The question is still open.'].join('\n'), 'warning');
         }
+        if (taken === false) return notTaken(formRef);
         return reply(`✅ Answered the \`${pq.form}\` form on \`${formRef}\`.`, 'success');
       }
       if (pq.kind !== 'clarify' && pq.kind !== 'questions') {
@@ -472,7 +475,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
           return reply(`Q${i + 1} takes an option number (1–${opts.length}), not text.`, 'warning');
         }
       }
-      await actions.answer(t.run.runId, pq.id, { answers }, actor);
+      if (await actions.answer(t.run.runId, pq.id, { answers }, actor) === false) return notTaken(ref);
       return reply(`✅ Answered ${questions.length} question${questions.length === 1 ? '' : 's'} on \`${ref}\`.`, 'success');
     },
 
@@ -663,7 +666,7 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
     } else {
       return reply(`\`${ref}\` is waiting on ${pq.kind}; use \`/answer ${ref} <n>\`.`, 'warning');
     }
-    await actions.answer(t.run.runId, pq.id, payload, actor);
+    if (await actions.answer(t.run.runId, pq.id, payload, actor) === false) return notTaken(ref);
     return reply(`✅ \`${ref}\` ${what}.`, 'success');
   }
 

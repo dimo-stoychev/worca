@@ -1861,8 +1861,9 @@ export function claimPausedForStop(pipelineId) {
 
 /**
  * Take a parked run over for a resume — claimPausedForStop's twin: ONE atomic UPDATE flips the
- * row to `running` and stamps this process as its owner, unless it has settled since (stopped,
- * done, error). A resume and a stop of one paused run, in this process or two, can then never
+ * row to `running` and stamps this process as its owner, but only for a parked row (paused or
+ * interrupted): any other status (running, pausing, stopped, done, error), including a row another
+ * resume already claimed, is refused untouched. A resume and a stop of one paused run, in this process or two, can then never
  * both win: whichever UPDATE lands first decides, and the other sees the row it left. True when
  * there is no row (the caller's snapshot is all there is), false when the caller lost.
  * @param {string} pipelineId
@@ -1873,7 +1874,7 @@ export function claimForResume(pipelineId, { pid = process.pid, host = hostname(
   const ts = new Date(now).toISOString();
   const r = getDb().prepare(`
     UPDATE pipelines SET status = 'running', owner_pid = ?, owner_host = ?, heartbeat_at = ?, updated_at = ?
-    WHERE id = ? AND status NOT IN ('stopped', 'done', 'error')
+    WHERE id = ? AND status IN ('paused', 'interrupted')
   `).run(pid, host, ts, ts, pipelineId);
   return r.changes === 1 || !getDb().prepare('SELECT 1 FROM pipelines WHERE id = ?').get(pipelineId);
 }

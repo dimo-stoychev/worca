@@ -85,3 +85,13 @@ test('revealLaunch: Finder and Explorer select the file, a Linux file manager op
   const headless = detectBuiltins({ platform: 'linux', env: { PATH: '/usr/bin' }, exists: fsWith(['/usr/bin/xdg-open']) });
   assert.throws(() => revealLaunch('/w/out/a.png', '/w/out', headless), (e) => e.code === 'NOT_AVAILABLE');
 });
+
+test('findOnPath on win32 finds a program in a double-quoted Path entry', () => {
+  const env = { Path: '"C:\\Program Files\\x";C:\\bin', PATHEXT: '.EXE' };
+  assert.equal(findOnPath('code', { env, platform: 'win32', exists: fsWith(['C:\\Program Files\\x\\code.EXE']) }), 'C:\\Program Files\\x\\code.EXE');
+});
+
+test('findOnPath on win32 skips empty PATHEXT entries', () => {
+  assert.equal(findOnPath('code', { env: { Path: 'C:\\bin', PATHEXT: '.EXE;' }, platform: 'win32', exists: fsWith(['C:\\bin\\code']) }), null);
+  assert.equal(findOnPath('code', { env: { Path: 'C:\\bin', PATHEXT: ';' }, platform: 'win32', exists: fsWith(['C:\\bin\\code.EXE']) }), 'C:\\bin\\code.EXE');
+});

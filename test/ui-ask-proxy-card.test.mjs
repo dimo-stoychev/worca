@@ -95,20 +95,20 @@ test('proxy card: proposed / applied / failed / declined', async () => {
       await ctx.tick(); await ctx.tick();
       assert.deepEqual(rec.cardBodies, [{ state: 'declined' }]);
     } },
-    { name: 'applied settings: the detail and a link to Settings › Runs › Network proxy; no buttons', run: async () => {
+    { name: 'applied settings: the detail and a link to Settings › General › Network proxy; no buttons', run: async () => {
       const ctx = await openWith({ kind: 'card', id: CARD_ID, state: 'applied', card: { ...PROXY_CARD, result: { ok: true, detail: 'Saved. New connections use it now.' } } });
       const el = ctx.doc.querySelector('.ask-card.ask-pxcard');
       assert.equal(el.querySelector('.ask-awcard-saved').textContent, 'Saved. New connections use it now.');
-      assert.equal(el.querySelector('a.ask-card-sched-link').getAttribute('href'), '#settings/runs/network-proxy');
-      assert.equal(el.querySelector('a.ask-card-sched-link').textContent, 'Open Settings › Runs › Network proxy');
+      assert.equal(el.querySelector('a.ask-card-sched-link').getAttribute('href'), '#settings/general/network-proxy');
+      assert.equal(el.querySelector('a.ask-card-sched-link').textContent, 'Open Settings › General › Network proxy');
       assert.equal(el.querySelector('[data-ask-px-apply]'), null, 'no buttons once applied');
     } },
-    { name: 'applied enable and flag: the link goes to Settings › Runs › Network proxy; no Labs, no restart', run: async () => {
+    { name: 'applied enable and flag: the link goes to Settings › General › Network proxy; no Labs, no restart', run: async () => {
       for (const card of [ENABLE_CARD, FLAG_CARD]) {
         const ctx = await openWith({ kind: 'card', id: CARD_ID, state: 'applied', card: { ...card, result: { ok: true, detail: 'Saved. New connections use it now.' } } });
         const el = ctx.doc.querySelector('.ask-pxcard');
-        assert.equal(el.querySelector('a.ask-card-sched-link').getAttribute('href'), '#settings/runs/network-proxy');
-        assert.equal(el.querySelector('a.ask-card-sched-link').textContent, 'Open Settings › Runs › Network proxy');
+        assert.equal(el.querySelector('a.ask-card-sched-link').getAttribute('href'), '#settings/general/network-proxy');
+        assert.equal(el.querySelector('a.ask-card-sched-link').textContent, 'Open Settings › General › Network proxy');
         assert.doesNotMatch(el.textContent, /Restart Worca|Labs/);
       }
     } },

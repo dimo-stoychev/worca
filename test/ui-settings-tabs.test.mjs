@@ -442,7 +442,7 @@ test('Settings sidebar: tabs keep their order, labels and gates, each with one i
       const tabs = [...window.document.querySelectorAll('#settings-tabs button[data-tab]')];
       assert.deepEqual(tabs.map((b) => [b.dataset.tab, b.dataset.minLevel, b.dataset.flag || '']), [
         ['general', 'simple', ''], ['runs', 'simple', ''], ['presets', 'advanced', ''], ['tags', 'simple', ''],
-        ['automations', 'advanced', 'gitAutomations'], ['ask', 'advanced', ''], ['guardrails', 'advanced', ''],
+        ['automations', 'advanced', ''], ['ask', 'advanced', ''], ['guardrails', 'advanced', ''],
         ['memory', 'advanced', ''], ['experimental', 'simple', ''],
       ]);
       for (const b of tabs) {

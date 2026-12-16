@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Repeating schedules made from a Chat card start (#1567)
+
+- A repeating schedule made from a Chat run card (a `propose_run` with `every`) now starts each occurrence, and **Run now** on its Schedules row works. Before, every start was refused with "could not start: card is scheduled" and the schedule paused itself after three failures. The card keeps following the series: it stays scheduled with the next occurrence's time, each run is linked to the chat, and a failed occurrence is the thread's notice and the schedule's failure streak, never a failed card. Series that already exist are repaired too, with nothing to redo. A run's failure marks only the card that run still owns, also after a resume: an occurrence still running after its series was deleted can no longer fail the card someone started again by hand. A Start by hand on a scheduled card now says where to go (Schedules) instead of just "card is scheduled".
+
 ### Antigravity CLI replaces Gemini CLI
 
 - **The Gemini engine now runs Google's Antigravity CLI (`agy`)** instead of the retired Gemini CLI. Install it (`brew install --cask antigravity-cli` on macOS) and sign in once with `agy login`. Your engine choices and settings keep working. Worca finds `agy` on `PATH` or through `WORCA_AGY_BIN`. `WORCA_GEMINI_BIN` still counts, but a binary named `gemini` is refused. Checked on agy 1.5.30; an older agy gets a warning.
@@ -15,6 +19,12 @@
 
 - The old Shaper is gone. Work it had open was closed at upgrade; a notice lists it.
 
+### Task lists: a source can show a short key instead of the task id
+
+- A task source's list shows each task's id before its title, which reads well for `PROJ-123` and badly for an opaque id such as an Outlook conversation id.
+- A task in `listTasks` may now carry an optional `key`. The list shows it instead of the id, and `""` shows nothing. The id still picks the task, so nothing else changes.
+- Sources that send no `key` look exactly as before.
+
 ### Chat runs: source branch gets four options
 
 - **Four options** for what a chat run starts from when the chat names no branch: **Auto (HEAD)**, **Chat asks me**, **Chat decides** and **Fixed branch**. Set per project under Settings › Chat, and in Add project.
@@ -22,6 +32,19 @@
 - **Fixed branch** starts from the branch you pick (local or remote only). A fixed branch that no longer exists refuses Start with a message naming it and pointing at the setting.
 - **Chat decides** lets the chat pick a branch from the conversation, and falls back to Auto (HEAD).
 - A stored **Ask me on the card** now reads as **Chat asks me**; **Current (checked out)** and **Only when the chat names one** keep their behaviour under the new names. A Start from a chat app of a card with no branch now asks the question in the conversation.
+
+### Ticket attachments reach the run
+
+- A run started from a Jira issue now gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task. See [Plugins](docs/plugins.md).
+- For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`. There is no plugin API bump; jira-source 0.3.0 does both. See [Plugins](docs/plugins.md).
+
+### A task source can ask for a longer op time limit
+
+- **New optional manifest key `taskSources[].timeoutMs`**, an integer from 5000 to 120000 (milliseconds): the time one operation of that source may run before its process is stopped, instead of 30 s. For a source whose sign-in renewal takes longer, such as a headless-browser SSO run.
+- Requirements import and export and the Ticket updates project list use their 60 s or the source's value, whichever is longer. Chat's task lookups (20 s), the Requirements capability probe (10 s) and attachment downloads (2 min) keep their own limits.
+- A value out of range, or not an integer, is a warning and the default applies; `worca plugin validate --strict` makes it an error.
+- No plugin API change: an older Worca ignores the key with an unknown-field warning.
+- A hosted Worca behind Cloudflare still ends a request at 100 s (`HTTP 524`). See [Plugins](docs/plugins.md#tasks-from-your-tracker).
 
 ### Worca moved to worca-org
 

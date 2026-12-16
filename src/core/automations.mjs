@@ -24,6 +24,7 @@
 // Every side effect is injected (createAutomationEngine deps), so the server owns the IO, like pr-watch.mjs.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getDb, tx } from './db.mjs';
+import { parseEnvFlags } from '../shared/flags/resolve.mjs';
 import { WATCH_MARKER } from './pr-watch.mjs';
 
 export const AUTOMATION_MARKER = '<!-- worca:automation -->';
@@ -358,6 +359,42 @@ export function setAutoHandle({ projectKey, projectDir, repo, workspaceId = null
     if (on && key === 'fix') flip('propose', false);
   });
   return autoHandleState(projectKey);
+}
+
+/** Whether the retired gitAutomations flag was effectively on. Pure.
+ *  `env` is the WORCA_FLAGS string: an entry for the key wins (on, or "-" off). Else settings.flags.gitAutomations === true. Else false. */
+export function automationsWasOn(settings, env = process.env.WORCA_FLAGS) {
+  const fromEnv = parseEnvFlags(env).get('gitAutomations');
+  if (typeof fromEnv === 'boolean') return fromEnv;
+  return settings?.flags?.gitAutomations === true;
+}
+
+const GRADUATED_KEY = 'automations-graduated';
+const OPEN_EVENT_STATUSES = ['debouncing', 'queued', 'starting', 'running', 'awaiting-approval'];
+
+/** One-time upgrade for the graduated flag, once per DB (store_meta key 'automations-graduated'). An install whose flag
+ *  was not effectively on keeps its rules and Auto-handle switches, turned off, and its open events are settled, so
+ *  nothing polls, answers a webhook or starts a run by itself until the person turns a rule on. One tx: a throw leaves
+ *  no marker and no change. → { ran:false } when the marker exists or the tables are missing. */
+export function graduateAutomations({ settings, env = process.env.WORCA_FLAGS, now = Date.now() } = {}) {
+  const db = getDb();
+  const has = (name) => !!db.prepare("SELECT 1 AS n FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  if (!has('store_meta') || !has('automation_rules')) return { ran: false };
+  if (db.prepare('SELECT 1 FROM store_meta WHERE key = ?').get(GRADUATED_KEY)) return { ran: false };
+  const wasOn = automationsWasOn(settings, env);
+  const at = nowIso(now);
+  return tx(() => {
+    let rulesOff = 0; let eventsSettled = 0;
+    if (!wasOn) {
+      rulesOff = Number(db.prepare('UPDATE automation_rules SET enabled = 0, updated_at = ? WHERE enabled = 1').run(at).changes);
+      const marks = OPEN_EVENT_STATUSES.map(() => '?').join(',');
+      eventsSettled = Number(db.prepare(`UPDATE automation_events SET status = 'skipped', reason = 'rule-off', follow_up = 0, updated_at = ?
+        WHERE status IN (${marks})`).run(at, ...OPEN_EVENT_STATUSES).changes);
+    }
+    db.prepare('INSERT INTO store_meta (key, kind, data) VALUES (?, ?, ?)')
+      .run(GRADUATED_KEY, 'migration', JSON.stringify({ at, wasOn, rulesOff, eventsSettled }));
+    return { ran: true, wasOn, rulesOff, eventsSettled };
+  });
 }
 
 /** Repositories to poll for project rules: one entry per (repo, project) that has an enabled rule. A project with

@@ -3,6 +3,50 @@
 Notes on merged features that have no release page yet. `/worca-changelog` folds
 them into the next page and empties this file.
 
+## A new setup guide
+
+**The setup guide is new. Each step asks one thing, and Finish takes you to Chat.**
+
+Setup is now a short guide: Welcome, Network, Harness, Models, Roles, Preferences and Review. Welcome shows what Worca
+found on this machine and what needs a look. Each item has a command to copy and **Check again**. Network shows only
+when it needs an answer.
+
+Harness is where you pick your coding tools. One card says where runs start. Tools that are not ready show how to fix
+them. Antigravity is there in place of Gemini CLI.
+
+Models lists your providers, one row each. Add GitHub Copilot, an OpenAI-compatible server or an Anthropic-compatible
+gateway. Then tick the models you want, or search for them. Nothing is added until you tick it.
+
+Roles has three choices. Keep Worca's picks. Use one model for everything. Or choose a model and an effort for each job.
+Worca tests your models when you apply. Ready shows which ones answered, with **Try again** and **Pick another**. You can
+set up Pictures there too.
+
+The machine check (`GET /api/setup/detect`) gains a `gh` row, the Claude Code sign-in facts, each engine's `cause`,
+`timedOut` on a check that ran out of time, and the `platform`.
+
+Chips: Setup · Models
+
+Pull requests (add each number when it opens):
+
+- A new setup guide
+
+## Git event automations are out of Labs
+
+**Git event automations are now always on.**
+
+A project's and a workspace's Automations tab and Settings › Automations are there at the Advanced level, and the
+webhooks answer to a signed delivery with no switch to flip. If you had them off, nothing changes by itself: your rules
+and Auto-handle switches stay stored and show as off, nothing polls GitHub or Azure DevOps, and open items are settled
+as skipped. Turn a rule on in the Automations tab when you want it.
+
+Chips: Automations · Labs
+
+Read it: [Git event automations](../git-automations.md)
+
+Pull requests (add each number when it opens):
+
+- Git event automations are out of Labs
+
 ## Schedule a memory defragment
 
 **A memory defragment can now run on a schedule, once or on repeat.**
@@ -204,6 +248,36 @@ Pull requests (add each number when it opens):
 **A Workspace scan can carry an engine, and its models are checked against that engine.**
 
 The engine is stored in the scan pick, so automatic re-scans reuse it. A non-Claude engine falls back to its own Workspace scan setting, then the Everyday tasks role, then Worca's default, and asks when none exists.
+
+## Ticket attachments reach the run
+
+**A run started from an issue now has the issue's files.**
+
+A run started from a Jira issue gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task.
+
+For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`; there is no plugin API bump, and jira-source 0.3.0 does both.
+
+Chips: Jira attachments · every type · 20 files · 25 MB each · 100 MB in all · skipped files named
+
+Read it: [Plugins](../plugins.md)
+
+Pull requests (add each number when it opens):
+
+- A task source's attachments reach the run
+
+## A longer time limit for a slow task source
+
+**A task source can ask for up to 2 minutes per operation.**
+
+A source whose sign-in renewal takes longer than 30 s, such as a headless SSO browser run, can set `timeoutMs` in its `worca-cc-plugin.json`. The New run source panel waits that long, and Requirements import and export and the Ticket updates project list use it when it is longer than their 60 s. Chat's task lookups keep 20 s, and a hosted Worca behind Cloudflare still ends a request at 100 s.
+
+Chips: timeoutMs · 5 to 120 s · no plugin API change
+
+Read it: [Plugins](../plugins.md#tasks-from-your-tracker)
+
+Pull requests (add each number when it opens):
+
+- Plugins: a task source can ask for a longer op time limit
 
 ## Sign in saves your GHE.com host first
 
@@ -1194,3 +1268,19 @@ A card sets up the composer and nothing more: New run, Build workflow and Schedu
 ## One list of a run's files
 
 The run page's Agents tab no longer has an **Artifacts (N)** button under each agent card. The Artifacts tab lists the run's files.
+
+## Watch PR merges the base from the pull request's repository
+
+**Watch PR now takes the base it merges from the remote of the pull request's own repository, not from your Sync remote.**
+
+In a fork, where Sync remote is `origin` and the pull request is on `upstream`, a conflict or behind fix run used to merge
+your fork's old copy of the base. It now fetches and merges `upstream`'s. With no remote for the pull request's
+repository, the Sync remote is used as before. If the fetched base lacks the commit the pull request reports, no fix run
+starts: the watch stops and names the missing ref. Once you have fetched it, use **Resolve** for a merge conflict, or
+turn **Watch PR** off and on for a PR that is only behind. Pushing is unchanged.
+
+Chips: Watch PR · Git
+
+Pull requests (add each number when it opens):
+
+- Watch PR merges the base from the pull request's repository

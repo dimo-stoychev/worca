@@ -3,7 +3,7 @@
 import * as m_scheduled_runs_schedule_page from './schedule-page.mjs';
 import * as m_scheduled_runs_schedules from './schedules.mjs';
 export const SEGMENTS = Object.freeze([
-  Object.freeze([m_scheduled_runs_schedule_page, m_scheduled_runs_schedules]),   // before app.use('/api/automations', requireFlag('gitAutomations'));
+  Object.freeze([m_scheduled_runs_schedule_page, m_scheduled_runs_schedules]),   // before the Git event automations routes
   Object.freeze([]),   // before app.use('/api/mcp', (req, res, next) => {
   Object.freeze([]),   // before app.use((req, res, next) => {
   Object.freeze([]),   // before app.use('/api/skills', (req, res, next) => {

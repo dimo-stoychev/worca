@@ -120,3 +120,16 @@
 .ob-setup-status.err{color:var(--red-ink);}
 .ob-setup-status :is(.ob-setup-where,.ob-setup-checked){display:block;margin-top:4px;color:var(--ink-2);}
 
+.gs-setup-sum{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:16px;}
+.gs-setup-sum[hidden]{display:none;}
+.gs-sum-tile{grid-column:span 2;display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--line-2);border-radius:var(--r-sm);}
+.gs-sum-tile.wide{grid-column:span 3;}
+.gs-sum-top{display:flex;align-items:center;gap:12px;min-width:0;padding:14px;}
+.gs-sum-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto;}
+.gs-sum-label{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.gs-sum-value{font-size:var(--fs-section);line-height:var(--lh-title);font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* The foot band, as the setup guide's Harness tile state band (setup-wizard.css .sg-hc-state). */
+.gs-sum-foot{display:flex;align-items:center;min-height:34px;box-sizing:border-box;margin-top:auto;padding:4px 14px;border-top:1px solid var(--line);background:var(--field);font-size:var(--fs-meta);color:var(--ink-2);}
+.gs-sum-effort{display:inline-flex;align-items:center;gap:6px;}
+.gs-sum-effort > .ic{display:inline-flex;flex:none;}
+@media (max-width:760px){.gs-setup-sum{grid-template-columns:minmax(0,1fr);}.gs-sum-tile,.gs-sum-tile.wide{grid-column:auto;}}

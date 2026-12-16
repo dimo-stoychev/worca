@@ -8,6 +8,7 @@ import {
   pushBranch, createPr, ghRepoAccess, ghForkRepo, prMergeable, findPrForBranch, prLifecycleState, prProviderFor, prHostsAvailable, anyPrHost,
   markPrReady, closePr, lookupPrForBranch, _testing as gitInfo, branchPushedTo, withRefSnapshot } from '../src/core/git-info.mjs';
 import { _testing as hostLimits } from '../src/core/host-rate-limit.mjs';
+import { prBaseRemote } from '../src/core/git-sync.mjs';
 import { forgeOf, forgeOfPrUrl, prNumberFromUrl, prIdentity, parsePrRef, prRefMatches, sshUrlHost } from '../src/core/forge.mjs';
 import * as azurePr from '../src/core/pr/azure.mjs';
 import * as bitbucketPr from '../src/core/pr/bitbucket.mjs';
@@ -907,4 +908,39 @@ test('branchPushedTo: inside a listing scope it answers from the one ref read, t
       'worca-cc/deep': { remote: 'origin' }, x: null, deep: null, local: null, main: null, missing: null });
     assert.deepEqual(await branchPushedTo(dir, 'later'), { remote: 'origin' }, 'outside a scope git is asked again');
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('prBaseRemote: the remote whose FETCH URL is the pull request\'s repository', async () => {
+  /** `git remote -v` for [name, fetchUrl, pushUrl?] rows; `ssh -G` answers from `hostnames`. */
+  const remotes = (rows, hostnames = {}) => gitInfo.setRunner((cmd, args) => {
+    if (cmd === 'ssh') { const host = args[args.length - 1]; return okOut(`hostname ${hostnames[host] ?? host}\n`); }
+    return okOut(rows.map(([n, f, p = f]) => `${n}\t${f} (fetch)\n${n}\t${p} (push)\n`).join(''));
+  });
+  const GH_PR = 'https://github.com/Org/Repo/pull/3';
+  const org = 'https://github.com/org/repo.git';
+  const me = 'https://github.com/me/repo.git';
+  const rows = [
+    ['GitHub, ignoring case', GH_PR, [['origin', me], ['upstream', org]], 'upstream'],
+    ['the fetch URL decides: fetches the repository, pushes a fork', GH_PR, [['origin', me], ['upstream', org, me]], 'upstream'],
+    ['the fetch URL decides: fetches a fork, pushes the repository', GH_PR, [['origin', me, org]], null],
+    ['a local mirror falls back to its push URL', GH_PR, [['origin', me], ['mirror', '/srv/repo.git', org]], 'mirror'],
+    ['an ssh alias', GH_PR, [['upstream', 'git@gh-base:org/repo.git']], 'upstream', { 'gh-base': 'github.com' }],
+    ['an Azure project name with a space', 'https://dev.azure.com/acme/My%20Project/_git/api/pullrequest/3',
+      [['origin', 'https://dev.azure.com/acme/Other/_git/api'], ['upstream', 'https://acme@dev.azure.com/acme/My%20Project/_git/api']], 'upstream'],
+    ['Bitbucket Cloud', 'https://bitbucket.org/team/repo/pull-requests/4', [['upstream', 'git@bitbucket.org:team/repo.git']], 'upstream'],
+    ['two matches: the first', GH_PR, [['a', org], ['b', org]], 'a'],
+    ['two matches: the preferred one', GH_PR, [['a', org], ['b', org]], 'b', {}, 'b'],
+    ['a preferred remote that does not match is not used', GH_PR, [['origin', me], ['upstream', org]], 'upstream', {}, 'origin'],
+    ['an unsafe remote name is skipped', GH_PR, [['bad+name', org], ['upstream', org]], 'upstream'],
+    ['Bitbucket Server URL', 'https://bbs.example.com/projects/PROJ/repos/api/pull-requests/7', [['origin', 'https://bbs.example.com/scm/PROJ/api.git']], null],
+    ['no match', GH_PR, [['origin', me]], null],
+    ['not a PR URL', 'nonsense', [['origin', org]], null],
+  ];
+  await checkRows(rows.map(([name, url, list, want, hostnames = {}, prefer = null]) => ({ name, run: async () => {
+    remotes(list, hostnames);
+    assert.equal(await prBaseRemote('/repo', url, { prefer }), want);
+  } })).concat([{ name: 'a git failure', run: async () => {
+    gitInfo.setRunner(() => fail('fatal: not a git repository', 128));
+    assert.equal(await prBaseRemote('/repo', GH_PR), null);
+  } }]));
 });

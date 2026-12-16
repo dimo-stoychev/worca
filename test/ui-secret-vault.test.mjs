@@ -11,8 +11,8 @@ import { vaultModel, kindsLine, secretsAtRestRow, SETTINGS_KEYS_IN_FILE_TEXT } f
 import { securityPosture } from '../src/core/security-posture.mjs';
 import { paintSecretVault, loadSecretVaultCard, moveMessage } from '../ui/public/settings/secret-vault-card.mjs';
 import { addVaultNote, forgetVaultNoteStatus, VAULT_NOTE_TEXT } from '../ui/public/settings/secret-vault-note.mjs';
-import { vaultChoiceSection } from '../ui/public/setup-vault-choice.mjs';
-import { buildApplyBody } from '../ui/public/setup-assistant.mjs';
+import { vaultChoiceView } from '../ui/public/setup-assistant/step-models.mjs';
+import { buildApplyBody } from '../ui/public/setup-assistant/answers.mjs';
 import { statusLines } from '../src/core/secrets/status.mjs';
 import { sidecarMode, VAULT_LOGIN_NOTE, SIDECAR_NOTE } from '../ui/public/settings-network-proxy.mjs';
 import { keyStoreHint, vaultOffer } from '../src/core/secrets/offer.mjs';
@@ -183,17 +183,21 @@ test('detection asks no key store: the hint and the offer read only the place, t
 test('setup assistant: the choice shows only with an offer; Move sends access.vault, which plans the vault-move step', async () => {
   const dom = trackDom(new JSDOM('<!doctype html><body></body>'));
   const doc = dom.window.document;
-  const section = (t, h, ...c) => { const s = doc.createElement('section'); s.dataset.title = t; s.append(...c); return s; };
-  const seg = (opts, value) => { const d = doc.createElement('div'); d.dataset.value = value; d.textContent = opts.map((o) => o[1]).join('|'); return d; };
-  assert.equal(vaultChoiceSection({ doc, vault: null, seg, section }), null);
-  assert.equal(vaultChoiceSection({ doc, vault: { state: 'container' }, seg, section }), null);
-  assert.equal(vaultChoiceSection({ doc, vault: { state: 'disabled', offer: false }, seg, section }), null);
-  const s = vaultChoiceSection({ doc, vault: { offer: true, state: 'off', label: 'macOS Keychain', inFiles: 3 }, value: undefined, onPick: () => {}, seg, section });
-  assert.equal(s.querySelector('div').dataset.value, 'keep', 'skippable: Keep in files is the default');
-  assert.match(s.textContent, /3 saved secrets stay in their files for now, readable only by your user\./);
+  assert.equal(vaultChoiceView(doc, { vault: null }), null);
+  assert.equal(vaultChoiceView(doc, { vault: { state: 'container' } }), null);
+  assert.equal(vaultChoiceView(doc, { vault: { state: 'disabled', offer: false } }), null);
+  const offer = { offer: true, state: 'off', label: 'macOS Keychain', inFiles: 3 };
+  const picks = [];
+  const s = vaultChoiceView(doc, { vault: offer, value: undefined, onPick: (v) => picks.push(v) });
+  assert.equal(s.querySelector('.sg-keys-pick button[aria-pressed="true"] .sg-tile-name').textContent, 'In files', 'skippable: In files is the default');
+  assert.equal(s.querySelector('.sg-keys-pick button[aria-pressed="true"] .sg-keys-line').textContent, '3 saved secrets stay in their files, readable only by your user.');
   assert.ok(s.querySelector('a[href*="secrets.md"]'));
-  const on = vaultChoiceSection({ doc, vault: { offer: false, state: 'on', label: 'macOS Keychain' }, seg, section });
-  assert.match(on.textContent, /^On · /m);
+  const press = (box, text) => [...box.querySelectorAll('.sg-keys-pick button')].find((b) => b.querySelector('.sg-tile-name').textContent === text).dispatchEvent(new dom.window.Event('click'));
+  press(s, 'In the vault');
+  press(vaultChoiceView(doc, { vault: offer, value: 'move', onPick: (v) => picks.push(v) }), 'In files');
+  assert.deepEqual(picks, ['move', undefined], 'In the vault sends move; In files sends nothing (Keep is the default)');
+  const on = vaultChoiceView(doc, { vault: { offer: false, state: 'on', label: 'macOS Keychain' } });
+  assert.equal(on.querySelector('.sg-tile-name').textContent, 'Secret vault is on');
   const answers = { network: { mode: 'direct' }, access: { claude: true, copilot: false, openai: false, anthropic: false, importModels: [], vault: 'move' },
     models: { modelRoles: {}, testRoles: false }, work: {} };
   assert.equal(buildApplyBody({ providers: {}, settings: {} }, answers).access?.vault, 'move');
@@ -257,8 +261,7 @@ test('a Worca home that keeps settings keys in settings.json: no note on a setti
   has(secretsAtRestRow({ container: false, vaultOn: true, settingsKeys: false }).detail);
   assert.ok(statusLines({ state: 'ready', label: 'K', vault: 'readable' }, { settingsKeys: false }).includes(SETTINGS_KEYS_IN_FILE_TEXT));
   assert.equal(statusLines({ state: 'ready', label: 'K', vault: 'readable' }).includes(SETTINGS_KEYS_IN_FILE_TEXT), false);
-  const section = (_t, _h, ...kids) => { const n = doc.createElement('div'); n.append(...kids); return n; };
-  has(vaultChoiceSection({ doc, vault: { offer: false, state: 'on', label: 'K', settingsKeys: false }, section }).textContent);
+  has(vaultChoiceView(doc, { vault: { offer: false, state: 'on', label: 'K', settingsKeys: false } }).textContent);
 });
 
 test('proxy card: natively with the login in the vault it says so; in a container it keeps saying the sidecar', () => {
