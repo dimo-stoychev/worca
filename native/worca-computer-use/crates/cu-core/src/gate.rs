@@ -99,6 +99,10 @@ impl PolicyGate {
 
     fn target_app(&self, a: &ProposedAction, ctx: &GateContext) -> AppRef {
         if a.kind == ActionKind::OpenApp {
+            // The session resolved the name to a bundle id: judge that, not the raw text.
+            if let Some(app) = &a.target.app {
+                return app.clone();
+            }
             if let Some(name) = arg_str(&a.args, "app") {
                 return AppRef { id: name.to_string(), name: name.to_string() };
             }
@@ -150,7 +154,7 @@ impl PolicyGate {
             reflex_out_of_scope: x.reflex_out_of_scope,
             in_trash,
         });
-        let review_hit = self.policy_review(a, label.as_deref());
+        let review_hit = self.policy_review(a, &app, label.as_deref());
         if let Some(h) = hit {
             return Some(match h.verdict {
                 FloorVerdict::Deny => Decision::deny(DecidedBy::Floor, h.rule, &h.reason),
@@ -219,11 +223,16 @@ impl PolicyGate {
         None
     }
 
-    fn policy_review(&self, a: &ProposedAction, label: Option<&str>) -> Option<Decision> {
+    fn policy_review(&self, a: &ProposedAction, app: &AppRef, label: Option<&str>) -> Option<Decision> {
         let p = &self.policy;
         let review = ReviewSpec { countdown_ms: LONG_COUNTDOWN_MS, on_timeout: TimeoutChoice::Cancel };
         if p.review_actions.contains(&a.kind) {
             return Some(Decision::confirm(DecidedBy::Policy, "review-action", "This kind of action needs a review.", review));
+        }
+        if let Some(list) = &p.review_apps {
+            if list.iter().any(|n| n.eq_ignore_ascii_case(&app.id) || n.eq_ignore_ascii_case(&app.name)) {
+                return Some(Decision::confirm(DecidedBy::Policy, "review-app", "This app needs a review.", review));
+            }
         }
         let line = format!("{} {}", label.unwrap_or(""), describe(a));
         if p.review_words.iter().any(|w| floor::has_phrase(&line, w)) {
@@ -296,7 +305,7 @@ fn is_press_of_element(a: &ProposedAction) -> bool {
 /// A short line for the judge, the recent list and the review words.
 fn describe(a: &ProposedAction) -> String {
     let mut parts = vec![a.kind.as_str().to_string()];
-    for k in ["text", "combo", "url", "app", "label"] {
+    for k in ["text", "combo", "url", "app", "bundleId", "name", "label"] {
         if let Some(v) = arg_str(&a.args, k) {
             parts.push(v.to_string());
         }

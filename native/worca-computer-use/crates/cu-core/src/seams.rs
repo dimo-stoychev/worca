@@ -196,6 +196,12 @@ pub trait AxCheck: Send + Sync {
     fn focused_is_secure(&self) -> Option<bool>;
     fn frontmost(&self) -> AppRef;
     fn app_windows(&self, app: &AppRef) -> Vec<Rect>;
+    /// Resolves what the model wrote for `open app` (a name, `Name.app`, a path or a
+    /// bundle id) to the app's bundle id and display name. Fails with a clear message
+    /// when no installed app matches. A platform with no lookup keeps the text as is.
+    fn resolve_app(&self, query: &str) -> Result<AppRef, CuError> {
+        Ok(AppRef { id: query.to_string(), name: query.to_string() })
+    }
 }
 
 // ---- overlay and takeover ----

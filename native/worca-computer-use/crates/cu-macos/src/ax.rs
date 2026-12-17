@@ -9,6 +9,7 @@ use cu_core::geometry::{Point, Rect};
 use cu_core::seams::{
     AxCheck, AxOutcome, AxScope, CuError, ElementEntry, ElementTable, StaleTarget,
 };
+use crate::input::{classify_app_query, AppQuery};
 use cu_protocol::{AppRef, ElementRef, ErrorKind, Frame};
 use std::ffi::{c_void, CStr, CString};
 use std::os::raw::c_char;
@@ -251,7 +252,66 @@ impl MacAx {
     }
 }
 
+/// Runs a tool without a shell and returns its trimmed stdout when it succeeded.
+fn run_out(program: &str, args: &[&str]) -> Option<String> {
+    let o = std::process::Command::new(program).args(args).output().ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+/// `{id, name}` of the bundle at `path`, from its Info.plist.
+fn bundle_at(path: &str) -> Option<AppRef> {
+    let plist = format!("{path}/Contents/Info.plist");
+    let key = |k: &str| run_out("/usr/bin/plutil", &["-extract", k, "raw", "-o", "-", &plist]).filter(|v| !v.is_empty());
+    let id = key("CFBundleIdentifier")?;
+    let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string());
+    let name = stem.or_else(|| key("CFBundleDisplayName")).or_else(|| key("CFBundleName"))?;
+    Some(AppRef { id, name })
+}
+
+fn first_match(query: &str) -> Option<String> {
+    run_out("/usr/bin/mdfind", &[query])?.lines().find(|l| l.ends_with(".app")).map(str::to_string)
+}
+
+fn find_by_name(name: &str) -> Option<AppRef> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let dirs = [
+        "/Applications".to_string(),
+        "/System/Applications".to_string(),
+        "/Applications/Utilities".to_string(),
+        "/System/Applications/Utilities".to_string(),
+        "/System/Library/CoreServices/Applications".to_string(),
+        format!("{home}/Applications"),
+    ];
+    let want = format!("{name}.app");
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().eq_ignore_ascii_case(&want) {
+                if let Some(a) = bundle_at(&e.path().to_string_lossy()) {
+                    return Some(a);
+                }
+            }
+        }
+    }
+    let q = format!("kMDItemContentType == 'com.apple.application-bundle' && kMDItemDisplayName == '{name}'c");
+    first_match(&q).and_then(|p| bundle_at(&p))
+}
+
+fn resolve(query: &str) -> Option<AppRef> {
+    match classify_app_query(query)? {
+        AppQuery::Path(p) => bundle_at(&p),
+        AppQuery::BundleId(id) => first_match(&format!("kMDItemCFBundleIdentifier == '{id}'"))
+            .and_then(|p| bundle_at(&p))
+            .or_else(|| find_by_name(&id)),
+        AppQuery::Name(n) => find_by_name(&n),
+    }
+}
+
 impl AxCheck for MacAx {
+    fn resolve_app(&self, query: &str) -> Result<AppRef, CuError> {
+        resolve(query).ok_or_else(|| CuError::new(ErrorKind::Input, format!("no app named \"{}\"", query.trim())))
+    }
+
     fn element_table(&self, scope: AxScope, cap: usize) -> Result<ElementTable, CuError> {
         let app = self.app_element(&scope).ok_or_else(|| CuError::new(ErrorKind::Input, "No accessibility tree for the app."))?;
         *self.last_pid.lock().unwrap() = Some(pid_of(&app));

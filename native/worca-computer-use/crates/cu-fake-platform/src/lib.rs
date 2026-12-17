@@ -31,6 +31,7 @@ pub struct PostRecord {
     pub action_id: String,
     pub kind: ActionKind,
     pub point: Option<Point>,
+    pub app: Option<AppRef>,
 }
 
 #[derive(Default)]
@@ -77,7 +78,7 @@ impl Input for FakeInput {
         if s.fail.contains(&a.action_id) {
             return Err(CuError::new(ErrorKind::Input, "scripted post failure"));
         }
-        s.posts.push(PostRecord { action_id: a.action_id.clone(), kind: a.kind, point: a.point });
+        s.posts.push(PostRecord { action_id: a.action_id.clone(), kind: a.kind, point: a.point, app: a.app.clone() });
         Ok(PostReport { events_posted: 1 })
     }
 
@@ -97,6 +98,7 @@ struct AxState {
     elements: Vec<ElementEntry>,
     frontmost: AppRef,
     stale: bool,
+    apps: Vec<AppRef>,
 }
 
 /// An in-memory screen of named elements.
@@ -109,6 +111,7 @@ impl Default for FakeScreen {
             elements: Vec::new(),
             frontmost: AppRef { id: "com.example.fake".into(), name: "Fake".into() },
             stale: false,
+            apps: Vec::new(),
         })))
     }
 }
@@ -125,6 +128,11 @@ impl FakeScreen {
     }
 
     /// Makes `recheck` report the target as gone.
+    /// Installs an app the fake can resolve by id, name or `Name.app`.
+    pub fn add_app(&self, id: &str, name: &str) {
+        lock(&self.0).apps.push(AppRef { id: id.into(), name: name.into() });
+    }
+
     pub fn go_stale(&self) {
         lock(&self.0).stale = true;
     }
@@ -177,6 +185,17 @@ impl AxCheck for FakeScreen {
 
     fn app_windows(&self, _app: &AppRef) -> Vec<Rect> {
         Vec::new()
+    }
+
+    fn resolve_app(&self, query: &str) -> Result<AppRef, CuError> {
+        let q = query.trim();
+        let q = q.strip_suffix(".app").or_else(|| q.strip_suffix(".App")).unwrap_or(q);
+        lock(&self.0)
+            .apps
+            .iter()
+            .find(|a| a.id.eq_ignore_ascii_case(q) || a.name.eq_ignore_ascii_case(q))
+            .cloned()
+            .ok_or_else(|| CuError::new(ErrorKind::Input, format!("no app named \"{query}\"")))
     }
 }
 

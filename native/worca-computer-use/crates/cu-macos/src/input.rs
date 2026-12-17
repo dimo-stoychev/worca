@@ -213,6 +213,41 @@ pub fn bounded<T: Send + 'static>(timeout: std::time::Duration, f: impl FnOnce()
     rx.recv_timeout(timeout).ok()
 }
 
+/// What the model wrote after `open app`, told apart without touching the OS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppQuery {
+    /// An absolute path to a `.app` bundle, without a trailing slash.
+    Path(String),
+    /// A reverse-DNS bundle id such as `com.apple.TextEdit`.
+    BundleId(String),
+    /// An app name; a `.app` suffix is already stripped.
+    Name(String),
+}
+
+/// Reads an app name, `Name.app`, a path or a bundle id. `None` when the text is
+/// empty or holds a character the lookup cannot take safely.
+pub fn classify_app_query(text: &str) -> Option<AppQuery> {
+    let t = text.trim().trim_matches('"').trim();
+    if t.is_empty() || t.contains('\'') || t.contains('\\') || t.contains('\0') || t.contains('*') || t.contains('?') {
+        return None;
+    }
+    if t.starts_with('/') {
+        let p = t.trim_end_matches('/');
+        return p.to_ascii_lowercase().ends_with(".app").then(|| AppQuery::Path(p.to_string()));
+    }
+    let lower = t.to_ascii_lowercase();
+    let name = if lower.ends_with(".app") { t[..t.len() - 4].trim() } else { t };
+    if name.is_empty() {
+        return None;
+    }
+    let reverse_dns = name.len() == t.len()
+        && name.contains('.')
+        && !name.contains(char::is_whitespace)
+        && !name.starts_with('.')
+        && !name.ends_with('.');
+    Some(if reverse_dns { AppQuery::BundleId(name.to_string()) } else { AppQuery::Name(name.to_string()) })
+}
+
 // ----------------------------------------------------------------- macOS part
 
 #[cfg(target_os = "macos")]

@@ -16,7 +16,7 @@ use cu_core::seams::{
     AxCheck, AxScope, Capture, CaptureConfig, ElementTable, Frame, Jpeg, ProposedAction, FRAME_QUEUE,
 };
 use cu_protocol::{
-    ActionKind, ActionSource, ErrorKind, RuntimeBody, RuntimeFrame, RuntimePhase, ScreenPoint, SessionResult,
+    ActionKind, ActionSource, AppRef, ErrorKind, RuntimeBody, RuntimeFrame, RuntimePhase, ScreenPoint, SessionResult,
     SessionStatus, StartSpec, Target, Verdict,
 };
 use serde_json::{json, Number, Value};
@@ -257,6 +257,8 @@ struct CallTrack {
     closed: bool,
     terminal: HashSet<String>,
     failures: Vec<String>,
+    /// A line failed before it ran: the rest of the call must not run.
+    stopped: bool,
 }
 
 struct Worker {
@@ -367,7 +369,7 @@ impl Worker {
                     self.propose(&call_id, lines);
                     self.calls
                         .entry(call_id.clone())
-                        .or_insert_with(|| CallTrack { ids: vec![], closed: false, terminal: HashSet::new(), failures: vec![] })
+                        .or_insert_with(|| CallTrack { ids: vec![], closed: false, terminal: HashSet::new(), failures: vec![], stopped: false })
                         .closed = true;
                     self.settle_call(&call_id);
                 }
@@ -412,10 +414,31 @@ impl Worker {
     fn propose(&mut self, call_id: &str, lines: Vec<ParsedLine>) {
         let mut actions = Vec::new();
         let mut invalid = Vec::new();
+        let mut stopped = self.calls.get(call_id).map_or(false, |t| t.stopped);
         for l in lines {
+            if stopped {
+                if let ParsedLine::Action(a) = &l {
+                    invalid.push(format!("{} did not run: an earlier line of the same call failed", a.kind));
+                }
+                continue;
+            }
             match l {
                 ParsedLine::Action(a) => {
-                    if let Some(p) = self.convert(call_id, a) {
+                    // Resolve an app name to its bundle id before the gate sees it.
+                    let mut app = None;
+                    if a.kind == "open-app" {
+                        if let Some(name) = a.args.get("app").and_then(Value::as_str) {
+                            match self.ax.resolve_app(name) {
+                                Ok(r) => app = Some(r),
+                                Err(e) => {
+                                    invalid.push(e.message);
+                                    stopped = true;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(p) = self.convert(call_id, a, app) {
                         actions.push(p);
                     }
                 }
@@ -425,7 +448,8 @@ impl Worker {
         let track = self
             .calls
             .entry(call_id.to_string())
-            .or_insert_with(|| CallTrack { ids: vec![], closed: false, terminal: HashSet::new(), failures: vec![] });
+            .or_insert_with(|| CallTrack { ids: vec![], closed: false, terminal: HashSet::new(), failures: vec![], stopped: false });
+        track.stopped |= stopped;
         track.failures.extend(invalid);
         for a in &actions {
             track.ids.push(a.action_id.clone());
@@ -437,11 +461,11 @@ impl Worker {
     }
 
     /// The parser's line, with its target resolved against the element table.
-    fn convert(&self, call_id: &str, a: cu_core::parser::ProposedAction) -> Option<ProposedAction> {
+    fn convert(&self, call_id: &str, a: cu_core::parser::ProposedAction, app: Option<AppRef>) -> Option<ProposedAction> {
         let kind: ActionKind = serde_json::from_value(json!(a.kind)).ok()?;
         let source: ActionSource = serde_json::from_value(json!(a.source)).ok()?;
         let mut args = a.args;
-        let mut target = Target { app: None, point: None, element: None };
+        let mut target = Target { app, point: None, element: None };
         let mut expected = None;
         if let Some(hint) = &a.target_hint {
             expected = hint.get("label").and_then(Value::as_str).map(str::to_string);
@@ -485,7 +509,10 @@ impl Worker {
         }
         if kind == ActionKind::OpenApp {
             if let Some(app) = args.get("app").cloned() {
-                args = json!({"name": app});
+                args = match &target.app {
+                    Some(r) => json!({"bundleId": r.id, "name": r.name}),
+                    None => json!({"name": app}),
+                };
             }
         }
         Some(ProposedAction {

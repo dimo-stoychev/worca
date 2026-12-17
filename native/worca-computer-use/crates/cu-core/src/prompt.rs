@@ -229,7 +229,9 @@ pub fn tool_decls() -> Vec<ToolDecl> {
         one(
             "act",
             "Run one or more actions on the screen. Every x,y (clicks, moves, drag `to`) is \
-0–1000 normalized over the whole screenshot: (0,0) top-left, (1000,1000) bottom-right, not pixels.",
+0–1000 normalized over the whole screenshot: (0,0) top-left, (1000,1000) bottom-right, not pixels. \
+Commands: open app|open url, click, move, type, key, scroll, drag, wait, done. Launch apps with \
+`open app \"Name\"`, not Spotlight or the Dock.",
             "lines",
             "string",
             "Newline-separated command lines. Any x,y in them is 0–1000 normalized, not pixels.",
@@ -252,6 +254,23 @@ pub fn tool_decls() -> Vec<ToolDecl> {
     ]
 }
 
+/// One example line per verb the parser accepts; the prompt shows them verbatim.
+pub const GRAMMAR_EXAMPLES: &[&str] = &[
+    "open app \"TextEdit\"",
+    "open url \"https://example.com\"",
+    "click @e12",
+    "click at 500,300",
+    "click @e12 right x2",
+    "move @e12",
+    "type \"hello\"",
+    "type \"hello\" into @e4",
+    "key cmd+n",
+    "scroll down 5",
+    "drag @e3 to at 800,600",
+    "wait 500",
+    "done \"opened TextEdit\"",
+];
+
 /// The system prompt: the rules the model must follow.
 pub fn system_prompt(goal: &str, locale: Option<&str>) -> String {
     let mut s = String::from(
@@ -267,7 +286,22 @@ Tools: act(lines) runs newline-separated command lines; check(question) asks a y
 question about the current screen; reflex(spec) starts a local loop; say(text) talks to the person.\n\
 When the goal is reached, finish with the act line `done \"<summary>\"`.\n\
 Tool results say ok, denied: <reason>, cancelled by the person, stale target, or \
-ax-mismatch: you pointed at <found>, plus the lines that did not run.\n",
+ax-mismatch: you pointed at <found>, plus the lines that did not run.\n\
+act command lines, one per line, verb first (a target is `@eN` or `at x,y`, x,y in 0–1000):\n\
+- open app \"Name\" | open url \"https://…\"\n\
+- click <target> [right|middle] [x2|x3]; move <target>\n\
+- type \"text\" [into <target>]; key <combo> such as cmd+n or cmd+shift+4\n\
+- scroll up|down|left|right [lines] [<target>]; drag <target> to <target>\n\
+- wait <milliseconds>; done \"<summary>\"\n\
+Example act(lines):\n",
+    );
+    for l in GRAMMAR_EXAMPLES {
+        s.push_str(l);
+        s.push('\n');
+    }
+    s.push_str(
+        "To launch or switch to an application use `open app \"Name\"`; never use Spotlight \
+(cmd+space) or the Dock for that.\n",
     );
     if let Some(l) = locale {
         s.push_str(&format!("The person's locale is {l}.\n"));
