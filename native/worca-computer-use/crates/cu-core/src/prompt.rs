@@ -261,6 +261,7 @@ Rules:\n\
 - When a password or a payment is needed, ask the person with `say` and wait.\n\
 Tools: act(lines) runs newline-separated command lines; check(question) asks a yes/no \
 question about the current screen; reflex(spec) starts a local loop; say(text) talks to the person.\n\
+When the goal is reached, finish with the act line `done \"<summary>\"`.\n\
 Tool results say ok, denied: <reason>, cancelled by the person, stale target, or \
 ax-mismatch: you pointed at <found>, plus the lines that did not run.\n",
     );

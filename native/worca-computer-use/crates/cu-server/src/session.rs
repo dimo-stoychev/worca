@@ -9,7 +9,7 @@
 use cu_core::engine::{Engine, EngineConfig, EngineDeps, EngineEvent};
 use cu_core::latch::ControlLatch;
 use cu_core::parser::{ParsedLine, Parser};
-use cu_core::prompt::{FrameMeta, ProviderEvent, RealtimeProvider, ToolResult, TranscriptRole};
+use cu_core::prompt::{FrameMeta, ProviderEvent, RealtimeProvider, Role, ToolResult, TranscriptRole};
 use cu_core::seams::{
     AxCheck, AxScope, Capture, CaptureConfig, Frame, Jpeg, ProposedAction, FRAME_QUEUE,
 };
@@ -268,7 +268,19 @@ struct Worker {
     fed: HashSet<String>,
     started: Instant,
     last_sent: Option<Instant>,
+    goal: String,
+    goal_sent: bool,
+    first_call_logged: bool,
+    /// A tool call or a `say` arrived since the last prompt (goal, steer or nudge).
+    acted: bool,
+    /// One nudge per idle episode; cleared when the model acts (act, check, reflex), not by `say`.
+    nudged: bool,
+    /// Notices the engine queued that must still ride a tool result.
+    held_notices: Vec<String>,
 }
+
+const NUDGE: &str =
+    "Continue toward the goal: use the tools to act, or end with the act line done \"<summary>\" when you are finished.";
 
 impl Worker {
     fn now(&self) -> u64 {
@@ -277,20 +289,64 @@ impl Worker {
 
     fn event(&mut self, ev: EngineEvent) {
         let now = self.now();
+        let steer = match &ev {
+            EngineEvent::Steer { text } => Some(text.clone()),
+            _ => None,
+        };
         self.engine.handle(ev, now);
+        if let Some(text) = steer {
+            // The model gets the text as a user turn now, so the engine's own notice
+            // ("The person says: ...") must not repeat it in the next tool result.
+            let echo = format!("The person says: {text}");
+            let mut notices = self.engine.take_notices();
+            if let Some(i) = notices.iter().position(|n| *n == echo) {
+                notices.remove(i);
+            }
+            self.held_notices.extend(notices);
+            self.acted = false;
+            self.nudged = false;
+            self.send_turn(&text, Role::Person);
+        }
+    }
+
+    fn send_turn(&mut self, text: &str, role: Role) {
+        if let Err(e) = self.provider.send_text(text, role) {
+            let now = self.now();
+            self.engine.report_error(e.kind, &e.message, true, now);
+        }
+    }
+
+    /// `say` talks to the person; it is not progress, so it never re-arms the nudge.
+    fn note_call(&mut self, name: &str, now: u64) {
+        self.acted = true;
+        if name != "say" {
+            self.nudged = false;
+        }
+        if !self.first_call_logged {
+            self.first_call_logged = true;
+            self.engine.log(cu_protocol::LogLevel::Info, "the model's first tool call arrived", now);
+        }
+    }
+
+    fn say(&mut self, text: &str, now: u64) {
+        self.engine.log(cu_protocol::LogLevel::Info, &format!("say: {text}"), now);
+        self.engine.say(text, now);
     }
 
     fn provider_event(&mut self, ev: ProviderEvent) {
         let now = self.now();
         match ev {
             ProviderEvent::ToolCallDelta { call_id, name, delta } => {
+                self.note_call(&name, now);
                 if name == "act" || name.is_empty() {
                     self.fed.insert(call_id.clone());
                     let lines = self.parser.feed(&call_id, &delta);
                     self.propose(&call_id, lines);
                 }
             }
-            ProviderEvent::ToolCallDone { call_id, name, args } => match name.as_str() {
+            ProviderEvent::ToolCallDone { call_id, name, args } => {
+                self.note_call(&name, now);
+                match name.as_str() {
                 "act" => {
                     let mut lines = Vec::new();
                     if !self.fed.remove(&call_id) {
@@ -306,17 +362,33 @@ impl Worker {
                 }
                 "say" => {
                     let text = args.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
-                    self.engine.say(&text, now);
+                    self.say(&text, now);
                     self.reply(&call_id, true, "ok".into());
                 }
                 other => self.reply(&call_id, false, format!("{other} is not available")),
-            },
+                }
+            }
             ProviderEvent::ToolCallCancelled { call_id } => {
                 self.parser.finish(&call_id);
                 self.fed.remove(&call_id);
             }
-            ProviderEvent::Transcript { role: TranscriptRole::Model, text, final_: true } if !text.is_empty() => {
-                self.engine.say(&text, now);
+            ProviderEvent::Transcript { role: TranscriptRole::Model, text, final_: true } => {
+                if !text.is_empty() {
+                    self.say(&text, now);
+                }
+                // Every final model transcript, empty or not, ends a turn. A turn that made
+                // no tool call, with nothing open and the session live, gets one nudge.
+                let idle = self.goal_sent
+                    && !self.acted
+                    && !self.nudged
+                    && self.calls.is_empty()
+                    && self.engine.result().is_none()
+                    && self.engine.phase() == RuntimePhase::Running;
+                self.acted = false;
+                if idle {
+                    self.nudged = true;
+                    self.send_turn(NUDGE, Role::System);
+                }
             }
             ProviderEvent::Transcript { .. } | ProviderEvent::Interrupted | ProviderEvent::Usage(_) => {}
             ProviderEvent::GoAway { ms } => {
@@ -404,6 +476,13 @@ impl Worker {
     /// Folds the engine's frames into per-call outcomes.
     fn track(&mut self, frames: &[RuntimeFrame]) {
         for f in frames {
+            match &f.body {
+                RuntimeBody::Takeover(_) => self.send_turn("The person has control; wait.", Role::System),
+                RuntimeBody::Phase(p) if p.phase == RuntimePhase::Running && p.reason.as_deref() == Some("handback") => {
+                    self.send_turn("The person handed control back; continue toward the goal.", Role::System)
+                }
+                _ => {}
+            }
             let (id, failure) = match &f.body {
                 RuntimeBody::ActionDone(d) => {
                     let why = d.error.as_ref().map(|e| e.message.clone()).unwrap_or_else(|| "failed".into());
@@ -415,7 +494,15 @@ impl Worker {
                 }
                 _ => continue,
             };
-            let Some(call) = self.owner.get(&id).cloned() else { continue };
+            let tracked = self.owner.get(&id).and_then(|c| self.calls.get(c)).is_some();
+            if !tracked {
+                // No open call carries the outcome, so tell the model directly.
+                if let Some(f) = failure {
+                    self.send_turn(&f, Role::System);
+                }
+                continue;
+            }
+            let call = self.owner.get(&id).cloned().expect("owner exists");
             if let Some(t) = self.calls.get_mut(&call) {
                 t.terminal.insert(id);
                 t.failures.extend(failure);
@@ -431,7 +518,9 @@ impl Worker {
         }
         let t = self.calls.remove(call_id).expect("call exists");
         let mut text = if t.failures.is_empty() { "ok".to_string() } else { t.failures.join("; ") };
-        for n in self.engine.take_notices() {
+        let mut notices = std::mem::take(&mut self.held_notices);
+        notices.extend(self.engine.take_notices());
+        for n in notices {
             text.push_str("; ");
             text.push_str(&n);
         }
@@ -439,9 +528,27 @@ impl Worker {
     }
 
     fn reply(&mut self, call_id: &str, ok: bool, text: String) {
+        // The model's next turn answers this result: judge it afresh.
+        self.acted = false;
         if let Err(e) = self.provider.send_tool_result(call_id, ToolResult { ok, text }) {
             let now = self.now();
             self.engine.report_error(e.kind, &e.message, true, now);
+        }
+    }
+
+    /// The goal goes out once, after the first frame was accepted (the provider is
+    /// connected). Gemini keeps its context across a resume, so a reconnect sends no second one.
+    fn send_goal(&mut self) {
+        if self.goal_sent {
+            return;
+        }
+        self.goal_sent = true;
+        let goal = self.goal.trim_end().trim_end_matches('.');
+        let text = format!("Goal: {goal}. Look at the current screen and start now; use the tools to act.");
+        let now = self.now();
+        match self.provider.send_text(&text, Role::Person) {
+            Ok(()) => self.engine.log(cu_protocol::LogLevel::Info, "goal turn sent", now),
+            Err(e) => self.engine.report_error(e.kind, &e.message, true, now),
         }
     }
 
@@ -457,6 +564,7 @@ impl Worker {
             Ok(()) => {
                 self.last_sent = Some(Instant::now());
                 shared.lock().sent += 1;
+                self.send_goal();
             }
             Err(e) => {
                 let now = self.now();
@@ -551,6 +659,12 @@ fn run(
         fed: HashSet::new(),
         started,
         last_sent: None,
+        goal: spec.goal.clone(),
+        goal_sent: false,
+        first_call_logged: false,
+        acted: false,
+        nudged: false,
+        held_notices: Vec::new(),
     };
     let (ftx, frx) = sync_channel(FRAME_QUEUE);
     let mut out = w.engine.drain();
