@@ -112,7 +112,7 @@ export class TerminalManager extends EventEmitter {
         runLive: !!runLive, folder: 'ok', commands: 0, ...size },   // cols/rows: the PTY's size, so a replay is drawn at the width it was written for
       proc, parser: new MarkerParser({ nonce }), chunks: [], chunkChars: 0, seq: 0, pendingOut: '', flushTimer: null,
       block: null, blockSeq: 0, lastInputBy: by, cwdNow: cwd, ino, stopTimer: null, closing: null, exitWaiters: [],
-      atPrompt: false, promptsDue: 0, promptSeen: false, settleTimer: null, retired: false, pendingRun: null, readyWaiters: [], startWaiters: [], winShellLookup: null,   // runCommand (#574)
+      atPrompt: false, promptsDue: 0, lateDue: 0, promptSeen: false, settleTimer: null, retired: false, pendingRun: null, readyWaiters: [], startWaiters: [], winShellLookup: null,   // runCommand (#574)
     };
     try {
       store.insertSession(s.snap);
@@ -147,9 +147,11 @@ export class TerminalManager extends EventEmitter {
     }
     // Each submitted line (or Ctrl+C) is answered by its own prompt mark, still on its way: until all of them land the
     // shell is not at its prompt, so runCommand waits instead of typing a line a stray mark would reject as "ran nothing".
-    if (/[\r\n\x03]/.test(text)) {
+    // Over pipes there is no tty: a Ctrl+C byte is no line end and bash prints no prompt for it.
+    const due = (s.snap.mode === 'pty' ? text.match(/[\r\n\x03]/g) : text.match(/\r\n?|\n/g))?.length ?? 0;
+    if (due) {
       s.atPrompt = false;
-      this._answersDue(s, (s.snap.mode === 'pty' ? text.match(/[\r\n\x03]/g) : text.match(/\r\n?|\n|\x03/g)).length);
+      this._answersDue(s, due);
     }
     s.proc.write(text);
     this.emit('input', { sessionId: id, by });
@@ -382,8 +384,11 @@ export class TerminalManager extends EventEmitter {
     if (ev.type === 'end') { this._endBlock(s, 'done', ev.exitCode); return; }
     if (ev.type === 'prompt') {
       s.retired = false;                              // a shell set aside that answers late is a healthy shell again
-      const answering = s.promptsDue > 0;             // the mark answers a person's Enter or Stop, not a line of a program's
-      if (answering) s.promptsDue -= 1;
+      // The mark answers a person's Enter or Stop, not a line of a program's. An answer the settle gave up on (lateDue)
+      // is still absorbed when it lands: it must never read as the answer to Ask's own line.
+      const answering = s.promptsDue > 0 || s.lateDue > 0;
+      if (s.promptsDue > 0) s.promptsDue -= 1;
+      else if (s.lateDue > 0) s.lateDue -= 1;
       if (s.promptsDue > 0) { s.promptSeen = true; this._armSettle(s); return; }   // more answers are in flight
       this._atPrompt(s, !answering);
       return;
@@ -392,6 +397,7 @@ export class TerminalManager extends EventEmitter {
       const at = this.now();
       s.atPrompt = false;
       s.promptsDue = 0;
+      s.lateDue = 0;
       clearTimeout(s.settleTimer);
       s.blockSeq += 1;
       s.snap.commands = s.blockSeq;
@@ -431,6 +437,7 @@ export class TerminalManager extends EventEmitter {
   _armSettle(s) {
     clearTimeout(s.settleTimer);
     s.settleTimer = setTimeout(() => {
+      s.lateDue += s.promptsDue;                      // kept: a late answer is still absorbed; only a start mark clears the debt
       s.promptsDue = 0;
       if (s.promptSeen && s.snap.status === 'running') this._atPrompt(s, false);
     }, this.settleMs);

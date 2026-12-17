@@ -327,7 +327,7 @@ test('runCommand on a shell that swallows input: NOT_STARTED and retired; free()
   const { m } = fakeShell(['A']);
   const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
   await assert.rejects(m.runCommand(s.id, 'ls', { by: 'ask:x', ackMs: 100 }),
-    (e) => e.code === 'NOT_STARTED' && e.retired === true && /no longer responding/.test(e.message) && /fresh shell/.test(e.message));
+    (e) => e.code === 'NOT_STARTED' && e.retired === true && /no longer responding/.test(e.message) && /fresh shell/.test(e.message) && /may still run/.test(e.message));
   assert.equal(m.free(s.id), false);
   assert.equal(m.isRetired(s.id), true);
   assert.equal(m.get(s.id).status, 'running');
@@ -450,6 +450,32 @@ test('runCommand: an Enter bash never answers (a continuation prompt) does not h
   assert.equal(writes.at(-1), 'ls\n');
   mark('C');
   assert.deepEqual(await p, { seq: 1 });
+});
+
+test('runCommand: person\'s answers the settle gave up on are still absorbed when they land late; Ask\'s line stays its own block', async () => {
+  const { m, writes, mark } = fakeShell(['A']);
+  m.settleMs = 30;
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  m.write(s.id, '\r\r', 'ada');
+  await new Promise((r) => setTimeout(r, 90));                    // the settle passes with no answer
+  const p = m.runCommand(s.id, 'npm ci', { by: 'ask:x', ackMs: 5000, readyMs: 5000 });
+  mark('A');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(writes.at(-1), 'npm ci\n');
+  mark('A');                                                      // the second late answer must not end Ask's start wait
+  await new Promise((r) => setImmediate(r));
+  mark('C');
+  assert.deepEqual(await p, { seq: 1 });
+  assert.equal(m.get(s.id).currentBlock.runBy, 'ask:x');
+});
+
+test('runCommand over pipes: a person\'s Ctrl+C byte is no answer due, so the next command does not wait for a prompt', async () => {
+  const { m, writes } = fakeShell(['A']);
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  m.write(s.id, '\x03', 'ada');
+  const p = m.runCommand(s.id, 'ls', { by: 'ask:x', ackMs: 5000, readyMs: 100 });
+  assert.deepEqual(writes, ['\x03', 'ls\n'], 'typed at once');
+  p.catch(() => {});
 });
 
 test('runCommand under a PTY: a command that starts late and ignores the Ctrl+C resolves with its block, not set aside', async () => {
