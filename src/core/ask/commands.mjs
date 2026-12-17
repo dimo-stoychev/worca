@@ -15,6 +15,10 @@ import { sameDir, insideDir } from '../terminal/same-dir.mjs';
 import { redactAskText } from './redact.mjs';
 import { askOutDir } from './store.mjs';
 
+// bash runs no DEBUG trap for a line that starts with a subshell, so the shell sends no start mark for it (the line would
+// be reported as "ran nothing", or interrupted at the start wait).
+const LEADING_SUBSHELL_RE = /^(?:!\s+|time\s+(?:-p\s+)?|\{\s*)*\((?!\()/;
+const LEADING_SUBSHELL_WHY = 'A command that starts with a subshell ( … ) is not recorded by the terminal. Write it without the leading parentheses (cd dir && command), or run it with bash -c \'…\'.';
 const BLOCK_ID_RE = /^(t-[0-9a-f]{10}):(\d{1,9})$/;
 const codeError = (code, message) => Object.assign(new Error(message), { code });
 export const askActor = (threadId) => `ask:${threadId}`;
@@ -112,6 +116,8 @@ export function createAskCommands({ terminals, store, resolveTarget, onFinish, o
   setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, clearTimer = clearTimeout, outDirFor = defaultOutDir } = {}) {
   const pools = new Map();     // threadId → Set<sessionId>
   const owner = new Map();     // sessionId → threadId
+  const retired = new Map();   // threadId → Set<sessionId> of shells set aside (still running, left for the user), until they close
+  const retiredOwner = new Map();// sessionId → threadId, for a set-aside shell: the user's typing there keeps it open
   const active = new Map();    // blockId → { threadId, capTimer }
   const seenEnd = new Set();   // blockIds whose end a tool already returned to the model (pruned at SEEN_KEEP)
   const idleTimers = new Map();// sessionId → timer
@@ -131,12 +137,15 @@ export function createAskCommands({ terminals, store, resolveTarget, onFinish, o
 
   // The user in an Ask session: their activity resets its idle close, and their commands wait for the next user turn.
   const personActive = (sessionId) => { touched.set(sessionId, Date.now()); scheduleIdleClose(sessionId); };
-  terminals.on('input', ({ sessionId }) => { if (owner.has(sessionId)) personActive(sessionId); });
+  terminals.on('input', ({ sessionId }) => {
+    if (owner.has(sessionId)) personActive(sessionId);
+    else if (retiredOwner.has(sessionId)) scheduleIdleClose(sessionId);
+  });
 
   terminals.on('block', (rec) => {
     if (rec.source !== 'ask') {
       const threadId = owner.get(rec.sessionId);
-      if (!threadId) return;
+      if (!threadId) { if (retiredOwner.has(rec.sessionId)) scheduleIdleClose(rec.sessionId); return; }
       if (rec.status === 'running') {
         const list = personRuns.get(threadId) || [];
         list.push({ sessionId: rec.sessionId, seq: rec.seq });
@@ -193,15 +202,42 @@ export function createAskCommands({ terminals, store, resolveTarget, onFinish, o
     clearTimer(idleTimers.get(sessionId));
     idleTimers.set(sessionId, setTimer(() => {
       idleTimers.delete(sessionId);
-      if (terminals.free(sessionId)) terminals.close(sessionId, `ask:${owner.get(sessionId) || ''}`, 'Ask: idle').catch(() => {});
+      const aside = retiredOwner.get(sessionId);
+      if (aside) {
+        // A set-aside shell (silent, or answered late) has no pool slot to wait for: it closes unless a command is running
+        // in it (the user's, or one that started late), and then it is checked again.
+        if (terminals.get(sessionId)?.status !== 'running') return;
+        if (terminals.liveBlock(sessionId)) scheduleIdleClose(sessionId);
+        else terminals.close(sessionId, askActor(aside), 'Ask: idle').catch(() => {});
+      } else if (terminals.free(sessionId)) terminals.close(sessionId, `ask:${owner.get(sessionId) || ''}`, 'Ask: idle').catch(() => {});
     }, limits.commandSessionIdleMs));
   }
 
-  const forget = (sid) => { owner.delete(sid); roots.delete(sid); touched.delete(sid); clearTimer(idleTimers.get(sid)); idleTimers.delete(sid); };
+  const forget = (sid) => { owner.delete(sid); retiredOwner.delete(sid); roots.delete(sid); touched.delete(sid); clearTimer(idleTimers.get(sid)); idleTimers.delete(sid); };
 
   async function drop(threadId, sid, reason) {
     pools.get(threadId)?.delete(sid); forget(sid);
     await terminals.close(sid, askActor(threadId), reason).catch(() => {});
+  }
+
+  /** A shell that stopped answering: out of the pool (its slot is free, Ask never reuses it) but left running for the
+   *  user. It closes after the idle time (the user's typing or commands there restart it), so set-aside shells never
+   *  pile up against the global session cap. It stays tracked until it closes, even after it answers late. */
+  function retire(threadId, sid) {
+    pools.get(threadId)?.delete(sid); forget(sid);
+    const set = retired.get(threadId) || new Set();
+    retired.set(threadId, set); set.add(sid);
+    retiredOwner.set(sid, threadId);
+    scheduleIdleClose(sid);
+  }
+
+  /** This chat's set-aside shells that are still silent, for the STUCK_SHELLS count: an ended one is dropped, and one
+   *  that answered late (a prompt came back) no longer counts. */
+  function retiredOf(threadId) {
+    const set = retired.get(threadId) || new Set();
+    for (const sid of [...set]) if (terminals.get(sid)?.status !== 'running') { set.delete(sid); forget(sid); }
+    if (set.size) retired.set(threadId, set); else retired.delete(threadId);
+    return new Set([...set].filter((sid) => terminals.isRetired(sid)));
   }
 
   function poolOf(threadId) {
@@ -267,6 +303,10 @@ export function createAskCommands({ terminals, store, resolveTarget, onFinish, o
       if (runningCount(threadId) >= limits.commandsPerThread) {
         throw codeError('TOO_MANY', `${limits.commandsPerThread} commands are already running in this chat; wait for one (wait_for) or stop one (stop_command).`);
       }
+      const stuck = retiredOf(threadId).size;
+      if (stuck >= limits.commandsPerThread) {
+        throw codeError('STUCK_SHELLS', `${stuck} of this chat's terminals stopped responding and were left open. Ask the user to close them before Ask opens more.`);
+      }
       const target = await resolveTarget(threadId, input);
       const line = String(input.command).trim();
       // One more pick when the shell changed under the first one: a `cd` whose W mark landed after the pick (MOVED), or
@@ -274,14 +314,16 @@ export function createAskCommands({ terminals, store, resolveTarget, onFinish, o
       for (let attempt = 0; ; attempt += 1) {
         const picked = pick(threadId, target);
         const cwd = picked ? picked.cwd : target.cwd;            // a fresh shell starts in the target folder
-        const why = checkAskCommand(input.command, { cwd, home: homeNow(), userHome, hostPid, serverPort: portNow() });
+        const why = LEADING_SUBSHELL_RE.test(line) ? LEADING_SUBSHELL_WHY
+          : checkAskCommand(input.command, { cwd, home: homeNow(), userHome, hostPid, serverPort: portNow() });
         if (why) throw codeError('BLOCKED', why);
         const sid = picked ? picked.sid : await openFor(threadId, target);
         clearTimer(idleTimers.get(sid)); idleTimers.delete(sid);
         let seq;
         try { ({ seq } = await terminals.runCommand(sid, line, { by: askActor(threadId), source: 'ask', cwd })); }
         catch (e) {
-          if (owner.has(sid)) scheduleIdleClose(sid);            // NOT_STARTED / BUSY: still closes when idle
+          if (e?.retired || e?.code === 'SHELL_RETIRED') retire(threadId, sid);
+          else if (owner.has(sid)) scheduleIdleClose(sid);       // NOT_STARTED / BUSY: still closes when idle
           if (attempt === 0 && (e?.code === 'MOVED' || e?.code === 'BUSY')) continue;
           throw e;
         }
@@ -359,11 +401,12 @@ export function createAskCommands({ terminals, store, resolveTarget, onFinish, o
     },
 
     async closeThread(threadId) {
-      const pool = pools.get(threadId);
-      pools.delete(threadId);
+      retiredOf(threadId);                                       // drops the ended ones
+      const pool = new Set([...(pools.get(threadId) || []), ...(retired.get(threadId) || [])]);
+      pools.delete(threadId); retired.delete(threadId);
       personRuns.delete(threadId);
       for (const [id, a] of active) if (a.threadId === threadId) { clearTimer(a.capTimer); active.delete(id); }
-      await Promise.allSettled([...(pool || [])].map((sid) => { forget(sid); return terminals.close(sid, askActor(threadId), 'Ask: chat deleted'); }));
+      await Promise.allSettled([...pool].map((sid) => { forget(sid); return terminals.close(sid, askActor(threadId), 'Ask: chat deleted'); }));
     },
 
     /** Server shutdown / tests: drop every timer. */

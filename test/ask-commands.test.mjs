@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { createAskCommands, terminalEventPrompt, plainOutput } from '../src/core/ask/commands.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
+import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
 
 function fakeTerminals() {
   const t = new EventEmitter();
@@ -13,7 +14,8 @@ function fakeTerminals() {
     opened: [], typed: [], stopped: [], closed: [],
     async open(o) { const id = `t-${String(++n).padStart(10, '0')}`; sessions.set(id, { id, status: 'running', shellKind: 'bash', ...o, seq: 0, live: null }); t.opened.push(o); return { id, ...o }; },
     get: (id) => sessions.get(id) || null,
-    free: (id) => !!sessions.get(id) && sessions.get(id).status === 'running' && !sessions.get(id).live,
+    free: (id) => !!sessions.get(id) && sessions.get(id).status === 'running' && !sessions.get(id).retired && !sessions.get(id).live,
+    isRetired: (id) => sessions.get(id)?.status === 'running' && !!sessions.get(id).retired,   // test driver: set s.retired to "set aside"
     cwdOf: (id) => sessions.get(id)?.cwdNow ?? sessions.get(id)?.cwd ?? null,   // test driver: set s.cwdNow to "cd"
     async runCommand(id, command, opts) {
       const s = sessions.get(id);
@@ -379,4 +381,142 @@ test('run() echoes a cleaned summary: trimmed, one line, at most 120 characters 
   assert.equal(r2.summary.length, 120);
   const r3 = await make().svc.run('ask_0000aaaa', { command: 'npm test' });
   assert.equal(r3.summary, null);
+});
+
+test('a shell that did not start the command is retired from the pool, left open, and the next run uses a new shell', async () => {
+  const { svc, terminals } = make();
+  const realRun = terminals.runCommand.bind(terminals);
+  let calls = 0;
+  terminals.runCommand = async (id, command, opts) => {
+    calls += 1;
+    if (calls === 1) { terminals.get(id).retired = true; throw Object.assign(new Error('The shell did not start the command'), { code: 'NOT_STARTED', retired: true }); }
+    return realRun(id, command, opts);
+  };
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'npm test' }), { code: 'NOT_STARTED' });
+  assert.equal(calls, 1, 'the failed command is not retried');
+  const stuck = 't-0000000001';                              // the fake's first session id
+  const r = await svc.run('ask_0000aaaa', { command: 'npm test' });
+  assert.notEqual(r.sessionId, stuck);
+  assert.equal(terminals.opened.length, 2);
+  assert.equal(terminals.closed.length, 0, 'the stuck shell is left running');
+  assert.equal(terminals.get(stuck).status, 'running');
+});
+
+function stickingTerminals(terminals) {
+  const realRun = terminals.runCommand.bind(terminals);
+  terminals.runCommand = async (id, command, opts) => {
+    if (command === 'stick') { terminals.get(id).retired = true; throw Object.assign(new Error('The shell did not start the command'), { code: 'NOT_STARTED', retired: true }); }
+    return realRun(id, command, opts);
+  };
+}
+
+test('a retired shell frees its pool slot: the stuck shell is not recycled and the next runs open new shells, not NO_SLOT', async () => {
+  const { svc, terminals } = make({ limits: { ...ASK_LIMITS, commandsPerThread: 2 } });
+  stickingTerminals(terminals);
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  const a = await svc.run('ask_0000aaaa', { command: 'npm test' });      // the pool holds only this one; a second fits
+  const b = await svc.run('ask_0000aaaa', { command: 'ls' });
+  assert.notEqual(a.sessionId, b.sessionId);
+  assert.equal(terminals.closed.length, 0, 'the stuck shell is not recycled');
+});
+
+test('a chat with commandsPerThread set-aside shells is refused STUCK_SHELLS; closeThread closes them', async () => {
+  const { svc, terminals } = make({ limits: { ...ASK_LIMITS, commandsPerThread: 2 } });
+  stickingTerminals(terminals);
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  const before = terminals.opened.length;
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'npm test' }), { code: 'STUCK_SHELLS' });
+  assert.equal(terminals.opened.length, before, 'no third shell is opened');
+  await svc.closeThread('ask_0000aaaa');
+  assert.equal(terminals.closed.length, 2);
+});
+
+test('a set-aside shell closes after the idle time while it is still silent', async () => {
+  const timers = [];
+  const { svc, terminals } = make({ setTimer: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; } });
+  stickingTerminals(terminals);
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  const stuck = 't-0000000001';
+  const idle = timers.filter((x) => x.ms === 10 * 60_000).at(-1);
+  assert.ok(idle, 'an idle close is scheduled for the set-aside shell');
+  idle.fn();
+  assert.deepEqual(terminals.closed.map((c) => [c.id, c.reason]), [[stuck, 'Ask: idle']]);
+  assert.equal(terminals.closed[0].by, 'ask:ask_0000aaaa');
+});
+
+test('a set-aside shell that answers late stops counting toward STUCK_SHELLS and still closes when idle', async () => {
+  const timers = [];
+  const { svc, terminals } = make({ limits: { ...ASK_LIMITS, commandsPerThread: 2 }, setTimer: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; } });
+  stickingTerminals(terminals);
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'npm test' }), { code: 'STUCK_SHELLS' });
+  terminals.get('t-0000000001').retired = false;                 // its prompt came back
+  const r = await svc.run('ask_0000aaaa', { command: 'npm test' });
+  assert.ok(r.ok, 'one recovered shell frees a slot');
+  timers.filter((x) => x.ms === 10 * 60_000)[0].fn();   // the recovered shell's idle close
+  assert.equal(terminals.closed.length, 1);
+  assert.equal(terminals.closed[0].id, 't-0000000001');
+});
+
+// Timers that can be cancelled: `live()` are the ones that would still fire.
+function cancellableTimers() {
+  const all = [];
+  return { all, live: () => all.filter((x) => !x.off && !x.fired),
+    setTimer: (fn, ms) => { const t = { fn: () => { t.fired = true; fn(); }, ms }; all.push(t); return t; },
+    clearTimer: (t) => { if (t) t.off = true; } };
+}
+const idleMs = 10 * 60_000;
+
+test('a set-aside shell the user types in is not closed at the first idle mark; the close restarts', async () => {
+  const tm = cancellableTimers();
+  const { svc, terminals } = make({ setTimer: tm.setTimer, clearTimer: tm.clearTimer });
+  stickingTerminals(terminals);
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  const stuck = 't-0000000001';
+  const first = tm.live().find((x) => x.ms === idleMs);
+  terminals.input(stuck);                                         // the user types in the set-aside tab
+  assert.ok(first.off, 'their typing cancels the pending close');
+  assert.equal(terminals.closed.length, 0);
+  const next = tm.live().find((x) => x.ms === idleMs);
+  assert.ok(next && next !== first, 'and schedules a new one');
+  next.fn();
+  assert.deepEqual(terminals.closed.map((c) => c.id), [stuck]);
+});
+
+test('a set-aside shell with a command running at the idle mark is checked again, and closes once it is quiet', async () => {
+  const tm = cancellableTimers();
+  const { svc, terminals } = make({ setTimer: tm.setTimer, clearTimer: tm.clearTimer });
+  stickingTerminals(terminals);
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  const stuck = 't-0000000001';
+  terminals.get(stuck).retired = false;                           // it answered late, and the user runs something
+  terminals.person(stuck, 'npm run dev');
+  tm.live().find((x) => x.ms === idleMs).fn();
+  assert.equal(terminals.closed.length, 0, 'busy: not closed');
+  const again = tm.live().find((x) => x.ms === idleMs);
+  assert.ok(again, 'the close is scheduled again');
+  terminals.finish(stuck, 0);
+  tm.live().find((x) => x.ms === idleMs).fn();
+  assert.deepEqual(terminals.closed.map((c) => c.id), [stuck]);
+});
+
+test('closing the chat also closes a set-aside shell that answered late', async () => {
+  const { svc, terminals } = make();
+  stickingTerminals(terminals);
+  await assert.rejects(svc.run('ask_0000aaaa', { command: 'stick' }), { code: 'NOT_STARTED' });
+  terminals.get('t-0000000001').retired = false;
+  await svc.closeThread('ask_0000aaaa');
+  assert.deepEqual(terminals.closed.map((c) => c.id), ['t-0000000001']);
+});
+
+test('a line that starts with a subshell is refused before it reaches the shell (the shell sends no start mark for it)', async () => {
+  const { svc, terminals } = make();
+  for (const command of ['(cd app && npm test)', '! (cd app)', 'time ( make )', '{ (echo sub); }']) {
+    await assert.rejects(svc.run('ask_0000aaaa', { command }), { code: 'BLOCKED' });
+  }
+  assert.equal(terminals.typed.length, 0);
+  assert.ok((await svc.run('ask_0000aaaa', { command: '((n=1+1)) && echo $n' })).ok, 'arithmetic fires the trap and is fine');
+  assert.ok((await svc.run('ask_0000aaaa', { command: 'cd app && (echo x)' })).ok);
 });

@@ -303,3 +303,161 @@ test('Windows: Git Bash records Ask\'s commands as blocks, reports C:/ folders; 
     for (const p of cmds) assert.equal(pidAlive(p), false, `command pid ${p} still running after close`);
   } finally { await win.closeAll(); }
 });
+
+// The manager's waits are unref'd (they never hold a process open). A real shell's child keeps the loop alive; a fake
+// shell has none, so this interval does, or node:test on Node 22 sees an empty loop while a wait is still pending.
+const keepAlive = setInterval(() => {}, 1000);
+after(() => clearInterval(keepAlive));
+
+// A fake shell: `marks` are emitted as OSC 133 marks with the session's nonce once the data handler is attached;
+// `writes` collects what the manager typed; `mark(k)` emits one more mark; `exit()` ends the shell.
+function fakeShell(marks, mode = 'pipes') {
+  let emit = () => {}; let onExit = () => {}; let nonce = '';
+  const writes = [];
+  const m = new TerminalManager({ ptyInfo: () => ({ pty: null }), shell: () => ({ file: '/bin/bash', kind: 'bash', platform: process.platform }),
+    spawnImpl: ({ env }) => {
+      nonce = env.WORCA_TERMINAL_NONCE;
+      return { pid: null, mode, write: (d) => { writes.push(d); }, resize() {}, signal() {}, onExit(fn) { onExit = fn; },
+        onData(fn) { emit = fn; for (const k of marks) fn(`\x1b]133;${k};${nonce}\x07`); } };
+    } });
+  return { m, writes, emit: (d) => emit(d), mark: (k) => emit(`\x1b]133;${k};${nonce}\x07`), exit: () => onExit({ exitCode: 0 }) };
+}
+
+test('runCommand on a shell that swallows input: NOT_STARTED and retired; free() is false, still running, next call SHELL_RETIRED', async () => {
+  const { m } = fakeShell(['A']);
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  await assert.rejects(m.runCommand(s.id, 'ls', { by: 'ask:x', ackMs: 100 }),
+    (e) => e.code === 'NOT_STARTED' && e.retired === true && /no longer responding/.test(e.message) && /fresh shell/.test(e.message));
+  assert.equal(m.free(s.id), false);
+  assert.equal(m.isRetired(s.id), true);
+  assert.equal(m.get(s.id).status, 'running');
+  await assert.rejects(m.runCommand(s.id, 'ls', { by: 'ask:x', ackMs: 100 }), { code: 'SHELL_RETIRED' });
+});
+
+test('runCommand: the shell exiting during the ack wait keeps NO_SESSION (not NOT_STARTED, not retired)', async () => {
+  const { m, exit } = fakeShell(['A']);
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  const p = m.runCommand(s.id, 'ls', { by: 'ask:x', ackMs: 5000 });
+  exit();
+  await assert.rejects(p, (e) => e.code === 'NO_SESSION' && !e.retired);
+});
+
+test('runCommand under a PTY: an unanswered line gets Ctrl+C; a prompt back means incomplete line, shell kept', async () => {
+  const { m, writes, mark } = fakeShell(['A'], 'pty');
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  const p = m.runCommand(s.id, 'echo "foo && true', { by: 'ask:x', ackMs: 50, recoverMs: 2000 });
+  setTimeout(() => { assert.equal(writes.at(-1), '\x03'); mark('A'); }, 120);      // bash redraws its prompt after the Ctrl+C
+  await assert.rejects(p, (e) => e.code === 'NOT_STARTED' && !e.retired && /incomplete/.test(e.message) && /kept/.test(e.message));
+  assert.deepEqual(writes, ['\x15echo "foo && true\r', '\x03']);
+  assert.equal(m.isRetired(s.id), false);
+  assert.equal(m.free(s.id), true);
+});
+
+test('runCommand under a PTY: no prompt after Ctrl+C sets the shell aside; a late prompt makes it healthy again', async () => {
+  const { m, writes, mark } = fakeShell(['A'], 'pty');
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  await assert.rejects(m.runCommand(s.id, 'npm ci', { by: 'ask:x', ackMs: 50, recoverMs: 50 }),
+    (e) => e.code === 'NOT_STARTED' && e.retired === true && /cleared with Ctrl\+C/.test(e.message));
+  assert.equal(writes.at(-1), '\x03', 'the pending line is cleared, not left to run later');
+  assert.equal(m.isRetired(s.id), true);
+  assert.equal(m.free(s.id), false);
+  mark('A');                                                                         // it answers late
+  assert.equal(m.isRetired(s.id), false);
+  assert.equal(m.free(s.id), true);
+});
+
+test('runCommand: a prompt that never comes is NOT_READY and the shell is retired', async () => {
+  const { m } = fakeShell([]);
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  await assert.rejects(m.runCommand(s.id, 'ls', { by: 'ask:x', readyMs: 100 }), (e) => e.code === 'NOT_READY' && e.retired === true && /prompt/.test(e.message));
+  assert.equal(m.free(s.id), false);
+});
+
+test('runCommand: a no-op line that gets a prompt back leaves the shell free and is not retired', async () => {
+  const { m, emit } = fakeShell(['A']);
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  const nonce = [...m.sessions.values()][0].parser.nonce;
+  const t0 = Date.now();
+  const p = m.runCommand(s.id, '# x', { by: 'ask:x', ackMs: 5000 });
+  emit(`\x1b]133;A;${nonce}\x07`);
+  await assert.rejects(p, (e) => e.code === 'NOT_STARTED' && !e.retired);
+  assert.ok(Date.now() - t0 < 2000, 'it fails when the prompt arrives, not at ackMs');
+  assert.equal(m.free(s.id), true);
+});
+
+test('runCommand: a prompt mark still on its way from the person\'s Enter does not end Ask\'s start wait; Ask\'s line is its own block', async () => {
+  const { m, writes, mark } = fakeShell(['A']);
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  m.write(s.id, '\r', 'ada');                                    // an empty Enter: D W A come back with no C
+  const p = m.runCommand(s.id, 'npm ci', { by: 'ask:x', ackMs: 5000, readyMs: 5000 });
+  assert.deepEqual(writes, ['\r'], 'Ask waits for the shell\'s prompt before typing');
+  mark('A');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(writes.at(-1), 'npm ci\n');
+  mark('C');
+  assert.deepEqual(await p, { seq: 1 });
+  assert.equal(m.get(s.id).currentBlock.runBy, 'ask:x');
+});
+
+test('runCommand under a PTY: a start mark that lands after the timeout, with the prompt back, resolves with its block (the block reports how it ended), shell kept', async () => {
+  const { m, mark } = fakeShell(['A'], 'pty');
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  const p = m.runCommand(s.id, 'git commit -m x', { by: 'ask:x', ackMs: 50, recoverMs: 2000 });
+  setTimeout(() => { mark('C'); mark('D'); mark('A'); }, 120);   // a fast command finished before the Ctrl+C got there
+  assert.deepEqual(await p, { seq: 1 }, 'no "run it again": that would run it twice');
+  assert.equal(m.isRetired(s.id), false);
+  assert.equal(m.free(s.id), true);
+});
+
+test('runCommand: two Enters from a person are two prompt marks; Ask waits for both, then its line is its own block', async () => {
+  const { m, writes, mark } = fakeShell(['A']);
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  m.write(s.id, '\r\r', 'ada');
+  const p = m.runCommand(s.id, 'npm ci', { by: 'ask:x', ackMs: 5000, readyMs: 5000 });
+  mark('A');                                                     // the first answer lands in its own chunk
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(writes, ['\r\r'], 'one answer is still due: Ask does not type yet');
+  mark('A');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(writes.at(-1), 'npm ci\n');
+  mark('C');
+  assert.deepEqual(await p, { seq: 1 });
+  assert.equal(m.get(s.id).currentBlock.runBy, 'ask:x');
+});
+
+test('runCommand under a PTY: Stop on an idle shell is answered by a prompt mark Ask waits for', async () => {
+  const { m, writes, mark } = fakeShell(['A'], 'pty');
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  m.interrupt(s.id, 'ada');
+  const p = m.runCommand(s.id, 'npm ci', { by: 'ask:x', ackMs: 5000, readyMs: 5000 });
+  assert.deepEqual(writes, ['\x03']);
+  mark('A');                                                     // D(130) W A
+  await new Promise((r) => setImmediate(r));
+  assert.equal(writes.at(-1), '\x15npm ci\r');
+  mark('C');
+  assert.deepEqual(await p, { seq: 1 });
+  assert.equal(m.get(s.id).currentBlock.runBy, 'ask:x');
+});
+
+test('runCommand: an Enter bash never answers (a continuation prompt) does not hold Ask past the settle time', async () => {
+  const { m, writes, mark } = fakeShell(['A']);
+  m.settleMs = 40;
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  m.write(s.id, '\r\r', 'ada');
+  const p = m.runCommand(s.id, 'ls', { by: 'ask:x', ackMs: 5000, readyMs: 5000 });
+  mark('A');                                                     // one of the two answers; the other never comes
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(writes.at(-1), 'ls\n');
+  mark('C');
+  assert.deepEqual(await p, { seq: 1 });
+});
+
+test('runCommand under a PTY: a command that starts late and ignores the Ctrl+C resolves with its block, not set aside', async () => {
+  const { m, mark } = fakeShell(['A'], 'pty');
+  const s = await m.open({ cwd: work, scope: 'project', by: 'ask:x', baseEnv, agent: true });
+  const p = m.runCommand(s.id, 'npm ci', { by: 'ask:x', ackMs: 50, recoverMs: 100 });
+  setTimeout(() => mark('C'), 120);
+  assert.deepEqual(await p, { seq: 1 });
+  assert.equal(m.isRetired(s.id), false);
+  assert.equal(m.get(s.id).currentBlock.runBy, 'ask:x');
+});
