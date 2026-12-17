@@ -3,12 +3,84 @@
 
 use cu_core::prompt::{
     base64, pcm16_bytes, resample, Connector, FrameMeta, FramePolicy, ProviderConfig,
-    ProviderEvent, RealtimeProvider, Role, ToolResult, Transport, TranscriptRole, UsageDelta,
+    ProviderEvent, RealtimeProvider, Role, Secret, ToolResult, Transport, TranscriptRole, UsageDelta,
 };
 use cu_core::seams::{CuError, Jpeg};
 use cu_protocol::ErrorKind;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::sync::Arc;
+
+use crate::tls::{Dialer, TlsDialer};
+use crate::ws::WsTransport;
+
+const DEFAULT_ENDPOINT: &str = "wss://api.openai.com/v1/realtime";
+
+/// Where the Realtime socket lives, without the query. Tests point it at `ws://127.0.0.1:<port>/v1/realtime`.
+#[derive(Debug, Clone)]
+pub struct Endpoint {
+    url: String,
+}
+
+impl Endpoint {
+    pub fn new(url: &str) -> Self {
+        Endpoint { url: url.to_string() }
+    }
+}
+
+impl Default for Endpoint {
+    fn default() -> Self {
+        Endpoint::new(DEFAULT_ENDPOINT)
+    }
+}
+
+/// Opens the socket. The key goes out once per connect, in the `Authorization` header.
+pub struct OpenAiConnector {
+    dialer: Arc<dyn Dialer>,
+    endpoint: Endpoint,
+}
+
+impl OpenAiConnector {
+    pub fn new(dialer: Arc<dyn Dialer>, endpoint: Endpoint) -> Self {
+        OpenAiConnector { dialer, endpoint }
+    }
+}
+
+impl fmt::Debug for OpenAiConnector {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenAiConnector").finish_non_exhaustive()
+    }
+}
+
+impl Connector for OpenAiConnector {
+    fn connect(&mut self, token: &Secret, model: &str, _resume: Option<&str>) -> Result<Box<dyn Transport>, CuError> {
+        if model.is_empty() || !model.chars().all(|c| c.is_ascii_alphanumeric() || "-._:".contains(c)) {
+            return Err(CuError::new(ErrorKind::Provider, "the model name has characters a URL cannot carry"));
+        }
+        let url = format!("{}?model={model}", self.endpoint.url);
+        let headers = vec![
+            ("Authorization".to_string(), format!("Bearer {}", token.expose())),
+            ("OpenAI-Beta".to_string(), "realtime=v1".to_string()),
+        ];
+        match WsTransport::connect(self.dialer.as_ref(), &url, headers) {
+            Ok(t) => Ok(Box::new(t)),
+            Err(e) if e.message.contains("status 401") || e.message.contains("status 403") => {
+                Err(CuError::new(ErrorKind::Provider, "Model authentication failed: the API key was refused."))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// An OpenAI Realtime client on the default endpoint over TLS.
+pub fn live_client(cfg: ProviderConfig) -> Result<OpenAiRealtime, CuError> {
+    connect_with(cfg, Arc::new(TlsDialer::new()), Endpoint::default())
+}
+
+pub fn connect_with(cfg: ProviderConfig, dialer: Arc<dyn Dialer>, endpoint: Endpoint) -> Result<OpenAiRealtime, CuError> {
+    OpenAiRealtime::connect(cfg, Box::new(OpenAiConnector::new(dialer, endpoint)))
+}
 
 pub const KEEP_IMAGES: usize = 3;
 const AUDIO_RATE: u32 = 24_000;
@@ -205,7 +277,10 @@ impl RealtimeProvider for OpenAiRealtime {
             if let Some(e) = self.pending.pop_front() {
                 return Some(e);
             }
-            let line = self.transport.recv()?;
+            let Some(line) = self.transport.recv() else {
+                // Nothing waiting: either idle, or the socket is gone.
+                return self.transport.failure().map(|message| ProviderEvent::Error { kind: ErrorKind::Provider, message });
+            };
             self.handle_message(&line);
         }
     }

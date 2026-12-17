@@ -188,6 +188,17 @@ async function makeHandle({ baseUrl, secret, timeoutMs, child }) {
   return handle;
 }
 
+const STARTUP_REFUSALS = {
+  overlay: { kind: 'internal', what: 'could not show its overlay' },
+  provider: { kind: 'provider', what: 'could not reach the model provider' },
+  policy: { kind: 'policy', what: 'refused the session policy' },
+  judge: { kind: 'internal', what: 'cannot reach the requested judge' },
+  permission: { kind: 'permission', what: 'needs permission first' },
+  capture: { kind: 'capture', what: 'could not start screen capture' },
+  cancelled: { kind: 'internal', what: 'cancelled the start' },
+  internal: { kind: 'internal', what: 'did not start the session' },
+};
+
 function restError(status, data, scrub) {
   if (status === 409 && data?.error === 'busy') return new CuProtocolError('The computer-use runtime is already running a session.', 'internal');
   if (status === 412 && data?.error === 'permission') {
@@ -196,6 +207,14 @@ function restError(status, data, scrub) {
   }
   if (status === 400 && data?.error === 'spec') return new CuProtocolError(`The computer-use runtime refused the start request: ${scrub(data.message ?? 'invalid spec')}`, 'protocol');
   if (status === 401) return new CuProtocolError('The computer-use runtime refused our credentials.', 'internal');
+  // The runtime's own refusals say why a start failed; pass the reason on, scrubbed and bounded.
+  if (typeof data?.error === 'string' && STARTUP_REFUSALS[data.error]) {
+    const { kind, what } = STARTUP_REFUSALS[data.error];
+    // eslint-disable-next-line no-control-regex
+    const why = typeof data.message === 'string' ? scrub(data.message).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300) : '';
+    const missing = Array.isArray(data.missing) ? ` (${data.missing.filter((m) => typeof m === 'string').map(scrub).join(', ')})` : '';
+    return new CuProtocolError(`The computer-use runtime ${what}${why ? `: ${why}` : missing}.`, kind);
+  }
   return new CuProtocolError(`The computer-use runtime answered with status ${status}.`, 'internal');
 }
 

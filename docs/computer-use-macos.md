@@ -27,6 +27,38 @@ macOS asks for four permissions. Worca never prompts silently: the Setup row ope
 
 On macOS 15 a grant can lapse and macOS asks again from time to time. Re-grant it in System Settings, Privacy & Security; the runtime reports a missing permission and does not start until it is back.
 
+## What the runtime links
+
+`worca-cu info` advertises only what is really linked: screen capture (ScreenCaptureKit), the overlay panel, and the provider transports (Gemini Live, OpenAI Realtime, plus the yes/no judge). Voice and anything else not built in stay out of the list. A start that names a judge the runtime cannot reach is refused with 412 `judge` rather than run without one.
+
+- AppKit needs the real main thread: the overlay runs `NSApplication` on main, and the server and engine run on worker threads.
+- An attended session refuses to start when the overlay cannot be shown.
+- Provider keys come only from the `StartSpec` that Worca sends (`provider.auth.token`). They are never in argv, the environment, logs or error messages.
+
+## Manual check list (needs a person, a real screen and a real key)
+
+Everything below is `#[ignore]`d in CI. Run it on a reference Mac, from `native/worca-computer-use`, with Screen Recording and Accessibility granted (`worca-cu permissions request screen-recording`, then `accessibility`). Keys go in your shell only, never in a file:
+
+```
+cargo test -p cu-macos --test capture_mac -- --ignored
+cargo test -p cu-macos --test overlay_mac -- --ignored
+cargo test -p cu-macos --test takeover_mac -- --ignored
+WORCA_CU_LIVE_GEMINI_KEY=... cargo test -p cu-providers --test gemini_ws -- --ignored
+cargo test -p cu-providers --test ws_client -- --ignored
+```
+
+Live OpenAI Realtime and judge checks use the same pattern (`WORCA_CU_LIVE_OPENAI_KEY`) once their `--ignored` tests are present in `crates/cu-providers/tests`.
+
+Then run `worca-cu serve --stdio-hello` from a Worca attended session and confirm:
+
+- [ ] The overlay shows on every Space and over a full-screen app.
+- [ ] Clicks go through the overlay.
+- [ ] The overlay is absent from the captured frames.
+- [ ] The overlay shows the control state, the review countdown and the Esc×2 hint.
+- [ ] A password field is black in the frame.
+- [ ] Private mode follows the chosen app, and ends with `private-app-gone` when that app quits.
+- [ ] Moving the mouse, or pressing Esc twice, takes over.
+
 ## Private mode
 
 In private mode the runtime does not capture or send anything. Use it when something sensitive is on screen. The overlay shows that it is on.

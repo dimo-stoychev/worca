@@ -170,11 +170,14 @@ fn panel_spec_is_never_captured_and_click_through() {
 
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "reference Mac only: needs the real panel and the Screen Recording permission"]
-fn magenta_strip_never_appears_in_an_encoded_frame() {
-    // Show a full-width magenta strip through the real panel, capture and encode
-    // frames, and assert no pixel is magenta (sharingType = .none).
-    let o = MacOverlay::native().expect("native panel");
-    o.show(&state(RuntimePhase::Running));
-    panic!("capture wiring needs the native backend; see overlay.reach.md");
+#[ignore = "needs a real display and a person to look at it"]
+fn the_real_panel_shows_is_click_through_and_is_not_captured() {
+    // Look for: a red border and one status line on the main display; clicks pass
+    // through it; it stays over a full-screen Space; a screen capture does not show it.
+    cu_macos::overlay::run_app(|| {
+        let o = MacOverlay::native().expect("native panel");
+        o.show_checked(&state(RuntimePhase::Running)).expect("the panel shows");
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        o.show(&state(RuntimePhase::Ended));
+    });
 }

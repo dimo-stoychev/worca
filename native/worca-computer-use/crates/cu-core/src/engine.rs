@@ -119,6 +119,10 @@ impl Engine {
         let EngineDeps { input, ax, gate, judge, overlay, takeover } = deps;
         let attended = cfg.mode == SessionMode::Attended;
         if attended && (overlay.is_none() || takeover.is_none()) {
+            // The overlay may already be on screen: a refused engine must not leave it there.
+            if let Some(o) = overlay.as_ref() {
+                o.hide();
+            }
             return Err(CuError::new(
                 ErrorKind::Policy,
                 "attended mode needs the takeover watch and the overlay",
@@ -130,7 +134,12 @@ impl Engine {
         let mut tk_rx = None;
         if let Some(t) = takeover.as_mut() {
             let (tx, rx) = channel();
-            t.start(latch.clone(), tx)?;
+            if let Err(e) = t.start(latch.clone(), tx) {
+                if let Some(o) = overlay.as_ref() {
+                    o.hide();
+                }
+                return Err(e);
+            }
             tk_rx = Some(rx);
         }
         let ov_rx = overlay.as_ref().map(|o| o.events());

@@ -216,6 +216,27 @@ test('settings section: texts, acknowledgement, halted latch', async () => {
   assert.equal(calls.at(-1)[0], '/api/computer-use/clear-halt');
 });
 
+test('settings section: the runtime path is shown, saved, and an empty one clears it', async () => {
+  const { paintCuSettings } = await load();
+  const { doc } = mk();
+  const host = doc.createElement('section');
+  const calls = [];
+  const data = { computerUse: { realDesktop: false, runtimeBin: '/opt/cu/worca-cu', keys: {}, defaultProvider: 'gemini-live', defaultModel: 'm' },
+    status: { runtime: { installed: true, version: '0.9.1' } } };
+  paintCuSettings(host, data, { post: rec(calls) });
+  const input = host.querySelector('input[data-cu-set="runtimeBin"]');
+  assert.equal(input.value, '/opt/cu/worca-cu');
+  assert.ok(host.querySelector('.cu-runtime').textContent.includes('0.9.1'));
+  input.value = ' /Users/me/build/worca-cu ';
+  host.querySelector('[data-cu-set="save"]').click();
+  await new Promise((x) => setTimeout(x, 0));
+  assert.equal(calls[0][1].computerUse.runtimeBin, '/Users/me/build/worca-cu');
+  input.value = '';
+  host.querySelector('[data-cu-set="save"]').click();
+  await new Promise((x) => setTimeout(x, 0));
+  assert.equal(calls[1][1].computerUse.runtimeBin, null);
+});
+
 test('unattended: no Take over or Hand back; the panel line names the sandbox', async () => {
   const { cuPanelHtml } = await load();
   const text = (o) => { const { doc } = mk(); const d = doc.createElement('div'); d.innerHTML = cuPanelHtml(snap({ mode: 'unattended', sandbox: { backend: 'docker' }, pauseBeforeMs: 15000, ...o }), { now: () => NOW }); return d; };

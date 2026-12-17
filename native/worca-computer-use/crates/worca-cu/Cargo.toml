@@ -10,7 +10,16 @@ cu-protocol.workspace = true
 cu-core.workspace = true
 cu-server.workspace = true
 cu-macos.workspace = true
+cu-providers.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cu-linux-x11.workspace = true
+
+[dev-dependencies]
+cu-fake-platform.workspace = true
+cu-providers = { workspace = true, features = ["test-hooks"] }
+
+[features]
+# Lets a test build take the scripted provider from the token field. Never in the release default.
+test-hooks = ["cu-providers/test-hooks"]

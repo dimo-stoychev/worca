@@ -77,6 +77,7 @@ export async function startFakeCuRuntime(o) {
     }
     if (req.method === 'POST' && path === '/v1/sessions') {
       if (o.busy) return json(res, 409, { error: 'busy' });
+      if (o.refuse) return json(res, o.refuse.status, o.refuse.body);
       if (!isValidStartSpec(body)) return json(res, 400, { error: 'spec', message: 'the start spec is invalid' });
       started = true;
       return json(res, 201, { sid: SID, streamPath: `/v1/sessions/${SID}/stream` });

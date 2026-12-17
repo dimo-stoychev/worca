@@ -41,9 +41,13 @@ fn paint_black(buf: &mut [u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize,
 
 /// A copy of the frame's pixels with `keep_only` then `black` applied.
 /// Mask rects are in screen points; the result is in frame px (BGRA).
+/// A buffer shorter than `w * h * 4` yields an empty vec instead of panicking.
 pub fn apply_mask(f: &Frame, mask: &Mask) -> Vec<u8> {
     let (w, h) = (f.px.w as usize, f.px.h as usize);
-    let mut out = f.bgra.as_slice()[..w * h * 4].to_vec();
+    let Some(src) = f.bgra.as_slice().get(..w * h * 4) else {
+        return Vec::new();
+    };
+    let mut out = src.to_vec();
     if let Some(keep) = &mask.keep_only {
         let mut kept = vec![false; w * h];
         for r in keep {

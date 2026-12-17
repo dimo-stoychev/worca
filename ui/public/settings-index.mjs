@@ -35,6 +35,7 @@ export const CARDS = Object.freeze([
   card('tags', 'tag-dims-settings-card', 'Keys', { alts: ['cost tags', 'cost dimensions', 'dimensions', 'keys', 'tags', 'tagging'] }),
   card('tags', 'labels-settings-card', 'Free tags', { flag: 'runLabels', alts: ['labels', 'label', 'free tags', 'tags', 'categories'] }),
   card('runs', 'budget-settings-card', 'Budget & cost limits', { alts: ['budget', 'cost', 'spend', 'money', 'limit', 'cap', 'price'] }),
+  card('runs', 'computer-use-settings-card', 'Computer use', { flag: 'computerUse', alts: ['computer use', 'desktop control', 'runtime path', 'screen control', 'real desktop', 'worca-cu'] }),
   card('runs', 'night-settings-card', 'Away mode', { min: 'advanced', alts: ['night', 'overnight', 'unattended', 'away', 'autopilot'] }),
   card('runs', 'smart-naming-settings-card', 'Smart run naming', { alts: ['title', 'branch name', 'naming', 'rename'] }),
   card('runs', 'sync-settings-card', 'Sync before run', { min: 'advanced', alts: ['git', 'pull', 'fetch', 'up to date', 'rebase'] }),

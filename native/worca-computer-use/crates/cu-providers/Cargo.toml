@@ -9,6 +9,8 @@ publish = false
 cu-protocol.workspace = true
 cu-core.workspace = true
 serde_json.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 
 [features]
 # The scripted provider; never enabled in a release build.

@@ -77,7 +77,7 @@ async function defaultResolveTarget({ mode, runCtx, settings, unattendedRuntimeT
   if (mode === 'attended') {
     let binPath = settings.runtimeBin ?? null;
     if (!binPath) {
-      try { binPath = (await import('./install.mjs')).installedRuntimeBin?.() ?? null; } catch { binPath = null; }
+      try { binPath = (await (await import('./install.mjs')).installedRuntimeBin()) ?? null; } catch { binPath = null; }
     }
     return binPath ? { kind: 'launch', binPath } : { error: 'noRuntime' };
   }

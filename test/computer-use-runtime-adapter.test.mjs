@@ -166,3 +166,25 @@ test('send() cannot override the envelope fields', async () => {
     assert.equal(f.v, 1);
   });
 });
+
+test('the runtime\'s own start refusals reach the caller with their reason, scrubbed', async () => {
+  const cases = [
+    [{ status: 412, body: { error: 'overlay', message: 'the overlay could not be shown: no display' } }, 'internal', /overlay.*no display/],
+    [{ status: 500, body: { error: 'provider', message: `Model authentication failed: the API key was refused. ${SECRET}` } }, 'provider', /Model authentication failed/],
+    [{ status: 412, body: { error: 'policy', message: 'attended mode needs the takeover watch' } }, 'policy', /takeover watch/],
+    [{ status: 500, body: { error: 'permission', message: 'the event tap was refused' } }, 'permission', /event tap/],
+    [{ status: 412, body: { error: 'judge', message: 'cannot reach the requested judge' } }, 'internal', /judge/],
+  ];
+  for (const [refuse, kind, re] of cases) {
+    await withFake({ refuse }, async (rt, handle) => {
+      await assert.rejects(handle.startSession(spec), (e) => {
+        assert.ok(e instanceof CuProtocolError);
+        assert.equal(e.kind, kind);
+        assert.match(e.message, re);
+        assert.ok(!e.message.includes(SECRET), 'the secret is scrubbed');
+        assert.ok(!/status \d{3}/.test(e.message), 'not the bare status text');
+        return true;
+      });
+    });
+  }
+});

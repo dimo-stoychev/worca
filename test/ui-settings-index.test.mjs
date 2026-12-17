@@ -9,8 +9,11 @@ import { parseMcpParam } from '../ui/public/mcp-view.mjs';
 import { parseModelsParam, PROVIDER_ROWS } from '../ui/public/models/page-tabs.mjs';
 import { searchRows } from '../ui/public/global-search.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import { readFileSync } from 'node:fs';
 
 const doc = new JSDOM(readIndexHtml()).window.document;
+// Cards app.js draws itself while their flag is on: not in index.html, so pinned against app.js instead.
+const DRAWN_BY_APP = { 'computer-use-settings-card': { flag: 'computerUse', min: 'simple' } };
 const FORM_TABS = ['general', 'tags', 'runs', 'ask'];   // app.js SETTINGS_FORM_TABS: only these scroll to a card
 
 test('every catalogued tab exists with the same mode, flag and name as its button; no tab is missing', () => {
@@ -26,7 +29,16 @@ test('every catalogued tab exists with the same mode, flag and name as its butto
 });
 
 test('every catalogued card sits on its form tab with the same mode, flag and heading; every form-tab card is listed', () => {
+  const appJs = readFileSync(new URL('../ui/public/app.js', import.meta.url), 'utf8');
   for (const c of CARDS) {
+    const drawn = DRAWN_BY_APP[c.id];
+    if (drawn) {
+      assert.equal(c.flag, drawn.flag, `${c.id} flag`);
+      assert.equal(c.min, drawn.min, `${c.id} min level`);
+      assert.ok(appJs.includes(`card.id = '${c.id}'`) && appJs.includes(`card.dataset.flag = '${drawn.flag}'`), `${c.id} is drawn by app.js with its flag`);
+      assert.ok(FORM_TABS.includes(c.tab), `${c.id}: only form tabs scroll to a card`);
+      continue;
+    }
     const card = doc.getElementById(c.id);
     assert.ok(card, `card ${c.id}`);
     assert.equal(card.closest('.settings-pane').dataset.tab, c.tab, `${c.id} pane`);
@@ -39,7 +51,7 @@ test('every catalogued card sits on its form tab with the same mode, flag and he
   }
   const onForms = [...doc.querySelectorAll('.settings-pane .settings-card')]
     .filter((n) => FORM_TABS.includes(n.closest('.settings-pane').dataset.tab)).map((n) => n.id);
-  assert.deepEqual(onForms.filter((id) => !UNLISTED_CARDS.includes(id)).sort(), CARDS.map((c) => c.id).sort(),
+  assert.deepEqual(onForms.filter((id) => !UNLISTED_CARDS.includes(id)).sort(), CARDS.map((c) => c.id).filter((id) => !DRAWN_BY_APP[id]).sort(),
     'a new Settings card is catalogued (with its alternative words) or named in UNLISTED_CARDS');
 });
 

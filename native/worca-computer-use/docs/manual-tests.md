@@ -19,3 +19,5 @@ Needs a fresh macOS user account (so TCC has no record of the runtime).
 Run the ignored tests with `cargo test -p cu-macos --test permissions_mac -- --ignored`.
 
 This install is not sandboxed (no App Sandbox); it runs with the hardened runtime and the audio-input entitlement only.
+
+For capture, overlay and provider checks, see the manual check list in `docs/computer-use-macos.md`.

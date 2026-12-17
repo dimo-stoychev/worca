@@ -19,15 +19,38 @@ use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
+mod session;
+
 const API_VERSION: u64 = 1;
 
-/// The capabilities this build links: the AX check and the takeover watch
-/// (cu-macos) and the reflex loop (cu-core). The overlay, the judge, private-app
-/// capture, voice and the provider transports are not built in, so they are not
-/// advertised.
-#[cfg(not(target_os = "linux"))]
-const CAPABILITIES: &[Capability] =
-    &[Capability::AxCheck, Capability::Reflex, Capability::TakeoverMouse, Capability::TakeoverEscape];
+/// The capabilities this build links on macOS: the AX check, the takeover watch,
+/// the overlay and private-app capture (cu-macos), the reflex loop (cu-core) and
+/// the two provider transports (cu-providers). Not advertised: `Voice` (no
+/// microphone path is built).
+#[cfg(target_os = "macos")]
+const CAPABILITIES: &[Capability] = &[
+    Capability::AxCheck,
+    Capability::Reflex,
+    Capability::Overlay,
+    Capability::PrivateApp,
+    Capability::Judge,
+    Capability::TakeoverMouse,
+    Capability::TakeoverEscape,
+    Capability::GeminiLive,
+    Capability::OpenaiRealtime,
+];
+
+/// Neither macOS nor Linux: nothing is linked.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+const CAPABILITIES: &[Capability] = &[];
+
+/// The realtime providers this build can connect.
+#[cfg(target_os = "macos")]
+const PROVIDERS: &[&str] = &["gemini-live", "openai-realtime"];
+
+#[cfg(not(target_os = "macos"))]
+const PROVIDERS: &[&str] = &[];
 
 /// On Linux (the unattended sandbox): no overlay and no takeover.
 #[cfg(target_os = "linux")]
@@ -81,7 +104,7 @@ fn info_value(state: &dyn Fn(Permission) -> PermissionState) -> Value {
         "platform": if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" },
         "capabilities": CAPABILITIES.iter().map(|c| c.as_str()).collect::<Vec<_>>(),
         "permissions": permissions,
-        "providers": [],
+        "providers": PROVIDERS,
     })
 }
 
@@ -152,7 +175,19 @@ fn desktop(_args: &[&str]) -> Result<i32, String> {
     Err("the desktop command exists only on Linux".into())
 }
 
+/// AppKit needs the main thread: the server and the sessions run on workers
+/// while the main thread runs the application loop.
+#[cfg(target_os = "macos")]
 fn serve() -> Result<(), String> {
+    cu_macos::overlay::run_app(serve_on_worker)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn serve() -> Result<(), String> {
+    serve_on_worker()
+}
+
+fn serve_on_worker() -> Result<(), String> {
     no_core_dumps();
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line).map_err(|_| "cannot read hello".to_string())?;
@@ -162,8 +197,13 @@ fn serve() -> Result<(), String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
     let factory_input = input.clone();
-    let router = Router::new(hello.secret, Arc::new(OsProbe), input)
+    let router = Router::new(hello.secret, Arc::new(OsProbe), input.clone())
         .with_info(info_value(&os_state));
+    #[cfg(target_os = "macos")]
+    let router = {
+        let platform = session::MacPlatform::with_input(input);
+        router.with_session_factory(Box::new(move |spec, sid| session::build_session(spec, sid, &platform)))
+    };
     #[cfg(target_os = "linux")]
     let router = router.with_start_refusal(Box::new(cu_linux_x11::permissions::attended_refusal));
     let router = router
@@ -241,11 +281,22 @@ mod tests {
     fn info_validates_and_advertises_only_what_is_linked() {
         let v = info_value(&|_| PermissionState::Granted);
         let info = cu_protocol::parse_info(&v).expect("a valid RuntimeInfo");
-        assert!(!info.capabilities.contains(&Capability::Overlay));
+        // No microphone path is built on any platform.
         assert!(!info.capabilities.contains(&Capability::Voice));
-        assert!(info.providers.is_empty());
-        #[cfg(not(target_os = "linux"))]
-        assert!(!info.capabilities.contains(&Capability::Judge));
+        #[cfg(target_os = "macos")]
+        {
+            for c in [Capability::Overlay, Capability::PrivateApp, Capability::GeminiLive, Capability::OpenaiRealtime] {
+                assert!(info.capabilities.contains(&c), "{c:?}");
+            }
+            assert!(info.capabilities.contains(&Capability::Judge));
+            let ids: Vec<&str> = info.providers.iter().map(|p| p.as_str()).collect();
+            assert_eq!(ids, ["gemini-live", "openai-realtime"]);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            assert!(!info.capabilities.contains(&Capability::Overlay));
+            assert!(info.providers.is_empty());
+        }
         #[cfg(target_os = "linux")]
         assert!(info.capabilities.contains(&Capability::Judge));
         #[cfg(target_os = "linux")]

@@ -8,6 +8,7 @@ import { findPipelineRowById, listArtifacts, runDirForRow } from '../../../src/c
 import { computerUseSettings } from '../../../src/core/settings.mjs';
 import { haltAll, clearHalt, isHalted } from '../../../src/core/computer-use/halt.mjs';
 import { liveSessions, killAllLive } from '../../../src/core/computer-use/registry.mjs';
+import { installedRuntimeBin } from '../../../src/core/computer-use/install.mjs';
 import { createWireRuntime } from '../../../src/core/computer-use/runtime-adapter.mjs';
 import { CU_MESSAGES } from '../../../src/shared/computer-use/control.mjs';
 import { cuTakeoverAllowed, CU_UNATTENDED_TAKEOVER_ERROR } from '../../../src/shared/computer-use/sandbox.mjs';
@@ -36,7 +37,7 @@ let runtimeCache = null;   // { at, value }
 
 /** The runtime's /healthz + /v1/info, probed only when it is installed and no session is live; else the last answer. */
 async function runtimeStatus() {
-  const bin = computerUseSettings().runtimeBin ?? null;
+  const bin = computerUseSettings().runtimeBin ?? (await installedRuntimeBin().catch(() => null));
   const cached = runtimeCache?.value ?? { installed: !!bin, version: null, apiVersion: null, permissions: null };
   if (!bin || liveSessions().size > 0) return { ...cached, installed: !!bin };
   if (runtimeCache && Date.now() - runtimeCache.at < STATUS_TTL_MS && runtimeCache.bin === bin) return runtimeCache.value;

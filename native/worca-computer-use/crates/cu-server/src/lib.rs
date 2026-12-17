@@ -6,3 +6,4 @@ pub mod launch;
 pub mod deadman;
 pub mod http;
 pub mod launcher;
+pub mod session;

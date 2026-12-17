@@ -3,13 +3,80 @@
 
 use cu_core::prompt::{
     base64, pcm16_bytes, provider_error, resample, Connector, FrameMeta, FramePolicy,
-    ProviderConfig, ProviderEvent, RealtimeProvider, Role, ToolResult, Transport, TranscriptRole,
+    ProviderConfig, ProviderEvent, RealtimeProvider, Role, Secret, ToolResult, Transport, TranscriptRole,
     UsageDelta,
 };
 use cu_core::seams::{CuError, Jpeg};
 use cu_protocol::ErrorKind;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::sync::Arc;
+
+use crate::tls::{Dialer, TlsDialer};
+use crate::ws::WsTransport;
+
+const DEFAULT_ENDPOINT: &str =
+    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+
+/// Where the `BidiGenerateContent` socket lives. Tests point it at `ws://127.0.0.1:<port>`.
+#[derive(Debug, Clone)]
+pub struct Endpoint {
+    url: String,
+}
+
+impl Endpoint {
+    pub fn new(url: &str) -> Self {
+        Endpoint { url: url.to_string() }
+    }
+}
+
+impl Default for Endpoint {
+    fn default() -> Self {
+        Endpoint::new(DEFAULT_ENDPOINT)
+    }
+}
+
+/// Opens the socket. The key goes out once per connect, in the `x-goog-api-key` header.
+pub struct GeminiConnector {
+    dialer: Arc<dyn Dialer>,
+    endpoint: Endpoint,
+}
+
+impl GeminiConnector {
+    pub fn new(dialer: Arc<dyn Dialer>, endpoint: Endpoint) -> Self {
+        GeminiConnector { dialer, endpoint }
+    }
+}
+
+impl fmt::Debug for GeminiConnector {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GeminiConnector").finish_non_exhaustive()
+    }
+}
+
+impl Connector for GeminiConnector {
+    fn connect(&mut self, token: &Secret, _model: &str, _resume: Option<&str>) -> Result<Box<dyn Transport>, CuError> {
+        // The resumption handle travels in the setup message, not in the URL.
+        let headers = vec![("x-goog-api-key".to_string(), token.expose().to_string())];
+        match WsTransport::connect(self.dialer.as_ref(), &self.endpoint.url, headers) {
+            Ok(t) => Ok(Box::new(t)),
+            Err(e) if e.message.contains("status 401") || e.message.contains("status 403") => {
+                Err(CuError::new(ErrorKind::Provider, "Model authentication failed: the API key was refused."))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// A Gemini Live client on the default endpoint over TLS.
+pub fn live_client(cfg: ProviderConfig) -> Result<GeminiLive, CuError> {
+    connect_with(cfg, Arc::new(TlsDialer::new()), Endpoint::default())
+}
+
+pub fn connect_with(cfg: ProviderConfig, dialer: Arc<dyn Dialer>, endpoint: Endpoint) -> Result<GeminiLive, CuError> {
+    GeminiLive::connect(cfg, Box::new(GeminiConnector::new(dialer, endpoint)))
+}
 
 /// Reconnects on `goAway` before the session gives up.
 pub const MAX_RECONNECTS: u32 = 3;
@@ -26,6 +93,12 @@ pub struct GeminiLive {
     pending: VecDeque<ProviderEvent>,
     /// `(level, message)` lines for the engine to forward as `log` frames.
     logs: Vec<(&'static str, String)>,
+}
+
+impl fmt::Debug for GeminiLive {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GeminiLive").field("model", &self.cfg.model).field("reconnects", &self.reconnects).finish_non_exhaustive()
+    }
 }
 
 impl GeminiLive {
@@ -235,7 +308,10 @@ impl RealtimeProvider for GeminiLive {
             if let Some(e) = self.pending.pop_front() {
                 return Some(e);
             }
-            let line = self.transport.recv()?;
+            let Some(line) = self.transport.recv() else {
+                // Nothing waiting: either idle, or the socket is gone.
+                return self.transport.failure().map(|message| ProviderEvent::Error { kind: ErrorKind::Provider, message });
+            };
             self.handle_message(&line);
         }
     }

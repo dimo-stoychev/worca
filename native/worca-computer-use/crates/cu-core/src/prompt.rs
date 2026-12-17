@@ -147,6 +147,10 @@ pub enum ProviderEvent {
 pub trait Transport {
     fn send(&mut self, text: String) -> Result<(), CuError>;
     fn recv(&mut self) -> Option<String>;
+    /// Why the connection is gone (the peer closed it or a read failed), once; None while it is up.
+    fn failure(&mut self) -> Option<String> {
+        None
+    }
     fn close(&mut self);
 }
 

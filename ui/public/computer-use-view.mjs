@@ -292,6 +292,7 @@ export function paintCuSettings(host, data, { post, confirm, now = () => new Dat
     <div class="drow"><span class="drow-label">Default provider</span><select data-cu-set="defaultProvider">${PROVIDERS.map((p) => `<option value="${p}"${cu.defaultProvider === p ? ' selected' : ''}>${p}</option>`).join('')}</select></div>
     <div class="drow"><span class="drow-label">Default model</span><input type="text" class="input mono" data-cu-set="defaultModel" value="${esc(cu.defaultModel || '')}"></div>
     <div class="drow"><span class="drow-label">Runtime</span><span class="cu-runtime">${rt.installed ? `Installed${rt.version ? ` ${esc(rt.version)}` : ''}` : 'Not installed'}</span></div>
+    <div class="drow"><span class="drow-label">Runtime path</span><input type="text" class="input mono" data-cu-set="runtimeBin" value="${esc(cu.runtimeBin || '')}" placeholder="/absolute/path/to/worca-cu" aria-label="Runtime path"></div>
     ${cu.halted || st.halted ? '<div class="drow"><span class="drow-label">Sessions are stopped with "Stop all".</span><button type="button" class="btn btn-sm" data-cu-set="clear-halt">Allow sessions again</button></div>' : ''}
     <div class="add-project-actions"><button type="button" class="btn btn-primary btn-sm" data-cu-set="save">Save</button></div>
     <small class="hint cu-set-msg"></small></div>`;
@@ -309,7 +310,8 @@ export function paintCuSettings(host, data, { post, confirm, now = () => new Dat
     const typed = {};
     for (const i of host.querySelectorAll('input[data-cu-key]')) if (i.value.trim()) typed[i.dataset.cuKey] = i.value.trim();
     void save({ ...base(), keys: typed, defaultProvider: host.querySelector('[data-cu-set="defaultProvider"]').value,
-      defaultModel: host.querySelector('[data-cu-set="defaultModel"]').value.trim() });
+      defaultModel: host.querySelector('[data-cu-set="defaultModel"]').value.trim(),
+      runtimeBin: host.querySelector('[data-cu-set="runtimeBin"]').value.trim() || null });
   });
   // The block as stored, minus the masked keys (a mask is never sent back): the server keeps a key that is not named.
   function base() {
