@@ -46,6 +46,16 @@ body.view-runs .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .runs-item:has(> a.runs-row.member-open):not(:has(> .runs-members)){background:var(--row-open);border-radius:var(--r-sm);border-bottom-color:transparent;}
 .runs-pick{display:grid;place-items:center;height:36px;}
 .runs-pick .runs-check{display:none;margin:0;}
+/* The Chats list (chats-column.mjs bareChats): a chat row has no leading mark, so its title starts at the row's edge, level
+   with the project heads' text. The select box takes the first column back only while selecting. */
+.runs-item.is-bare > .runs-pick{display:none;}
+.runs-item.is-bare > a.runs-row{grid-column:1 / 3;}
+.runs-item.is-bare > a.runs-row .runs-row-title{padding-left:9px;}
+.runs-list.is-selecting .runs-item.is-bare > .runs-pick{display:grid;}
+.runs-list.is-selecting .runs-item.is-bare > a.runs-row{grid-column:auto;}
+.runs-list.is-selecting .runs-item.is-bare > a.runs-row .runs-row-title{padding-left:0;}
+.runs-members > .runs-item.is-bare > a.runs-row .runs-row-title{padding-left:44px;}
+.runs-list.is-selecting .runs-members > .runs-item.is-bare > a.runs-row .runs-row-title{padding-left:16px;}
 /* A row's status mark is one size: the ring's 16px (running-detail-bar.css), and the dot's "?" and "!" with it.
    Only the row itself flips its mark: hovering or focusing an expanded member must not flip its group's too. */
 .runs-pick .status-dot.has-sym{width:16px;height:16px;}

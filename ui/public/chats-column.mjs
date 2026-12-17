@@ -182,7 +182,7 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
     for (const r of st.byKey.values()) if (r.kind === 'chat-group' && r.open && !st.toggled.has(r.key)) st.toggled.set(r.key, true);
     st.sel.prune(new Set(st.byKey.keys()));
     const checked = new Set([...st.sel.keys()]);
-    list.replaceChildren(...renderRunsList(doc, st.model, { checked, selecting: st.selecting || st.sel.size > 0,
+    list.replaceChildren(...renderRunsList(doc, st.model, { checked, selecting: st.selecting || st.sel.size > 0, bareChats: true,
       emptyText: st.q ? `No chats match “${st.q}”.` : st.designs ? 'No design chats yet.' : 'No chats yet.',
       emptyByShow: st.q ? {} : st.designs ? DESIGN_CHATS_EMPTY : CHATS_EMPTY,
       loading: !st.loaded && !st.failed, offline: st.failed,

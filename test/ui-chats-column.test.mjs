@@ -124,17 +124,43 @@ test('the sidebar\'s head is Chats, search, View, + New; Pinned, then the Runs d
   assert.equal(col.querySelectorAll('.chat-history-search-input, .chat-history-new, .ask-thread-trash').length, 0);
 });
 
-test('each row\'s state column draws what the chat did, named for assistive tech and as a tooltip', async () => {
-  const list = [T('ask_000000c1'), T('ask_000000c2', { hasWorkflowCard: true }), T('ask_000000c3', { trackedRuns: 1 }),
-    T('ask_000000c4', { startedRuns: 1, trackedRuns: 1 }), T('ask_000000c5', { waiting: true, startedRuns: 1 }),
-    T('ask_000000c6', { trackingRuns: 1, tracking: true, startedRuns: 1 })];
-  const { col } = await bootOn({ list });
-  const dot = (id) => col.querySelector(`.runs-item[data-row-key="chat:${id}"] .runs-pick .status-dot`);
-  const seen = list.map((t) => { const d = dot(t.id); return [d.dataset.symbol, d.getAttribute('aria-label'), d.title, d.classList.contains('is-pulse')]; });
-  assert.deepEqual(seen, [['ic:chat', 'Chat', 'Chat', false], ['ic:workflow', 'Proposed a workflow', 'Proposed a workflow', false],
-    ['ic:track', 'Follows a run', 'Follows a run', false], ['ic:run', 'Started a run', 'Started a run', false],
-    ['question', 'Run needs you', 'Run needs you', false], ['ic:run', 'Started a run', 'Started a run', true]]);
-  assert.ok(dot('ask_000000c6').classList.contains('is-peach'), 'Following keeps its colour');
+test('a chat row has no leading mark: no dot, bubble, design or platform glyph before the title, and the box shows only while selecting', async () => {
+  const list = [T('ask_000000c1'), T('ask_000000c2', { hasWorkflowCard: true }), T('ask_000000c3', { designId: 'd_0000000000a1' }),
+    T('ask_000000c5', { origin: 'discord' }), T('ask_000000c4', { startedRuns: 1, trackedRuns: 1, startedRunRefs: [{ runId: 'run-1', pipelineId: 'pa' }] })];
+  const { col } = await bootOn({ list, flags: { design: true } });
+  for (const t of list) {
+    const item = col.querySelector(`.runs-item[data-row-key="chat:${t.id}"]`);
+    assert.ok(item.classList.contains('is-bare'), `${t.id} is bare`);
+    assert.equal(item.querySelector('.runs-pick .status-dot, .runs-pick svg'), null, `${t.id}: nothing leads the row`);
+    assert.equal(item.querySelector('a.runs-row .runs-row-title svg, a.runs-row .runs-row-title .chat-origin'), null, `${t.id}: no mark in the title`);
+  }
+});
+
+test('a chat with runs keeps its trailing chevron (aria-expanded) and a plain click on the row still opens the chat', async () => {
+  const { runItemRow } = await import('../ui/public/runs-list.mjs');
+  const row = runItemRow({ live: { runId: 'run-1', pipelineId: 'pa', title: 'Pager', status: 'running', startedAt: iso(60e3) } }, NOW);
+  const list = [T('ask_000000c4', { startedRuns: 1, startedRunRefs: [{ runId: 'run-1', pipelineId: 'pa' }] })];
+  const { col, doc, ctx } = await bootOn({ list, deps: { chatDeps: { chatRunRows: (rs) => rs.map(() => row) } } });
+  const exp = col.querySelector('.runs-item[data-row-key="chat:ask_000000c4"] .runs-expand');
+  assert.ok(exp, 'the chevron is there');
+  assert.ok(exp.hasAttribute('aria-expanded'));
+  assert.equal(exp.tagName, 'BUTTON');
+  mclick(doc, rowLink(col, 'ask_000000c4'));
+  await ticks(ctx);
+  assert.equal(ctx.panel.threadId(), 'ask_000000c4', 'a plain click opens the chat');
+});
+
+test('a chat inside a topic group is bare too and keeps its member indent', async () => {
+  const { col } = await bootOn({ list: GROUPED, groups: [{ id: GID, name: 'Release prep', nameSource: 'user', createdAt: iso(5 * DAY), count: 2 }] });
+  col.querySelector(`.runs-item[data-row-key="cgroup:${GID}"] .runs-expand`).click();
+  const members = [...col.querySelectorAll(`.runs-item[data-row-key="cgroup:${GID}"] .runs-members > .runs-item`)];
+  assert.equal(members.length, 2);
+  for (const m of members) {
+    assert.ok(m.classList.contains('is-bare'), 'a member chat is bare');
+    assert.equal(m.querySelector('.runs-pick .status-dot, .runs-pick svg'), null);
+  }
+  const css = (await import('node:fs')).readFileSync(new URL('../ui/public/runs/running-redesign.css', import.meta.url), 'utf8');
+  assert.match(css, /\.runs-members > \.runs-item\.is-bare > a\.runs-row \.runs-row-title\{padding-left:44px;\}/, 'the member indent survives the bare rule');
 });
 
 test('loading, then offline with Try again; Try again re-fetches and paints the rows', async () => {
