@@ -133,6 +133,8 @@ pub fn build_session(spec: &StartSpec, _sid: &str, platform: &dyn Platform) -> R
     };
 
     let mut pipeline = cu_macos::pipeline::FramePipeline::new(ax.clone(), platform.gate(), platform.encoder(), Instant::now());
+    // The model's x,y are 0-1000 over the whole screenshot: never send a crop.
+    pipeline.set_allow_crops(false);
     let keep_only = kit.keep_only;
     let sink_latest = latest;
     let frame_proc: Box<dyn FnMut(Frame) -> Option<(Jpeg, FrameMeta)>> = Box::new(move |f| {

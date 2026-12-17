@@ -119,6 +119,21 @@ fn a_small_change_yields_a_crop_with_its_rect() {
 }
 
 #[test]
+fn crops_off_sends_the_whole_frame_for_a_small_change() {
+    let (spy, t0) = (Spy::default(), Instant::now());
+    let mut p = pipe(vec![], &spy, t0);
+    p.set_allow_crops(false);
+    p.process_at(&frame(100), None, t0).unwrap().unwrap();
+    let mut f = frame(100);
+    paint(&mut f, 200, 100, 8, 8, 250);
+    let out = p.process_at(&f, None, t0 + Duration::from_millis(100)).unwrap().unwrap();
+    assert!(!out.meta.is_crop);
+    let seen = spy.0.lock().unwrap();
+    let (cw, ch, _) = seen.last().unwrap();
+    assert_eq!((*cw as usize, *ch as usize), (W as usize, H as usize));
+}
+
+#[test]
 fn a_large_change_sends_the_whole_frame() {
     let (spy, t0) = (Spy::default(), Instant::now());
     let mut p = pipe(vec![], &spy, t0);

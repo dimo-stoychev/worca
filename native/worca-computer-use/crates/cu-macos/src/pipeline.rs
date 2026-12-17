@@ -29,6 +29,7 @@ pub struct FramePipeline {
     encoder: Box<dyn Encoder>,
     heartbeat: Heartbeat,
     latest: Option<Vec<u8>>,
+    allow_crops: bool,
 }
 
 impl FramePipeline {
@@ -38,7 +39,13 @@ impl FramePipeline {
         encoder: Box<dyn Encoder>,
         now: Instant,
     ) -> Self {
-        FramePipeline { ax, gate, encoder, heartbeat: Heartbeat::new(now), latest: None }
+        FramePipeline { ax, gate, encoder, heartbeat: Heartbeat::new(now), latest: None, allow_crops: true }
+    }
+
+    /// Whether a small change may be sent as a crop. Off when the model's x,y
+    /// are normalized over the whole screenshot, which a crop would contradict.
+    pub fn set_allow_crops(&mut self, allow: bool) {
+        self.allow_crops = allow;
     }
 
     /// `process_at` at the current time; an encode failure yields no frame.
@@ -69,7 +76,7 @@ impl FramePipeline {
             changed: px_rect,
             is_crop: false,
         };
-        meta.is_crop = should_crop(&meta);
+        meta.is_crop = self.allow_crops && should_crop(&meta);
         let mask = Mask { keep_only, black: self.ax.secure_fields(AxScope::Frontmost) };
         let sent = match (&px_rect, meta.is_crop) {
             (Some(r), true) => crop(f, r)?,

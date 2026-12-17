@@ -156,3 +156,13 @@ fn ten_minutes_idle_gives_stopped() {
     t.leave_takeover();
     assert_eq!(t.check(IDLE_LIMIT_MS * 2), IdleOutcome::Waiting);
 }
+
+#[test]
+fn esc_twice_and_the_hotkey_work_during_grace_but_the_mouse_does_not() {
+    let (mut d, l) = (Detector::new(), ControlLatch::new());
+    d.rearm(Point { x: 0.0, y: 0.0 }, 0);
+    assert!(run(&mut d, &l, &[ev(RawKind::MouseDown, 100)]).is_empty());
+    let esc = |at| ev(RawKind::KeyDown { code: KEY_ESC, flags: KeyFlags::default() }, at);
+    let got = run(&mut d, &l, &[esc(200), esc(300)]);
+    assert_eq!(got.len(), 1);
+}

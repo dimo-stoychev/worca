@@ -29,6 +29,10 @@ use std::time::{Duration, Instant};
 pub const AX_BUDGET: Duration = Duration::from_millis(60);
 /// How long the engine waits for a judge before the gate's `on_unknown` applies.
 pub const JUDGE_TIMEOUT: Duration = crate::gate::JUDGE_TIMEOUT;
+/// After a review answer or a hand-back the person's mouse is still on the
+/// worca page (clicking Approve or Hand back), so mouse input is not a takeover
+/// for this long. Esc twice, the hotkey and kill are never delayed.
+pub const MOUSE_GRACE_MS: u64 = 1500;
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
@@ -100,6 +104,8 @@ pub struct Engine {
     start_ms: u64,
     notices: Vec<String>,
     result: Option<p::SessionResult>,
+    mouse_grace_ms: u64,
+    mouse_grace_until: u64,
 }
 
 fn point_of(t: &p::Target) -> Option<Point> {
@@ -165,10 +171,17 @@ impl Engine {
             start_ms: now_ms,
             notices: Vec::new(),
             result: None,
+            mouse_grace_ms: MOUSE_GRACE_MS,
+            mouse_grace_until: 0,
         };
         e.emit(now_ms, RuntimeBody::Phase(p::PhaseChange { phase: RuntimePhase::Starting, reason: None }));
         e.show_overlay("starting");
         Ok(e)
+    }
+
+    /// Sets how long mouse input is ignored after a review answer or a hand-back.
+    pub fn set_mouse_grace_ms(&mut self, ms: u64) {
+        self.mouse_grace_ms = ms;
     }
 
     pub fn phase(&self) -> RuntimePhase {
@@ -308,7 +321,11 @@ impl Engine {
                         TakeoverTrigger::EscapeTwice => p::TakeoverCause::EscapeTwice,
                         TakeoverTrigger::Hotkey => p::TakeoverCause::Hotkey,
                     };
-                    self.begin_takeover(c, at_ms, now);
+                    if cause == TakeoverTrigger::Mouse && self.mouse_is_ignored(at_ms) {
+                        self.drop_mouse_takeover();
+                    } else {
+                        self.begin_takeover(c, at_ms, now);
+                    }
                 }
             }
         }
@@ -322,6 +339,26 @@ impl Engine {
                 OverlayEvent::HandBack => self.handback(now),
                 OverlayEvent::Stop => self.end(EndStatus::Stopped, "stopped from the overlay", now),
             }
+        }
+    }
+
+    /// While a review is open the agent is not acting, and just after an answer
+    /// or a hand-back the pointer is on its way back from the worca page.
+    fn mouse_is_ignored(&self, at_ms: u64) -> bool {
+        self.pending.is_some() || self.phase == RuntimePhase::Review || at_ms < self.mouse_grace_until
+    }
+
+    /// The tap already disarmed the latch and the detector marked itself taken
+    /// before the event reached here: undo both so the session carries on.
+    fn drop_mouse_takeover(&mut self) {
+        if self.phase != RuntimePhase::Running && self.phase != RuntimePhase::Review {
+            return;
+        }
+        // In a review too: the latch must be armed when the review resolves.
+        self.latch.arm();
+        let pointer = self.input.pointer();
+        if let Some(t) = self.takeover.as_mut() {
+            t.rearm(pointer);
         }
     }
 
@@ -486,6 +523,7 @@ impl Engine {
 
     fn resolve_review(&mut self, by: DecidedBy, proceed: bool, now: u64) {
         let Some(r) = self.pending.take() else { return };
+        self.start_mouse_grace(now);
         self.set_phase(RuntimePhase::Running, Some("review resolved"), now);
         if proceed {
             self.emit_decision(&r.action, Verdict::Allow, by, r.gate.rule.as_deref(), r.gate.reason.as_deref(), now);
@@ -593,15 +631,22 @@ impl Engine {
         self.set_phase(RuntimePhase::TakenOver, Some("takeover"), now);
     }
 
+    /// Starts the mouse grace and re-arms the watch, whose own detector keeps
+    /// the same window.
+    fn start_mouse_grace(&mut self, now: u64) {
+        self.mouse_grace_until = now.saturating_add(self.mouse_grace_ms);
+        let pointer = self.input.pointer();
+        if let Some(t) = self.takeover.as_mut() {
+            t.rearm(pointer);
+        }
+    }
+
     fn handback(&mut self, now: u64) {
         if self.phase != RuntimePhase::TakenOver {
             return;
         }
         self.latch.arm();
-        let pointer = self.input.pointer();
-        if let Some(t) = self.takeover.as_mut() {
-            t.rearm(pointer);
-        }
+        self.start_mouse_grace(now);
         self.set_phase(RuntimePhase::Running, Some("handback"), now);
     }
 

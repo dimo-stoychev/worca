@@ -122,9 +122,97 @@ impl Space {
     }
 }
 
+/// The 0–1000 normalized space the model uses, over a whole captured frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrameSpace {
+    /// Size of the whole frame in px.
+    pub px: Size,
+    /// Px per point.
+    pub scale: f64,
+    /// Screen position, in points, of the frame's top-left corner.
+    pub origin: Point,
+}
+
+impl FrameSpace {
+    pub const NORM: f64 = 1000.0;
+
+    pub fn new(px: Size, scale: f64, origin: Point) -> Self {
+        FrameSpace { px, scale, origin }
+    }
+
+    /// Normalized (0–1000, clamped) to screen points.
+    pub fn norm_to_screen(&self, nx: f64, ny: f64) -> Point {
+        let fx = nx.clamp(0.0, Self::NORM) / Self::NORM * self.px.w;
+        let fy = ny.clamp(0.0, Self::NORM) / Self::NORM * self.px.h;
+        Space::new(self.scale, self.origin).px_to_point(Point::new(fx, fy))
+    }
+
+    /// Screen points to normalized (0–1000), not clamped.
+    pub fn screen_to_norm(&self, p: Point) -> (f64, f64) {
+        let px = Space::new(self.scale, self.origin).point_to_px(p);
+        (px.x / self.px.w * Self::NORM, px.y / self.px.h * Self::NORM)
+    }
+
+    pub fn rect_to_norm(&self, r: &Rect) -> Rect {
+        let (x0, y0) = self.screen_to_norm(Point::new(r.x, r.y));
+        let (x1, y1) = self.screen_to_norm(Point::new(r.right(), r.bottom()));
+        Rect::new(x0, y0, x1 - x0, y1 - y0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    #[test]
+    fn frame_space_one_x_origin_zero() {
+        let f = FrameSpace::new(Size::new(1440.0, 900.0), 1.0, Point::default());
+        let p = f.norm_to_screen(500.0, 500.0);
+        assert!(near(p.x, 720.0) && near(p.y, 450.0));
+        // The live probe's Apple-menu answer.
+        let a = f.norm_to_screen(26.0, 11.0);
+        assert!((a.x - 37.44).abs() < 0.1 && (a.y - 9.9).abs() < 0.1);
+    }
+
+    #[test]
+    fn frame_space_retina() {
+        let f = FrameSpace::new(Size::new(1280.0, 800.0), 2.0, Point::default());
+        let p = f.norm_to_screen(1000.0, 1000.0);
+        assert!(near(p.x, 640.0) && near(p.y, 400.0));
+    }
+
+    #[test]
+    fn frame_space_second_and_negative_origin() {
+        let f = FrameSpace::new(Size::new(1280.0, 800.0), 2.0, Point::new(1440.0, 0.0));
+        let p = f.norm_to_screen(500.0, 500.0);
+        assert!(near(p.x, 1760.0) && near(p.y, 200.0));
+        let n = FrameSpace::new(Size::new(1280.0, 800.0), 2.0, Point::new(-1280.0, -100.0));
+        let p = n.norm_to_screen(0.0, 0.0);
+        assert!(near(p.x, -1280.0) && near(p.y, -100.0));
+        let q = n.norm_to_screen(1000.0, 1000.0);
+        assert!(near(q.x, -640.0) && near(q.y, 300.0));
+    }
+
+    #[test]
+    fn frame_space_clamps() {
+        let f = FrameSpace::new(Size::new(1000.0, 1000.0), 1.0, Point::new(10.0, 20.0));
+        assert_eq!(f.norm_to_screen(-5.0, 2000.0), Point::new(10.0, 1020.0));
+        assert_eq!(f.norm_to_screen(1500.0, -1.0), Point::new(1010.0, 20.0));
+    }
+
+    #[test]
+    fn frame_space_round_trips_and_rects() {
+        let f = FrameSpace::new(Size::new(1280.0, 800.0), 2.0, Point::new(-640.0, 30.0));
+        let p = f.norm_to_screen(123.0, 456.0);
+        let (nx, ny) = f.screen_to_norm(p);
+        assert!(near(nx, 123.0) && near(ny, 456.0));
+        let r = f.rect_to_norm(&Rect::new(-640.0, 30.0, 320.0, 200.0));
+        assert!(near(r.x, 0.0) && near(r.y, 0.0) && near(r.w, 500.0) && near(r.h, 500.0));
+    }
 
     #[test]
     fn contains_is_half_open() {

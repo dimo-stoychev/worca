@@ -228,10 +228,11 @@ pub fn tool_decls() -> Vec<ToolDecl> {
     vec![
         one(
             "act",
-            "Run one or more actions on the screen.",
+            "Run one or more actions on the screen. Every x,y (clicks, moves, drag `to`) is \
+0–1000 normalized over the whole screenshot: (0,0) top-left, (1000,1000) bottom-right, not pixels.",
             "lines",
             "string",
-            "Newline-separated command lines.",
+            "Newline-separated command lines. Any x,y in them is 0–1000 normalized, not pixels.",
         ),
         one(
             "check",
@@ -256,7 +257,10 @@ pub fn system_prompt(goal: &str, locale: Option<&str>) -> String {
     let mut s = String::from(
         "You operate the person's computer by looking at its screen and calling tools.\n\
 Rules:\n\
-- Name your targets, and prefer element ids like @e12 from the latest element table over pixel points.\n\
+- Name your targets, and prefer element ids like @e12 from the latest element table over x,y points.\n\
+- Coordinates: every x,y (clicks, moves, drag `to`) is 0–1000 normalized over the whole screenshot, \
+(0,0) is the top-left corner and (1000,1000) the bottom-right corner. They are NOT pixels. \
+Element table frames use the same 0–1000 space.\n\
 - Never type passwords.\n\
 - When a password or a payment is needed, ask the person with `say` and wait.\n\
 Tools: act(lines) runs newline-separated command lines; check(question) asks a yes/no \
@@ -306,6 +310,16 @@ mod tests {
         };
         assert!(should_crop(&m(10, 10)));
         assert!(!should_crop(&m(50, 50)));
+    }
+
+    #[test]
+    fn prompt_defines_the_coordinate_space() {
+        let p = system_prompt("g", None);
+        assert!(p.contains("0–1000") && p.contains("(0,0)") && p.contains("(1000,1000)"));
+        assert!(p.contains("Element table frames"));
+        let act = &tool_decls()[0];
+        assert!(act.description.contains("0–1000"));
+        assert!(act.parameters.to_string().contains("0–1000"));
     }
 
     #[test]

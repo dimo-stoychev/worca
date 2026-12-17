@@ -18,12 +18,12 @@ fn review_gate() -> ScriptedGate {
 }
 
 #[test]
-fn a_mouse_takeover_drops_the_review_and_the_queue() {
+fn an_escape_takeover_drops_the_review_and_the_queue() {
     let fp = FakePlatform::new();
     let mut e = running_engine(&fp, review_gate());
     e.handle(EngineEvent::Proposals(vec![click("a1", "c1", 1.0, 1.0), key("a2", "c1", "x")]), 10);
     e.drain();
-    fp.takeover.trigger(TakeoverTrigger::Mouse, 20);
+    fp.takeover.trigger(TakeoverTrigger::EscapeTwice, 20);
     assert!(!e.latch().armed(), "the tap disarms before the engine sees the event");
     e.tick(21);
     let frames = e.drain();
@@ -36,7 +36,7 @@ fn a_mouse_takeover_drops_the_review_and_the_queue() {
         RuntimeBody::Takeover(t) => Some((t.cause, t.at)),
         _ => None,
     });
-    assert_eq!(cause, Some((TakeoverCause::Mouse, 20)));
+    assert_eq!(cause, Some((TakeoverCause::EscapeTwice, 20)));
     assert_eq!(e.queued(), 0);
     assert_eq!(e.phase(), RuntimePhase::TakenOver);
     assert!(fp.input.posts().is_empty());

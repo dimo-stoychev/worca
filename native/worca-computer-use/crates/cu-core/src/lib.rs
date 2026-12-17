@@ -11,3 +11,4 @@ pub mod reflex;
 pub mod gate;
 pub mod floor;
 pub mod ax_score;
+pub mod element_table;

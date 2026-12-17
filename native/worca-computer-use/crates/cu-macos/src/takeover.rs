@@ -22,8 +22,9 @@ pub const MOVES_TO_TRIGGER: usize = 3;
 pub const MOVE_WINDOW_MS: u64 = 250;
 /// Two Esc key-downs within this window make a takeover.
 pub const ESC_WINDOW_MS: u64 = 1000;
-/// After hand-back, human input is ignored for this long.
-pub const GRACE_MS: u64 = 500;
+/// After hand-back or a review answer, human mouse input is ignored for this
+/// long (the same as the engine's `MOUSE_GRACE_MS`). Keys are never ignored.
+pub const GRACE_MS: u64 = cu_core::engine::MOUSE_GRACE_MS;
 /// Time in `taken-over` before the session is stopped.
 pub const IDLE_LIMIT_MS: u64 = 10 * 60 * 1000;
 
@@ -81,7 +82,7 @@ impl Detector {
         Detector { moves: VecDeque::new(), last_esc: None, flags: KeyFlags::default(), grace_until: 0, taken: false }
     }
 
-    /// Hand-back: forget what was seen and ignore human input for `GRACE_MS`.
+    /// Hand-back or review answer: forget what was seen and ignore human mouse input for `GRACE_MS`.
     /// The pointer position is the new baseline, so moves are counted from here.
     pub fn rearm(&mut self, _pointer: Point, now_ms: u64) {
         self.moves.clear();
@@ -105,7 +106,17 @@ impl Detector {
             send(TakeoverEvent::Kill { at_ms: ev.at_ms });
             return;
         }
-        if ev.at_ms < self.grace_until || self.taken {
+        let mouse = matches!(
+            ev.kind,
+            RawKind::MouseMove
+                | RawKind::MouseDown
+                | RawKind::MouseUp
+                | RawKind::MouseDrag
+                | RawKind::Scroll
+                | RawKind::FlagsChanged { .. }
+        );
+        // Esc twice and the hotkey stay active in the grace; only the mouse (and the modifier changes that come with it) waits.
+        if self.taken || (mouse && ev.at_ms < self.grace_until) {
             if let RawKind::FlagsChanged { flags } = ev.kind {
                 self.flags = flags;
             }

@@ -7,11 +7,13 @@
 //! `POST /v1/sessions` answer.
 
 use cu_core::engine::{Engine, EngineConfig, EngineDeps, EngineEvent};
+use cu_core::element_table::{self, RenderOpts, TableSpace, TableTracker};
+use cu_core::geometry::FrameSpace;
 use cu_core::latch::ControlLatch;
 use cu_core::parser::{ParsedLine, Parser};
 use cu_core::prompt::{FrameMeta, ProviderEvent, RealtimeProvider, Role, ToolResult, TranscriptRole};
 use cu_core::seams::{
-    AxCheck, AxScope, Capture, CaptureConfig, Frame, Jpeg, ProposedAction, FRAME_QUEUE,
+    AxCheck, AxScope, Capture, CaptureConfig, ElementTable, Frame, Jpeg, ProposedAction, FRAME_QUEUE,
 };
 use cu_protocol::{
     ActionKind, ActionSource, ErrorKind, RuntimeBody, RuntimeFrame, RuntimePhase, ScreenPoint, SessionResult,
@@ -277,6 +279,15 @@ struct Worker {
     nudged: bool,
     /// Notices the engine queued that must still ride a tool result.
     held_notices: Vec<String>,
+    /// Geometry of the last frame handed to the provider; the model's 0–1000 x,y mean this frame.
+    space: Option<FrameSpace>,
+    /// The private app's id, when the session is private: the table is only sent while it is frontmost.
+    private_app: Option<String>,
+    tracker: TableTracker,
+    /// When the table was last fetched (ms since start), to bound the ax calls.
+    table_tried_ms: Option<u64>,
+    /// The table the model was last shown: `@eN` resolves against it first.
+    shown_table: Option<ElementTable>,
 }
 
 const NUDGE: &str =
@@ -436,15 +447,25 @@ impl Worker {
             expected = hint.get("label").and_then(Value::as_str).map(str::to_string);
             let xy = |v: &Value| Some((v.get("x")?.as_f64()?, v.get("y")?.as_f64()?));
             if let Some((x, y)) = xy(hint) {
-                target.point = screen_point(x, y);
+                // Never click raw numbers: they mean nothing before a frame was shown.
+                target.point = self.space.and_then(|s| {
+                    let p = s.norm_to_screen(x, y);
+                    screen_point(p.x, p.y)
+                });
             } else {
-                let table = self.ax.element_table(AxScope::Frontmost, ELEMENT_CAP).ok();
-                let entry = table.and_then(|t| {
-                    t.entries.into_iter().find(|e| match hint.get("element").and_then(Value::as_u64) {
+                let wanted = hint.get("element").and_then(Value::as_u64);
+                let find = |t: ElementTable| {
+                    t.entries.into_iter().find(|e| match wanted {
                         Some(id) => u64::from(e.id) == id,
                         None => expected.as_deref() == Some(e.name.as_str()),
                     })
-                });
+                };
+                // What the model was shown first; ids may differ in a fresh read.
+                let entry = self
+                    .shown_table
+                    .clone()
+                    .and_then(find)
+                    .or_else(|| self.ax.element_table(AxScope::Frontmost, ELEMENT_CAP).ok().and_then(find));
                 if let Some(e) = entry {
                     target.point = screen_point(e.frame.x + e.frame.w / 2.0, e.frame.y + e.frame.h / 2.0);
                     expected = expected.or(Some(e.name.clone()));
@@ -452,8 +473,14 @@ impl Worker {
             }
         }
         if kind == ActionKind::Drag {
-            if let Some(to) = args.get("to").and_then(|t| Some((t.get("x")?.clone(), t.get("y")?.clone()))) {
-                args = json!({"to": {"x": to.0, "y": to.1}});
+            if let Some(to) = args.get("to").and_then(|t| Some((t.get("x")?.as_f64()?, t.get("y")?.as_f64()?))) {
+                args = match self.space {
+                    Some(s) => {
+                        let p = s.norm_to_screen(to.0, to.1);
+                        json!({"to": {"x": p.x, "y": p.y}})
+                    }
+                    None => json!({}),
+                };
             }
         }
         if kind == ActionKind::OpenApp {
@@ -479,7 +506,7 @@ impl Worker {
             match &f.body {
                 RuntimeBody::Takeover(_) => self.send_turn("The person has control; wait.", Role::System),
                 RuntimeBody::Phase(p) if p.phase == RuntimePhase::Running && p.reason.as_deref() == Some("handback") => {
-                    self.send_turn("The person handed control back; continue toward the goal.", Role::System)
+                    self.send_turn("The person handed control back and may have changed the screen. Do not repeat an action that was already approved or done; look at the current screen, then continue with what is still left.", Role::System)
                 }
                 _ => {}
             }
@@ -552,7 +579,7 @@ impl Worker {
         }
     }
 
-    fn send_frame(&mut self, jpeg: Jpeg, meta: FrameMeta, shared: &Shared) {
+    fn send_frame(&mut self, jpeg: Jpeg, meta: FrameMeta, space: FrameSpace, shared: &Shared) {
         let policy = self.provider.frame_policy();
         if policy.max_fps > 0.0 {
             let gap = Duration::from_secs_f32(1.0 / policy.max_fps);
@@ -562,15 +589,49 @@ impl Worker {
         }
         match self.provider.send_frame(jpeg, meta) {
             Ok(()) => {
+                self.space = Some(space);
                 self.last_sent = Some(Instant::now());
                 shared.lock().sent += 1;
                 self.send_goal();
+                self.send_element_table(space);
             }
             Err(e) => {
                 let now = self.now();
                 self.engine.report_error(e.kind, &e.message, true, now);
             }
         }
+    }
+
+    /// Sends the element table as a text turn when it changed materially. At most one
+    /// ax read per `MIN_INTERVAL_MS`; an ax error just means no table. The text is never logged.
+    fn send_element_table(&mut self, space: FrameSpace) {
+        let now = self.now();
+        if self.table_tried_ms.is_some_and(|t| now.saturating_sub(t) < element_table::MIN_INTERVAL_MS) {
+            return;
+        }
+        self.table_tried_ms = Some(now);
+        if let Some(private) = &self.private_app {
+            let app = self.ax.frontmost();
+            if !private.eq_ignore_ascii_case(&app.id) && !private.eq_ignore_ascii_case(&app.name) {
+                return;
+            }
+        }
+        let Ok(mut table) = self.ax.element_table(AxScope::Frontmost, ELEMENT_CAP) else { return };
+        table.entries.truncate(element_table::TABLE_CAP.min(ELEMENT_CAP));
+        let secure = self.ax.secure_fields(AxScope::Frontmost);
+        let ts = TableSpace { origin: space.origin, px: space.px, scale: space.scale };
+        let opts = RenderOpts { cap: element_table::TABLE_CAP, secure_fields: &secure, allow: None };
+        let Some(text) = element_table::render(&table, &ts, &opts) else { return };
+        if !self.tracker.should_send(&text, now) {
+            return;
+        }
+        self.shown_table = Some(table);
+        self.send_turn(
+            &format!(
+                "Element table (ids valid for the next action; coordinates 0–1000 like the screenshot):\n{text}"
+            ),
+            Role::System,
+        );
     }
 }
 
@@ -665,6 +726,11 @@ fn run(
         acted: false,
         nudged: false,
         held_notices: Vec::new(),
+        space: None,
+        private_app: spec.policy.private_app.as_ref().map(|a| a.id.clone()),
+        tracker: TableTracker::new(),
+        table_tried_ms: None,
+        shown_table: None,
     };
     let (ftx, frx) = sync_channel(FRAME_QUEUE);
     let mut out = w.engine.drain();
@@ -693,8 +759,9 @@ fn run(
             w.event(ev);
         }
         while let Ok(frame) = frx.try_recv() {
+            let space = FrameSpace::new(frame.px, frame.scale, frame.origin);
             if let Some((jpeg, meta)) = frame_proc(frame) {
-                w.send_frame(jpeg, meta, &shared);
+                w.send_frame(jpeg, meta, space, &shared);
             }
         }
         while let Some(ev) = w.provider.poll_event() {
