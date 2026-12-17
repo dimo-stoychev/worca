@@ -7,6 +7,12 @@ runtime, for work with no API: a desktop app, a settings pane, a form. The card 
 (`gemini-live` or `openai-realtime`) watches the screen and proposes actions; worca's guardrails decide each one, a
 person can review, take over or stop at any moment, and the cost is metered into the run's cost.
 
+**Gemini provider.** The default model is `gemini-3.1-flash-live-preview`; `gemini-4-live` is the other choice. The
+Gemini Live models refuse a TEXT-only response, so the runtime asks for AUDIO responses with output transcription,
+uses the transcription as the model's text, and discards the audio bytes (never stored, never played). Actions come
+from the model's tool calls. When the provider closes the connection, its close code and reason (scrubbed, never the
+key) appear in the run log.
+
 Nothing visual is ever stored: see [Privacy](#privacy). For the macOS runtime (install, permissions, private mode),
 see [Computer use on macOS](computer-use-macos.md).
 

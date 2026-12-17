@@ -115,6 +115,13 @@ pub enum Message {
     Binary(Vec<u8>),
 }
 
+/// What the peer's close frame said. No payload means no status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerClose {
+    pub code: Option<u16>,
+    pub reason: String,
+}
+
 // ---- client ----
 
 pub struct WsClient<S> {
@@ -124,6 +131,8 @@ pub struct WsClient<S> {
     partial: Option<(bool, Vec<u8>)>,
     closed: bool,
     close_sent: bool,
+    /// The status code and reason of the peer's close frame (RFC 6455 §5.5.1).
+    peer_close: Option<PeerClose>,
     max_message: usize,
 }
 
@@ -189,7 +198,7 @@ impl<S: Read + Write> WsClient<S> {
             return Err(err("websocket handshake failed: bad Sec-WebSocket-Accept"));
         }
         buf.drain(..end);
-        Ok(WsClient { stream, buf, partial: None, closed: false, close_sent: false, max_message: DEFAULT_MAX_MESSAGE })
+        Ok(WsClient { stream, buf, partial: None, closed: false, close_sent: false, peer_close: None, max_message: DEFAULT_MAX_MESSAGE })
     }
 
     pub fn with_max_message(mut self, max: usize) -> Self {
@@ -199,6 +208,11 @@ impl<S: Read + Write> WsClient<S> {
 
     pub fn is_closed(&self) -> bool {
         self.closed
+    }
+
+    /// The close frame the peer sent, if it sent one.
+    pub fn peer_close(&self) -> Option<&PeerClose> {
+        self.peer_close.as_ref()
     }
 
     pub fn send_text(&mut self, text: &str) -> Result<(), CuError> {
@@ -324,6 +338,10 @@ impl<S: Read + Write> WsClient<S> {
     fn on_frame(&mut self, fin: bool, op: u8, payload: Vec<u8>) -> Result<Option<Message>, CuError> {
         match op {
             8 => {
+                self.peer_close = Some(match payload.get(..2) {
+                    Some(c) => PeerClose { code: Some(u16::from_be_bytes([c[0], c[1]])), reason: String::from_utf8_lossy(&payload[2..]).into_owned() },
+                    None => PeerClose { code: None, reason: String::new() },
+                });
                 if !self.close_sent {
                     // Echo the status code and finish.
                     let code: Vec<u8> = payload.iter().take(2).copied().collect();
@@ -412,6 +430,8 @@ pub struct WsTransport {
     /// The read error that ended the connection, until `failure` has reported it.
     last_error: Option<String>,
     reported: bool,
+    /// Header values and the URL's `key=` value: redacted from anything we report.
+    secrets: Vec<String>,
 }
 
 impl fmt::Debug for WsTransport {
@@ -426,14 +446,18 @@ impl WsTransport {
         let (tls, host, port, path) = parse_ws_url(url)?;
         let stream = dialer.dial(&host, port, tls)?;
         let mut req = WsRequest::new(&host, port, &path);
+        let mut secrets: Vec<String> = headers.iter().map(|(_, v)| v.clone()).collect();
+        secrets.extend(query_values(&path));
         for (k, v) in headers {
             req = req.header(&k, &v);
         }
-        Ok(Self::from_client(WsClient::connect(stream, &req)?))
+        let mut t = Self::from_client(WsClient::connect(stream, &req)?);
+        t.secrets = secrets;
+        Ok(t)
     }
 
     pub fn from_client(client: WsClient<Box<dyn RwStream>>) -> Self {
-        WsTransport { client, last_error: None, reported: false }
+        WsTransport { client, last_error: None, reported: false, secrets: Vec::new() }
     }
 
     pub fn is_closed(&self) -> bool {
@@ -469,7 +493,15 @@ impl Transport for WsTransport {
             return None;
         }
         self.reported = true;
-        Some(self.last_error.take().unwrap_or_else(|| "the provider closed the connection".to_string()))
+        if let Some(e) = self.last_error.take() {
+            return Some(e);
+        }
+        let mut msg = "the provider closed the connection".to_string();
+        if let Some(PeerClose { code: Some(code), reason }) = self.client.peer_close() {
+            let reason = scrub_reason(reason, &self.secrets);
+            msg.push_str(&if reason.is_empty() { format!(" (code {code})") } else { format!(" (code {code}: {reason})") });
+        }
+        Some(msg)
     }
 
     fn close(&mut self) {
@@ -478,9 +510,110 @@ impl Transport for WsTransport {
     }
 }
 
+const MAX_REASON: usize = 200;
+
+/// The values of the query parameters in `path`.
+fn query_values(path: &str) -> Vec<String> {
+    let q = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+    q.split('&').filter_map(|kv| kv.split_once('=')).map(|(_, v)| v.to_string()).filter(|v| v.len() >= 4).collect()
+}
+
+/// A close reason made safe to print: known secrets, `key=` values and Google API
+/// keys redacted, control characters dropped, at most 200 characters.
+fn scrub_reason(reason: &str, secrets: &[String]) -> String {
+    let mut s: String = reason.chars().filter(|c| !c.is_control()).collect();
+    for sec in secrets.iter().filter(|x| x.len() >= 4) {
+        s = s.replace(sec.as_str(), "[redacted]");
+    }
+    let mut out = String::new();
+    let mut rest = s.as_str();
+    while !rest.is_empty() {
+        let lower = rest.to_ascii_lowercase();
+        let hit = ["key=", "key:", "key\": \"", "bearer ", "aiza"].iter().filter_map(|p| lower.find(p).map(|i| (i, *p))).min_by_key(|(i, _)| *i);
+        let Some((i, p)) = hit else {
+            out.push_str(rest);
+            break;
+        };
+        let keep = if p == "aiza" { i } else { i + p.len() };
+        out.push_str(&rest[..keep]);
+        let after = &rest[keep..];
+        let skip = after.trim_start_matches(' ');
+        let n = skip.find(|c: char| c.is_whitespace() || matches!(c, '&' | '"' | '\'' | ',' | ')')).unwrap_or(skip.len());
+        out.push_str("[redacted]");
+        rest = &skip[n..];
+    }
+    out.chars().take(MAX_REASON).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
+
+    /// A stream that serves canned bytes and swallows writes.
+    struct Canned(Cursor<Vec<u8>>);
+    impl Read for Canned {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.0.read(b)
+        }
+    }
+    impl Write for Canned {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn closed_transport(payload: &[u8], secrets: &[&str]) -> WsTransport {
+        let mut bytes = vec![0x88, payload.len() as u8];
+        bytes.extend_from_slice(payload);
+        let stream: Box<dyn RwStream> = Box::new(Canned(Cursor::new(bytes)));
+        let client = WsClient { stream, buf: Vec::new(), partial: None, closed: false, close_sent: false, peer_close: None, max_message: DEFAULT_MAX_MESSAGE };
+        let mut t = WsTransport::from_client(client);
+        t.secrets = secrets.iter().map(|s| s.to_string()).collect();
+        assert!(t.recv().is_none());
+        t
+    }
+
+    fn close_payload(code: u16, reason: &str) -> Vec<u8> {
+        let mut p = code.to_be_bytes().to_vec();
+        p.extend_from_slice(reason.as_bytes());
+        p
+    }
+
+    #[test]
+    fn close_code_and_reason_reach_failure() {
+        let mut t = closed_transport(&close_payload(1007, "modalities (TEXT) not supported"), &[]);
+        let f = t.failure().unwrap();
+        assert!(f.contains("1007") && f.contains("modalities (TEXT) not supported"), "{f}");
+        assert!(t.failure().is_none());
+    }
+
+    #[test]
+    fn close_without_payload_stays_generic() {
+        let mut t = closed_transport(&[], &[]);
+        assert_eq!(t.failure().unwrap(), "the provider closed the connection");
+    }
+
+    #[test]
+    fn close_reason_is_scrubbed() {
+        let mut t = closed_transport(&close_payload(1008, "bad key=AIzaSyABC123 for x-goog-api-key: sekret-value-9"), &["sekret-value-9"]);
+        let f = t.failure().unwrap();
+        assert!(f.contains("1008"), "{f}");
+        assert!(!f.contains("AIzaSyABC123") && !f.contains("sekret-value-9"), "{f}");
+        let mut t = closed_transport(&close_payload(1008, "token tok-123456789 denied"), &["tok-123456789"]);
+        assert!(!t.failure().unwrap().contains("tok-123456789"));
+    }
+
+    #[test]
+    fn close_reason_is_truncated_and_stripped() {
+        let mut t = closed_transport(&close_payload(1011, &format!("a\nb{}", "x".repeat(300))), &[]);
+        let f = t.failure().unwrap();
+        assert!(!f.contains('\n'));
+        assert!(f.len() < 300, "{f}");
+    }
 
     fn hex(b: &[u8]) -> String {
         b.iter().map(|x| format!("{x:02x}")).collect()

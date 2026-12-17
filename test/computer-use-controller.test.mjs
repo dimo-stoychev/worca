@@ -15,7 +15,7 @@ import { startFakeCuRuntime } from './helpers/fake-cu-runtime.mjs';
 
 const SECRET = 's'.repeat(32);
 const TOKEN = 'g-secret-key-123456';
-const MODEL = 'gemini-live-2.5-flash-native-audio';
+const MODEL = 'gemini-3.1-flash-live-preview';
 const F = (type, data) => ({ type, data });
 const RESULT = F('result', { status: 'done', summary: 'all good', actions: { proposed: 2, allowed: 2, confirmed: 0, denied: 0, done: 2, failed: 0 } });
 const click = (id, extra = {}) => F('action.proposed', { actionId: id, kind: 'click', source: 'model', args: { button: 'left', count: 1 }, target: { app: null, point: null, element: null }, ...extra });

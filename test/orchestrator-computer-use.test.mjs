@@ -17,7 +17,7 @@ import { isValidActionRecord } from '../src/shared/computer-use/control.mjs';
 
 useTempHome(after);
 const SECRET = 's'.repeat(32);
-const MODEL = 'gemini-live-2.5-flash-native-audio';
+const MODEL = 'gemini-3.1-flash-live-preview';
 const scratch = [];
 after(() => { for (const d of scratch) rmSync(d, { recursive: true, force: true }); });
 

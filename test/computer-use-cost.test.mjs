@@ -17,6 +17,10 @@ test('catalog ids equal the price keys; rows carry snapshot and source', () => {
     assert.equal(cuModelsFor(p, 'realtime').some((x) => x.id === DEFAULT_CU_MODEL[p]), true);
     assert.equal(cuModelsFor(p, 'judge').some((x) => x.id === DEFAULT_CU_JUDGE[p]), true);
   }
+  assert.deepEqual(cuModelsFor('gemini-live', 'realtime').map((x) => x.id).sort(), ['gemini-3.1-flash-live-preview', 'gemini-4-live']);
+  assert.equal(CU_MODELS.some((x) => x.id === 'gemini-live-2.5-flash-native-audio'), false);
+  assert.equal(realtimePriceFor('gemini-live-2.5-flash-native-audio'), null);
+  assert.equal(DEFAULT_CU_MODEL['gemini-live'], 'gemini-3.1-flash-live-preview');
   assert.deepEqual(cuModelsFor('nope', 'realtime'), []);
   assert.equal(realtimePriceFor('nope'), null);
   assert.equal(realtimePriceFor('toString'), null);

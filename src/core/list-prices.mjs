@@ -74,13 +74,18 @@ export function listPriceFor(modelId) {
 
 // Realtime and judge models for Computer use (docs/computer-use.md), USD per MILLION tokens. These are NOT agent models
 // and are kept out of PREDEFINED_MODELS. Rows follow the vendors' published pricing pages (ai.google.dev/gemini-api/docs/pricing,
-// openai.com/api/pricing) as best known at `snapshot`; those pages are JS-rendered and gave no text to the build, so
-// EVERY figure must be re-verified against `source` and refreshed by hand when a vendor moves a price. A judge row prices
+// openai.com/api/pricing) as of `snapshot`. The Gemini rows were read from ai.google.dev/gemini-api/docs/pricing (the .md.txt twin of
+// that page carries the tables) on 2026-12-17; the OpenAI rows are older, JS-rendered figures. Re-verify each
+// figure against `source` and refresh by hand when a vendor moves a price. Output prices include thinking tokens. A judge row prices
 // audio and image input at its text rate (the judge takes text only). `cachedIn` is the cached text-input rate.
 export const REALTIME_PRICES = Object.freeze({
-  'gemini-live-2.5-flash-native-audio': Object.freeze({
-    provider: 'gemini-live', textIn: 0.5, audioIn: 3, imageIn: 3, textOut: 2, audioOut: 12,
-    snapshot: '2026-12-16', source: 'https://ai.google.dev/gemini-api/docs/pricing',
+  'gemini-3.1-flash-live-preview': Object.freeze({
+    provider: 'gemini-live', textIn: 0.75, audioIn: 3, imageIn: 1, textOut: 4.5, audioOut: 12,
+    snapshot: '2026-12-17', source: 'https://ai.google.dev/gemini-api/docs/pricing',
+  }),
+  'gemini-4-live': Object.freeze({
+    provider: 'gemini-live', textIn: 0.75, audioIn: 3, imageIn: 1, textOut: 4.5, audioOut: 12,
+    snapshot: '2026-12-17', source: 'https://ai.google.dev/gemini-api/docs/pricing',
   }),
   'gemini-2.5-flash-lite': Object.freeze({
     provider: 'gemini-live', textIn: 0.1, audioIn: 0.1, imageIn: 0.1, textOut: 0.4, audioOut: 0.4,

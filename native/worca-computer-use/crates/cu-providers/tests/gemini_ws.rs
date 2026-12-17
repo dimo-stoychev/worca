@@ -99,15 +99,95 @@ fn unreachable_port_errors_with_host_only() {
 }
 
 #[test]
-#[ignore = "needs a real Gemini key and network"]
+#[ignore = "needs GEMINI_API_KEY and network"]
 fn live_smoke() {
-    let key = std::env::var("WORCA_CU_LIVE_GEMINI_KEY").expect("WORCA_CU_LIVE_GEMINI_KEY");
+    let key = std::env::var("GEMINI_API_KEY").expect("GEMINI_API_KEY");
     let mut c = cfg();
     c.token = Secret::new(key);
-    c.model = "gemini-live-2.5-flash-preview".into();
-    let mut p = cu_providers::gemini_live::live_client(c).unwrap();
-    p.send_text("hello", Role::Person).unwrap();
-    p.close();
+    c.model = "gemini-3.1-flash-live-preview".into();
+    let mut conn = GeminiConnector::new(Arc::new(cu_providers::tls::TlsDialer::new()), Endpoint::default());
+    let mut t = conn.connect(&c.token, &c.model, None).expect("connect");
+    t.send(cu_providers::gemini_live::GeminiLive::setup_message(&c, None).to_string()).expect("send setup");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while std::time::Instant::now() < deadline {
+        if let Some(m) = t.recv() {
+            if m.contains("setupComplete") {
+                t.close();
+                return;
+            }
+            continue;
+        }
+        if let Some(why) = t.failure() {
+            panic!("closed before setupComplete: {why}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("no setupComplete within 20s");
+}
+
+fn collect(p: &mut cu_providers::gemini_live::GeminiLive, n: usize) -> Vec<ProviderEvent> {
+    let mut ev = vec![];
+    for _ in 0..300 {
+        match p.poll_event() {
+            Some(e) => { ev.push(e); if ev.len() >= n { break; } }
+            None => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
+    }
+    ev
+}
+
+#[test]
+fn setup_requests_audio_with_output_transcription_and_keeps_tools() {
+    let m = cu_providers::gemini_live::GeminiLive::setup_message(&cfg(), None);
+    let s = &m["setup"];
+    assert_eq!(s["generationConfig"]["responseModalities"], serde_json::json!(["AUDIO"]));
+    assert_eq!(s["outputAudioTranscription"], serde_json::json!({}));
+    assert!(s.get("inputAudioTranscription").is_none());
+    assert!(!s["tools"][0]["functionDeclarations"].as_array().unwrap().is_empty());
+    assert!(!m.to_string().contains(KEY));
+    let mut v = cfg();
+    v.voice = true;
+    let m = cu_providers::gemini_live::GeminiLive::setup_message(&v, None);
+    assert_eq!(m["setup"]["inputAudioTranscription"], serde_json::json!({}));
+    assert_eq!(m["setup"]["outputAudioTranscription"], serde_json::json!({}));
+}
+
+#[test]
+fn output_transcription_becomes_model_say_text_and_audio_bytes_are_dropped() {
+    let (url, ws) = ScriptedWs::start(vec![
+        expect_text(|t| t.contains("\"setup\"")),
+        send_text(r#"{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AAAA"}}]}}}"#),
+        send_text(r#"{"serverContent":{"outputTranscription":{"text":"Click "}}}"#),
+        send_text(r#"{"serverContent":{"outputTranscription":{"text":"save."}}}"#),
+        send_text(r#"{"serverContent":{"turnComplete":true}}"#),
+    ]);
+    let mut p = open(&url).unwrap();
+    let ev = collect(&mut p, 3);
+    assert!(!format!("{ev:?}").contains("AAAA"), "{ev:?}");
+    assert!(matches!(&ev[0], ProviderEvent::Transcript { role: TranscriptRole::Model, text, final_: false } if text == "Click "), "{ev:?}");
+    assert!(matches!(&ev[2], ProviderEvent::Transcript { role: TranscriptRole::Model, text, final_: true } if text == "Click save."), "{ev:?}");
+    drop(p);
+    let _ = ws.finish();
+}
+
+#[test]
+fn an_interrupted_turn_drops_its_half_spoken_text() {
+    let (url, ws) = ScriptedWs::start(vec![
+        expect_text(|t| t.contains("\"setup\"")),
+        send_text(r#"{"serverContent":{"outputTranscription":{"text":"stale"}}}"#),
+        send_text(r#"{"serverContent":{"interrupted":true}}"#),
+        send_text(r#"{"serverContent":{"outputTranscription":{"text":"fresh"}}}"#),
+        send_text(r#"{"serverContent":{"turnComplete":true}}"#),
+    ]);
+    let mut p = open(&url).unwrap();
+    let ev = collect(&mut p, 10);
+    let finals: Vec<_> = ev.iter().filter_map(|e| match e {
+        ProviderEvent::Transcript { role: TranscriptRole::Model, text, final_: true } => Some(text.clone()),
+        _ => None,
+    }).collect();
+    assert_eq!(finals, vec!["fresh".to_string()], "{ev:?}");
+    drop(p);
+    let _ = ws.finish();
 }
 
 #[test]

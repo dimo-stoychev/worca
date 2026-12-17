@@ -56,10 +56,10 @@ test('editing the card writes config: text, numbers (empty clears), and a provid
   const node = s.c.spawn({ kind: 'computer-use' });
   assert.ok(panel(s), 'the inspector is painted for the spawned card');
   edit(s, 'goal', 'Open Notes');
-  edit(s, 'model', 'gemini-live-2.5-flash-native-audio');
+  edit(s, 'model', 'gemini-3.1-flash-live-preview');
   edit(s, 'maxActions', '50');
   edit(s, 'budgetUsd', '1.5');
-  assert.deepEqual(node.config, { mode: 'attended', provider: 'gemini-live', goal: 'Open Notes', model: 'gemini-live-2.5-flash-native-audio', maxActions: 50, budgetUsd: 1.5 });
+  assert.deepEqual(node.config, { mode: 'attended', provider: 'gemini-live', goal: 'Open Notes', model: 'gemini-3.1-flash-live-preview', maxActions: 50, budgetUsd: 1.5 });
   edit(s, 'maxActions', '');
   assert.equal('maxActions' in node.config, false);
   edit(s, 'provider', 'openai-realtime');

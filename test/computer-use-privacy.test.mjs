@@ -15,7 +15,7 @@ import { startFakeCuRuntime } from './helpers/fake-cu-runtime.mjs';
 
 const SECRET = 's'.repeat(32);
 const KEY = 'g-secret-key-123456';
-const MODEL = 'gemini-live-2.5-flash-native-audio';
+const MODEL = 'gemini-3.1-flash-live-preview';
 const PRIVATE_APP = 'com.example.private';
 const TYPED_PRIVATE = 'my-private-diary-entry-xyzzy';
 const TYPED_SECURE = 'hunter2-secure-field-value';

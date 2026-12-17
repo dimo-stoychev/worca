@@ -43,7 +43,7 @@ Everything below is `#[ignore]`d in CI. Run it on a reference Mac, from `native/
 cargo test -p cu-macos --test capture_mac -- --ignored
 cargo test -p cu-macos --test overlay_mac -- --ignored
 cargo test -p cu-macos --test takeover_mac -- --ignored
-WORCA_CU_LIVE_GEMINI_KEY=... cargo test -p cu-providers --test gemini_ws -- --ignored
+GEMINI_API_KEY=... cargo test -p cu-providers --test gemini_ws -- --ignored
 cargo test -p cu-providers --test ws_client -- --ignored
 ```
 

@@ -91,6 +91,8 @@ pub struct GeminiLive {
     /// call id -> tool name, for `toolResponse`.
     names: HashMap<String, String>,
     pending: VecDeque<ProviderEvent>,
+    /// The model's spoken words this turn (output transcription), sent whole on `turnComplete`.
+    turn_text: String,
     /// `(level, message)` lines for the engine to forward as `log` frames.
     logs: Vec<(&'static str, String)>,
 }
@@ -112,6 +114,7 @@ impl GeminiLive {
             reconnects: 0,
             names: HashMap::new(),
             pending: VecDeque::new(),
+            turn_text: String::new(),
             logs: Vec::new(),
         };
         s.send_setup()?;
@@ -122,7 +125,8 @@ impl GeminiLive {
         std::mem::take(&mut self.logs)
     }
 
-    /// The setup message. It never carries the token.
+    /// The setup message. It never carries the token. The model answers in AUDIO (the live
+    /// models refuse TEXT); we read its words from the output transcription and drop the audio.
     pub fn setup_message(cfg: &ProviderConfig, handle: Option<&str>) -> Value {
         let decls: Vec<Value> = cfg
             .tools
@@ -135,7 +139,8 @@ impl GeminiLive {
         }
         let mut setup = json!({
             "model": format!("models/{}", cfg.model),
-            "generationConfig": { "responseModalities": ["TEXT"] },
+            "generationConfig": { "responseModalities": ["AUDIO"] },
+            "outputAudioTranscription": {},
             "systemInstruction": { "parts": [{ "text": cfg.system }] },
             "tools": [{ "functionDeclarations": decls }],
             "contextWindowCompression": { "slidingWindow": {} },
@@ -165,6 +170,7 @@ impl GeminiLive {
             return;
         }
         self.reconnects += 1;
+        self.turn_text.clear();
         let handle = self.handle.clone();
         match self.connector.connect(&self.cfg.token, &self.cfg.model, handle.as_deref()) {
             Ok(t) => {
@@ -197,6 +203,7 @@ impl GeminiLive {
         }
         if let Some(sc) = v.get("serverContent") {
             if sc.get("interrupted").and_then(Value::as_bool) == Some(true) {
+                self.turn_text.clear();
                 self.pending.push_back(ProviderEvent::Interrupted);
             }
             for (key, role) in [
@@ -204,6 +211,9 @@ impl GeminiLive {
                 ("outputTranscription", TranscriptRole::Model),
             ] {
                 if let Some(t) = sc.get(key).and_then(|t| t.get("text")).and_then(Value::as_str) {
+                    if role == TranscriptRole::Model {
+                        self.turn_text.push_str(t);
+                    }
                     self.pending.push_back(ProviderEvent::Transcript {
                         role,
                         text: t.to_string(),
@@ -214,7 +224,7 @@ impl GeminiLive {
             if sc.get("turnComplete").and_then(Value::as_bool) == Some(true) {
                 self.pending.push_back(ProviderEvent::Transcript {
                     role: TranscriptRole::Model,
-                    text: String::new(),
+                    text: std::mem::take(&mut self.turn_text),
                     final_: true,
                 });
             }

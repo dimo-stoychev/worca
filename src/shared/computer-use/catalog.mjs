@@ -6,14 +6,15 @@ import { REALTIME_PROVIDERS } from './protocol.mjs';
 const m = (id, provider, role, label) => Object.freeze({ id, provider, role, label });
 
 export const CU_MODELS = Object.freeze([
-  m('gemini-live-2.5-flash-native-audio', 'gemini-live', 'realtime', 'Gemini Live 2.5 Flash (native audio)'),
+  m('gemini-3.1-flash-live-preview', 'gemini-live', 'realtime', 'Gemini 3.1 Flash Live (preview)'),
+  m('gemini-4-live', 'gemini-live', 'realtime', 'Gemini 4 Live'),
   m('gemini-2.5-flash-lite', 'gemini-live', 'judge', 'Gemini 2.5 Flash-Lite'),
   m('gpt-realtime', 'openai-realtime', 'realtime', 'GPT Realtime'),
   m('gpt-realtime-mini', 'openai-realtime', 'realtime', 'GPT Realtime Mini'),
   m('gpt-4.1-mini', 'openai-realtime', 'judge', 'GPT-4.1 mini'),
 ]);
 
-export const DEFAULT_CU_MODEL = Object.freeze({ 'gemini-live': 'gemini-live-2.5-flash-native-audio', 'openai-realtime': 'gpt-realtime-mini' });
+export const DEFAULT_CU_MODEL = Object.freeze({ 'gemini-live': 'gemini-3.1-flash-live-preview', 'openai-realtime': 'gpt-realtime-mini' });
 export const DEFAULT_CU_JUDGE = Object.freeze({ 'gemini-live': 'gemini-2.5-flash-lite', 'openai-realtime': 'gpt-4.1-mini' });
 
 /** The catalog models of one provider and role ([] for an unknown provider). */

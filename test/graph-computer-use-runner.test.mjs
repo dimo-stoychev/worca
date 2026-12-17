@@ -11,7 +11,7 @@ import { isValidActionRecord } from '../src/shared/computer-use/control.mjs';
 import { startFakeCuRuntime } from './helpers/fake-cu-runtime.mjs';
 
 const SECRET = 's'.repeat(32);
-const MODEL = 'gemini-live-2.5-flash-native-audio';
+const MODEL = 'gemini-3.1-flash-live-preview';
 const F = (type, data) => ({ type, data });
 const running = F('phase', { phase: 'running' });
 const result = (status, summary = 'all good') => F('result', { status, summary, actions: { proposed: 1, allowed: 1, confirmed: 0, denied: 0, done: 1, failed: 0 } });

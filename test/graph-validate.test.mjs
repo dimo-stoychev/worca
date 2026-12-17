@@ -748,7 +748,7 @@ test('computer-use: mode and provider must be listed; an unlisted model only war
   const model = V(cuGraph({ goal: 'x', provider: 'gemini-live', model: 'gemini-9' }));
   assert.deepEqual(model.errors, []);
   assert.ok(model.warnings.some((w) => w.code === 'V36' && /gemini-9/.test(w.message)));
-  const listed = V(cuGraph({ goal: 'x', provider: 'gemini-live', model: 'gemini-live-2.5-flash-native-audio', mode: 'attended', budgetUsd: 1 }));
+  const listed = V(cuGraph({ goal: 'x', provider: 'gemini-live', model: 'gemini-3.1-flash-live-preview', mode: 'attended', budgetUsd: 1 }));
   assert.deepEqual([listed.errors, listed.warnings.filter((w) => w.code === 'V36')], [[], []]);
   const unk = V(cuGraph({ goal: 'x', extra: 1 }));
   assert.ok(unk.warnings.some((w) => w.code === 'V17' && /unknown config key 'extra' for kind 'computer-use'/.test(w.message)));
