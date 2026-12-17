@@ -125,6 +125,15 @@ test('preflight refusal: missing macOS permission names the list; no session sta
   } finally { await t.cleanup(); }
 });
 
+test('preflight: a denied microphone does not refuse a session that asks for no voice', async () => {
+  const info = { apiVersion: 1, runtime: { name: 'f', version: '1', language: 'x' }, platform: 'macos', capabilities: [], providers: [], permissions: { accessibility: 'granted', 'screen-recording': 'granted', 'input-monitoring': 'granted', microphone: 'denied' } };
+  const t = await setup({ info });
+  try {
+    await t.start();
+    assert.equal(t.calls.startSession, 1);
+  } finally { await t.cleanup(); }
+});
+
 test('review: reply reaches the runtime once; a second reply is stale', async () => {
   const script = [
     { after: 'start', send: [running, click('a1'), F('action.decision', { actionId: 'a1', verdict: 'confirm', by: 'policy', rule: 'review-words' }),

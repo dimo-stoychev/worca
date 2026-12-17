@@ -164,7 +164,8 @@ export async function startComputerUse(opts) {
     }
     // 9. permissions (a platform that does not report an entry has nothing to grant)
     const perms = handle.info?.permissions ?? {};
-    const missing = PERMISSIONS.filter((p) => {
+    // The spec built below never asks for voice, so Microphone is not needed.
+    const missing = PERMISSIONS.filter((p) => p !== 'microphone').filter((p) => {
       const s = perms[p];
       return s === undefined ? handle.info?.platform === 'macos' : s !== 'granted' && s !== 'not-applicable';
     });

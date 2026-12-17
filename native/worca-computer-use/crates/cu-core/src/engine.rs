@@ -619,6 +619,14 @@ impl Engine {
             self.deny_dropped(q, "ended", "the session ended", now);
         }
         self.set_phase(RuntimePhase::Stopping, Some(summary), now);
+        // Why the session ended, before the result, so worca's run log carries it.
+        let level = match status {
+            EndStatus::Done => p::LogLevel::Info,
+            EndStatus::Failed => p::LogLevel::Error,
+            _ => p::LogLevel::Warn,
+        };
+        let shown: String = summary.chars().take(1500).collect();
+        self.log(level, &format!("session ended: {}: {shown}", status.as_str()), now);
         if let Err(e) = self.input.release_all() {
             self.log(p::LogLevel::Warn, &format!("release_all failed: {e}"), now);
         }

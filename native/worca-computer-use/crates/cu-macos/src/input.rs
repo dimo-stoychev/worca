@@ -181,6 +181,38 @@ pub fn chunk_graphemes(s: &str) -> Vec<String> {
     chunks
 }
 
+// ------------------------------------------------------- key-state query seam
+
+/// Event-source state for key-state QUERIES (`CGEventSourceKeyState`):
+/// `kCGEventSourceStateCombinedSessionState` (0). It reports what is down
+/// across the physical keyboard and every event posted into the session,
+/// including our own, which is what `release_all` must undo. The private
+/// state (-1) is valid only for `CGEventSourceCreate`: as a query it makes
+/// SkyLight's `CGSEventSourceForID` block on a mutex forever.
+pub const KEY_STATE_SOURCE: i32 = 0;
+
+/// Keycodes of every modifier key, left and right.
+pub const MODIFIER_KEYCODES: [u16; 8] = [54, 55, 56, 60, 58, 61, 59, 62];
+
+/// The modifier keycodes `query(state, keycode)` reports down, always asking
+/// with [`KEY_STATE_SOURCE`].
+pub fn modifiers_down_with(query: impl Fn(i32, u16) -> bool) -> Vec<u16> {
+    MODIFIER_KEYCODES.into_iter().filter(|k| query(KEY_STATE_SOURCE, *k)).collect()
+}
+
+/// Runs `f` on a helper thread and waits at most `timeout`. None on timeout;
+/// the helper is left detached so a stuck OS call can never block the caller.
+pub fn bounded<T: Send + 'static>(timeout: std::time::Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("worca-cu.bounded".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .ok()?;
+    rx.recv_timeout(timeout).ok()
+}
+
 // ----------------------------------------------------------------- macOS part
 
 #[cfg(target_os = "macos")]
@@ -212,7 +244,10 @@ mod mac {
         y: f64,
     }
 
+    /// Valid ONLY for `CGEventSourceCreate`; never as a key-state query.
     const PRIVATE_STATE: i32 = -1;
+    /// How long `release_all` waits for the OS modifier query.
+    const MODIFIER_QUERY_TIMEOUT: Duration = Duration::from_millis(250);
     const HID_TAP: u32 = 0;
     const FIELD_CLICK_STATE: u32 = 1;
     const FIELD_USER_DATA: u32 = 42;
@@ -302,12 +337,10 @@ mod mac {
         }
     }
 
-    /// Every modifier keycode (left and right) that the private state reports down.
+    /// Every modifier keycode (left and right) that the combined session state
+    /// reports down. Never queries the private state (see `KEY_STATE_SOURCE`).
     pub fn held_modifiers_down() -> Vec<u16> {
-        [54u16, 55, 56, 60, 58, 61, 59, 62]
-            .into_iter()
-            .filter(|k| unsafe { CGEventSourceKeyState(PRIVATE_STATE, *k) })
-            .collect()
+        modifiers_down_with(|state, k| unsafe { CGEventSourceKeyState(state, k) })
     }
 
     /// Resolves a character to a keycode through the current keyboard layout,
@@ -646,11 +679,21 @@ mod mac {
                     }
                 }
             }
-            for code in held_modifiers_down() {
-                let ev = unsafe { CGEventCreateKeyboardEvent(self.src, code, false) };
-                note(self.emit(ev, None).map(|_| ()));
-            }
+            // Our own key-ups are out and the table is cleared before the OS is
+            // asked anything, so a stuck query can never leave state behind.
             self.held.lock().expect("held").clear();
+            match bounded(MODIFIER_QUERY_TIMEOUT, held_modifiers_down) {
+                Some(codes) => {
+                    for code in codes {
+                        let ev = unsafe { CGEventCreateKeyboardEvent(self.src, code, false) };
+                        note(self.emit(ev, None).map(|_| ()));
+                    }
+                }
+                None => eprintln!(
+                    "worca-cu: warning: the key-state query did not answer within {} ms; skipped releasing other held modifiers",
+                    MODIFIER_QUERY_TIMEOUT.as_millis()
+                ),
+            }
             first
         }
 

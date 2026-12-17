@@ -1,6 +1,6 @@
 //! Pure tests: the combo parser and the grapheme chunker. No OS calls.
 
-use cu_macos::input::{chunk_graphemes, parse_combo, ComboKey, Modifier, NamedKey, MAX_COMBO_LEN, MAX_TYPE_CHUNK};
+use cu_macos::input::{bounded, modifiers_down_with, KEY_STATE_SOURCE, MODIFIER_KEYCODES, chunk_graphemes, parse_combo, ComboKey, Modifier, NamedKey, MAX_COMBO_LEN, MAX_TYPE_CHUNK};
 
 #[test]
 fn cmd_shift_4() {
@@ -76,4 +76,36 @@ fn chunks_keep_emoji_and_combining_marks_whole() {
         assert_eq!(chunks.last().unwrap(), g);
         assert!(chunks.iter().all(|c| c.chars().count() <= MAX_TYPE_CHUNK || c == g));
     }
+}
+
+#[test]
+fn key_state_query_never_uses_the_private_state() {
+    assert!(KEY_STATE_SOURCE == 0 || KEY_STATE_SOURCE == 1);
+    assert_ne!(KEY_STATE_SOURCE, -1);
+    let seen = std::cell::RefCell::new(Vec::new());
+    let down = modifiers_down_with(|state, k| {
+        seen.borrow_mut().push(state);
+        k == 55
+    });
+    assert_eq!(down, vec![55]);
+    assert_eq!(seen.borrow().len(), MODIFIER_KEYCODES.len());
+    assert!(seen.borrow().iter().all(|s| *s == KEY_STATE_SOURCE));
+}
+
+#[test]
+fn bounded_returns_none_when_the_closure_blocks() {
+    use std::time::{Duration, Instant};
+    let t = Instant::now();
+    let r = bounded(Duration::from_millis(50), || {
+        std::thread::sleep(Duration::from_secs(5));
+        1
+    });
+    assert!(r.is_none());
+    assert!(t.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn bounded_returns_the_value_when_the_closure_answers() {
+    use std::time::Duration;
+    assert_eq!(bounded(Duration::from_secs(1), || 7), Some(7));
 }

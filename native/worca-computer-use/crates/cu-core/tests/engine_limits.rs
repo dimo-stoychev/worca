@@ -61,7 +61,7 @@ fn the_end_frames_are_stopping_ended_result_and_seq_has_no_gap() {
     let mut e = running_engine(&fp, ScriptedGate::new());
     e.handle(EngineEvent::Stop { reason: "user".into() }, 3);
     let frames = e.drain();
-    assert_eq!(labels(&frames), vec!["phase:stopping", "phase:ended", "result"]);
+    assert_eq!(labels(&frames), vec!["phase:stopping", "log", "phase:ended", "result"]);
     assert_gap_free(&frames, 3);
     assert_eq!(fp.input.released(), 1);
 }

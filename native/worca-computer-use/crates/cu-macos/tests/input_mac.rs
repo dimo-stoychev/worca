@@ -28,3 +28,15 @@ fn disarmed_latch_posts_nothing() {
     // release_all is the one path allowed to post while disarmed.
     input.release_all().unwrap();
 }
+
+#[test]
+#[ignore = "reference Mac only"]
+fn release_all_returns_within_a_second() {
+    let input = MacInput::new().expect("event source");
+    let latch = ControlLatch::new();
+    input.press_modifier_for_test(cu_macos::input::Modifier::Cmd, &latch).unwrap();
+    let t = std::time::Instant::now();
+    input.release_all().unwrap();
+    assert!(t.elapsed() < std::time::Duration::from_secs(1), "release_all took {:?}", t.elapsed());
+    assert!(held_modifiers_down().is_empty());
+}

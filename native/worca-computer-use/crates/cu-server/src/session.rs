@@ -32,6 +32,46 @@ const POLL: Duration = Duration::from_millis(15);
 /// How long `spawn` waits for the worker to build the session.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const ELEMENT_CAP: usize = 150;
+/// How long the session thread waits for one blocking OS teardown call.
+const TEARDOWN_BOUND: Duration = Duration::from_millis(1000);
+
+/// Runs `f` on a detached worker and waits at most `bound` for it. `None` on a timeout:
+/// the worker is left behind, but the session thread (which answers worca's `ping`) is not.
+fn bounded<T: Send + 'static>(bound: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = channel();
+    std::thread::Builder::new()
+        .name("session-teardown".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .ok()?;
+    rx.recv_timeout(bound).ok()
+}
+
+/// The session's input with `release_all` bounded: the other calls pass through.
+struct BoundedInput(Arc<dyn cu_core::seams::Input>);
+
+impl cu_core::seams::Input for BoundedInput {
+    fn post(
+        &self,
+        a: &cu_core::seams::ResolvedAction,
+        latch: &ControlLatch,
+    ) -> Result<cu_core::seams::PostReport, cu_core::seams::CuError> {
+        self.0.post(a, latch)
+    }
+    fn release_all(&self) -> Result<(), cu_core::seams::CuError> {
+        let inner = self.0.clone();
+        bounded(TEARDOWN_BOUND, move || inner.release_all()).unwrap_or_else(|| {
+            Err(cu_core::seams::CuError::new(
+                ErrorKind::Internal,
+                format!("timed out after {} ms", TEARDOWN_BOUND.as_millis()),
+            ))
+        })
+    }
+    fn pointer(&self) -> cu_core::geometry::Point {
+        self.0.pointer()
+    }
+}
 
 /// Everything one session needs, built from the StartSpec by the platform.
 pub struct SessionParts {
@@ -469,7 +509,7 @@ fn run(
             return;
         }
     };
-    let SessionParts { deps, mut capture, capture_cfg, mut frame_proc, mut provider, private_gone } = parts;
+    let SessionParts { mut deps, mut capture, capture_cfg, mut frame_proc, mut provider, private_gone } = parts;
     // The start timed out or was cancelled while the parts were being built: undo them.
     if cancel.load(Ordering::SeqCst) {
         if let Some(o) = deps.overlay.as_ref() {
@@ -479,6 +519,8 @@ fn run(
         let _ = ready.send(Err((409, json!({"error": "cancelled", "message": "the start was cancelled"}))));
         return;
     }
+    // Every release_all (Engine::end, takeover, the teardown below) is bounded.
+    deps.input = Arc::new(BoundedInput(deps.input.clone()));
     let input = deps.input.clone();
     let ax = deps.ax.clone();
     let started = Instant::now();
@@ -556,6 +598,8 @@ fn run(
     }
     // Stop everything before the result is visible, so a client that has the
     // result can rely on capture and input being down.
+    // Capture stop is NOT bounded: the capture layer is process-wide, so the
+    // router may free the session slot only once it has fully stopped.
     capture.stop();
     w.provider.close();
     let _ = input.release_all();
