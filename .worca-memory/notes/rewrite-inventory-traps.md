@@ -1,7 +1,7 @@
 ---
 name: rewrite-inventory-traps
 description: Read before counting worca's routes, frames or web tooling for the Rust + React rewrite plans (inventory, parity, or a split of the rewrite).
-updated: 2026-12-18T19:16:18.276Z
+updated: 2026-12-18T20:16:53.564Z
 author: Denislav Prinov
 ---
 
@@ -28,6 +28,9 @@ skeleton on `worca-cc/foundation-and-side-by-side-running-2cfd40e8` (3f21a02f5),
 but no config and no test.
 
 **That branch builds.** On 2026-12-18 a scratch copy passed `cargo check --workspace --all-targets` with 0 warnings and
-`cargo test --workspace` with 277 tests, also under `WORCA_NODE_PARITY=1`. It pins Rust 1.100.1 in
+`cargo test --workspace` with 277 tests, also under `WORCA_NODE_PARITY=1`. A `git archive 3f21a02f5` scratch needs
+more than `Cargo.* rust-toolchain.toml crates`: `migration/` (worca-server `include_str!`s `owners.json`, else no
+build), `src/core/db.mjs` (schema_version.rs) and `test/fixtures/` (event_golden reads `<engine>/*.jsonl`); without
+`--no-fail-fast` the first red binary hides the rest. It pins Rust 1.100.1 in
 `rust-toolchain.toml`. This host also has 1.99.1 as the default. CI on dev has no Rust job, and no Windows or macOS
 job of any kind.
