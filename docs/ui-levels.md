@@ -331,7 +331,7 @@ inside the view.
 | Element | Level |
 |---|---|
 | Projects list, add (with **Chat runs: source branch** for a project that uses git; a branch name field appears while Fixed branch is picked), project page Overview, remove, Use git (Folder projects) and Link remote (Git projects without origin) | S |
-| Agent readiness chip (Projects row, project page header) and its report, incl. Not used here / Undo and Recheck | S; status of the project a run starts in; its Settings links open the project Settings tab by deep link |
+| Agent readiness chip (Projects row, project page header) and its report, incl. Not used here / Undo, Recheck, Evaluate in depth and Set up with AI (also on the added-project toast), the "Evaluated: N/100" line | S; status of the project a run starts in; its Settings links open the project Settings tab by deep link |
 | Project page Settings › Chat › Chat runs: source branch, with its branch select while Fixed branch is picked (at Simple it is the only row of the tab: every other card and row there is Advanced or higher) | S |
 | Project Settings tab: Agent readiness card (Detect / Used / Not used per tool, skipped checks) | A |
 | Project Memory tab (view and edit files) | A |
@@ -344,6 +344,8 @@ inside the view.
 | Add project in the hardened box: Clone from URL only, with the line saying why (no New or Folder tab) | S, as Add project |
 | Workspaces list, create wizard (with its Add… / paste-box import), workspace page Overview (projects, the Remove confirm's re-scan choice and recommendation, description, re-scan, delete) | A |
 | Workspace header "Scan model" control (view / change / clear the saved re-scan model); the choose-a-model window a re-scan opens when the workspace has no usable pick; it unblocks the re-scan, so it shows at any level | A |
+| Workspace Overview › Projects card: member readiness chips and "N of M agent-ready"; the after-scan readiness notice | S; as the project's chip |
+| Workspace page header: Evaluate with AI and Set up with AI | A; the page's level |
 | Workspace page Map tab (coverage, graph, edges, confirm / reject / clear, add / delete manual edges, Regenerate description) | A |
 | Workspace page Actions tab | A |
 | Workspace page Automations tab (the project tab's switches, rules and Recent over every member's repository, the repositories watched, View PR, or View PRs ▾ listing each changed repository's PR) | A; as the project page's |

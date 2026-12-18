@@ -61,6 +61,13 @@ test('actorLabel / byActor: the name an audit line shows, nothing for local or j
   }
 });
 
+test('the --yes auto-answer actor is recorded but never shown as a person', async () => {
+  const { actorLabel, byActor, AUTO_ACTOR } = await import('../src/core/identity.mjs');
+  assert.equal(AUTO_ACTOR, 'auto');
+  assert.equal(actorLabel(AUTO_ACTOR), '');
+  assert.equal(byActor(AUTO_ACTOR), '');
+});
+
 test('startOrigin: a request, an in-process start, a fired ticket and Run now each name their own starter and source', () => {
   const r = req({ user: { email: 'ada@example.com' } });
   const none = { startedBy: null, startedBySource: null };

@@ -24,7 +24,7 @@ export const RUN_EVENT_TOOLS_ALLOWED = Object.freeze([
   // The chat's own.
   'read_attachment', 'list_diff_comments', 'list_worktrees', 'list_blocks', 'read_output', 'read_file', 'grep', 'glob',
   // Worca's setup, read only.
-  'list_projects', 'list_workflows', 'get_workflow', 'get_agent', 'list_presets', 'list_scripts', 'get_script', 'list_models',
+  'list_projects', 'get_project_profile', 'list_workflows', 'get_workflow', 'get_agent', 'list_presets', 'list_scripts', 'get_script', 'list_models',
   'get_providers', 'get_network_proxy', 'list_mcp_servers', 'get_project_actions', 'get_workspace_stacks', 'get_away_mode',
   'list_settings', 'list_task_sources', 'list_memory', 'read_memory', 'list_schedules', 'get_schedule',
   'list_schedule_activity', 'preview_schedule', 'get_design', 'get_canvas',

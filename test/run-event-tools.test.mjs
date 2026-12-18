@@ -36,7 +36,7 @@ const noop = () => {};
 const BASE = { limits: ASK_LIMITS, redact: (s) => s, gitAvailable: () => true };
 /** An Ask chat with every optional bundle on, plus the security, widget and sequence families. */
 const FULL_ASK = () => ({ ...BASE, scopeSwitch: {}, listPresets: () => [], scripts: { enabled: true }, composer: {}, design: {},
-  models: {}, proxy: {}, clones: {}, projectChanges: {}, workspaceChanges: {}, actions: {}, mcpServers: {},
+  models: {}, proxy: {}, profile: { read: () => null }, clones: {}, projectChanges: {}, workspaceChanges: {}, actions: {}, mcpServers: {},
   web: { search: true, allowedDomains: ['example.com'] }, files: {}, commands: {}, showFiles: {}, chatActions: {},
   runChanges: { check: noop, follows: () => true }, chatQuestions: {},
   tabs: { open: noop, startDesign: noop }, security: { secrets: noop, secretsEnabled: () => true }, envProposals: {},
@@ -62,8 +62,8 @@ function recordingDeps(over = {}) {
 
 test('every tool name in the source is in exactly one list: a tool nobody classified fails', () => {
   const names = sourceToolNames();
-  assert.equal(names.length, 121, 'tools.mjs 112, security 6, sequence 1, widgets 2');
-  assert.equal(new Set(names).size, 121, 'no name twice');
+  assert.equal(names.length, 122, 'tools.mjs 113, security 6, sequence 1, widgets 2');
+  assert.equal(new Set(names).size, 122, 'no name twice');
   for (const n of names) {
     assert.equal(Number(ALLOWED.has(n)) + Number(REFUSED.has(n)), 1, `${n} is in exactly one list`);
   }
@@ -72,14 +72,14 @@ test('every tool name in the source is in exactly one list: a tool nobody classi
 test('every tool of list(), with every bundle on, is in exactly one list', () => {
   const { ask, composer, all } = listedNames();
   assert.ok(!ask.includes('get_canvas') && composer.includes('get_canvas'), 'no single list() shows all: the canvas tools are composer-only');
-  assert.equal(all.length, 121, 'the composer list and the full Ask list together hold every tool');
+  assert.equal(all.length, 122, 'the composer list and the full Ask list together hold every tool');
   for (const n of all) assert.equal(Number(ALLOWED.has(n)) + Number(REFUSED.has(n)), 1, `${n} is in exactly one list`);
 });
 
-test('the lists are disjoint; every propose_ name is allowed; allowed has 70 names and refused 51', () => {
-  assert.equal(RUN_EVENT_TOOLS_ALLOWED.length, 70);
+test('the lists are disjoint; every propose_ name is allowed; allowed has 71 names and refused 51', () => {
+  assert.equal(RUN_EVENT_TOOLS_ALLOWED.length, 71);
   assert.equal(RUN_EVENT_TOOLS_REFUSED.length, 51);
-  assert.equal(ALLOWED.size, 70, 'no name twice in allowed');
+  assert.equal(ALLOWED.size, 71, 'no name twice in allowed');
   assert.equal(REFUSED.size, 51, 'no name twice in refused');
   assert.deepEqual(RUN_EVENT_TOOLS_ALLOWED.filter((n) => REFUSED.has(n)), []);
   const proposes = [...sourceToolNames(), ...listedNames().all].filter((n) => n.startsWith('propose_'));
