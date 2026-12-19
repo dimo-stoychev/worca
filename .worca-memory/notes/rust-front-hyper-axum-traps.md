@@ -1,50 +1,69 @@
 ---
 name: rust-front-hyper-axum-traps
-description: Traps in crates/worca-server (the Rust front over Node): hyper framing, axum body limits, tests that hang instead of failing.
-paths: crates/worca-server/**, crates/worca-core/**
-updated: 2026-12-15T11:24:15.993Z
+description: Working on crates/worca-server (Rust front over Node), a group served from Rust "with a register copy", or a paused-clock tokio test over real sockets
+paths: crates/worca-server/**, crates/worca-core/**, crates/**/tests/*.rs, tools/migration/**, migration/owners.json
+updated: 2026-12-19T11:25:31.360Z
 author: Denislav Prinov
 ---
 
-Found while building task 13 (2026-12-15); each one cost a cycle or would have.
+## Request smuggling (hyper)
+- **hyper never refuses `Content-Length` + `Transfer-Encoding`**: it drops the CL and re-frames as chunked. The front
+  refuses the pair in a per-connection head sniffer (`SniffIo`, `forward.rs`) that rewrites the head into one hyper
+  answers 400. Keep it in front of any new listener; `forward_http.rs` pins it.
+- The sniffer must parse with hyper's OWN limits (`max_headers(2000)`: with a 256 slice, TooManyHeaders passed and CL+TE
+  reached Node) and read `Content-Length` as hyper's server does (digits only per line, no `+`, no `2, 2` list, equal
+  duplicate lines are one length). Pin both with raw-socket rows.
+- **Every head it does not sniff must close the connection** (`close_after`, read in `Front::handle` as
+  `Connection: close`), or a pipelined CL+TE behind it is never sniffed. Dropping `close_after` on a head hyper itself
+  refuses (unequal lengths, `+2`, too many lines) is equivalent, but a plain chunked request or an Upgrade is a pass
+  hyper ACCEPTS. Pin: keep-alive chunked POST + CL+TE request in one write; expect one 200 with `Connection: close`,
+  then 400 or nothing, and the upstream never sees the second URI. A chunked row sending `Connection: close` itself
+  hides the guard.
+- **Prove "never reached Node" with `up.accepted == 0` (connections), never `up.seen`**: the fake upstream in
+  `tests/forward_http.rs` is a default hyper server (100 headers) and answers a 300-header smuggle 431 before its
+  handler records anything.
+- hyper's `max_header_size` is checked only on a COMPLETE head; an unfinished head buffers to `max_buf_size` (~408 KiB)
+  before the 431, against Node's 16 KiB.
 
-- **hyper never refuses `Content-Length` + `Transfer-Encoding`.** It drops the CL and re-frames as chunked, so a smuggled
-  request reaches Node. The front refuses the pair in a per-connection head sniffer (`SniffIo`, `forward.rs`), which
-  rewrites such a head into one hyper answers 400 to. Keep that sniffer in front of any new listener;
-  `forward_http.rs` pins it (the upstream must see 0 connections).
-  - The sniffer must parse with hyper's OWN limits, and every head it does not sniff must close the connection.
-    Review (2026-12-15) found two ways past it: an httparse header slice of 256 when hyper takes `max_headers(2000)`
-    (TooManyHeaders goes to `Sniff::Pass`, hyper accepts the head, CL+TE reaches Node as chunked), and a head with
-    two EQUAL `Content-Length`s (hyper 1.13 `role.rs` accepts it; the sniffer passed for good with no `close_after`,
-    so a pipelined CL+TE behind it was never sniffed). Pin both with raw-socket rows.
-  - **The fake upstream in `tests/forward_http.rs` is a default hyper server (100 headers max).** A smuggled head with
-    300 headers reaches it and is answered 431 by the FAKE, before its handler records anything: `up.seen` stays empty
-    and the row passes on the bypass. Prove "never reached Node" with `up.accepted == 0` (connections), never `seen`.
-  - The sniffer reads `Content-Length` as hyper's server does (`from_digits` per line: digits only, no `+`, no
-    `2, 2` list, equal duplicate lines are one length). Mutants that drop `close_after` on a head hyper refuses
-    (unequal lengths, `+2`, too many lines) survive: hyper closes those connections itself (equivalent).
-  - **"Survives because hyper refuses that head anyway" does not cover the one pass hyper ACCEPTS.** A plain chunked
-    request (TE, no CL) or an Upgrade is passed and never sniffed again; only `close_after` (read in `Front::handle`,
-    `Connection: close`) stops the next pipelined request on that keep-alive connection from going unsniffed. Review
-    cycle 2 (2026-12-15): deleting the store in `pass()` left all 13 `forward_http.rs` rows green while a live probe
-    smuggled `POST /api/x` with CL+TE behind a chunked POST (upstream saw both, 200/200). The pin is a raw-socket row:
-    keep-alive chunked POST + CL+TE request in one write; expect one 200 carrying `Connection: close`, the second
-    status 400 or nothing, and the upstream never sees the second URI. The only chunked row before it sent
-    `Connection: close` itself, which hides the guard.
-  - hyper's `max_header_size` is checked only on a COMPLETE head; an unfinished head buffers to `max_buf_size`
-    (~408 KiB default) before the 431, against Node's 16 KiB.
+## Mounted groups
 - **axum's `DefaultBodyLimit` (2 MB) applies inside a mounted group's router** even after the front read the body under
-  `RouteGroup::body_limit` (8 MiB default, 64 MB/134 MB for some Node routes). `Mounted::new` layers
-  `DefaultBodyLimit::disable()`; without it an 8 MiB POST got 413 "Failed to buffer the request body". Pin a new
-  group's limit at exactly its limit (200) and at limit + 1 (413 `{"error":"request body too large"}`).
-- **`WORCA_FRONT_GUARDS=off` must stop only the shadow comparison** (`FrontConfig.shadow_on`), never the enforced
-  chain on mounted routes: `FrontConfig.guards: None` disables enforcement too and is for forwarder-only tests.
-- **A missing step can make a test hang, not fail.** A paused-clock `stop_child` with the SIGKILL dropped waits forever
-  (no timers left to advance), and a binary run with `.output()` blocks if a refusal regresses into "serve until a
-  signal". Wrap paused-clock sequences in `tokio::time::timeout(3600 s)` and spawn binaries with a bounded wait (the
-  `wait_exit` helper in `tests/supervise.rs`). Stop a hung child by its literal pid (`ps -axo pid,ppid,command`).
-- No Windows (or C cross) toolchain on this Mac: `cargo check --target x86_64-unknown-linux-musl` fails in
-  ring/libsqlite3-sys build scripts. Check Linux-only `cfg` code in a scratch crate that depends only on tokio + libc
-  with `cargo +1.100.1 check --offline --target x86_64-unknown-linux-musl`. Windows code is checked only by CI.
-- Node test helpers make JWT keys at runtime (`test/helpers/access-jwt.mjs`); `tests/guards.rs` imports them through
-  `node --input-type=module -e` rather than shipping a PEM (the repo runs a secret scan).
+  `RouteGroup::body_limit` (8 MiB default). `Mounted::new` layers `DefaultBodyLimit::disable()`. Pin a new group's limit
+  at exactly its limit (200) and at limit + 1 (413 `{"error":"request body too large"}`).
+- **`WORCA_FRONT_GUARDS=off` must stop only the shadow comparison** (`FrontConfig.shadow_on`), never the enforced chain
+  on mounted routes: `FrontConfig.guards: None` disables enforcement too and is for forwarder-only tests.
+
+## Serving a group from Rust
+**worca-server has no runtime register override**: `owners.rs` embeds `migration/owners.json` with `include_str!`, and
+`WORCA_FRONT_FORWARD` can only send MORE groups to Node. "Run the tests with a register copy that sets the group to
+`shadow`" means building a separate binary, as `tools/migration/slice-gate.mjs` `front-build` does:
+- copy `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `crates/`, `migration/` (the whole build input) to a scratch
+  tree, rewrite the state there, `cargo build -p worca-server --target-dir <checkout>/target/slice-gate`;
+- pass `WORCA_SERVER_BIN=<target>/debug/worca-server` to `tools/test.mjs --target front`, `npm run parity`
+  (`front:`/`front-node:` targets) and the proofs (`WORCA_SERVER_FRONT=rust`);
+- never rewrite `migration/owners.json` in the checkout: a killed run leaves the state flipped.
+
+## Fixtures
+- `tests/guards.rs` gets JWT keys from `test/helpers/access-jwt.mjs` through `node --input-type=module -e` rather than a
+  shipped PEM (the repo runs a secret scan).
+
+## Tests that hang; paused clocks
+- **A missing step can make a test hang, not fail** (a paused-clock `stop_child` without SIGKILL; a binary run with
+  `.output()` when a refusal regresses into serving). Wrap paused-clock sequences in `tokio::time::timeout(3600 s)` and
+  spawn binaries with a bounded wait (`wait_exit` in `tests/supervise.rs`). Stop a hung child by its literal pid.
+- **A paused tokio clock jumps over loopback I/O that is still in flight** (on macOS a same-thread write is often not
+  visible at the driver's zero-timeout poll): awaiting a pong, close frame or `next()` can fire a 30 s heartbeat or the
+  test's own `timeout(5 s)` first. Spinning on `yield_now()` keeps the clock still but timers never fire. When a frame
+  and a due tick are both ready, `select!` picks at random: settle until the task has READ the frame before advancing.
+- What works (`crates/worca-events/tests/hub.rs`): pause only after the sockets are set up; move time with
+  `tokio::time::advance(d)`; between moves step with `std::thread::sleep(1 ms); tokio::time::sleep(1 ms).await`; wait on
+  `settle_until(|| cond)` (≤2000 steps); read frames with `ws.next().now_or_never()`, never `timeout(...)`. Repeat the
+  file 20+ times before trusting one green run.
+
+## WebSocket hub sockets (`crates/worca-events/src/socket.rs`)
+- **A close the server starts never completes against a test client that stops reading.** tungstenite queues its
+  close reply and flushes it only on the client's NEXT read, so a socket loop that waits for the peer's Close keeps the
+  socket registered until the heartbeat kills it (60 s). The loop selects on the writer's `JoinHandle` and ends once the
+  close frame is written (`Hub::close_where`, 4001); pin with a client that reads the Close and nothing after.
+- **A test waiting on an mpsc `recv()` or a `Notify` with no bound hangs a mutant to the sweep's timeout** instead of
+  failing (a mutant that never calls the source). Wrap every such wait in `within(...)` (`tests/common/mod.rs`,
+  `timeout(WAIT)`); socket reads already go through `next_msg`'s timeout.
