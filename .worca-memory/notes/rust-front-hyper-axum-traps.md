@@ -2,7 +2,7 @@
 name: rust-front-hyper-axum-traps
 description: Working on crates/worca-server (Rust front over Node), a group served from Rust "with a register copy", or a paused-clock tokio test over real sockets
 paths: crates/worca-server/**, crates/worca-core/**, crates/**/tests/*.rs, tools/migration/**, migration/owners.json
-updated: 2026-12-19T11:53:31.259Z
+updated: 2026-12-19T15:54:55.878Z
 author: Denislav Prinov
 ---
 
@@ -19,6 +19,10 @@ author: Denislav Prinov
   hyper ACCEPTS. Pin: keep-alive chunked POST + CL+TE request in one write; expect one 200 with `Connection: close`,
   then 400 or nothing, and the upstream never sees the second URI. A chunked row sending `Connection: close` itself
   hides the guard.
+- **...except on a 101.** Inserting `Connection: close` over a 101's `Connection: upgrade` fails EVERY WebSocket
+  handshake (tungstenite `MissingConnectionUpgradeHeader`). The lifted `3f21a02f5` `serve` had it, unseen because no
+  test upgraded through a real socket. `serve.rs` exempts `SWITCHING_PROTOCOLS` (nothing follows an upgrade unsniffed);
+  `tests/ws.rs` and `tests/shutdown.rs` pin it.
 - **Prove "never reached Node" with `up.accepted == 0` (connections), never `up.seen`**: the fake upstream in
   `tests/forward_http.rs` is a default hyper server (100 headers) and answers a 300-header smuggle 431 before its
   handler records anything.
@@ -43,13 +47,19 @@ author: Denislav Prinov
 - never rewrite `migration/owners.json` in the checkout: a killed run leaves the state flipped.
 
 ## Fixtures
-- `tests/guards.rs` gets JWT keys from `test/helpers/access-jwt.mjs` through `node --input-type=module -e` rather than a
-  shipped PEM (the repo runs a secret scan).
+- JWT keys: never a shipped PEM (the repo runs a secret scan) and, on the rewrite line, never `node
+  test/helpers/access-jwt.mjs` (ground rule 1). `tests/guards.rs` and `tests/hosted.rs` make an RSA key in-test
+  (`rsa::PrivateKey::generate()`, dev-dependency; `RsaPrivateKey` is a deprecated alias) and sign with `jsonwebtoken`.
+- In-process `serve` rows: the detached boot chain logs to the THREAD's default subscriber, not `ServeOpts.log`, so set
+  both (`tracing::dispatcher::set_default`). G1 reads the boot env, but `agent_isolation_on()` reads the process env per
+  request: set `WORCA_AGENT_USER`/`_HOME` AFTER the rig is built to reach a route's own agent refusal.
 
 ## Tests that hang; paused clocks
 - **A missing step can make a test hang, not fail** (a paused-clock `stop_child` without SIGKILL; a binary run with
   `.output()` when a refusal regresses into serving). Wrap paused-clock sequences in `tokio::time::timeout(3600 s)` and
-  spawn binaries with a bounded wait (`wait_exit` in `tests/supervise.rs`). Stop a hung child by its literal pid.
+  spawn binaries with a bounded wait (`wait_exit` in `tests/supervise.rs`). Stop a hung child by its literal pid. An
+  in-process boot refusal row too: `tokio::time::timeout(60 s, serve(o))`, or the mutant runs to the sweep's limit and
+  its test binary survives, reparented to pid 1.
 - **Killing a timed-out mutant's cargo group does not reach the children of `worca_core::spawn` tests** (2026-12-19,
   p5t1): `own_group: true` puts each in its own process group, so a `trap '' TERM; while :; do sleep 0.05; done` fixture
   lives on, reparented to pid 1, and loops forever. After any timed-out mutant: `ps -axo pid,ppid,pgid,command | grep
