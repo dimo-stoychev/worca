@@ -10,7 +10,8 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
-import { runAgentExecution } from '../src/core/graph/executor.mjs';
+import { runAgentExecution, _testing } from '../src/core/graph/executor.mjs';
+import { runClaude } from '../src/core/claude-runner.mjs';
 import { listRunArtifacts, listTasks } from '../src/core/artifacts.mjs';
 import { readPlanIndex } from '../src/core/plan-index.mjs';
 import { GRAPH_SHAPER_WORKFLOW, SHAPER_WORKFLOW_ID } from '../src/core/graph/shaper-workflow.mjs';
@@ -117,6 +118,29 @@ test('planners never ask, Split and Sweep each ask once', { timeout: 120000 }, a
   }
   assert.deepEqual(listTasks(orch.pipeline.id).map((t) => [t.id, t.status]),
     [['p1t1', 'done'], ['p1t2', 'done'], ['p2t1', 'done']]);
+});
+
+test('Split\'s answer reaches every Plan slice and Sweep, and not Split\'s own first spawn', { timeout: 120000 }, async () => {
+  const prompts = [];
+  _testing.runClaude = (o) => { prompts.push(o.prompt); return runClaude(o); };
+  try {
+    const orch = shaper('shaper-shared', { auto: false });
+    orch.on('question', (q) => {
+      setImmediate(() => orch.answer(q.id, { answers: [{ id: 'q1', choice: 'Option A' }] }));
+    });
+    const res = await orch.run();
+    assert.equal(res.status, 'done', res.error);
+  } finally {
+    _testing.runClaude = null;
+  }
+  const HEAD = '## Answered at other steps of this run';
+  const shared = prompts.filter((p) => p.includes(HEAD));
+  for (const p of shared) assert.match(p.slice(p.indexOf(HEAD)), /\*\*A:\*\* Option A/);
+  // Split: its first spawn and its resume; then three Plan slices; then Sweep (asked once, so resumed once).
+  assert.equal(prompts.length, 7);
+  assert.equal(prompts[0].includes(HEAD), false);
+  assert.equal(prompts[1].includes(HEAD), false);
+  assert.equal(shared.length, 5);
 });
 
 test('a list of one runs one planner', { timeout: 120000 }, async () => {

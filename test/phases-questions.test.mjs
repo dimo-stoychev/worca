@@ -3,7 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { questionsPromptBlock } from '../src/core/phases.mjs';
+import { questionsPromptBlock, collectRunAnswers, runAnswersPromptBlock } from '../src/core/phases.mjs';
 import { readQuestionsFile } from '../src/core/protocol.mjs';
 import { runClaude } from '../src/core/claude-runner.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -85,4 +85,72 @@ test('runMock MOCK_ASK: writes one canned question and performs NO role side eff
   const { questions } = await readQuestionsFile(qPath);
   assert.equal(questions.length, 1);
   await assert.rejects(readFile(outPath, 'utf8'), undefined, 'role side effect must be skipped when asking');
+});
+
+// ── answers from other steps of the run (worca-org/worca#2018) ────────────────
+
+const row = (over) => ({ nodeId: 'n_a', agentKey: 'planner', questions: [], answers: [{ id: 'q1', question: 'Engine?', choice: 'Postgres' }], ...over });
+
+test('collectRunAnswers: other steps only, answered only, in order, labelled, Away mode marked', () => {
+  const rows = [
+    row({ answeredBy: 'night-mode' }),
+    row({ nodeId: 'n_self' }),
+    row({ nodeId: 'n_b', agentKey: 'splitter', answers: [] }), // still pending
+    row({ nodeId: 'n_c', agentKey: 'other', night: { why: 'x' } }),
+    row({ nodeId: 'n_d', answeredBy: 'someone' }),
+    row({ nodeId: '', agentKey: '' }),
+    row({ nodeId: 'n_e', answers: [], formAnswer: { form: 'f', version: 2, values: { k: '[secret]' } } }),
+  ];
+  const got = collectRunAnswers(rows, { nodeId: 'n_self', labelOf: (r) => (r.agentKey === 'planner' ? 'Planning' : '') });
+  assert.deepEqual(got.map((e) => [e.nodeId, e.label, e.auto]), [
+    ['n_a', 'Planning', true], ['n_c', 'other', true], ['n_d', 'Planning', false], ['', 'an earlier step', false], ['n_e', 'Planning', false],
+  ]);
+  assert.deepEqual(got[0].answers, [{ id: 'q1', question: 'Engine?', choice: 'Postgres' }]);
+  assert.equal(got[0].form, null);
+  assert.deepEqual(got[4].answers, []);
+  assert.deepEqual(got[4].form, { form: 'f', version: 2, values: { k: '[secret]' } });
+  assert.equal(collectRunAnswers([row({ nodeId: 'n_z' })])[0].label, 'planner');
+  assert.deepEqual(collectRunAnswers([], {}), []);
+  assert.deepEqual(collectRunAnswers(undefined), []);
+});
+
+const entry = (over) => ({ nodeId: 'n_a', label: 'Split', answers: [{ id: 'q1', question: 'Engine?', choice: 'Postgres' }], form: null, auto: false, ...over });
+
+test('runAnswersPromptBlock: empty when there is nothing to show', () => {
+  assert.equal(runAnswersPromptBlock({}), '');
+  assert.equal(runAnswersPromptBlock(null), '');
+  assert.equal(runAnswersPromptBlock({ runAnswers: [] }), '');
+  assert.equal(runAnswersPromptBlock({
+    runAnswers: [entry()], priorAnswers: [{ id: 'x', question: ' Engine? ', choice: 'Postgres ' }],
+  }), '');
+});
+
+test('runAnswersPromptBlock: shown with questions on or off, grouped by step, Away mode marked', () => {
+  const runAnswers = [
+    entry(),
+    entry({ answers: [{ id: 'q2', question: 'Platform?', choice: 'iOS' }], auto: true }),
+    entry({ nodeId: 'n_b', label: 'Sweep', answers: [], form: { form: 'deck', version: 3, values: { theme: 'dark' } }, auto: true }),
+  ];
+  for (const questionsEnabled of [false, true]) {
+    const block = runAnswersPromptBlock({ questionsEnabled, runAnswers });
+    assert.ok(block.startsWith('\n\n## Answered at other steps of this run — DO NOT ask these again\n'));
+    assert.ok(block.endsWith('\n'));
+    assert.equal(block.match(/^### Split$/gm).length, 1);
+    assert.equal(block.match(/^### Sweep$/gm).length, 1);
+    assert.match(block, /^- \*\*Q:\*\* Engine\? — \*\*A:\*\* Postgres$/m);
+    assert.match(block, /^- \*\*Q:\*\* Platform\? — \*\*A:\*\* iOS _\(chosen automatically by Away mode\)_$/m);
+    assert.match(block, /Form `deck` \(version 3\) _\(chosen automatically by Away mode\)_\n```json\n\{\n  "theme": "dark"\n\}\n```/);
+  }
+});
+
+test('runAnswersPromptBlock: answers already on the answers port are not repeated', () => {
+  const extra = entry({ answers: [...entry().answers, { id: 'q2', question: 'Platform?', choice: 'iOS' }] });
+  const priorAnswers = [{ id: 'q1', question: 'Engine?', choice: 'Postgres' }];
+  const block = runAnswersPromptBlock({ runAnswers: [extra], priorAnswers });
+  assert.match(block, /Engine\?/);
+  assert.match(block, /Platform\?/);
+  const form = entry({ answers: [], form: { form: 'deck', version: 1, values: { theme: 'dark', tags: ['a'] } } });
+  const projected = [{ id: 'theme', question: 'theme', choice: 'dark' }, { id: 'tags', question: 'tags', choice: '["a"]' }];
+  assert.equal(runAnswersPromptBlock({ runAnswers: [form], priorAnswers: projected }), '');
+  assert.match(runAnswersPromptBlock({ runAnswers: [form], priorAnswers: projected.slice(0, 1) }), /Form `deck`/);
 });

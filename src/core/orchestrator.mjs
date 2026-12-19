@@ -51,7 +51,7 @@ import { serialQueue, measureCodeCursor, collectStepEvidence, withoutMembers } f
 import { estimateStepHours, resolveConstants, sumStepHours } from '../shared/human-estimate.mjs';
 import { diffNumstat } from './git-info.mjs';
 import { humanEstimateOverrides } from './settings.mjs';
-import { renderPromptArtifact } from './phases.mjs';
+import { renderPromptArtifact, collectRunAnswers } from './phases.mjs';
 import { listModels, modelHasBaseUrlRouting, resolveRunConfig, stepSlotDefaults, slotSourceLines, modelCostConfig, bridgedModelInfo } from './config.mjs';
 import { isPremiumModel } from './model-tiers.mjs';
 import { noModelLines } from './role-defaults.mjs';
@@ -2542,14 +2542,16 @@ export class GraphOrchestrator extends RunHarness {
    * Composite slices never gate the user (several run at once, so a question
    * from one would block its phase-mates behind a prompt nobody can attribute);
    * clarifier nodes have their own gate; auto mode would answer noise.
+   * The answers from OTHER steps (ctx.runAnswers) are primed for every agent step, asking or not.
    */
   _primeQuestions(nc, ctx) {
     // --yes blocks agent questions unless night mode owns this run's answers.
     const autoBlocks = this.auto && !this._nightOwnsAuto('questions');
     const enabled = !!nc.askQuestions && nc.runnerType !== 'clarifier' && !autoBlocks && !ctx.slice;
     ctx.questionsEnabled = enabled;
+    const rows = this._primeRunAnswers(ctx);
     if (!enabled) return;
-    ctx.questionsAnswered = readStepQuestions(this.pipeline.id)
+    ctx.questionsAnswered = rows
       .filter((r) => r.nodeId === ctx.nodeId)
       .flatMap((r) => r.answers);
     // Spec §4: the forms this agent may ask with (absent for every agent that
@@ -2557,10 +2559,23 @@ export class GraphOrchestrator extends RunHarness {
     // form answers already given for this NODE — same node-scoped filter as the
     // legacy answers above, for the same reason (a fix cycle is a new execution).
     ctx.askForms = nc.meta?.ask?.forms || null;
-    ctx.formAnswers = readStepQuestions(this.pipeline.id)
+    ctx.formAnswers = rows
       .filter((r) => r.nodeId === ctx.nodeId && r.formAnswer)
       .map((r) => r.formAnswer);
     ctx.questionsFile = this._questionsPath(ctx.nodeId, ctx.ordinal, 1);
+  }
+
+  /**
+   * Set ctx.runAnswers (what the run's other steps were already told) from the stored rows, which are
+   * returned. Derived on every call, so a resumed run gets it again; nothing is persisted.
+   */
+  _primeRunAnswers(ctx) {
+    const rows = readStepQuestions(this.pipeline.id);
+    ctx.runAnswers = collectRunAnswers(rows, {
+      nodeId: ctx.nodeId,
+      labelOf: (r) => this.resolved?.agentsByKey?.[r.agentKey]?.displayName,
+    });
+    return rows;
   }
 
   /**
@@ -2727,6 +2742,7 @@ export class GraphOrchestrator extends RunHarness {
         ctx.questionsFile = round < MAX_QUESTION_ROUNDS
           ? this._questionsPath(ctx.nodeId, ctx.ordinal, round + 1)
           : null;
+        this._primeRunAnswers(ctx);
         this._log(agentLabel, 'debug', `resuming with form "${formAsk.form}" answers (round ${round})`, attr);
         result = await this._runNodeAttempts(nc, ctx);
         continue;
@@ -2763,6 +2779,7 @@ export class GraphOrchestrator extends RunHarness {
       ctx.questionsFile = round < MAX_QUESTION_ROUNDS
         ? this._questionsPath(ctx.nodeId, ctx.ordinal, round + 1)
         : null;
+      this._primeRunAnswers(ctx);
       this._log(agentLabel, 'debug', `resuming with ${enriched.length} answer(s) (round ${round})`, attr);
       result = await this._runNodeAttempts(nc, ctx);
     }

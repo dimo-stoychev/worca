@@ -19,6 +19,7 @@ import { SUBAGENT_AUTO, SUBAGENT_INHERIT, SUBAGENT_MODELS, EFFORTS, effectiveSub
 import { readClarify, readReview } from './protocol.mjs';
 import { writeClarify, readClarifyRow } from './artifacts.mjs';
 import { renderDirectionsBlock } from './directions.mjs';
+import { NIGHT_ACTOR } from './night/config.mjs';
 import { basename, dirname, join } from 'node:path';
 import { runScratchDir, playwrightSocketsDir } from './run-manifest.mjs';
 import { LIMITS } from '../shared/workspace-map/limits.mjs';
@@ -850,6 +851,56 @@ export function formRepairBlock(ctx) {
 }
 
 /**
+ * The answers other steps of this run already got, from the pipeline's `step_questions` rows (insert order).
+ * The step's own rounds are left out (they are `questionsAnswered`/`formAnswers`), and so are questions still
+ * pending. `auto` marks an Away-mode answer; a `--yes` pick carries no marker on its row. Pure.
+ */
+export function collectRunAnswers(rows, { nodeId, labelOf } = {}) {
+  return (rows || [])
+    .filter((r) => r.nodeId !== nodeId && (r.answers?.length || r.formAnswer))
+    .map((r) => ({
+      nodeId: r.nodeId || '',
+      label: labelOf?.(r) || r.agentKey || r.nodeId || 'an earlier step',
+      answers: r.answers || [],
+      form: r.formAnswer || null,
+      auto: r.answeredBy === NIGHT_ACTOR || (!!r.night && typeof r.night === 'object'),
+    }));
+}
+
+/**
+ * The block that tells a step what the person already settled elsewhere in the run. Not gated on
+ * `questionsEnabled`: a step that cannot ask writes on these answers too. An entry the step already gets
+ * through its `answers` port (`ctx.priorAnswers`) is left out. '' when nothing is left (prompts byte-identical).
+ */
+export function runAnswersPromptBlock(ctx) {
+  const all = Array.isArray(ctx?.runAnswers) ? ctx.runAnswers : [];
+  const prior = Array.isArray(ctx?.priorAnswers) ? ctx.priorAnswers : [];
+  const text = (v) => String(v || '').trim();
+  const onPort = (e) => (e.form
+    // The same projection readPriorAnswers (graph/executor.mjs) makes of a form answer.
+    ? Object.entries(e.form.values || {}).every(([field, value]) => prior.some((p) =>
+      p.id === field && p.choice === (typeof value === 'string' ? value : JSON.stringify(value))))
+    : e.answers.every((a) => prior.some((p) => text(p.question) === text(a.question) && text(p.choice) === text(a.choice))));
+  const entries = prior.length ? all.filter((e) => !onPort(e)) : all;
+  if (!entries.length) return '';
+  let out = '\n\n## Answered at other steps of this run — DO NOT ask these again\n\n'
+    + 'These are settled. Build on them; do not ask them again, not even in other words.\n';
+  let group = null;
+  for (const e of entries) {
+    if (e.nodeId !== group) out += `\n### ${e.label}\n\n`;
+    group = e.nodeId;
+    const mark = e.auto ? ' _(chosen automatically by Away mode)_' : '';
+    if (e.form) {
+      const { form, version, values } = e.form;
+      out += `Form \`${form}\` (version ${version})${mark}\n\`\`\`json\n${JSON.stringify(values, null, 2)}\n\`\`\`\n`;
+    } else {
+      out += e.answers.map((a) => renderAnswers([a]).trimEnd() + mark + '\n').join('');
+    }
+  }
+  return out;
+}
+
+/**
  * Ask-then-resume prompt block for a questions-enabled node (spec 2026-07-11).
  * Appended by runOpts, so EVERY producer/verifier runner inherits it with no
  * per-runner edits. ctx fields (set by the orchestrator per attempt):
@@ -993,7 +1044,7 @@ export function runOpts(ctx, { role, prompt, systemPrompt, allowedTools }) {
     cwd: ctx.projectDir,
     systemPrompt,
     prompt: promptHeaderFor(ctx) + prompt
-      + questionsPromptBlock(ctx) + formRepairBlock(ctx) + directionsPromptBlock(ctx),
+      + runAnswersPromptBlock(ctx) + questionsPromptBlock(ctx) + formRepairBlock(ctx) + directionsPromptBlock(ctx),
     resumeSessionId: ctx.resumeSessionId,
     // Grant the role's baseline tools PLUS whatever the agent declared in its
     // frontmatter (e.g. the Playwright MCP browser_* tools). ctx.node is present

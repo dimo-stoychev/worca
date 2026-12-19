@@ -20,7 +20,8 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
-import { readStepQuestions } from '../src/core/artifacts.mjs';
+import { readStepQuestions, writeStepQuestions } from '../src/core/artifacts.mjs';
+import { runAnswersPromptBlock } from '../src/core/phases.mjs';
 import { runAgentExecution } from '../src/core/graph/executor.mjs';
 import { getDb } from '../src/core/db.mjs';
 // A namespace read, so a missing export fails only the test that needs it.
@@ -425,4 +426,137 @@ test('pause during a parallel question gate: the queued sibling ask never opens'
   for (const nodeId of ['n_pa', 'n_pb']) {
     assert.equal(st.steps.find((s) => s.nodeId === nodeId)?.status, 'paused', `${nodeId} ended paused`);
   }
+});
+
+// ── answers shared across steps (worca-org/worca#2018) ────────────────────────
+
+const SHARE_SEQ = (id, secondAsks) => ({
+  id, name: id, domain: 'coding',
+  nodes: [
+    { id: 'n_task', kind: 'task', x: 0, y: 0, config: {} },
+    { id: 'n_a', kind: 'agent', key: 'planner', x: 200, y: 0, config: { ...ASKS } },
+    { id: 'n_b', kind: 'agent', key: 'implementer', x: 400, y: 0, config: secondAsks ? { ...ASKS } : {} },
+    { id: 'n_end', kind: 'end', x: 600, y: 0, config: {} },
+  ],
+  wires: [
+    { id: 'w1', from: { node: 'n_task', port: 'task' }, to: { node: 'n_a', port: 'task' } },
+    { id: 'w2', from: { node: 'n_a', port: 'plan' }, to: { node: 'n_b', port: 'plan' } },
+    { id: 'w3', from: { node: 'n_b', port: 'done' }, to: { node: 'n_end', port: 'result' } },
+  ],
+});
+
+const seen = (ctx) => ({
+  node: ctx.nodeId,
+  enabled: !!ctx.questionsEnabled,
+  own: (ctx.questionsAnswered || []).map((a) => a.choice),
+  run: (ctx.runAnswers || []).map((e) => [e.nodeId, e.answers.map((a) => a.choice)]),
+});
+
+for (const secondAsks of [true, false]) {
+  test(`a later step (${secondAsks ? 'asking' : 'not asking'}) sees the first step's answers; own rounds stay its own`, { timeout: 60000 }, async () => {
+    const calls = [];
+    const orch = await orchFor(SHARE_SEQ(`wf_share_${secondAsks}`, secondAsks), {
+      tag: `share-${secondAsks}`,
+      producer: async (ctx) => {
+        calls.push(seen(ctx));
+        if (ctx.nodeId === 'n_a' && !ctx.questionsAnswered.length) await writeQuestions(ctx.questionsFile, QUESTION('q1', 'Which storage?'));
+        return { outputs: outsOf(ctx), verdict: null, summary: 'x' };
+      },
+    });
+    orch.on('question', (q) => setImmediate(() => orch.answer(q.id, { answers: [{ id: 'q1', choice: 'Postgres' }] })));
+    const res = await orch.run();
+    assert.equal(res.status, 'done', res.error);
+    assert.deepEqual(calls, [
+      { node: 'n_a', enabled: true, own: [], run: [] },
+      { node: 'n_a', enabled: true, own: ['Postgres'], run: [] },
+      { node: 'n_b', enabled: secondAsks, own: [], run: [['n_a', ['Postgres']]] },
+    ]);
+  });
+}
+
+// G_PARALLEL's implementer writes code, so its two nodes run one after the other. Two planners overlap.
+const G_SIBLINGS = {
+  ...G_PARALLEL, id: 'wf_share_siblings', name: 'Share siblings',
+  nodes: G_PARALLEL.nodes.map((n) => (n.id === 'n_pa' ? { ...n, key: 'planner' } : n)),
+  wires: G_PARALLEL.wires.map((w) => (w.id === 'w1' ? { ...w, to: { node: 'n_pa', port: 'task' } }
+    : w.id === 'w3' ? { ...w, from: { node: 'n_pa', port: 'plan' } } : w)),
+};
+
+for (const kind of ['questions', 'form']) {
+  test(`a resumed ${kind} round re-reads the answers other steps gave meanwhile`, { timeout: 60000 }, async () => {
+    const calls = [];
+    // Neither first call returns until both have been primed, so no answer is stored before either prime.
+    let started = 0;
+    let release;
+    const bothStarted = new Promise((r) => { release = r; });
+    const orch = await orchFor(G_SIBLINGS, {
+      tag: `share-par-${kind}`,
+      producer: async (ctx) => {
+        const call = { ...seen(ctx), forms: (ctx.formAnswers || []).length };
+        calls.push(call);
+        if (!call.own.length && !call.forms) {
+          if (kind === 'form') await writeFile(ctx.questionsFile, JSON.stringify({ form: 'f', data: {} }), 'utf8');
+          else await writeQuestions(ctx.questionsFile, QUESTION('q1', `From ${ctx.nodeId}?`));
+          if (++started === 2) release();
+          await bothStarted;
+        }
+        return { outputs: outsOf(ctx), verdict: null, summary: 'x' };
+      },
+    });
+    if (kind === 'form') {
+      // The planner declares no forms: stub gate 2 and gate 3, keep the loop's form arm real.
+      orch._prepareFormAsk = async () => ({ ask: { kind: 'form', form: 'f', version: 1 }, autoValues: null, secrets: {}, questions: [] });
+      const ask = orch._ask.bind(orch);
+      orch._ask = (q) => ask(q.kind === 'form' ? { ...q, validate: undefined } : q);
+    }
+    // Asks are serialized: whichever opens second is answered after the first is stored.
+    const order = [];
+    orch.on('question', (q) => {
+      order.push(q.nodeId);
+      setImmediate(() => orch.answer(q.id, q.kind === 'form' ? { values: {} } : { answers: [{ id: 'q1', choice: `ans-${q.nodeId}` }] }));
+    });
+    const res = await orch.run();
+    assert.equal(res.status, 'done', res.error);
+    const [first, second] = order;
+    const [asking, resumed] = calls.filter((c) => c.node === second);
+    assert.deepEqual(asking.run, [], 'primed before the sibling answered');
+    assert.equal(kind === 'form' ? resumed.forms : resumed.own.length, 1, `resumed through the ${kind} arm`);
+    assert.deepEqual(resumed.run.map((e) => e[0]), [first]);
+  });
+}
+
+test('a run where nobody asks gives every step an empty runAnswers', { timeout: 60000 }, async () => {
+  const lists = [];
+  const orch = await orchFor(SHARE_SEQ('wf_share_quiet', true), {
+    tag: 'share-quiet',
+    producer: async (ctx) => { lists.push(ctx.runAnswers); return { outputs: outsOf(ctx), verdict: null, summary: 'x' }; },
+  });
+  const res = await orch.run();
+  assert.equal(res.status, 'done', res.error);
+  assert.deepEqual(lists, [[], []]);
+});
+
+test('an Away-mode row from another step is rendered as chosen automatically', { timeout: 60000 }, async () => {
+  let block = null;
+  const orch = await orchFor(SHARE_SEQ('wf_share_night', false), {
+    tag: 'share-night',
+    producer: async (ctx) => {
+      if (ctx.nodeId === 'n_a' && !ctx.questionsAnswered.length) {
+        await writeStepQuestions(orch.pipeline.id, 'x:n_other:1', 1, {
+          agentKey: 'planner', nodeId: 'n_other',
+          answers: { answers: [{ id: 'q1', question: 'Engine?', choice: 'Redis' }], answeredBy: 'night-mode', night: { why: 'x' } },
+        });
+        await writeStepQuestions(orch.pipeline.id, 'x:n_human:1', 1, {
+          agentKey: 'planner', nodeId: 'n_human',
+          answers: { answers: [{ id: 'q1', question: 'Cache?', choice: 'None' }] },
+        });
+      }
+      if (ctx.nodeId === 'n_b') block = runAnswersPromptBlock(ctx);
+      return { outputs: outsOf(ctx), verdict: null, summary: 'x' };
+    },
+  });
+  const res = await orch.run();
+  assert.equal(res.status, 'done', res.error);
+  assert.match(block, /\*\*A:\*\* Redis _\(chosen automatically by Away mode\)_/);
+  assert.match(block, /\*\*A:\*\* None$/m);
 });

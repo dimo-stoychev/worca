@@ -2,7 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { useTempHome } from './helpers/temp-home.mjs';
-import { runOpts, RESUME_HEADER, COLD_REDISPATCH_HEADER, COLD_FOLLOWUP_HEADER, promptHeaderFor, READ_WRITE_TOOLS } from '../src/core/phases.mjs';
+import { runOpts, RESUME_HEADER, COLD_REDISPATCH_HEADER, COLD_FOLLOWUP_HEADER, promptHeaderFor, READ_WRITE_TOOLS, questionsPromptBlock } from '../src/core/phases.mjs';
 import { makeCtxFor } from './helpers/prompt-ctx.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
@@ -48,4 +48,17 @@ test('v5 — rule 2 comes before rule 3: a former member with a resume id outsid
   assert.equal(promptHeaderFor({ coldRedispatch: true, resumeSessionId: 'H' }), COLD_REDISPATCH_HEADER);
   assert.equal(promptHeaderFor(undefined), '');
   assert.equal(promptHeaderFor(null), '');
+});
+
+test('runOpts carries other steps\' answers before "Asking the user", and changes nothing without them', () => {
+  const runAnswers = [{ nodeId: 'n_a', label: 'Split', answers: [{ id: 'q1', question: 'Engine?', choice: 'Postgres' }], form: null, auto: false }];
+  const asking = { questionsEnabled: true, questionsFile: '/pd/q.json' };
+  const full = opts({ ...asking, runAnswers }).prompt;
+  const at = full.indexOf('## Answered at other steps of this run');
+  assert.ok(at > 0 && at < full.indexOf('## Asking the user'));
+  assert.match(opts({ questionsEnabled: false, runAnswers }).prompt, /\*\*A:\*\* Postgres/);
+  const without = opts(asking).prompt;
+  assert.equal(opts({ ...asking, runAnswers: [] }).prompt, without);
+  assert.equal(without, 'TASK' + questionsPromptBlock(asking));
+  assert.equal(promptHeaderFor({ coldRedispatch: true, sessionMode: 'subagents', runAnswers }), COLD_REDISPATCH_HEADER);
 });
