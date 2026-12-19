@@ -19,7 +19,7 @@ page, or opens one: that reattaches the page's running shell, or starts one.
 | A finished run | its checkout (see [Actions](actions.md)). With none yet, Worca makes the checkout first. |
 | A workspace run | one terminal per member; the select next to the folder picks the member and opens its shell in a new tab. |
 | A run with No project | its own `work/` folder while it runs or is paused; once it ends there is none (its files are its Artifacts). |
-| A chat | the chat's newest worktree of its project if it still exists, else the project's own folder. A chat with No project, or one scoped to a workspace, has no terminal (its icons are disabled with the reason), and neither has a chat before its first message. |
+| A chat | the chat's newest worktree of its project if it still exists, else the project's own folder. A chat with No project, or one scoped to a workspace, has no terminal of its own (its icons are disabled with the reason), and neither has a chat before its first message. A Terminal or Files tab the assistant opens with `open_tab` on a workspace member project (`projectKey`) opens in that member's folder. |
 | A project page | your own checkout of the project (the folder you registered), on whatever is checked out there. |
 | Any other page | no terminal and no panel: the Runs list, Workflows, Settings and the like have no tool icons, so the panel steps aside there. Its tabs and shells keep running, and it opens again as you left it when you go back to that run, chat or project. |
 
@@ -147,7 +147,7 @@ address loads directly.
   work from Discord or the CLI too. A tab the assistant opens carries a mark and joins the strip when the chat is next
   on screen. Captures run in a headless Chrome on the Worca server (`WORCA_CHROME` overrides the browser) through
   the same preview rules, on a fresh load: what you clicked or signed into is not in them. Other sites follow the
-  chat's web allowlist. The tools are off under agent isolation and in the Workflows chat.
+  chat's web allowlist. In a chat pinned to a workspace, `open_tab` needs `projectKey`, a member project of the workspace: a Files or Terminal tab then opens in that member's folder (no key is refused, listing the members; a project outside the workspace is refused), and `screenshot_tab` and `read_tab` work on its Browser tabs. The tools are off under agent isolation and in the Workflows chat.
 
 ### Links from the chat
 

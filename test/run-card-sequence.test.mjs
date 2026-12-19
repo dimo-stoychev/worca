@@ -191,6 +191,8 @@ test('stopped: tone failed, and the stop says why', () => {
   assert.equal(l.steps[2].text, 'Billing data · not reached', 'a stopped sequence never gets to it');
   const sub =(reason, s) => sequenceLineOf({ view: plain(['done', s, 'waiting', 'waiting'], { state: 'stopped', stop: stop(reason) }) }).headline.sub;
   assert.equal(sub('stopped', 'stopped'), '“Invites” was stopped');
+  const byReviewer = sequenceLineOf({ view: plain(['done', 'stopped', 'waiting', 'waiting'], { state: 'stopped', stop: { ...stop('stopped'), by: 'reviewer', reviewReason: 'the plan said stop.' } }) });
+  assert.equal(byReviewer.headline.sub, '“Invites” was stopped by the reviewer: the plan said stop');
   assert.equal(sub('not-started', 'failed'), '“Invites” could not start');
 });
 

@@ -266,6 +266,9 @@ test('receipt helpers: the card shape, its context line, the actor, the same-val
   // Plan 04 C8: a stopped run sequence's card reads its head while proposed, then the answer and the member's title.
   assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed' }), '“Invites” failed');
   assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'not-started' }), '“Invites” could not start');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'stopped', reviewReason: 'the plan\nsaid stop.' }), '“Invites” was stopped by the reviewer: the plan said stop');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'stopped' }), '“Invites” was stopped');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'stopped', reviewReason: 'why', result: { verb: 'skip' } }), 'Skipped: Invites');
   assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed', result: { verb: 'retry', at: 'x' } }), 'Retried: Invites');
   assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Billing data', reason: 'stopped', result: { verb: 'cancel' } }), 'Canceled the rest: Billing data');
   assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed', result: { verb: 'none' } }), 'No longer stopped: Invites');

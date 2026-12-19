@@ -100,5 +100,6 @@ test('roleDefaultFor: Worca\'s role defaults are read by the resolver and a few 
     'src/core/run-harness.mjs': 2,            // _nodeModelPair's frozen-cell default, the broker preflight's model list
     'src/core/workflows.mjs': 1,              // roleFor's Auto arm (Auto skips the person's roles)
     'src/core/memory-defrag-model.mjs': 1,    // defragDefaultModel: Settings › Memory's "(default)"
+    'src/core/setup/apply.mjs': 1,            // the setup guide's role tests: a job with no pick is tested on Worca's pick
   });
 });

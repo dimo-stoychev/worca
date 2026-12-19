@@ -51,6 +51,13 @@ another cycle and continue** with what you have.
 Only `critical` and `major` findings block. `minor` findings and suggestions never do. When the run finishes, its
 work is committed to its own `worca-cc/…` branch, ready for **Create PR**.
 
+A review can also end the run by itself. When the plan told the run to stop under a condition and the reviewer finds
+that condition met, its verdict carries an optional `stopped` field with a reason. The run then ends **stopped**
+(not done): no fix cycle runs, whatever else the verdict lists, and the reason shows on the run page, the Chat run
+card, the Runs list row (hover its status line) and the run sequence it belongs to, and `worca runs ID`. Up to 2000
+characters of the reason are kept; text shows up to 500, and the tooltips on the run page, the Chat run card and the
+Runs list show it all.
+
 ![A live run, "Webhooks for deal stage changes", waiting at its Clarify step under Needs you: two questions from Clarify, the first with lettered options, a Recommended pick and a field to type your own answer](screenshots/clarify.png)
 
 ## A run's record
@@ -347,7 +354,8 @@ If you work in a fork, set **Push remote** in the Create PR dialog to your fork 
 owns the base branch (usually `upstream`). Worca pushes to your fork and opens the PR across the two repositories; the
 line under the pickers shows the direction, for example `me:branch → up/repo main`. A remote cloned through an SSH host
 alias counts as its real host. [Azure DevOps](azure-devops.md) and [Bitbucket Cloud](bitbucket.md) don't open PRs
-between repositories yet: push to the base repository instead.
+between repositories yet: push to the base repository instead. **Sync remote** can stay `origin` for Watch PR, which
+takes the base from the remote of the PR's own repository.
 
 ### Create a PR when a run finishes
 
@@ -380,7 +388,15 @@ With **Watch PR** on, Worca reads the open PR about once a minute. A failing che
 change starts a fix run on the PR's branch, which pushes the fix. A failed check goes straight to a fix run: Worca
 never re-runs CI on the same commit first. When a fix is due but the branch is busy (a run is using it, or a terminal
 or action is open in the run's local copy), the watch says **Watch waiting** with the reason and starts the fix run
-once the branch is free. Review feedback is any unresolved inline thread
+once the branch is free.
+
+Watch PR fetches the base it merges from the git remote whose repository is the pull request's, else from the project's
+**Sync remote**. If that copy lacks the base commit the PR reports, no fix run starts: the watch stops and says which
+ref is missing. Fetch it, then **Resolve** for a merge conflict; for a PR that is only behind its base, turn
+**Watch PR** off and on, since Resolve handles conflicts only. A Bitbucket Server PR is never matched to a remote: set
+**Sync remote** to the remote of its repository.
+
+Review feedback is any unresolved inline thread
 or a review that requests changes from the PR author or a collaborator. A reviewer that is not a collaborator (a
 review bot, usually) counts too once its login is listed in the project's Settings under **Pull requests ›
 Reviewers that may trigger a fix**.

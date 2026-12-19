@@ -1363,3 +1363,21 @@ test('no live member state draws a stage block or a line under its row: working,
     assert.ok(host.querySelector('.runs-members .runs-item[data-level="member"] > .runs-pick > :is(.status-ring, .status-dot)'), `${name}: its mark says the state`);
   }
 });
+
+test('a run the reviewer stopped: the line says so, live and saved; a person\'s stop and a failure keep their words', () => {
+  const reviewed = { status: 'stopped', reviewStop: { reason: 'the plan said stop.' } };
+  const m = buildRunsModel({
+    live: [liveIt('rv', { status: 'stopped', run: reviewed }), liveIt('rp', { status: 'stopped', run: { status: 'stopped' } })],
+    history: [histIt('hv', { status: 'stopped', run: reviewed }), histIt('hp', { status: 'stopped', run: { status: 'stopped' } }),
+      histIt('hf', { status: 'error', run: { status: 'error', reviewStop: { reason: 'ignored' } } })],
+    now: NOW });
+  const by = (k) => rowsOf(m).find((r) => r.key.endsWith(k));
+  for (const k of ['rv', 'hv']) {
+    assert.equal(by(k).reviewStop, 'the plan said stop', k);
+    assert.equal(listLine(by(k), { time: '3m' }), 'Stopped by the reviewer · 3m', k);
+  }
+  for (const k of ['rp', 'hp', 'hf']) assert.equal('reviewStop' in by(k), false, k);
+  assert.equal(listLine(by('hp'), { time: '3m' }), 'Stopped · 3m');
+  assert.equal(listLine({ ...by('hv'), stepAt: { label: 'Plan' } }, { time: '3m' }), 'Stopped by the reviewer at Plan · 3m');
+  assert.equal(listLine({ ...by('hp'), stepAt: { label: 'Plan' } }, { time: '3m' }), 'Stopped at Plan · 3m');  assert.equal(listLine({ ...by('hv'), reviewStop: 'x'.repeat(1200), stepAt: { label: 'Plan' } }, { time: '3m' }), 'Stopped by the reviewer at Plan · 3m');
+});

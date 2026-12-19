@@ -1,8 +1,7 @@
 # Git event automations and Auto-handle
 
-> Experimental: turn on **Git event automations** in Settings › Labs (flag `gitAutomations`), or run
-> `worca flags on gitAutomations`. While it is off nothing polls GitHub or Azure DevOps, every
-> `/api/automations` route and both webhooks answer 404, and rules you already made stay stored but do nothing.
+> Upgrading: an install that had Git event automations switched off keeps its rules and Auto-handle switches, turned off,
+> and nothing polls or starts a run until you turn them on in the Automations tab.
 
 Worca can start a run when something happens on GitHub or Azure DevOps, without anyone opening New run. An automation
 works like a hook: **when an event happens in a project and matches a filter, Worca runs a workflow.** A workspace
@@ -294,7 +293,7 @@ None of them has a Clarify step: nobody is watching an event run.
   ([remote access](remote-access.md)); the rest of the API stays behind Access.
 
 The webhook answers **404** to anything that is not signed with the secret (the body is never logged),
-and to everything while the flag is off or no secret is set. A delivery GitHub sends again (same
+and to everything while no secret is set. A delivery GitHub sends again (same
 `X-GitHub-Delivery`) is acknowledged and dropped.
 
 `WORCA_AUTOMATIONS_POLL=0` turns polling off.
@@ -394,8 +393,6 @@ GitHub App). Per-project GitHub identities (#705) will be used once they exist.
 - Waking a suspended hosted instance on a webhook.
 
 ## API
-
-All routes need the flag; they answer 404 while it is off.
 
 | Route | |
 |---|---|

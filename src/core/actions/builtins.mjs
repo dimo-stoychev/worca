@@ -16,9 +16,14 @@ const defaultExists = (p) => { try { return statSync(p).isFile(); } catch { retu
 export function findOnPath(name, { env = process.env, platform = process.platform, exists = defaultExists } = {}) {
   const pathVar = env.PATH ?? env.Path ?? '';
   const delim = platform === 'win32' ? ';' : ':';
-  const exts = platform === 'win32' ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';') : [''];
+  let exts = [''];
+  if (platform === 'win32') {
+    exts = (env.PATHEXT || '').split(';').filter(Boolean);
+    if (!exts.length) exts = ['.COM', '.EXE', '.BAT', '.CMD'];
+  }
   const joinP = platform === 'win32' ? (a, b) => `${a.replace(/\\+$/, '')}\\${b}` : (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
-  for (const dir of pathVar.split(delim).filter(Boolean)) {
+  const dirs = pathVar.split(delim).map((d) => (platform === 'win32' ? d.replace(/^"(.*)"$/, '$1') : d)).filter(Boolean);
+  for (const dir of dirs) {
     for (const ext of exts) { const p = joinP(dir, name + ext); if (exists(p)) return p; }
   }
   return null;

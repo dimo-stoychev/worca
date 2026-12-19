@@ -126,12 +126,12 @@ test('a refused save shows the server error and leaves the fields as typed', asy
   assert.equal(doc.getElementById('syncDefRemote').value, 'https://example.com/x.git');
 });
 
-test('Wait for the network (Runs tab, Advanced): paints the stored value; Save posts both fields; Use defaults posts networkWait:null', async () => {
+test('Wait for the network (General tab, Advanced): paints the stored value; Save posts both fields; Use defaults posts networkWait:null', async () => {
   const { window, openSettings, posts, tick } = await boot({ settings: { ...SETTINGS, networkWait: { enabled: true, maxWaitMin: 90 } } });
   await openSettings();
   const doc = window.document;
   const card = doc.getElementById('network-wait-settings-card');
-  assert.ok(card.closest('.settings-pane[data-tab="runs"]'), 'on the Runs tab');
+  assert.ok(card.closest('.settings-pane[data-tab="general"]'), 'on the General tab');
   assert.equal(card.dataset.minLevel, 'advanced');
   assert.equal(card.querySelector('h2').textContent.trim(), 'Wait for the network');
   assert.equal(doc.getElementById('networkWaitEnabled').checked, true);

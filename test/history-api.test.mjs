@@ -198,3 +198,13 @@ test('workspace /diff route: key validation + concatenated patch round-trip', as
   assert.equal(r.status, 200);
   assert.equal(await r.text(), patch);
 });
+
+test('GET /api/history: a run the reviewer stopped carries reviewStop { reason }; the others carry none', async () => {
+  const dir = tmpDir('worca-cc-histapi-rv-');
+  const rv = await seedPipeline(dir, { title: 'Reviewer stop', status: 'stopped', startedAt: '2026-06-02T00:00:00Z', updatedAt: '2026-06-02T00:00:00Z',
+    endReached: false, reviewStop: { reason: 'the plan said stop', nodeId: 'n_review' } });
+  const j = await (await fetch(`${base}/api/history`)).json();
+  const row = j.pipelines.find((p) => p.id === rv.id);
+  assert.deepEqual(row.reviewStop, { reason: 'the plan said stop' });
+  assert.equal('reviewStop' in j.pipelines.find((p) => p.id === alphaId), false);
+});

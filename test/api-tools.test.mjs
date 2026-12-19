@@ -499,3 +499,91 @@ test('the tab mirror: another signed-in person\'s chat is 404 SCOPE_GONE (askThr
     await write.json();
   } finally { delete process.env.WORCA_IDENTITY_HEADER; delete process.env.WORCA_IDENTITY_TRUSTED_PROXIES; }
 });
+
+// Tool tabs in a workspace chat (issue 1955): the assistant names a member project; the tool routes check it again.
+let wsFixture = null;
+const workspaceChat = () => (wsFixture ||= buildWorkspaceChat());
+async function buildWorkspaceChat() {
+  const { addProject } = await import('../src/core/projects.mjs');
+  const { projectKey } = await import('../src/core/store.mjs');
+  const { createWorkspace } = await import('../src/core/workspaces.mjs');
+  const askStore = await import('../src/core/ask/store.mjs');
+  const repoB = freshRepo('worca-cc-apiterm-wsb-');
+  writeFileSync(join(repoB, 'b.txt'), 'member b\n');
+  await addProject({ name: basename(repoB), path: repoB });
+  const keyB = projectKey(repoB);
+  const outsider = freshRepo('worca-cc-apiterm-wsout-');
+  await addProject({ name: basename(outsider), path: outsider });
+  const ws = await createWorkspace({ name: 'Tool WS', projectPaths: [repo, repoB] });
+  const id = askStore.createThread({ title: 'ws tools chat' }).id;
+  askStore.updateThread(id, { context: { pinned: true, workspaceId: ws.id } });
+  return { id, keyB, repoB, outsiderKey: projectKey(outsider) };
+}
+
+test('workspace chat: open_tab files on a member, and the Files route reads it', async () => {
+  const { id, keyB } = await workspaceChat();
+  const mod = await import('../ui/server.mjs');
+  const b = mod._testing.askTabBridge({ threadId: id });
+  try {
+    const call = (op, input) => raw('POST', '/api/ask/tabs', { host: `127.0.0.1:${port}`, 'x-worca-ask-tabs': b.token }, { op, input });
+    const o = await call('open', { kind: 'files', path: 'b.txt', projectKey: keyB });
+    assert.equal(o.status, 200, JSON.stringify(o.body));
+    const tab = (await getJson(`/api/tools/tabs?${tabsQ(id)}`)).tabs.find((t) => t.id === o.body.result.tabId);
+    assert.deepEqual(tab.target, { path: 'b.txt', member: keyB });
+    const f = await getJson(`/api/tools/file?scope=chat&threadId=${id}&member=${encodeURIComponent(keyB)}&path=b.txt`);
+    assert.match(f.text, /member b/);
+    const d = await call('open', { kind: 'files', projectKey: keyB });
+    assert.equal(d.status, 200, JSON.stringify(d.body));
+    const root = await getJson(`/api/tools/files?scope=chat&threadId=${id}&member=${encodeURIComponent(keyB)}&path=.`);
+    assert.ok(root.entries.some((e) => e.name === 'b.txt'));
+  } finally { b.dispose(); }
+});
+
+test('workspace chat: the Files route refuses a non-member (409 NOT_MEMBER) and no member (409 NO_PROJECT)', async () => {
+  const { id, outsiderKey } = await workspaceChat();
+  const out = await fetch(`${base}/api/tools/files?scope=chat&threadId=${id}&member=${encodeURIComponent(outsiderKey)}`);
+  assert.equal(out.status, 409);
+  assert.equal((await out.json()).code, 'NOT_MEMBER');
+  const none = await fetch(`${base}/api/tools/files?scope=chat&threadId=${id}`);
+  assert.equal(none.status, 409);
+  assert.equal((await none.json()).code, 'NO_PROJECT');
+});
+
+test('workspace chat: the chat terminal opens in the member\'s folder with member; refuses a non-member', async () => {
+  const { id, keyB, repoB, outsiderKey } = await workspaceChat();
+  const res = await post(`/api/ask/threads/${id}/terminal`, { cols: 80, rows: 20, member: keyB });
+  assert.equal(res.status, 201);
+  const { session } = await res.json();
+  assert.equal(realpathSync(session.cwd), realpathSync(repoB));
+  assert.equal(session.chatId, id);
+  const bad = await post(`/api/ask/threads/${id}/terminal`, { member: outsiderKey });
+  assert.equal(bad.status, 409);
+  assert.equal((await bad.json()).code, 'NOT_MEMBER');
+  const noMember = await post(`/api/ask/threads/${id}/terminal`, {});
+  assert.equal(noMember.status, 409);
+  await noMember.body?.cancel();
+});
+
+test('the tab bridge: open_tab in a workspace chat without projectKey is MEMBER_REQUIRED', async () => {
+  const { id, keyB } = await workspaceChat();
+  const mod = await import('../ui/server.mjs');
+  const b = mod._testing.askTabBridge({ threadId: id });
+  try {
+    const call = (input) => raw('POST', '/api/ask/tabs', { host: `127.0.0.1:${port}`, 'x-worca-ask-tabs': b.token }, { op: 'open', input });
+    const r = await call({ kind: 'browser' });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.code, 'MEMBER_REQUIRED');
+    assert.ok(r.body.error.includes(keyB));
+    const ok = await call({ kind: 'terminal', projectKey: keyB });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  } finally { b.dispose(); }
+});
+
+test('a project chat ignores member on the Files route', async () => {
+  const other = await workspaceChat();
+  const askStore = await import('../src/core/ask/store.mjs');
+  const pid = askStore.createThread({ title: 'project chat' }).id;
+  askStore.updateThread(pid, { context: { pinned: true, projectKey: key } });
+  const r = await getJson(`/api/tools/files?scope=chat&threadId=${pid}&member=${encodeURIComponent(other.keyB)}`);
+  assert.ok(r.entries.some((e) => e.name === 'src'));
+});

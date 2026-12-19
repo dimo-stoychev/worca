@@ -83,7 +83,7 @@
 .actions{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:22px;}
 /* One kind/state chip (spec §1.3, review B9): filled, sans 11px, weight 500, 4px corners; own rules set colour, padding and layout only.
    :is() takes its most specific argument (0,2,0), so it wins over the chips' own rules. */
-:is(.badge,.flag-chip,.issue-sev,.artifact-kind,.tp-kind,.sk-kind,.team-chip .kind,.hd-ov-file-kind,.ask-mcard-kind,.wf-log-live,.kind-chip,.tag-chip,.ps-pill,.ask-cmd-pill,.tp-tab-badge){
+:is(.badge,.flag-chip,.issue-sev,.tp-kind,.sk-kind,.team-chip .kind,.hd-ov-file-kind,.ask-mcard-kind,.wf-log-live,.kind-chip,.tag-chip,.ps-pill,.ask-cmd-pill,.tp-tab-badge){
   display:inline-flex;align-items:center;height:18px;padding-top:0;padding-bottom:0;
   border-radius:var(--r-xs);font:500 11px/1 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;}
 

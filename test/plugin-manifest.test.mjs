@@ -170,7 +170,51 @@ test('taskSources normalize with defaults', () => {
   assert.equal(s.inputs[0].optionsFrom, 'listRepos');
 });
 
-test('taskSources rejections: task-browser count, module path rules (./, no .., relative), field types', async () => {
+// ── taskSources[].timeoutMs: a source may ask for a longer op time limit ──────
+
+const normSource = (over = {}) => {
+  const r = normalizeManifest({ name: 'p', taskSources: [SRC(over)] });
+  return { ...r, source: r.manifest?.taskSources[0] };
+};
+const BAD_TIMEOUT = /"timeoutMs" must be an integer from 5000 to 120000/;
+
+test('taskSources timeoutMs: 5000, 45000 and 120000 are kept on the normalized source; absent leaves no key and no warning', () => {
+  for (const ms of [5000, 45000, 120000]) {
+    const r = normSource({ timeoutMs: ms });
+    assert.equal(r.ok, true, `${ms}`);
+    assert.equal(r.source.timeoutMs, ms);
+    assert.deepEqual(r.warnings, [], `${ms}`);
+  }
+  const absent = normSource();
+  assert.equal(absent.ok, true);
+  assert.equal('timeoutMs' in absent.source, false, 'no key at all, not timeoutMs: null');
+  assert.deepEqual(absent.warnings, []);
+});
+
+test('taskSources timeoutMs out of range or not an integer warns and is dropped (the default applies)', async () => {
+  const LONG = 'x'.repeat(100);
+  await checkRows([4999, 120001, 0, -1, 60000.5, '60000', null, true, LONG].map((value) => ({
+    name: `timeoutMs ${JSON.stringify(value).slice(0, 40)}`,
+    run: () => {
+      const r = normSource({ timeoutMs: value });
+      assert.equal(r.ok, true);
+      assert.equal(r.warnings.length, 1, r.warnings.join('\n'));
+      assert.match(r.warnings[0], BAD_TIMEOUT);
+      // The offending value is shown, capped at 40 characters.
+      assert.ok(r.warnings[0].includes(`("github"): `), r.warnings[0]);
+      assert.ok(r.warnings[0].includes(`got ${JSON.stringify(value).slice(0, 40)} — ignored, the default limit applies`), r.warnings[0]);
+      assert.equal('timeoutMs' in r.source, false);
+    },
+  })));
+});
+
+test('timeoutMs is a known task-source field: no unknown-field warning', () => {
+  for (const value of [60000, 1]) {
+    assert.doesNotMatch(normSource({ timeoutMs: value }).warnings.join('\n'), /unknown field/);
+  }
+});
+
+test('taskSources rejections:task-browser count, module path rules (./, no .., relative), field types', async () => {
   const ONE = 'exactly ONE task-browser input per source';
   const MOD = 'module path rules: ./ prefix, relative, no ..';
   const TYPES = 'remote-select requires optionsFrom; select requires options; bad types error';
@@ -274,6 +318,22 @@ test('validatePluginDir: skill without SKILL.md, missing module file, strict pro
     strict.problems.map((p) => `${p.level}:${p.message}`).join('\n'),
     /error:.*unknown field "extra" ignored/,
   );
+});
+
+test('validatePluginDir: a bad taskSources timeoutMs is a warning, and an error under --strict', () => {
+  const dir = mkPluginDir({
+    'worca-cc-plugin.json': JSON.stringify({ name: 'demo-plugin', taskSources: [SRC({ timeoutMs: 600000 })] }),
+    'connector/index.mjs': 'export default () => ({});\n',
+  });
+  const lax = validatePluginDir(dir);
+  assert.equal(lax.ok, true);
+  assert.deepEqual(errs(lax), []);
+  assert.equal(warns(lax).length, 1, warns(lax).join('\n'));
+  assert.match(warns(lax)[0], BAD_TIMEOUT);
+  const strict = validatePluginDir(dir, { strict: true });
+  assert.equal(strict.ok, false);
+  assert.equal(errs(strict).length, 1, errs(strict).join('\n'));
+  assert.match(errs(strict)[0], BAD_TIMEOUT);
 });
 
 test('validatePluginDir: escaping symlink rejected; internal symlink fine', WIN_SYMLINK, () => {

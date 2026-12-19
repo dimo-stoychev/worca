@@ -313,3 +313,10 @@ test("stopperOf: worca, automation and 'worca (network watch)' are Worca; anythi
   for (const by of ['worca', 'automation', 'worca (network watch)', 'worca supersede']) assert.equal(stopperOf(by), 'worca', by);
   for (const by of ['ada', 'Worca', 'worcabot', '', null, undefined, 42, {}]) assert.equal(stopperOf(by), 'person', String(by));
 });
+
+test('done{stopped} with a reviewer stop on the state is ended by worca, not a person', () => {
+  const { orch, events } = sink();
+  orch.state = { title: 'Fix login', reviewStop: { reason: 'stop', nodeId: 'n_check' } };
+  orch.emit('done', { status: 'stopped', pipelineDir: '/x' });
+  assert.equal(events.find((e) => e.kind === 'ended').by, 'worca');
+});

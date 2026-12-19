@@ -73,3 +73,31 @@ export function withRecheck(review, ordinal) {
   if (!review || ordinal !== 1 || !Array.isArray(review.fixed)) return review;
   return review.fixed.some((i) => BLOCKING.has(normalizeSeverity(i?.severity))) ? { ...review, recheck: true } : review;
 }
+
+/** Longest stop reason kept; a longer one is cut and ends in an ellipsis. */
+export const STOP_REASON_MAX = 2000;
+
+/**
+ * Read a verdict's optional `stopped` field: `{ reason }` for a valid stop, `null` for no stop
+ * (absent, null or false), `undefined` for a present but malformed field (the caller warns and routes as today).
+ * The reason is trimmed, its whitespace runs collapsed, and clipped to STOP_REASON_MAX.
+ * @param {unknown} value
+ * @returns {{reason: string}|null|undefined}
+ */
+export function stoppedOf(value) {
+  if (value === null || value === undefined || value === false) return null;
+  if (typeof value !== 'object' || Array.isArray(value) || typeof value.reason !== 'string') return undefined;
+  const reason = value.reason.replace(/\s+/g, ' ').trim();
+  if (!reason) return undefined;
+  return { reason: reason.length > STOP_REASON_MAX ? `${reason.slice(0, STOP_REASON_MAX - 1).trimEnd()}…` : reason };
+}
+
+/**
+ * True when an already-normalised review carries a stop. Never re-validates, never throws.
+ * @param {{stopped?: {reason?: string}}|null|undefined} review
+ * @returns {boolean}
+ */
+export function isStopped(review) {
+  const r = review?.stopped?.reason;
+  return typeof r === 'string' && r !== '';
+}

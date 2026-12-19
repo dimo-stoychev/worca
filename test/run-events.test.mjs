@@ -155,6 +155,12 @@ test('sequence-stopped and sequence-ended, each wording', () => {
     RUN_EVENT_RULE]);
   assert.ok(runEventText(STOP({ reason: 'stopped', waiting: 1 }), FACTS()).startsWith(
     '[worca event] run sequence seq_1 "Plan team accounts" stopped at run 2 of 4, "Invites": it was stopped.\n1 run after it waits.\n'));
+  assert.ok(runEventText(STOP({ reason: 'stopped', waiting: 1, reviewReason: 'the plan said stop.' }), FACTS()).startsWith(
+    '[worca event] run sequence seq_1 "Plan team accounts" stopped at run 2 of 4, "Invites": it was stopped by the reviewer: the plan said stop.\n1 run after it waits.\n'));
+  const odd = runEventText(STOP({ reason: 'stopped', reviewReason: 'a\nb <script>x</script>' }), FACTS()).split('\n');
+  assert.ok(odd[0].endsWith('it was stopped by the reviewer: a b <script>x</script>.'), odd[0]);
+  const longLine = runEventText(STOP({ reason: 'stopped', reviewReason: 'k'.repeat(1200) }), FACTS()).split('\n')[0];
+  assert.ok(longLine.endsWith('…') && !longLine.endsWith('….'), longLine.slice(-5));
   assert.ok(runEventText(STOP({ reason: 'not-started', waiting: 0 }), FACTS()).startsWith(
     '[worca event] run sequence seq_1 "Plan team accounts" stopped at run 2 of 4, "Invites": it could not start.\nIt was the last run.\n'));
   const END = (over = {}) => ({ kind: 'sequence-ended', sequenceId: 'seq_1', title: 'Plan team accounts', total: 4, done: 4, skipped: 0, ...over });

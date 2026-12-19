@@ -366,6 +366,8 @@ function scanEngineOf(body, workspace = null) {
   const asked = consent && body.models && typeof body.models === 'object' ? { ...body, models: { ...body.models, allowUnguardedEngine: true } } : body;
   return { engine: picked.engine, consent, body: asked };
 }
+/** A consented scan is a deliberate choice: its resolved models carry the consent, so a finished scan stores the pick with it. */
+const withConsent = (models, consent) => (consent === true && models && !models.needsModel && !models.refusal ? { ...models, allowUnguardedEngine: true } : models);
 const needsModelText = (engine) => `No scan model is set for ${engineLabel(engine)}; choose one to scan.`;
 
 // POST /api/workspaces/scan (first scan): validated exactly as the save will be (D4).
@@ -389,6 +391,7 @@ app.post('/api/workspaces/scan', async (req, res) => {
   let models;
   try { models = await scanModelsFor(via.body, target.projectPaths, null, via.engine); }
   catch (err) { return badRequest(res, err && err.message ? err.message : String(err)); }
+  models = withConsent(models, via.consent);
   if (models && models.needsModel) return res.status(428).json({ code: 'SCAN_MODEL_REQUIRED', engine: via.engine, error: needsModelText(via.engine) });
   if (via.engine === 'claude' && await refuseSignedOutScan(res, models)) return;
   return scanRequest(req, res, { ...target, rescan: false, models, engine: via.engine, allowUnguardedEngine: via.consent });
@@ -416,6 +419,7 @@ app.post('/api/workspaces/:id/scan', async (req, res) => {
     let models;
     try { models = await scanModelsFor(via.body, ws.projectPaths, ws, engine); }
     catch (err) { return badRequest(res, err && err.message ? err.message : String(err)); }
+    models = withConsent(models, via.consent);
     if (engine === 'claude' && await refuseSignedOutScan(res, models)) return;
     if (models && models.needsModel) {
       return res.status(428).json({

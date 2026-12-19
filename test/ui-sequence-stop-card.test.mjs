@@ -178,3 +178,25 @@ test('registered with the chat\'s action cards: a stored sequence-stop card draw
   for (let i = 0; i < 3; i += 1) await ctx.tick();
   assert.deepEqual(posts.map((p) => [p.url, p.body]), [[`/api/run-sequences/${SEQ}/skip`, { askThreadId: TID, askCardId: CARD_ID }]]);
 });
+
+test('a card the reviewer stopped names it with the reason on one line, the full text in its tooltip; markup in the reason stays text; a person\'s stop and a card stored without a reason read as before', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const doc = new JSDOM('<!doctype html><body></body>').window.document;
+  const ctx = { doc, fetch: async () => ({ ok: true }), threadId: () => 'thread_1' };
+  const { el } = buildSequenceStopCard(block({}, { reason: 'stopped', waiting: 1, alsoSkips: [], reviewReason: 'the <b>plan</b> said stop.' }), ctx);
+  const head = el.querySelector('.ask-seqstop-head');
+  const said = '“Invites” was stopped by the reviewer: the <b>plan</b> said stop';
+  assert.equal(head.textContent, said);
+  assert.equal(el.querySelector('.ask-seqstop-text').getAttribute('title'), said);
+  assert.equal(el.querySelector('b'), null);
+  assert.equal(head.dataset.by, 'reviewer');
+  const old = buildSequenceStopCard(block({}, { reason: 'stopped', waiting: 1, alsoSkips: [] }), ctx).el;
+  assert.equal(old.querySelector('.ask-seqstop-text').hasAttribute('title'), false);
+  assert.equal(old.querySelector('.ask-seqstop-head').hasAttribute('data-by'), false);
+  assert.equal(old.querySelector('.ask-seqstop-head').textContent, '“Invites” was stopped');
+  const css = await readFile(new URL('../ui/public/chat/sequence-stop-card.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.ask-seqstop-head\[data-by="reviewer"\] \.ask-seqstop-text\{([^}]*)\}/);
+  assert.ok(rule, 'the reviewer rule exists');
+  assert.match(rule[1], /white-space:nowrap/);
+  assert.match(rule[1], /text-overflow:ellipsis/);
+});

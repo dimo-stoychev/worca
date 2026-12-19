@@ -1,7 +1,7 @@
 # Architecture
 
 You talk to Worca, Worca drives headless agent harnesses (Claude Code by
-default, or Codex, Copilot, Cursor, Gemini CLI, Goose, OpenCode and Qwen Code),
+default, or Codex, Copilot, Cursor, Antigravity, Goose, OpenCode and Qwen Code),
 and each harness talks to your model, cloud or on-prem. The host is your laptop
 or a server. Everything is a plugin.
 
@@ -27,7 +27,7 @@ endpoints at the bottom](screenshots/architecture.png)
   [Per-step harness](models.md#per-step-harness).
 - **Models**: a model's connection decides which harness can run it. A
   harness's own sign-in (Claude's, Codex's ChatGPT sign-in, Copilot's,
-  Cursor's, Gemini CLI's, Goose's providers, OpenCode's, Qwen Code's) runs
+  Cursor's, Antigravity's, Goose's providers, OpenCode's, Qwen Code's) runs
   only in that harness. Routing env
   (`ANTHROPIC_BASE_URL`, Bedrock/Vertex) points Claude Code at a gateway/proxy,
   an on-prem or dev-machine endpoint; the built-in loopback bridge
@@ -70,9 +70,10 @@ ruleReach, ruleKind, unattachableMcp, chat]}`:
   harness is never handed another's session to resume; the steps of one session share
   a harness.
 - **Chat.** Chat runs on Claude Code as is; on another harness the adapter's `chat`
-  descriptor (`chat-descriptor.mjs`) runs it locked down. Gemini CLI, Goose, OpenCode
+  descriptor (`chat-descriptor.mjs`) runs it locked down. Goose, OpenCode
   and Qwen Code also prove the lockdown with a self-test before a chat starts. Cursor's
-  descriptor has no self-test that passes, so Chat does not offer Cursor.
+  descriptor has no self-test that passes, so Chat does not offer Cursor. Antigravity has no chat: its web search cannot be
+  turned off.
 
 ## Auto workflow
 
@@ -111,7 +112,7 @@ test pair, the decomposer and the plan reviewer as signal-gated modifiers.
 **Which harness decides.** The classifier is a helper job, like titles and summaries:
 it runs on the run's default harness when that harness runs helpers (Claude Code, Codex,
 Copilot; `helpers` in `src/shared/engine-switch.mjs`), and on Claude Code otherwise
-(`helperEngineFor`, `src/core/model-env.mjs`), so an Auto run on Cursor, Gemini CLI,
+(`helperEngineFor`, `src/core/model-env.mjs`), so an Auto run on Cursor, Antigravity,
 Goose, OpenCode or Qwen Code classifies on Claude Code: signed in, or with a model
 routed through an endpoint or provider. A chat's `propose_workflow` is not a run: its
 classifier runs on the chat's own harness, inside the chat's lockdown, and on any

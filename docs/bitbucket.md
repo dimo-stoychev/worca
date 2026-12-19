@@ -146,7 +146,8 @@ What works on Bitbucket Server:
   one: a failed build status or a merge conflict starts a fix run, and **Resolve** works. A PR-level
   comment counts as a change request only when its author is on the project's trusted reviewers. Each
   poll reads the newest 500 rows of the PR's activity feed, which covers every comment posted since
-  Watch was turned on unless a PR gets more than 500 activities between two polls.
+  Watch was turned on unless a PR gets more than 500 activities between two polls. Watch PR takes a Server PR's base
+  from the project's **Sync remote**: it does not match the PR's repository to a remote there.
 
 What does not work on Bitbucket Server (yet): replying to **comments** and **threads**, reading a
 failed build's **log** or **re-running** it (build statuses link out to the CI tool instead), and

@@ -170,7 +170,8 @@ export function createTerminalTool({ doc, win, fetch, sendWs, confirm = null, lo
     try {
       const scope = st.api.scopeFor(tab);
       r = scope.type === 'run' ? await startRun(tab, scope)
-        : scope.type === 'chat' ? await startIn(`/api/ask/threads/${encodeURIComponent(scope.id)}/terminal`)
+        : scope.type === 'chat' ? await startIn(`/api/ask/threads/${encodeURIComponent(scope.id)}/terminal`,
+          typeof tab.state?.member === 'string' && tab.state.member ? { member: tab.state.member } : {})
           : await startIn(`/api/projects/${encodeURIComponent(scope.id)}/terminal`);
     } finally {
       st.starting.delete(tab.id);
@@ -187,9 +188,9 @@ export function createTerminalTool({ doc, win, fetch, sendWs, confirm = null, lo
     st.note = '';
     await attach(r.session.id);
   }
-  async function startIn(url) {
+  async function startIn(url, extra = {}) {
     const size = await termSize();
-    return api('POST', url, size).catch(showError);
+    return api('POST', url, { ...size, ...extra }).catch(showError);
   }
   async function startRun(tab, scope) {
     const m = memberNow();

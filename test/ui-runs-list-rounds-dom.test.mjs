@@ -12,6 +12,7 @@ import { buildRunsModel, renderRunsList, roundLine } from '../ui/public/runs-lis
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
+import { cssRules } from './helpers/css-rules.mjs';
 
 const trackDom = useDomRelease(afterEach);
 const NOW = new Date(2026, 8, 30, 15, 0).getTime();           // Wed Sep 30 2026, 15:00 local
@@ -39,6 +40,8 @@ test('roundLine (D7): the request and the outcome, else the status; a live round
   assert.equal(roundLine({ n: 3, request: 'merge dev in', outcome: { kind: 'failed', reason: 'conflict-markers' }, status: 'done' }, NOW),
     'Round 3 · merge dev in · nothing pushed: conflicts remain');
   assert.equal(roundLine({ n: 4, request: 'x', outcome: { kind: 'failed', reason: 'odd-thing' }, status: 'done' }, NOW), 'Round 4 · x · nothing pushed: odd-thing');
+  assert.match(roundLine({ n: 5, request: 'x', outcome: { kind: 'failed', reason: 'base-not-fetched:upstream/dev' }, status: 'done' }, NOW),
+    /nothing pushed: the pull request's base commit is not in upstream\/dev/);
   assert.equal(roundLine({ n: 5, request: 'x', outcome: { kind: 'ended', reason: 'merged' }, status: 'done' }, NOW), 'Round 5 · x · PR merged');
   assert.equal(roundLine({ n: 6, request: 'tighten the copy', status: 'error' }, NOW), 'Round 6 · tighten the copy · failed');
   assert.equal(roundLine({ n: 9, request: 'merge dev in', status: 'running', activityMs: NOW }, NOW), 'Round 9 · merge dev in · running');
@@ -254,4 +257,40 @@ test('a group row with a PR draws no chip; a spans-projects list names the group
   assert.match(list([rv], true).querySelector('.runs-row-rest').textContent, / · worca-cc$/);
   const p = list([item('paused')], false).querySelector('.runs-row-rest').textContent;
   assert.match(p, /usage limit, goes on at \d\d:\d\d/);
+});
+
+test('a reviewer-stopped row: the line plus the whole reason is the tooltip, never markup; a person\'s stop has no tooltip', () => {
+  const stopped = (id, run) => hist(id, { status: 'stopped', run: { status: 'stopped', ...run } });
+  const model = buildRunsModel({ live: [], history: [
+    stopped('rv', { reviewStop: { reason: 'the plan said stop.' } }), stopped('rl', { reviewStop: { reason: 'x'.repeat(1200) } }),
+    stopped('rm', { reviewStop: { reason: '<img src=x onerror=1>' } }), stopped('rp', {})], now: NOW });
+  const host = render(model);
+  const sub = (id) => host.querySelector(`.runs-item[data-row-key$="${id}"] > a .runs-row-sub, .runs-item[data-row-key$="${id}"] .runs-row-sub`);
+  assert.equal(sub('rv').title, `${sub('rv').textContent}\nthe plan said stop.`);
+  assert.ok(!sub('rv').textContent.includes('plan said stop'));
+  const long = sub('rl').title;
+  assert.ok(long.startsWith(`${sub('rl').textContent}\n`));
+  assert.ok(long.includes('x'.repeat(1200)) && !long.includes('….'));
+  assert.ok(!sub('rl').textContent.includes('xxx'));
+  assert.equal(sub('rm').title, `${sub('rm').textContent}\n<img src=x onerror=1>.`);
+  assert.equal(host.querySelector('img'), null);
+  assert.equal(sub('rp').title, '');
+});
+
+test('a group row whose run the reviewer stopped: its line plus the whole reason is the tooltip; a person\'s stop has the line alone', () => {
+  const mk = (id, run) => ({ id, groupKind: 'chain', title: id, members: [
+    { position: 1, title: 'One', pipelineId: `${id}1`, kind: 'hist', run }] });
+  const reason = 'r'.repeat(1200);
+  const groups = [mk('grv', { status: 'stopped', reviewStop: { reason } }), mk('gpe', { status: 'stopped' })];
+  const history = [hist('grv1', { status: 'stopped', run: { status: 'stopped', reviewStop: { reason } } }), hist('gpe1', { status: 'stopped', run: { status: 'stopped' } })];
+  const host = render(buildRunsModel({ history, groups, now: NOW }));
+  const sub = (id) => host.querySelector(`.runs-item[data-row-key*="${id}"] .runs-row-sub`);
+  assert.equal(sub('grv').title, `${sub('grv').textContent}\n${reason}.`);
+  assert.equal(sub('gpe').title, sub('gpe').textContent);
+});
+
+test('a Runs row line with a tooltip stays on one line and cuts with an ellipsis', () => {
+  const rule = cssRules(readStyleCss()).find((r) => r.sel.split(',').map((x) => x.trim()).includes('.runs-row-sub[title]'));
+  assert.ok(rule, 'a rule for .runs-row-sub[title]');
+  for (const d of ['white-space:nowrap', 'overflow:hidden', 'text-overflow:ellipsis']) assert.ok(rule.body.includes(d), d);
 });

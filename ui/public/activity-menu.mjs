@@ -65,7 +65,11 @@ export function createActivityMenu({
     top.append(make('span', 'activity-row-title', r.title), pill);
     const sub = make('span', 'activity-row-sub');
     if (r.project) sub.append(make('span', 'activity-row-project', r.project));
-    if (r.meta) sub.append(make('span', 'activity-row-meta', r.meta));
+    if (r.meta) {
+      const meta = make('span', 'activity-row-meta', r.meta);
+      meta.title = r.meta;
+      sub.append(meta);
+    }
     a.append(top, sub);
     return a;
   }

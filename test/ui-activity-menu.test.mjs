@@ -6,6 +6,8 @@ import { JSDOM } from 'jsdom';
 import { createActivityMenu } from '../ui/public/activity-menu.mjs';
 import { activityModel, SEEN_KEY } from '../ui/public/activity-model.mjs';
 import { createFlyout } from '../ui/public/side-flyout.mjs';
+import { sequenceStopHead } from '../src/shared/run-sequence-words.mjs';
+import { readStyleCss } from '../src/core/read-style-css.mjs';
 
 const NOW = Date.UTC(2026, 9, 8, 14, 15);            // Thu Oct 8 2026, 14:15 UTC
 const iso = (min) => new Date(NOW - min * 60000).toISOString();
@@ -204,4 +206,27 @@ test('a design row is a link that navigates', () => {
   const t = setup({ runs: { ...RUNS, designs: [{ designId: 'd1', title: 'T', status: 'building', waiting: 1 }] } });
   t.click(t.btn); t.click(t.row('design:d1'));
   assert.deepEqual(t.st.hashes, ['#design/d1']);
+});
+
+test('a stopped sequence with a 500 character reviewer reason: the meta\'s tooltip is the full text and its rule cuts it; a short meta keeps its text', () => {
+  const stop = { position: 1, title: 'Invites', reason: 'stopped', by: 'reviewer', reviewReason: 'x'.repeat(500), waiting: 2, alsoSkips: [], ticketId: 't1' };
+  const seq = { id: 'seq_0a1b2c3d', kind: 'sequence', title: 'Onboarding', projectKey: 'worca-2', planning: null, state: 'stopped', stop,
+    members: [{ position: 1, title: 'Invites', pipelineId: 'p8', ticketId: 't1', status: 'stopped' }] };
+  const t = setup({ runs: { ...RUNS, groups: [seq] } });
+  t.click(t.btn);
+  const r = t.row('group:seq_0a1b2c3d');
+  const meta = r.querySelector('.activity-row-meta');
+  const full = sequenceStopHead(stop);
+  assert.ok(full.length > 500);
+  assert.equal(meta.textContent, full);
+  assert.equal(meta.title, full);
+  assert.ok(r.querySelector('.activity-row-project'));
+  const short = t.row('live:ask1').querySelector('.activity-row-meta');
+  assert.ok(short.textContent.endsWith('$1.25'));
+  assert.equal(short.title, short.textContent);
+  const m = readStyleCss().match(/\.activity-row-meta\s*\{([^}]*)\}/);
+  const body = m[1].replace(/\s+/g, '');
+  for (const d of ['flex:none', 'min-width:0', 'max-width:60%', 'overflow:hidden', 'text-overflow:ellipsis', 'margin-left:auto', 'font-family:var(--mono)']) {
+    assert.ok(body.includes(d), d);
+  }
 });

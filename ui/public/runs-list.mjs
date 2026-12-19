@@ -25,6 +25,7 @@
 // stays) and `stepAt` (the real step its line names); a group row's `ring` is its runs' average.
 import { icon } from './icons.mjs';
 import { chatMark } from './chat-origin.mjs';
+import { REVIEWER_STOP_WORDS, reviewReasonSentence, reviewReasonText } from '../../src/shared/reviewer-stop-words.mjs';
 import { glanceCopy } from './run-glance.mjs';
 import { splitShown, matchesLabels } from '../../src/shared/run-labels.mjs';
 import { matchesTagFilter } from '../../src/shared/tag-groups.mjs';
@@ -34,9 +35,10 @@ import { renderStatusRing, paintStatusRing } from './status-ring.mjs';
 import { fmtUsd } from './graph/run-decor.mjs';
 import { engineLabel } from '../../src/shared/engine-switch.mjs';
 import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
-import { runModel, groupModel, finishedNeedsYou, WATCH_WHY } from '../../src/shared/run-model.mjs';
+import { runModel, groupModel, finishedNeedsYou, watchWhy } from '../../src/shared/run-model.mjs';
 import { runRing, groupRing, stepAt } from '../../src/shared/run-ring.mjs';
 import { kindChip } from './run-kind.mjs';
+import { groupReviewReason } from '../../src/shared/run-group-words.mjs';
 import { groupRowLine } from '../../src/shared/run-group-row-words.mjs';
 import { memberRunNumber } from '../../src/shared/run-sequence-words.mjs';
 
@@ -395,8 +397,13 @@ export function schedRow(t, now = Date.now()) {
 
 // The states whose line names a step: the run is under way, or it ended at one.
 const STEP_STATES = new Set(['working', 'needs-you', 'paused', 'stopped', 'failed']);
+/** A stopped run's reviewer reason (the row's line says who stopped it; the reason is its tooltip), else ''. */
+const reviewStopOf = (row, run) => (row.model.state === 'stopped' ? reviewReasonText(run && run.reviewStop && run.reviewStop.reason) : '');
 /** A run row with its ring and the real step it is at, from its model and the state the model was built from. */
-const ringed = (row, run) => ({ ...row, ring: runRing(row.model, run), stepAt: STEP_STATES.has(row.model.state) ? stepAt(row.model, run) : null });
+const ringed = (row, run) => {
+  const reviewStop = reviewStopOf(row, run);
+  return { ...row, ring: runRing(row.model, run), stepAt: STEP_STATES.has(row.model.state) ? stepAt(row.model, run) : null, ...(reviewStop ? { reviewStop } : {}) };
+};
 
 /** One run as a row with its model, as buildRunsModel builds it: a live item (app.js runsLiveItem) wins over its History
  *  item (runsHistItem). The Chats column draws the runs a chat started with it, so they wear the Runs list's rings. */
@@ -529,7 +536,10 @@ export function listLine(row, { section = '', time = '' } = {}) {
     }
     case 'failed': return and(w ? `Failed at ${w}` : 'Failed', time);
     case 'ready': return and(row.mock ? 'Mock run' : m.line, time);
-    case 'stopped': return and(at ? `Stopped at ${at.label}` : m.line, time);
+    case 'stopped': {
+      if (row.reviewStop) return and(at ? `${REVIEWER_STOP_WORDS} at ${at.label}` : REVIEWER_STOP_WORDS, time);
+      return and(at ? `Stopped at ${at.label}` : m.line, time);
+    }
     case 'in-review': case 'merged': return m.pr && !m.pr.pending ? time : and(m.word, time);
     // A usage-limit pause keeps its reset / auto-resume note ("resets 18:00", liveRowState / histRowState detail).
     case 'paused': return and(at && !m.round ? pausedAt(m, at) : m.line, row.detail);
@@ -629,7 +639,7 @@ export function roundOutcomeWords(round) {
   const o = round && round.outcome && typeof round.outcome === 'object' ? round.outcome : null;
   if (o && o.kind === 'pushed') return o.sha ? `pushed ${o.sha}` : 'pushed';
   if (o && o.kind === 'failed') {
-    const why = o.reason ? WATCH_WHY[o.reason] || o.reason : '';
+    const why = o.reason ? watchWhy(o.reason) || o.reason : '';
     return why ? `nothing pushed: ${why}` : 'nothing pushed';
   }
   if (o && o.kind === 'ended') return `PR ${o.reason || 'ended'}`;
@@ -1110,6 +1120,7 @@ function renderItem(doc, r, { section = '', level = 'top', checked, selecting, s
   const runsShow = grouped && isRunsParent(r, parent) && r.open;
   const quietParent = runsShow && (parent ? r.model.state === 'following' : !r.needs && (r.model.state === 'working' || r.model.state === 'starting'));
   let sub = nested || quietParent || (stack && !r.roundsOwnLine) ? null : textEl(doc, 'span', subClass, line);
+  if (sub && r.reviewStop) sub.title = `${sub.textContent}\n${reviewReasonSentence(r.reviewStop, { max: Infinity })}`;
   if (groupRowTop && !quietParent) {
     // Lead words say where the group is, the rest follows.
     const words = groupRowLine(r, { time, at: clockWord });
@@ -1117,6 +1128,8 @@ function renderItem(doc, r, { section = '', level = 'top', checked, selecting, s
     sub = doc.createElement('span');
     sub.className = subClass;
     sub.append(textEl(doc, 'span', 'runs-row-lead', words.lead), textEl(doc, 'span', 'runs-row-rest', rest.length ? ` · ${rest.join(' · ')}` : ''));
+    const why = groupReviewReason(r);
+    sub.title = why ? `${sub.textContent}\n${reviewReasonSentence(why, { max: Infinity })}` : sub.textContent;
   }
   a.append(...[title, lab, groupRowTop ? null : right, sub].filter(Boolean));
   const tail = doc.createElement('span');

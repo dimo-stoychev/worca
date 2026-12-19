@@ -878,3 +878,16 @@ test('a tool destroyed while the font loads builds no terminal', async () => {
   await shown;
   assert.equal(xt.made.count, undefined, 'no Terminal after destroy');
 });
+
+test('a chat tab with a member POSTs it to the chat terminal; without, the body is size only', async () => {
+  const CHAT_SESSION = { ...SNAP, id: 't-c', scope: 'chat', runId: null, member: null, projectKey: 'api-0000bbbb', label: 'api', cwd: '/a' };
+  const routes = { 'GET /api/terminal': INFO, 'POST /api/ask/threads/ask_0000aaaa/terminal': { session: CHAT_SESSION, warning: null } };
+  const { show, tabs, calls } = makeTool({ ctx: { view: 'chat', chatId: 'ask_0000aaaa', chatProjectKey: 'app-0000aaaa' }, routes });
+  const chatTab = (id, state) => ({ id, kind: 'terminal', scope: { type: 'chat', id: 'ask_0000aaaa' }, state });
+  await show(chatTab('tab_cm', { member: 'api-0000bbbb' }));
+  assert.deepEqual(posts(calls)[0].body, { cols: 80, rows: 24, member: 'api-0000bbbb' });
+  assert.equal(tabs.get('tab_cm').state.member, 'api-0000bbbb', 'the member stays after the start');
+  assert.equal(tabs.get('tab_cm').state.sessionId, 't-c');
+  await show(chatTab('tab_cn', {}));
+  assert.deepEqual(posts(calls)[1].body, { cols: 80, rows: 24 });
+});

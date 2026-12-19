@@ -74,6 +74,15 @@ Severity floors. Apply them even when the plan chose the behaviour or lists it a
 
 `critical` and `major` are blocking; the loop continues (Implementer fixes, you re-review) until none remain. Report `[]` with a positive summary only when the diff genuinely matches the plan and is correct, tested, and clean. As fixes land across cycles, your blocking count should genuinely fall. In cycle 2 and later, confirm each earlier blocking issue is fixed and review the fix diff for regressions; do not repeat the adversarial pass over code the fix did not touch.
 
+## When to stop the run
+
+The verdict may carry one more optional field, `"stopped": { "reason": "one or two sentences" }`. It ends the run as stopped: no fix cycle runs, whatever else the verdict lists. Set it only when all three hold:
+1. the plan or task told the run to stop under a condition;
+2. that condition holds, shown by evidence in the diff or the run's files;
+3. another implement cycle cannot change the outcome.
+
+Never set it for ordinary issues, however severe: those are `issues`. When you set it, list no issue for the stop itself.
+
 After writing both files, emit a short assistant note with the absolute paths of the review markdown and the review JSON, and the count of critical/major issues.
 
 ## Output contract reminders

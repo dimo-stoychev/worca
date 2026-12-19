@@ -606,3 +606,25 @@ test('a stop answer refused with TAKE_IN_REFUSED replies Command failed with the
   state.pending['run-aaaa1111'] = { id: 'gate-9', kind: 'gate' };
   assert.equal(text(await send('/retry')), 'Command failed: runs 2 and 3 clash in src/a.mjs');
 });
+
+test('a refused answer replies that it was not taken, for /approve, /retry, /cancel, a clarify /answer and a workflow /answer', async () => {
+  const calls = [];
+  const { send, state } = fixture({ answer: async (...a) => { calls.push(a); return false; } });
+  const notTaken = (out) => {
+    assert.match(text(out), /answer was not taken/);
+    assert.doesNotMatch(text(out), /✅|✏️/);
+  };
+  state.pending['run-aaaa1111'] = { id: 'gate-1', kind: 'gate' };
+  notTaken(await send('/approve'));
+  notTaken(await send('/retry'));
+  state.pending['run-aaaa1111'] = { id: 'rec-1', kind: 'recovery' };
+  notTaken(await send('/cancel'));
+  state.pending['run-aaaa1111'] = { id: 'clarify-1', kind: 'clarify', questions: [
+    { id: 'q1', question: 'Backend?', options: ['sqlite', 'postgres'] },
+    { id: 'q2', question: 'Telemetry?', options: ['yes', 'no'] },
+  ] };
+  notTaken(await send('/answer *1111 2 1'));
+  state.pending['run-aaaa1111'] = { id: 'auto-1', kind: 'workflow', workflow: { name: 'Fix flow', nodes: { a: {} } } };
+  notTaken(await send('/answer *1111 use a cheaper reviewer'));
+  assert.equal(calls.length, 5, 'every refused answer still reached actions.answer');
+});

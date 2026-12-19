@@ -108,7 +108,9 @@ export function createRunSequence({ id, title, projectKey, projectDir, sourceBra
 }
 
 function pipelineRow(id) {
-  return getDb().prepare('SELECT id, status, resume_point, archived_at FROM pipelines WHERE id = ?').get(String(id)) || null;
+  return getDb().prepare(`SELECT id, status, resume_point, archived_at,
+    CASE WHEN json_valid(outcome) THEN json_extract(outcome, '$.reviewStop.reason') END AS review_stop_reason
+    FROM pipelines WHERE id = ?`).get(String(id)) || null;
 }
 
 /** A sequence's rows and each member's facts: its ticket, its run's row, its state and, while it waits, its gate. Shared
@@ -132,6 +134,7 @@ export function sequenceFacts(id, { live = () => null, isLive = () => false, now
       ? predecessorState(ticket.after, { policy: ticket.after.policy, isLive: gateLive }).state : null;
     return { position: m.position, title: m.title, state, run: pid, archived: !!(row && row.archived_at), ticketId: m.ticket_id || null, gate,
       dependsOn: parseList(m.depends_on).filter(Number.isInteger), attempts: parseList(m.attempts), ticket,
+      reviewReason: row && typeof row.review_stop_reason === 'string' ? row.review_stop_reason : '',
       ...(grow && m.position === 1 ? { plans: true } : {}) };
   });
   return { seq, members, grow };
@@ -156,7 +159,7 @@ export function sequenceViewOf({ seq, members, grow = parseGrow(seq.grow) }) {
       ...(m.plans ? { plans: true } : {}) })),
     pr: { open: seq.pr_open, mode: seq.pr_mode, url: seq.pr_url || null },
     sourceBranch: seq.source_branch, projectKey: seq.project_key, askThreadId: seq.ask_thread_id || null, askCardId: seq.ask_card_id || null,
-    stop: stop ? { position: stop.position, title: stop.title, reason: stop.reason, waiting: waitingAfter(members, stop.position).length,
+    stop: stop ? { position: stop.position, title: stop.title, reason: stop.reason, ...(stop.by ? { by: stop.by, reviewReason: stop.reviewReason } : {}), waiting: waitingAfter(members, stop.position).length,
       alsoSkips: skipClosure(members, stop.position).map((p) => members.find((m) => m.position === p).title) } : null,
     canceledAt: seq.canceled_at || null, endedAt: seq.ended_at || null, createdAt: seq.created_at,
     grow: growView(grow),

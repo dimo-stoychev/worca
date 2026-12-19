@@ -92,6 +92,7 @@ const GROUP_PAGE = { host: null, route: '', id: '', tab: 'runs', resolving: fals
 import { icon, runIcon, setRunButton, RUN_ICON } from './icons.mjs';
 import { subagentAliasLabel, subagentAliasTitle, roleOf, ROLE_LABELS, toolDecidesText } from '../../src/shared/model-roles.mjs';
 import { HELPER_JOBS } from '../../src/shared/model-jobs.mjs';
+import { reviewerStopSentence } from '../../src/shared/reviewer-stop-words.mjs';
 import { remoteOnlyNames } from './source-branch-picker.mjs';
 import { CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_INFO, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_LABELS, DEFAULT_CHAT_SOURCE_BRANCH } from '../../src/shared/chat-source-branch.mjs';
 import { paintMarkedSelect } from './models/brand-marks.mjs';
@@ -252,8 +253,9 @@ import { modelTrigger, columnsValue } from './models/model-columns.mjs';
 import { renderChatSettings, collectChatSettings, renderScriptToolsToggle, collectScriptToolsToggle, renderSuggestionsToggle, collectSuggestionsToggle, renderSummariesToggle, collectSummariesToggle, renderReplyToRunsToggle, collectReplyToRunsToggle, renderRunStartToggle, collectRunStartToggle, renderAskWebFields, collectAskWebFields } from './chat-settings-view.mjs';
 import { renderCredentials } from './credentials-view.mjs';
 import { renderExtensionPairings, browserLabel, formatPairCode, renderExtensionInstall, selectInstallBrowser, detectBrowser } from './extension-settings-view.mjs';
-import { mountNetworkProxyCard } from './settings-network-proxy.mjs';
-import { openSetupAssistant, teamNotice, TEAM_SEEN_KEY } from './setup-assistant.mjs';
+import { mountNetworkProxyCard, fetchJson as proxyFetchJson } from './settings-network-proxy.mjs';
+import { openSetupAssistant, teamNotice, TEAM_SEEN_KEY } from './setup-assistant/guide.mjs';
+import { paintSetupSummary } from './setup-assistant/summary.mjs';
 import { loadCredentials } from './credential-badges.mjs';
 import { freeRequestsSuffix, typicalFreeRun, newRunFreeWarning, providerFreeLine } from './openrouter-free-view.mjs';
 import { PORT_ID_RE, MAX_PORTS_PER_SIDE, PORT_TYPES, SYNC_EXECUTION_ID } from '../../src/shared/graph/constants.mjs';
@@ -313,7 +315,7 @@ import { isBrowsableKind } from '../../src/shared/artifact-kinds.mjs';
 // artifact-view-media.mjs re-exports artifact-view.mjs's whole surface and widens
 // dispatch to the byte kinds, so upstream's module stays byte-identical;
 // artifact-view-c4.mjs re-exports THAT and adds the `c4` kind (the <worca-c4> viewer).
-import { artifactsByNodeCycle, groupArtifactsByKind, BULK_KIND_THRESHOLD, viewerKindFor, renderArtifact, rawArtifactUrl,
+import { BULK_KIND_THRESHOLD, viewerKindFor, renderArtifact, rawArtifactUrl,
   renderMarkdown as renderArtifactMarkdown } from './artifact-view-c4.mjs';
 // The popup viewer every artifact opener uses (Chat P5).
 import { openArtifactViewer, downloadArtifact, closeOpenViewer } from './artifacts/viewer.mjs';
@@ -434,7 +436,7 @@ import { renderAgreementAsk, AGREEMENT_TITLE, AGREEMENT_CHIP } from './requireme
 import { renderReleaseRow } from './history/release-row.mjs';
 import { renderGateCard, gateTitle } from './ask/gate-card.mjs';
 import { renderRecoveryCard, recoveryTitle } from './ask/recovery-card.mjs';
-import { questionFocusTarget, plainFormDrawn, ownHead } from './ask/card-chrome.mjs';
+import { questionFocusTarget, plainFormDrawn, ownHead, errLine } from './ask/card-chrome.mjs';
 import { installInputMode } from './input-mode.mjs';
 import { noteAnswer, forgetAnswer } from './ask/answer-receipt.mjs';
 import { renderChecklistGroups } from './runs/review-checklists.mjs';
@@ -1900,7 +1902,6 @@ function handleServerMessage(msg) {
   }
 
   if (msg.type === 'automations-changed') {
-    if (!flagOn('gitAutomations')) return;
     if (currentView() === 'settings' && currentSettingsTab === 'automations') void loadAutomationsView();
     const sec = projDetail && projDetail.screen.querySelector('.pd-sec-automations');
     if (sec && sec.isConnected) void buildPdAutomations(sec, projDetail.key);
@@ -1953,6 +1954,11 @@ function handleServerMessage(msg) {
     if (Array.isArray(msg.removedRunIds) && msg.removedRunIds.length) {
       const gone = new Set(msg.removedRunIds);
       dropParkedRuns((e) => gone.has(e.runId));
+    }
+    // A resume that lost the claim never ran: the server withdrew its entry, so the card (still `starting`) goes too.
+    if (Array.isArray(msg.withdrawnRunIds) && msg.withdrawnRunIds.length) {
+      const lost = new Set(msg.withdrawnRunIds);
+      dropParkedRuns((e) => lost.has(e.runId), { anyStatus: true });
     }
     // The Archived feed, once loaded, goes stale on the same change: reloadRunsHistory refetches it while the Runs
     // page is open; elsewhere it is dropped so the next Archived paint fetches afresh. Neither list is reloaded
@@ -2657,10 +2663,10 @@ function dropSupersededPaused(r) {
 // An archived or deleted run's parked (paused / interrupted) live copies leave this tab's runs Map, as the server's
 // leave its (dropParkedEntries, ui/server.mjs): buildRunsModel lists every live row, so one left behind stays in
 // Running as a ghost card. `drop(e)` picks the entries; the caller repaints.
-function dropParkedRuns(drop) {
+function dropParkedRuns(drop, { anyStatus = false } = {}) {
   let n = 0;
   for (const [id, e] of runs) {
-    if ((e.status !== 'paused' && e.status !== 'interrupted') || !drop(e)) continue;
+    if ((!anyStatus && e.status !== 'paused' && e.status !== 'interrupted') || !drop(e)) continue;
     alerts.onResolved(alertRun(e));
     runs.delete(id);
     if (state.selectedRunId === id) state.selectedRunId = '';
@@ -3132,6 +3138,8 @@ function onState(r, msg) {
   if (typeof msg.startedBy === 'string' && msg.startedBy) r.startedBy = msg.startedBy;
   // Who stopped / paused / resumed it (run-harness _recordAction), on every state snapshot.
   if (msg.lastAction === null || (msg.lastAction && typeof msg.lastAction.by === 'string')) r.lastAction = msg.lastAction;
+  // The reviewer ended the run: its reason (null once a state frame says there is none).
+  if (msg.reviewStop === null || (msg.reviewStop && typeof msg.reviewStop.reason === 'string')) r.reviewStop = msg.reviewStop;
   // Mirror the on-disk pipeline short id the orchestrator stamps onto state.id
   // after createPipeline. The server captures the same field (ui/server.mjs
   // wireRun); without this the run model only ever gets a pipelineId from the
@@ -4324,7 +4332,6 @@ if (typeof window !== 'undefined') {
     openNewPipeline,
     onArtifact,
     onArtifactGone,
-    artifactsByNodeCycle,
     viewerKindFor,
     renderArtifact,
     mountRunArtifacts,
@@ -4332,8 +4339,6 @@ if (typeof window !== 'undefined') {
     buildHdArtifacts,
     openRunArtifactPopup,
     downloadRunArtifact,
-    attachNodeArtifactAffordances,
-    buildNodeArtifactAffordance,
   });
 }
 
@@ -6797,9 +6802,9 @@ function renderWorkflowBody(r, panel, pq) {
   body.appendChild(ta);
   const foot = document.createElement('div'); foot.className = 'qpanel-foot';
   const mk = (cls, text) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; return b; };
-  const cancel = mk('qcancel wf-cancel', 'Cancel run');
-  const revise = tagLevel(mk('qopen wf-revise', 'Revise'), 'advanced');
-  const send = mk('qopen wf-send', 'Send'); send.hidden = true;
+  const cancel = mk('btn btn-danger wf-cancel', 'Cancel run');
+  const revise = tagLevel(mk('btn wf-revise', 'Revise'), 'advanced');
+  const send = mk('btn wf-send', 'Send'); send.hidden = true;
   const accept = mk('btn btn-primary wf-accept', 'Accept & run');
   accept.dataset.qpanelSubmit = '';
   accept.dataset.busyLabel = 'Starting…';                 // A31: setPanelBusy's primary swap reads it
@@ -7141,7 +7146,8 @@ function submitAnswer(r, panel = null) {
 // Returns TRUE only when the POST came back 200 — the workflow panel's Revise
 // echo is recorded off that, so a failed send never claims a round the server
 // never saw. `onFail(reason)` hears why a non-422 failure did not land (a step
-// card says it, shaper-cards D13).
+// card says it, shaper-cards D13). With no `onFail`, the run's panels show the reason
+// themselves, as a "Not sent" line (showAnswerNotTaken).
 async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
   if (!r || !r.pendingQuestion) { if (onFail) onFail('this run is not waiting for an answer'); return false; }
   // Re-entrancy guard: an answer is already in flight for this run. Without
@@ -7156,6 +7162,7 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
   noteAnswer(runId, r.pendingQuestion, payload);
 
   setPanelBusy(r, true);
+  showAnswerNotTaken(r, '');
   r._answering = true;
 
   try {
@@ -7189,7 +7196,8 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
       r._answering = false;
       setPanelBusy(r, false);
       onLog(r, { source: 'ui', level: 'error', text: `answer failed: ${err.error || res.status}`, ts: Date.now() });
-      if (onFail) onFail((err && err.error) || `the server answered ${res.status}`);
+      const reason = (err && err.error) || `the server answered ${res.status}`;
+      if (onFail) onFail(reason); else showAnswerNotTaken(r, reason);
       return false;
     }
     // 200: keep pendingQuestion; wait for the next phase/state to confirm resume.
@@ -7199,7 +7207,7 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
     r._answering = false;
     setPanelBusy(r, false);
     onLog(r, { source: 'ui', level: 'error', text: `answer error: ${e.message}`, ts: Date.now() });
-    if (onFail) onFail('the server could not be reached');
+    if (onFail) onFail('the server could not be reached'); else showAnswerNotTaken(r, 'the server could not be reached');
     return false;
   }
 }
@@ -7227,6 +7235,20 @@ function qpanelsFor(r) {
   const chat = CHAT_QPANELS.get(r.runId);
   if (chat) out.push(...chat);
   return out;
+}
+
+// The "Not sent: <reason>" line (the step cards' errLine) on every panel of a run whose answer was refused and
+// whose caller says nothing itself. Clears the old line first; an empty reason only clears.
+function showAnswerNotTaken(r, reason) {
+  for (const panel of qpanelsFor(r)) {
+    panel.querySelectorAll('[data-answer-err]').forEach((el) => el.remove());
+    if (!reason) continue;
+    const line = errLine(document);
+    line.dataset.answerErr = '';
+    line.textContent = `Not sent: ${reason}`;
+    line.hidden = false;
+    panel.append(line);
+  }
 }
 
 // Disable/enable the panels' interactive controls and reflect a "Resuming…"
@@ -10032,8 +10054,8 @@ const WD_TABS = [
   { key: 'map', label: 'Map', level: 'advanced', badge: () => null, visible: () => true, build: (sec, id) => buildWdMap(sec, id) },
   { key: 'team', label: 'Team', level: 'expert', badge: () => null, visible: () => true, build: (sec, id) => buildWdTeam(sec, id) },
   { key: 'actions', needsGit: true, label: 'Actions', level: 'advanced', badge: () => null, visible: () => true, build: (sec, id) => buildWdActions(sec, id) },
-  // Workspace Git event automations: every member's repository, shown while the gitAutomations flag is on.
-  { key: 'automations', needsGit: true, label: 'Automations', level: 'advanced', badge: () => null, visible: () => flagOn('gitAutomations'), build: (sec, id) => buildWdAutomations(sec, id) },
+  // Workspace Git event automations: every member's repository, always shown (Advanced level, needs Git).
+  { key: 'automations', needsGit: true, label: 'Automations', level: 'advanced', badge: () => null, visible: () => true, build: (sec, id) => buildWdAutomations(sec, id) },
 ];
 function initWdTabs(screen, w) {
   initDetailTabs(screen, WD_TABS.map((t) => ({ ...t, icon: PD_TAB_ICONS[t.key] })), w, {
@@ -10722,6 +10744,20 @@ async function postWsMembers(id, body) {
     } else {
       trackWsRescan(id, { skipped: 'choose a scan model to re-scan the workspace' }, cleared);
     }
+  } else if (data.rescan && data.rescan.engineRefused && data.rescan.engineRefused.overridable === true) {
+    // The engine's guardrail refusal of the automatic re-scan: the same consent the wizard offers. Ticked, the
+    // re-scan is posted again with it (the server keeps it on the stored pick); declined, the skip line reads as before.
+    const refused = data.rescan.engineRefused;
+    const engine = scanRefusalEngine({ error: data.rescan.skipped }, refused.engines && refused.engines[0]);
+    const ok = await engineRefusalRetry({ code: 'engine-refused', overridable: true, error: data.rescan.skipped, engines: refused.engines }, 409, engine, scanLabels(engine));
+    if (ok) {
+      const r = await fetch(`/api/workspaces/${encodeURIComponent(id)}/scan`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoRescan: true, allowUnguardedEngine: true }),
+      }).catch((err) => ({ ok: false, status: 0, json: async () => ({ error: err.message }) }));
+      const d2 = await safeJson(r);
+      if (r.ok && d2.runId) trackWsRescan(id, { runId: d2.runId }, cleared);
+      else trackWsRescan(id, { skipped: (d2 && d2.error) || `HTTP ${r.status}` }, cleared);
+    } else trackWsRescan(id, data.rescan, cleared);
   } else if (data.rescan && (data.rescan.runId || data.rescan.skipped || data.rescan.mode === 'none')) trackWsRescan(id, data.rescan, cleared);
   if (wsDetail && wsDetail.id === id) { setWdError(wsDetail.screen, ''); refreshWdOverview(); }
   tpCache.at = 0;
@@ -14534,8 +14570,8 @@ const PD_TABS = [
   { key: 'settings', label: 'Settings', level: 'simple', badge: () => null, visible: () => true, build: (sec, key) => buildPdSettings(sec, key) },
   { key: 'mcp', label: 'Sets', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdMcp(sec, key) },
   { key: 'actions', needsGit: true, label: 'Actions', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdActions(sec, key) },
-  // Git event automations (#711): shown while the gitAutomations flag is on (read when the page opens).
-  { key: 'automations', needsGit: true, label: 'Automations', level: 'advanced', badge: () => null, visible: () => flagOn('gitAutomations'), build: (sec, key) => buildPdAutomations(sec, key) },
+  // Git event automations (#711): shown at the Advanced level, needs Git.
+  { key: 'automations', needsGit: true, label: 'Automations', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdAutomations(sec, key) },
 ];
 function initPdTabs(screen, p) {
   initDetailTabs(screen, PD_TABS.map((t) => ({ ...t, icon: PD_TAB_ICONS[t.key] })), p, {
@@ -17243,13 +17279,25 @@ function setSettingsLoadMsg(text) {
   else if (el.modelsJobsMsg && el.modelsJobsMsg.textContent.startsWith('Could not load settings: ')) reportStatus(el.modelsJobsMsg, 'form-msg', '');
 }
 
+// A card with unsaved edits is left as it is (the Away card's rule): a settings-changed from another
+// card, tab or the CLI must not redraw it from stored values or mark it clean. Only the load path
+// asks: a card's own save repaints through postSettingsCard's `paint`, while its tracker is still dirty.
+// `whenEdited` refreshes what the page reads from the stored values outside the card's own fields.
+// A paint that awaits before it writes gets `stillClean` and asks again after the await: the person may
+// have typed in the card meanwhile.
+function paintUnlessEdited(saveId, paint, whenEdited = null) {
+  const stillClean = () => !settingsCardDirty(saveId)?.isDirty();
+  if (!stillClean()) return whenEdited?.();
+  return paint(stillClean);
+}
+
 async function loadSettings() {
   if (!el.settingsRoot) return;
   try {
     const res = await fetch('/api/settings');
     const data = await safeJson(res);
     if (!res.ok) { setSettingsLoadMsg(data.error || `HTTP ${res.status}`); return; }
-    paintSettings(data);
+    paintUnlessEdited('settingsSave', () => paintSettings(data));
     paintTheme(data.theme);
     paintScreensaver(data.screensaver);
     levelCtl.confirm(data.uiLevel);
@@ -17257,30 +17305,33 @@ async function loadSettings() {
     setWorcaBox(data.box);
     void loadSecurityStatus(document.getElementById('securityStatusBody'));   // Settings › General › Security
     void loadSecretVaultCard(document, { confirm: confirmModal });   // Settings › General › Secret vault
+    // Settings › General › Setup assistant: its four reads only while Settings is on screen (loadSettings also follows a
+    // save made in another tab, from any page).
+    if (currentView() === 'settings') void paintSetupSummary(document, document.getElementById('setupSummary'), proxyFetchJson);
     if (el.aboutUpdateCheck) el.aboutUpdateCheck.checked = data.updateCheck !== false;
     void refreshVersionStatus();
-    paintBudgetSettings(data);
-    paintAskSettings(data);
-    paintScheduleSettings(data);
-    paintTagDimsSettings(data);
+    paintUnlessEdited('budgetSave', () => paintBudgetSettings(data));
+    paintUnlessEdited('askLimitsSave', () => paintAskSettings(data), () => { setChatSummariesPref(data.chat); void paintAskEngine(data); });
+    paintUnlessEdited('schedDefaultsSave', () => paintScheduleSettings(data));
+    paintUnlessEdited('tagDimsSave', () => paintTagDimsSettings(data));
     paintNightSettings(data);
-    paintSyncSettings(data);
-    paintNetworkWaitSettings(data);
-    paintRunLimitsSettings(data);
-    paintSmartNamingSettings(data);
+    paintUnlessEdited('syncDefaultsSave', () => paintSyncSettings(data));
+    paintUnlessEdited('networkWaitSave', () => paintNetworkWaitSettings(data));
+    paintUnlessEdited('runLimitsSave', () => paintRunLimitsSettings(data));
+    paintUnlessEdited('smartNamingSave', () => paintSmartNamingSettings(data));
     paintMemoryModelLink(data);
-    paintActionsSettings(data);
-    paintE2bSettings(data);
-    paintDebugSpawnSettings(data);
+    paintUnlessEdited('act-save', () => paintActionsSettings(data), () => setPreviewPortGate(data));
+    paintUnlessEdited('e2b-settings-save', () => paintE2bSettings(data));
+    paintUnlessEdited('debugSpawnSave', () => paintDebugSpawnSettings(data));
     paintKeepAwakeRow(data.keepAwake !== false);
-    paintPrSettings(data);
+    paintUnlessEdited('prSettingsSave', () => paintPrSettings(data));
     paintChatLinksSettings(data);
     syncRunEngine(data);
-    await paintWorkspaceScanModelsSettings(data);
+    await paintUnlessEdited('wsScanModelsSave', (stillClean) => paintWorkspaceScanModelsSettings(data, stillClean));
     paintBudgetReadout();
     paintTeamCapsReadout();                 // team policy (design board 7): each home's caps, read-only
     refreshBudget();
-    paintChatSettings(data.chat);
+    paintUnlessEdited('chatSettingsSave', (stillClean) => paintChatSettings(data.chat, stillClean));
     paintCredentials();
     void paintExtensionInstall();
     void paintExtensionPairings();
@@ -17442,13 +17493,14 @@ function pairRequestResolved(requestId) {
   if (pairPromptUncovered(requestId)) el.confirmCancel.click();
 }
 
-async function paintChatSettings(prefs) {
+async function paintChatSettings(prefs, stillClean = () => true) {
   if (!el.chatSettingsHost) return;
   let channels = [];
   try {
     const cs = await safeJson(await fetch('/api/chat/status'));
     channels = cs.channels || [];
   } catch { /* render prefs-only */ }
+  if (!stillClean()) return;
   el.chatSettingsHost.replaceChildren(renderChatSettings({ prefs, channels }));
   settingsCardPainted('chatSettingsSave');
 }
@@ -18169,7 +18221,7 @@ document.getElementById('syncDefaultsReset')?.addEventListener('click', (e) => p
   { sync: null }, { button: e.currentTarget, gate: false, busy: 'Resetting…', done: 'Reset' }));
 settingsCardDirty('syncDefaultsSave');
 
-// Settings › Runs › Wait for the network (network-wait.mjs).
+// Settings › General › Wait for the network (network-wait.mjs).
 function paintNetworkWaitSettings(data) {
   const d = data && data.networkWait;
   const on = document.getElementById('networkWaitEnabled');
@@ -18306,7 +18358,6 @@ async function snPaintCost(naming) {
     if (c && typeof c.estimatedUsd === 'number') out.textContent = `${model}About 300 tokens in, 30 out: ≈ $${c.estimatedUsd.toFixed(5)} per suggestion. ${base}`;
     else if (model) out.textContent = `${model}${base}`;
   }
-  settingsCardPainted('smartNamingSave');
 }
 /** Settings › Memory's link to the Defragment model. A defragment run takes its run engine's own "Memory defragment"
  *  job (orchestrator.mjs defragSlotPair): the line names that harness's Helper jobs when it has the job. A harness
@@ -18651,9 +18702,10 @@ async function testModelRow(id, btn) {
 
 // ---- Settings › Runs › Workspaces: the models every scan starts with (D17). Create workspace
 // can change them for one scan; Re-scan uses them.
-async function paintWorkspaceScanModelsSettings(data) {
+async function paintWorkspaceScanModelsSettings(data, stillClean = () => true) {
   if (!document.getElementById('wsScanModel')) return;
   wsScanCatalog = await fetchTitleModelCatalog();
+  if (!stillClean()) return;
   wsScanData = data || {};
   wsScanEngineTouched = false;
   const pick = scanModelsFrom(data);
@@ -19017,7 +19069,7 @@ async function deletePluginProfile(name, sourceId, profile, showErr) {
 
 // Connect: save the form, then poll validateConfig until it settles. Polling
 // is what lets an interactive sign-in (a browser the connector launched, which
-// outlives the 30s op budget) finish without the user clicking again — the
+// outlives the op time limit) finish without the user clicking again — the
 // connector answers { pending: true } for as long as it is still waiting.
 const CONNECT_POLL_MS = 5000;
 const CONNECT_MAX_MS = 5 * 60 * 1000;
@@ -22262,7 +22314,7 @@ function addFixFlow(btn) {
   const row = btn.dataset.row;
   if (!row) return;
   closeModelEditorDialog();
-  if (row === 'copilot') openSetup({ entry: 'fix', step: 'access' });
+  if (row === 'copilot') openSetup({ entry: 'fix', step: 'models' });
   else goToProviders(row);
 }
 
@@ -22692,7 +22744,7 @@ function onModelsToolbarClick(t) {
   }
   if (t.classList.contains('mdl-fix') && t.dataset.row) {
     // Copilot signs in inside the setup assistant (AC-4.5); a key is set on its Providers row.
-    if (t.dataset.row === 'copilot') openSetup({ entry: 'fix', step: 'access' });
+    if (t.dataset.row === 'copilot') openSetup({ entry: 'fix', step: 'models' });
     else goToProviders(t.dataset.row);
     return true;
   }
@@ -33633,6 +33685,8 @@ function rdStateCopy(r, stepName) {
     // #1450: a premium model nobody chose — never resumed by itself; the person continues on it or switches.
     const id = r.modelConfirm?.model || '';
     const label = id ? (modelById(id)?.label || id) : 'a premium model';
+    // An [init] pause may be a mismatch with a model the person chose: only the recorded reason says which.
+    if (r.modelConfirm?.at === 'init' && r.pauseDetail) return `Paused: ${r.pauseDetail} Continue on ${label}, or switch model.`;
     return `Paused before ${step}: it would run on ${label}, a premium model nobody chose. Continue on it, or switch model.`;
   }
   if (r.pauseReason === 'drain') return 'Paused while worca was stopping. Resume continues from here. The worktree and progress are kept.';
@@ -33670,6 +33724,7 @@ function rdStateCopy(r, stepName) {
     const at = r.finishedAtMs
       ? ` Finished at ${startedLabel(new Date(r.finishedAtMs).toISOString())}.`
       : '';
+    if (r.status === 'stopped' && r.reviewStop && r.reviewStop.reason) return `${reviewerStopSentence(String(r.reviewStop.reason))}${at}`;
     const by = r.status === 'stopped' && r.lastAction && r.lastAction.kind === 'stop' ? personLabel(r.lastAction.by) : '';
     return `${runStatusMeta(r).word}${by ? ` by ${by}` : ''}.${at}`;
   }
@@ -33780,7 +33835,6 @@ function rdAgentsBody(sec, r) {
   const graphifyByGroup = stepGraphifyFromSteps(r.steps);
   const statusOf = stepStatusByKey(r.steps, r.stepper);
   const modelByNode = stepModelByNode(r.stepper, r.runEngine || 'claude', r.steps);
-  const cardsByNode = new Map();   // nodeId -> first group card, for the per-node artifact affordance
 
   for (const key of keys) {
     const list = Array.isArray(groups[key]) ? groups[key] : [];
@@ -33840,19 +33894,9 @@ function rdAgentsBody(sec, r) {
         skillPillsHtml(s && s.skills);
       card.appendChild(row);
     }
-    const nodeId = artifactNodeIdOf(key);
-    if (!cardsByNode.has(nodeId)) cardsByNode.set(nodeId, card);
     sec.appendChild(card);
   }
-  // Per-node "Artifacts (N)" affordance from the live, attributed r.artifacts —
-  // which only live WS events fill, so a browser reload mid-run (or a UI started
-  // after the run began) left every node card without one until the user happened
-  // to open the separate Artifacts tab. Seed here too; it no-ops once done.
-  attachNodeArtifactAffordances(cardsByNode, r.artifacts, r.pipelineId || r.id, sec);
   paintTelemetry(sec, r.pipelineId || r.id, { live: true });
-  hydrateRunArtifacts(r).then((added) => {
-    if (added) attachNodeArtifactAffordances(cardsByNode, r.artifacts, r.pipelineId || r.id, sec);
-  });
 }
 
 // ── Sessions tab (session groups, Task 58) ───────────────────────────────────
@@ -34896,7 +34940,7 @@ const chatRunControls = {
     const r = chatLiveRun(ref);
     if (!r || !r.pendingQuestion) return Promise.resolve(false);
     if (questionId && r.pendingQuestion.id && r.pendingQuestion.id !== questionId) return Promise.resolve(false);
-    return postAnswer(r, payload);
+    return stepPost(r, payload);
   },
   paintQuestion: chatPaintQuestion,
   releaseQuestion: chatReleaseQuestion,
@@ -35831,8 +35875,8 @@ async function openRunArtifact(ctx, path, srcKind) {
 
 // ── Per-step artifact viewers (Phase 3 UI) ──────────────────────────────────
 // DOM glue for per-step artifacts. The pure primitives live in
-// ./artifact-view.mjs (artifactsByNodeCycle / viewerKindFor / renderArtifact);
-// this block lists a run's artifacts per node, opens one through the id-based
+// ./artifact-view.mjs (viewerKindFor / renderArtifact);
+// this block lists a run's artifacts in the Artifacts tab, opens one through the id-based
 // GET /api/runs/:id/artifact route, and renders it with the typed viewer. Content
 // is untrusted DATA — the markdown path reuses the vendored marked + DOMPurify.
 
@@ -35918,16 +35962,8 @@ function isDisplayableArtifact(a) {
   return !!a && !!(a.relPath || a.path) && isBrowsableKind(a.kind);
 }
 
-// Compact human byte size for an artifact row (0 renders as "0 B").
-function fmtArtifactBytes(n) {
-  const b = Number(n) || 0;
-  if (b < 1024) return `${b} B`;
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
-  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 // ── The popup viewer (Chat P5) ───────────────────────────────────────────────
-// Every artifact opener — the Artifacts tabs, the Agents tab's per-node rows, `.log-artifact` lines, the graph's End
+// Every artifact opener — the Artifacts tabs, `.log-artifact` lines, the graph's End
 // result chip, the History header's result link and the Chat (chatDeps.openArtifact) — opens ONE popup
 // (./artifacts/viewer.mjs). #viewer-card keeps only the plain-text notices showViewer() writes.
 
@@ -36070,121 +36106,6 @@ chatDeps.revealFile = async ({ threadId, attId, name }) => {
   notify({ tone: 'err', title: `Could not show ${name || 'the file'}`, detail: (body && body.error) || 'The server did not answer.' });
 };
 
-// One clickable artifact row (kind chip · name · byte size) for the Agents tab's per-node list. It opens the popup with
-// its node's rows as the ←/→ list.
-function buildArtifactRow(a, pid, siblings = null) {
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'artifact-row';
-  const name = artifactRelOf(a).split('/').filter(Boolean).pop() || a.kind || 'artifact';
-  row.innerHTML =
-    `<span class="artifact-kind mono">${escapeHtml(a.kind || '')}</span>`
-    + `<span class="artifact-name">${escapeHtml(name)}</span>`
-    + (a.bytes != null ? `<span class="artifact-bytes mono">${escapeHtml(fmtArtifactBytes(a.bytes))}</span>` : '');
-  row.addEventListener('click', () => { openRunArtifactPopup({ pipelineId: pid }, a, siblings); });
-  return row;
-}
-
-// Append one bucket's artifacts to `mount`, collapsing any kind bulky enough to
-// bury the rest (groupArtifactsByKind) behind a single summary toggle. The
-// collapsed rows are built on FIRST EXPAND, not up front: a three-deck run
-// indexes 84 screenshots, and eagerly building 84 buttons nobody opens is the
-// cost this whole affordance exists to avoid.
-function appendArtifactRows(mount, list, pid, expanded = null, keyPrefix = '') {
-  for (const g of groupArtifactsByKind(list)) {
-    if (!g.collapsed) {
-      for (const a of g.items) mount.appendChild(buildArtifactRow(a, pid, list));
-      continue;
-    }
-    // Which groups are open lives OUTSIDE the DOM: every state frame repaints
-    // this pane from scratch (the Agents tab rebuilds its per-node affordances),
-    // so DOM-held state would snap the group shut on the next frame — while the
-    // run is live, which is the only time 43 screenshots are arriving.
-    const stateKey = `${keyPrefix}\u0000${g.kind}`;
-    const open0 = !!expanded && expanded.has(stateKey);
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'artifact-bulk-toggle';
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.innerHTML =
-      `<span class="artifact-kind mono">${escapeHtml(g.kind)}</span>`
-      + `<span class="artifact-name">${g.items.length} files</span>`;
-    const body = document.createElement('div');
-    body.className = 'artifact-bulk-list';
-    const fill = () => { if (!body.childElementCount) for (const a of g.items) body.appendChild(buildArtifactRow(a, pid, list)); };
-    body.hidden = !open0;
-    if (open0) { fill(); toggle.setAttribute('aria-expanded', 'true'); }
-    toggle.addEventListener('click', () => {
-      const open = body.hidden;
-      if (open) fill();
-      body.hidden = !open;
-      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (expanded) { if (open) expanded.add(stateKey); else expanded.delete(stateKey); }
-    });
-    mount.append(toggle, body);
-  }
-}
-
-// A collapsed "Artifacts (N)" affordance for one node's artifacts, expanding to a
-// list of clickable rows. Returns null when the node produced none.
-function buildNodeArtifactAffordance(list, pid, expanded = null, keyPrefix = '') {
-  if (!Array.isArray(list) || !list.length) return null;
-  const wrap = document.createElement('div');
-  wrap.className = 'node-artifacts';
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'artifact-toggle';
-  toggle.setAttribute('aria-expanded', 'false');
-  toggle.textContent = `Artifacts (${list.length})`;
-  const body = document.createElement('div');
-  body.className = 'artifact-list';
-  appendArtifactRows(body, list, pid, expanded, keyPrefix);
-  const stateKey = `${keyPrefix}\u0000__node__`;
-  const open0 = !!expanded && expanded.has(stateKey);
-  body.hidden = !open0;
-  if (open0) toggle.setAttribute('aria-expanded', 'true');
-  toggle.addEventListener('click', () => {
-    const open = body.hidden;
-    body.hidden = !open;
-    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (expanded) { if (open) expanded.add(stateKey); else expanded.delete(stateKey); }
-  });
-  wrap.append(toggle, body);
-  return wrap;
-}
-
-/** The open-group set for a pane, hung on the PERSISTENT host element (the tab
- *  section outlives every repaint of its contents). */
-function expandedArtifactSet(host) {
-  if (!host) return null;
-  if (!host.__artifactExpanded) host.__artifactExpanded = new Set();
-  return host.__artifactExpanded;
-}
-
-// Append per-node "Artifacts (N)" affordances to already-built agent group cards.
-// `cardsByNode` is nodeId -> the first group card for that node; each node's
-// artifacts (flattened across its cycles) render once, on its first card. Legacy
-// artifacts with nodeId == null land in artifactsByNodeCycle's '__run__' bucket
-// and are surfaced by the run-level Artifacts tab, not here.
-function attachNodeArtifactAffordances(cardsByNode, artifacts, pid, host = null) {
-  if (!(cardsByNode instanceof Map) || !cardsByNode.size) return;
-  // Same display gate as the Artifacts tab (isDisplayableArtifact): transient
-  // markers (questions/live-log/pipeline) never become a clickable, 404-able row.
-  const groups = artifactsByNodeCycle((Array.isArray(artifacts) ? artifacts : []).filter(isDisplayableArtifact));
-  for (const [nodeId, card] of cardsByNode) {
-    // Idempotent: this runs once synchronously and again when hydration lands,
-    // and appending both times left two "Artifacts (N)" toggles on every node
-    // card until the next state frame happened to repaint the tab.
-    for (const old of card.querySelectorAll(':scope > .node-artifacts')) old.remove();
-    const byCyc = groups.get(nodeId);
-    if (!byCyc) continue;
-    const list = [];
-    for (const arr of byCyc.values()) for (const a of arr) list.push(a);
-    const aff = buildNodeArtifactAffordance(list, pid, expandedArtifactSet(host), `node:${nodeId}`);
-    if (aff) card.appendChild(aff);
-  }
-}
-
 // The Artifacts tab (Running + History): the folder browser (./artifacts/browser.mjs) — a folder per step in the
 // Agents tab's order (subsGroupsForRender), "Cycle N" subfolders for a step that ran more than once, a closed folder
 // for a burst of one kind, the unattributed "Run" folder last, and a header search. ONE browser per section, built on
@@ -36266,8 +36187,8 @@ function buildRdArtifacts(sec, ctx) {
 
 // `r.artifacts` is built ONLY from live WS `artifact` events, and the state
 // snapshot carries none — so reloading the browser mid-run left the Artifacts
-// tab reading "(no artifacts recorded)", the badge gone and every per-node
-// affordance vanished, while the server had the full attributed list all along.
+// tab reading "(no artifacts recorded)" and the badge gone, while the server had
+// the full attributed list all along.
 // Seed from the same route History uses, skipping anything a live event already
 // delivered (a rewritten file is re-indexed, so the same rel can arrive twice).
 // 5 pages x the route's 200-row cap = 1,000 rows. A ceiling, not a target: it
@@ -36289,10 +36210,9 @@ function hydrateRunArtifacts(r) {
   // also sets this, and `paint` runs on that same frame.
   const pid = r && r.pipelineId;
   if (!pid) return Promise.resolve(false);
-  // ONE shared promise, handed to every caller. Two panes seed from this (the
-  // Artifacts tab and the Agents tab's per-node affordances), and a plain
-  // "already started" guard made whichever asked second resolve false and skip
-  // its repaint — so it rendered the empty state it had built a moment earlier.
+  // ONE shared promise, handed to every caller. The Artifacts tab paints again
+  // while a walk is still out, and a plain "already started" guard would make
+  // that later paint resolve false and skip its repaint, leaving the empty state.
   // A failure clears the slot so the next repaint retries: marking the run
   // hydrated up front let one server hiccup disable seeding for the life of the
   // page, which is the failure this exists to prevent.
@@ -37245,6 +37165,7 @@ const mergeBackFactsOf = (h) => (h && h.sameAsSource === true && h.mergeBack
 const histRun = (p, st = null) => ({ status: String((p && p.status) || (st && st.status) || '').toLowerCase(),
   pauseReason: (p && p.pauseReason) || '', pr: runPrFor(p, storedPrOf(p && p.id)), ...(p && p.inBase ? { inBase: p.inBase } : {}),
   ...(p && p.prUnknown ? { prUnknown: true } : {}),
+  ...(p && p.reviewStop && typeof p.reviewStop.reason === 'string' ? { reviewStop: { reason: p.reviewStop.reason } } : {}),
   ...(memberPrsOf(p).length ? { memberPrs: memberPrsOf(p) } : {}), ...mergeBackFactsOf(p),
   // D24: passed through for the model; the saved state's branch carries a round marker on a frozen row.
   // A round's History row carries its marker as `roundOf` (run-model roundOf reads `.round`).
@@ -37306,7 +37227,7 @@ const roundsSig = (r) => (r.rounds && r.rounds.length ? [r.roundsLine || '', r.r
 // A group row paints its words: a new word rebuilds the row. Every row's signature also holds its ring's form and the
 // real step its line names; the ring's fill is not in it (paintRings moves it in place).
 const groupLineSig = (r) => listLine(r, { time: Number.isFinite(r.activityMs) ? rowTime(r.activityMs, Date.now()) : '' });
-const runsRowSig = (r) => [r.key, r.pipelineId, r.href, r.title, r.model.state, roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.kind === 'chain' ? groupLineSig(r) : r.count || '',
+const runsRowSig = (r) => [r.key, r.pipelineId, r.href, r.title, r.model.state, r.reviewStop || '', roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.kind === 'chain' ? groupLineSig(r) : r.count || '',
   r.model.pr ? [r.model.pr.id, r.model.pr.word, r.model.pr.title, r.model.pr.icon, r.model.pr.pending ? 1 : 0] : 0, r.ring ? r.ring.form : '', r.stepAt ? [r.stepAt.label, r.stepAt.detail] : 0,
   r.activityMs || 0, r.groupName, r.cost ?? null, r.costUsd ?? null, r.needs ? 1 : 0,
   r.kind === 'chain' ? [r.open ? 1 : 0, r.members.map((m) => [m.key, m.model.state, m.model.line, m.title, m.href, m.cost ?? null, m.model.symbol || '', roundsSig(m), m.ring ? m.ring.form : '',
@@ -39921,7 +39842,7 @@ function stepperNodeLabel(stepper, id) {
 const needStopBy = (a) => (a && a.kind === 'stop' ? personLabel(a.by) : '');
 /** C3 `end`: the failed step (its stepper label), who stopped the run, and when it finished as 24-hour HH:MM: the
  *  finish this tab saw, else the latest ledger row's end. */
-function needEnd(run, { by = '', finishedAtMs = null } = {}) {
+function needEnd(run, { by = '', finishedAtMs = null, reviewStop = '' } = {}) {
   const rows = Array.isArray(run && run.steps) ? run.steps : [];
   const failed = ledgerRows(run || {}).filter((x) => x && x.status === 'error').pop();
   const step = failed && failed.nodeId ? stepperNodeLabel(run.stepper, failed.nodeId) : '';
@@ -39932,7 +39853,7 @@ function needEnd(run, { by = '', finishedAtMs = null } = {}) {
       if (Number.isFinite(t) && t > ms) ms = t;
     }
   }
-  return { step, by, at: ms ? startedLabel(new Date(ms).toISOString()).slice(0, 5) : '' };
+  return { step, by, reviewStop, at: ms ? startedLabel(new Date(ms).toISOString()).slice(0, 5) : '' };
 }
 /** C3 `pause` of a parked run: its reason, the parked line (never the question's "until the questions above are
  *  answered") and, on a cost pause, the cost words (no clock in them, so the need stays the same between frames, I2).
@@ -40001,7 +39922,7 @@ function rovNeedFacts(screen, f, extra = {}) {
     return { ...common, status,
       ask: r.pendingQuestion ? needAsk(r, r.pendingQuestion) : null,
       pause: NEED_PARKED.has(status) ? needPause(r, status, r.stepper) : null,
-      end: RD_TERMINAL.includes(status) ? needEnd(g, { by: needStopBy(r.lastAction), finishedAtMs: r.finishedAtMs }) : null,
+      end: RD_TERMINAL.includes(status) ? needEnd(g, { by: needStopBy(r.lastAction), finishedAtMs: r.finishedAtMs, reviewStop: (r.reviewStop || g.reviewStop || {}).reason || '' }) : null,
       base: null,
       review: files.length ? { sandbox: execEnvTitle(r.execEnv), files } : null,
       // As the old banner: the retry's end as local HH:MM (runNeeds prints it as given).
@@ -40027,7 +39948,7 @@ function rovNeedFacts(screen, f, extra = {}) {
   return { ...common, status,
     ask: t && t.pendingQuestion ? needAsk(t, t.pendingQuestion) : null,
     pause,
-    end: RD_TERMINAL.includes(status) ? needEnd(st, { by: needStopBy(seen && seen.lastAction), finishedAtMs: seen && seen.finishedAtMs }) : null,
+    end: RD_TERMINAL.includes(status) ? needEnd(st, { by: needStopBy(seen && seen.lastAction), finishedAtMs: seen && seen.finishedAtMs, reviewStop: (st.reviewStop || {}).reason || '' }) : null,
     base: f.baseLine ? { canResolve: !!f.baseLine.canResolve, prOpen: !!f.baseLine.prOpen, fixing: !!f.baseLine.fixing, name: f.base || '' } : null,
     review: files.length ? { sandbox: execEnvTitle(st.execEnv), files } : null,
     network: null,
@@ -41318,12 +41239,13 @@ async function finishSetup() {
   return { missing: gs.status && gs.status.providerSignedIn === false ? ['provider'] : [] };
 }
 /** The setup assistant (D18). A second open while one is up moves it to `step` instead. */
-function openSetup({ entry = 'rerun', step = 'check', team = null, teamHash = null } = {}) {
+function openSetup({ entry = 'rerun', step = 'welcome', team = null, teamHash = null, teamLabel = null } = {}) {
   if (setupDialog) { setupDialog.goTo(step); return; }
   setMobileNavOpen(false);
   const deps = { finishSetup };
-  setupDialog = openSetupAssistant({ doc: document, entry, step, team, deps, onClose: (how, { applied = false, next, readyShown = false, finishing = false } = {}) => {
+  setupDialog = openSetupAssistant({ doc: document, entry, step, team, teamLabel, deps, onClose: (how, { applied = false, next, readyShown = false, finishing = false } = {}) => {
     setupDialog = null;
+    if (applied && currentView() === 'settings') void paintSetupSummary(document, document.getElementById('setupSummary'), proxyFetchJson);
     if (next) location.hash = next;
     // A7: a first start always continues to the welcome; a finished re-run that applied something ends on the
     // doors, and a Finish with nothing applied goes back to the page; a fix-it run (entry 'fix') returns to
@@ -41357,7 +41279,7 @@ async function paintTeamNotice() {
 document.getElementById('acct-team-setup')?.addEventListener('click', () => {
   const n = teamNoticeNow; if (!n) return;
   acctFly.close();
-  openSetup({ entry: 'team', step: 'review', team: n.home, teamHash: n.hash });
+  openSetup({ entry: 'team', step: 'review', team: n.home, teamHash: n.hash, teamLabel: n.label });
 });
 
 function gsShelfHost() { return document.getElementById('getting-started-host'); }
@@ -42346,7 +42268,6 @@ function parseSettingsParam(param = '') {
   const i = param.indexOf('/');
   const tab = i === -1 ? param : param.slice(0, i);
   const sub = i === -1 ? '' : param.slice(i + 1);
-  if (tab === 'automations' && !flagOn('gitAutomations')) return ['general', ''];
   return SETTINGS_TABS.includes(tab) ? [tab, sub] : ['general', ''];
 }
 // The canonical param for a tab: General is plain '#settings', never '#settings/general'; a link to one of its
@@ -42726,6 +42647,22 @@ function paintSearchPlaceholder() {
 // entry point (tab click, hash, deep link, legacy redirect, boot, a direct
 // showView call such as addModelOn) goes through exactly one render.
 // `param` is already canonical: '' | '<tab>' | 'guardrails/<id>'.
+// The open pane's head: its tab's icon and name, at the top of the pane (sticky on a wide screen, where the column
+// scrolls out of reach of the name). Made once per pane from the tab button, so a renamed tab or icon follows.
+function paintSettingsHead(tab) {
+  const pane = settingsPanes.find((p) => p.dataset.tab === tab);
+  const b = el.settingsTabs?.querySelector(`button[data-tab="${tab}"]`);
+  if (!pane || !b || pane.querySelector(':scope > .settings-pane-head')) return;
+  const head = document.createElement('div');
+  head.className = 'settings-pane-head';
+  const svg = b.querySelector('svg')?.cloneNode(true);
+  const h = document.createElement('h1');
+  h.className = 'settings-pane-title';
+  h.textContent = [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() || b.textContent.trim();
+  if (svg) head.append(svg);
+  head.append(h);
+  pane.prepend(head);
+}
 function showSettingsTab(param = '') {
   const [tab, sub] = parseSettingsParam(param);
   currentSettingsTab = tab;
@@ -42738,6 +42675,7 @@ function showSettingsTab(param = '') {
     }
   }
   paintSettingsSub(tab);
+  paintSettingsHead(tab);
   // A narrow screen scrolls the strip sideways: keep the open tab in sight (centred, the page itself does not move).
   const strip = el.settingsTabs, onTab = strip?.querySelector('button.on');
   if (onTab && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = onTab.offsetLeft - (strip.clientWidth - onTab.offsetWidth) / 2;
@@ -44369,7 +44307,7 @@ let pdAutomationsSeq = 0;
 async function buildPdAutomations(sec, key) {
   sec.classList.add('pd-sec-automations');
   const proj = projectByKey(key);
-  if (!proj || !flagOn('gitAutomations')) return;
+  if (!proj) return;
   const seq = ++pdAutomationsSeq;
   await buildAutomationsTab(sec, { target: { projectDir: proj.path }, where: 'this project', stale: () => seq !== pdAutomationsSeq,
     reload: () => buildPdAutomations(sec, key), openRun: (ev) => openAutomationRun(ev, key) });
@@ -44378,7 +44316,6 @@ async function buildPdAutomations(sec, key) {
 let wdAutomationsSeq = 0;
 async function buildWdAutomations(sec, id) {
   sec.classList.add('pd-sec-automations');
-  if (!flagOn('gitAutomations')) return;
   const seq = ++wdAutomationsSeq;
   await buildAutomationsTab(sec, { target: { workspaceId: id }, where: 'this workspace', stale: () => seq !== wdAutomationsSeq,
     reload: () => buildWdAutomations(sec, id),
@@ -44472,7 +44409,7 @@ async function buildAutomationsTab(sec, { target, where, stale, reload, openRun 
 let automationsOverviewSeq = 0;
 async function loadAutomationsView() {
   const host = document.getElementById('automations-body');
-  if (!host || !flagOn('gitAutomations')) return;
+  if (!host) return;
   const seq = ++automationsOverviewSeq;
   if (!(state.projects || []).length) await loadProjects();
   const r = await mcpApi('GET', '/api/automations');

@@ -189,3 +189,12 @@ test('a role-review reviewer: a diff spec keeps the reviewer\'s own port ids; a 
   for (const t of ['plan', undefined, 'code']) assert.equal(rolePortsOf(t), ROLE_REVIEW_PORTS);
   assert.ok(Object.isFrozen(ROLE_REVIEW_DIFF_PORTS) && Object.isFrozen(ROLE_REVIEW_DIFF_PORTS.outputs[0]));
 });
+
+test('firedOutputs fires nothing for a stopped verdict, blocking or not; plain verdicts are unchanged', () => {
+  const outs = [{ id: 'review', when: 'blocking' }, { id: 'pass', when: 'clean' }, { id: 'log', when: 'always' }];
+  const stopped = { reason: 'plan says stop' };
+  assert.deepEqual(firedOutputs(outs, { issues: [{ severity: 'critical' }], stopped }), []);
+  assert.deepEqual(firedOutputs(outs, { issues: [], stopped }), []);
+  assert.deepEqual(firedOutputs(outs, { issues: [{ severity: 'critical' }] }).map((o) => o.id), ['review', 'log']);
+  assert.deepEqual(firedOutputs(outs, { issues: [] }).map((o) => o.id), ['pass', 'log']);
+});

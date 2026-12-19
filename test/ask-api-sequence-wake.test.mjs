@@ -187,6 +187,22 @@ test('a member Worca stopped (orch.stop(\'worca\')): the event stopped wakes onc
   assert.equal(wakes(s.thread.id).length, 1);
 });
 
+test('a member the reviewer stopped (state.reviewStop, no recorded action): the event stopped wakes once', async () => {
+  await idle();
+  const s = sequence({ titles: ['Roles', 'Invites'] });
+  ran(s, 1, 'done');
+  const m2 = ran(s, 2, 'running', { live: true });
+  m2.orch.state.reviewStop = { reason: 'the plan said stop', nodeId: 'n_check' };
+  m2.orch.state.status = 'stopped';
+  getDb().prepare('UPDATE pipelines SET outcome = ? WHERE id = ?').run(JSON.stringify({ reviewStop: m2.orch.state.reviewStop }), m2.pid);
+  setStatus(m2.pid, 'stopped');
+  await note();
+  const [lines] = await waitFor(() => { const w = firstLines(s.thread.id); return w.length ? w : null; });
+  assert.equal(lines[0], `[worca event] run sequence ${s.id} "Team accounts" stopped at run 2 of 2, "Invites": it was stopped by the reviewer: the plan said stop.`);
+  await settle();
+  assert.equal(wakes(s.thread.id).length, 1);
+});
+
 test('an ended event for a canceled sequence, or with no chat, wakes nothing (Δ2: emitted by hand)', async () => {
   await idle();
   const s = sequence({ titles: ['Roles', 'Invites'] });

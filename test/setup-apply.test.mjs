@@ -221,7 +221,7 @@ test('access.copilot: Apply never moves a stored sign-in to another GitHub host 
     await assert.rejects(planSetupApply({ access: { copilot }, work: { pipelineCostLimitUsd: 7 } }, deps), (e) => {
       assert.ok(e instanceof SetupFieldError, String(e));
       assert.deepEqual([e.field, e.code, e.message], ['access.copilot', 'COPILOT_HOST_MOVE',
-        `GitHub Copilot is signed in on ${was}, and Apply never signs you out. To use another GitHub host, press Sign in with GitHub on Model access.`]);
+        `GitHub Copilot is signed in on ${was}, and Apply never signs you out. To use another GitHub host, press Sign in with GitHub on Models.`]);
       return true;
     });
     assert.deepEqual(writes, []);
@@ -305,9 +305,10 @@ test('AC-3.3: one write, one ordered result per side effect', async () => {
   const seen = [];
   const out = await runSetupSteps(plan, { deps, onResult: (r) => seen.push(r) });
   assert.equal(writes.length, 1);
-  assert.deepEqual(seen.map((r) => r.id), ['proxy-swap', 'proxy-login', 'copilot-signin', 'copilot-import', 'role-test.claude.everyday']);
+  // Every job is tested as runs will use it: the changed one, and Worca's picks for the two left empty.
+  assert.deepEqual(seen.map((r) => r.id), ['proxy-swap', 'proxy-login', 'copilot-signin', 'copilot-import', 'role-test.claude.deep', 'role-test.claude.everyday', 'role-test.claude.quick']);
   assert.ok(seen.every((r) => r.state === 'ok'));
-  assert.deepEqual(calls, ['proxy-swap', 'proxy-login', 'copilot-signin', 'copilot-import', 'test:claude-sonnet-5-5']);
+  assert.deepEqual(calls, ['proxy-swap', 'proxy-login', 'copilot-signin', 'copilot-import', 'test:claude-opus-5-5', 'test:claude-sonnet-5-5', 'test:claude-haiku-5-5']);
   assert.equal(out.ok, true);
   const s = read();
   assert.equal(s.pipelineCostLimitUsd, 5);
@@ -321,7 +322,7 @@ test('a cliDecides role is accepted and adds no role-test step (#1450)', async (
   seed({});
   const { deps } = fakeDeps();
   const plan = await planSetupApply({ models: { modelRoles: { claude: { deep: { cliDecides: true }, everyday: { model: 'claude-sonnet-5-5' } } }, testRoles: true } }, deps);
-  assert.deepEqual(plan.steps.map((s) => s.id), ['role-test.claude.everyday']);
+  assert.deepEqual(plan.steps.map((s) => s.id), ['role-test.claude.everyday', 'role-test.claude.quick'], 'deep is left to the harness: nothing to test');
   await commitSetupPlan(plan, deps);
   assert.deepEqual(read().modelRoles.claude.deep, { cliDecides: true });
 });
@@ -334,11 +335,13 @@ test('AC-3.3 full order: every side-effect kind, roles labelled with their engin
     access: { copilot: { signIn: true, importModels: ['claude-opus-5-5'] }, openai: { baseUrl: 'http://127.0.0.1:8080/v1', importModels: ['qwen3'] } },
     models: { modelRoles: { claude: { everyday: { model: 'claude-sonnet-5-5' } }, codex: { quick: { model: 'gpt-5.5-mini' } } }, testRoles: true },
   }, deps);
-  assert.deepEqual(out.results.map((r) => r.id), ['proxy-swap', 'proxy-login', 'copilot-signin', 'copilot-import', 'openai-import', 'role-test.claude.everyday', 'role-test.codex.quick']);
-  assert.deepEqual(calls, ['proxy-swap', 'proxy-login', 'copilot-signin', 'copilot-import', 'openai-import', 'test:claude-sonnet-5-5', 'test:gpt-5.5-mini']);
+  assert.deepEqual(out.results.map((r) => r.id), ['proxy-swap', 'proxy-login', 'copilot-signin', 'copilot-import', 'openai-import',
+    'role-test.claude.deep', 'role-test.claude.everyday', 'role-test.claude.quick', 'role-test.codex.deep', 'role-test.codex.everyday', 'role-test.codex.quick']);
+  assert.deepEqual(calls, ['proxy-swap', 'proxy-login', 'copilot-signin', 'copilot-import', 'openai-import',
+    'test:claude-opus-5-5', 'test:claude-sonnet-5-5', 'test:claude-haiku-5-5', 'test:gpt-5.6-sol', 'test:gpt-6.2-sol', 'test:gpt-5.5-mini']);
   assert.equal(out.results[0].line, SAVED_TEXT);
   assert.equal(out.results[4].line, 'Imported 1 model from http://127.0.0.1:8080/v1.');
-  assert.deepEqual(out.results.slice(-2).map((r) => r.label), ['Everyday tasks · Claude Code', 'Quick jobs · OpenAI Codex']);
+  assert.deepEqual(out.results.filter((r) => /everyday|codex\.quick/.test(r.id)).map((r) => r.label), ['Everyday tasks · Claude Code', 'Everyday tasks · OpenAI Codex', 'Quick jobs · OpenAI Codex']);
 });
 
 test('proxy-swap lines are the card\'s sentences', async () => {
@@ -392,7 +395,7 @@ test('a failing role test fails that step only and skips the rest', async () => 
   seed({});
   const { deps } = fakeDeps({ testModel: async (id) => (id === 'claude-opus-5-5' ? { ok: false, message: 'model not found', hint: 'Pick another model.' } : { ok: true }) });
   const { out } = await applyAll({ models: { modelRoles: { claude: { deep: { model: 'claude-opus-5-5' }, quick: { model: 'claude-haiku-5-5' } } }, testRoles: true } }, deps);
-  assert.deepEqual(out.results.map((r) => r.state), ['failed', 'skipped']);
+  assert.deepEqual(out.results.map((r) => r.state), ['failed', 'skipped', 'skipped'], 'deep fails; everyday (Worca\'s pick) and quick are not run');
   assert.equal(out.results[0].line, 'Model not found. Pick another model.');
   assert.equal(out.retry, 'role-test.claude.deep');
 });
@@ -409,9 +412,10 @@ test('roles on models this apply imports are planned, written once, and tested a
   }, deps);
   assert.deepEqual(writes, [['modelRoles']]);
   assert.deepEqual(read().modelRoles, COPILOT_ROLES);
-  assert.deepEqual(plan.steps.map((s) => s.id), ['copilot-import', 'role-test.claude.deep', 'role-test.claude.quick']);
+  assert.deepEqual(plan.steps.map((s) => s.id), ['copilot-import', 'role-test.claude.deep', 'role-test.claude.everyday', 'role-test.claude.quick']);
   assert.equal(plan.steps[1].importedBy, 'copilot-import');
-  assert.deepEqual(calls, ['copilot-import', 'test:copilot-claude-opus-5.5', 'test:copilot-gpt-5.5-mini']);
+  assert.equal(plan.steps[2].importedBy, undefined, 'everyday runs on Worca\'s pick, no import');
+  assert.deepEqual(calls, ['copilot-import', 'test:copilot-claude-opus-5.5', 'test:claude-sonnet-5-5', 'test:copilot-gpt-5.5-mini']);
   assert.equal(out.ok, true);
 });
 
@@ -450,6 +454,7 @@ test('a failed import marks its role tests not run and offers Retry from the imp
   const rows = out.results.filter((r) => r.id.startsWith('role-test.'));
   assert.deepEqual(rows.map((r) => [r.state, r.line]), [
     ['skipped', 'Not run: copilot-claude-opus-5.5 was not imported.'],
+    ['skipped', 'Not run: Import Copilot models failed first.'],
     ['skipped', 'Not run: copilot-gpt-5.5-mini was not imported.'],
   ]);
   assert.equal(out.ok, false);
@@ -466,7 +471,7 @@ test('an import that skips a role\'s model: that role is not run, the others are
     access: { copilot: { importModels: ['claude-opus-5.5', 'gpt-5.5-mini'] } },
     models: { modelRoles: COPILOT_ROLES, testRoles: true },
   }, deps);
-  assert.deepEqual(calls, ['copilot-import', 'test:copilot-claude-opus-5.5']);
+  assert.deepEqual(calls, ['copilot-import', 'test:copilot-claude-opus-5.5', 'test:claude-sonnet-5-5']);
   assert.equal(out.results.find((r) => r.id === 'role-test.claude.quick').line, 'Not run: copilot-gpt-5.5-mini was not imported.');
   assert.equal(out.ok, false);
   assert.equal(out.retry, 'copilot-import');
@@ -485,7 +490,9 @@ test('a skipped role model and a later failing role test: Retry is the import, t
     models: { modelRoles: roles, testRoles: true },
   }, deps);
   assert.equal(out.results.find((r) => r.id === 'role-test.claude.quick').line, 'Not run: copilot-gpt-5.5-mini was not imported.');
-  assert.equal(out.results.find((r) => r.id === 'role-test.claude.everyday').state, 'failed');
+  // Deep (Worca's pick) is tested first and fails; the rest wait.
+  assert.equal(out.results.find((r) => r.id === 'role-test.claude.deep').state, 'failed');
+  assert.equal(out.results.find((r) => r.id === 'role-test.claude.everyday').state, 'skipped');
   assert.equal(out.ok, false);
   assert.equal(out.retry, 'copilot-import');
 });
@@ -614,7 +621,7 @@ test('models.askModels: the Chat model is written in the one settings write, wit
   assert.equal(writes.length, 1);
   assert.deepEqual(new Set(writes[0]), new Set(['uiLevel', 'askModels']));
   assert.deepEqual(read().askModels, { claude: { model: 'claude-opus-5-5', effort: 'high' } });
-  assert.deepEqual(plan.steps, [], 'testRoles tests roles only, and none are saved');
+  assert.deepEqual(plan.steps.map((s) => s.id), ['role-test.claude.deep', 'role-test.claude.everyday', 'role-test.claude.quick'], 'testRoles tests the jobs (here Worca\'s picks), never the Chat model');
   assert.equal(out.ok, true);
 });
 
@@ -724,10 +731,10 @@ test('broker: an importModels-only Copilot block imports, plans pending ids and 
     models: { modelRoles: { claude: { deep: { model: 'copilot-claude-opus-5.5' } } }, testRoles: true },
   }, deps);
   assert.deepEqual(plan.refused, []);
-  assert.deepEqual(plan.steps.map((s) => s.id), ['copilot-import', 'role-test.claude.deep']);
+  assert.deepEqual(plan.steps.map((s) => s.id), ['copilot-import', 'role-test.claude.deep', 'role-test.claude.everyday', 'role-test.claude.quick']);
   assert.equal(plan.steps[0].skip, undefined);
   assert.equal(plan.steps[1].importedBy, 'copilot-import');
-  assert.deepEqual(calls, ['copilot-import', 'test:copilot-claude-opus-5.5']);
+  assert.deepEqual(calls, ['copilot-import', 'test:copilot-claude-opus-5.5', 'test:claude-sonnet-5-5', 'test:claude-haiku-5-5']);
   assert.equal(out.ok, true);
 });
 
@@ -858,10 +865,10 @@ test('E2E POST /api/setup/apply: roles on the models this apply imports (the rep
     assert.equal(res.status, 202, await res.clone().text());
     const { id, written, steps } = await res.json();
     assert.deepEqual(written, ['modelRoles']);
-    assert.deepEqual(steps.map((s) => s.id), ['copilot-import', 'role-test.claude.deep', 'role-test.claude.quick']);
+    assert.deepEqual(steps.map((s) => s.id), ['copilot-import', 'role-test.claude.deep', 'role-test.claude.everyday', 'role-test.claude.quick']);
     const job = await settled(id);
     assert.equal(job.ok, true, JSON.stringify(job.results));
-    assert.deepEqual(tested, ['copilot-claude-opus-5.5', 'copilot-gpt-5.5-mini']);
+    assert.deepEqual(tested, ['copilot-claude-opus-5.5', 'claude-sonnet-5-5', 'copilot-gpt-5.5-mini']);
     const s = read();
     assert.equal(s.modelRoles.claude.deep.model, 'copilot-claude-opus-5.5');
     assert.ok(s.models.some((m) => m.id === 'copilot-claude-opus-5.5' && m.upstream.provider === 'copilot'));
@@ -881,7 +888,7 @@ test('E2E POST /api/setup/apply: a failed import reports its roles not run and r
     assert.equal(job.retry, 'copilot-import');
     assert.equal(job.results.find((r) => r.id === 'copilot-import').state, 'failed');
     assert.deepEqual(job.results.filter((r) => r.id.startsWith('role-test.')).map((r) => r.line),
-      ['Not run: copilot-claude-opus-5.5 was not imported.', 'Not run: copilot-gpt-5.5-mini was not imported.']);
+      ['Not run: copilot-claude-opus-5.5 was not imported.', 'Not run: Import Copilot models failed first.', 'Not run: copilot-gpt-5.5-mini was not imported.']);
   } finally { globalThis.fetch = realFetch; }
 });
 

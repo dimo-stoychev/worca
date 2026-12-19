@@ -12,3 +12,4 @@
 .ask-seqstop-spacer{flex:1 1 0;min-width:0;}
 .ask-seqstop-stub{overflow-wrap:anywhere;}
 .ask-seqstop-word{font-weight:500;color:var(--ink-2);}
+.ask-seqstop-head[data-by="reviewer"] .ask-seqstop-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}

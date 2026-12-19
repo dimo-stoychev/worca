@@ -10,6 +10,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
 import { stopAndSettle } from './helpers/stop-and-settle.mjs';
 import { createWorkspace, readWorkspace, setWorkspaceScanPick } from '../src/core/workspaces.mjs';
+import { setRunEngineSetting, writeSettingsKeys } from '../src/core/settings.mjs';
 
 useTempHome(after);
 
@@ -20,6 +21,8 @@ const JSONH = { 'Content-Type': 'application/json' };
 const send = (method, p, b) => fetch(`${base}${p}`, { method, headers: JSONH, body: JSON.stringify(b ?? {}) });
 const CODEX_MODEL = 'gpt-5.5';   // a builtin catalog model that runs on codex only
 const CODEX_PICK = { engine: 'codex', scanModel: CODEX_MODEL, scanEffort: null, agentModel: null, agentEffort: null };
+const COPILOT_MODEL = 'copilot/gpt-5.5';   // the catalog id a Copilot-only install scans on
+const COPILOT_PICK = { engine: 'copilot', scanModel: COPILOT_MODEL, scanEffort: null, agentModel: null, agentEffort: null };
 const repo = () => { const d = templateRepo('wse-repo', { branch: 'main', user: true, files: { 'README.md': '# hi\n' } }); created.push(d); return d; };
 
 before(async () => {
@@ -69,6 +72,57 @@ test('with the consent the scan starts on codex, the node pinned to the codex mo
   await stopAndSettle(runs, (e) => e.id === runId);
 });
 
+test('a copilot first scan without consent is refused at once (409 engine-refused, overridable, engines [copilot]) and creates no run', async () => {
+  const before = runs.size;
+  const r = await firstScan({ engine: 'copilot', models: { scanModel: COPILOT_MODEL } });
+  assert.equal(r.status, 409);
+  const j = await r.json();
+  assert.equal(j.code, 'engine-refused');
+  assert.equal(j.overridable, true);
+  assert.deepEqual(j.engines, ['copilot']);
+  assert.match(j.error, /^engine copilot:/);
+  assert.match(j.error, /tick Allow unguarded/);
+  assert.equal(runs.size, before);
+});
+
+test('with the consent the copilot scan starts: run engine copilot, consent on the harness', async () => {
+  const r = await firstScan({ engine: 'copilot', allowUnguardedEngine: true, models: { scanModel: COPILOT_MODEL } });
+  assert.equal(r.status, 200);
+  const { runId } = await r.json();
+  const o = runs.get(runId).orch;
+  assert.equal(o.claude.engine, 'copilot');
+  assert.equal(o._allowUnguardedEngine, true);
+  await stopAndSettle(runs, (e) => e.id === runId);
+});
+
+test('a copilot-only install (run engine copilot, no engine in the body) resolves the scan to copilot and its consent works', async () => {
+  await setRunEngineSetting('copilot');
+  try {
+    const body = { models: { scanModel: COPILOT_MODEL } };
+    const refused = await firstScan(body);
+    assert.equal(refused.status, 409);
+    assert.deepEqual((await refused.json()).engines, ['copilot']);
+    const ok = await firstScan({ ...body, allowUnguardedEngine: true });
+    assert.equal(ok.status, 200);
+    const { runId } = await ok.json();
+    assert.equal(runs.get(runId).orch.claude.engine, 'copilot');
+    await stopAndSettle(runs, (e) => e.id === runId);
+  } finally { await setRunEngineSetting(null); }
+});
+
+test('a consented copilot scan with no pick in the body carries the consent into the run\'s scan models', async () => {
+  await writeSettingsKeys({ workspaces: { scan: COPILOT_PICK } });
+  try {
+    const r = await firstScan({ engine: 'copilot', allowUnguardedEngine: true });
+    assert.equal(r.status, 200);
+    const { runId } = await r.json();
+    const sm = runs.get(runId).orch.opts.scanModels;
+    assert.equal(sm.allowUnguardedEngine, true);
+    assert.notEqual(sm.source, 'explicit');
+    await stopAndSettle(runs, (e) => e.id === runId);
+  } finally { await writeSettingsKeys({ workspaces: undefined }); }
+});
+
 test('a Claude first scan carries no engine pick into the run (byte-identical path)', async () => {
   const r = await firstScan({ models: { scanModel: 'claude-sonnet-5', scanEffort: 'medium', agentModel: 'sonnet', agentEffort: 'medium' } });
   assert.equal(r.status, 200);
@@ -76,6 +130,7 @@ test('a Claude first scan carries no engine pick into the run (byte-identical pa
   const o = runs.get(runId).orch;
   assert.equal(o.opts.claude?.engine, undefined);
   assert.equal(o.opts.scanModels.engine, undefined);
+  assert.equal(o.opts.scanModels.allowUnguardedEngine, undefined);
   await stopAndSettle(runs, (e) => e.id === runId);
 });
 
@@ -190,8 +245,31 @@ test('without stored consent the member-change re-scan is skipped with the engin
   _testing.setAutoRescan(true);
   const out = await _testing.afterMembersChanged(ws, [], {});
   assert.match(out.skipped || '', /^engine codex:/);
+  assert.deepEqual(out.engineRefused, { overridable: true, engines: ['codex'] });
   assert.equal(runs.size, before);
   assert.deepEqual((await readWorkspace(ws.id)).scanModels, CODEX_PICK);
+});
+
+test('the copilot member-change re-scan without stored consent is skipped and reports engineRefused', async () => {
+  const ws = await createWorkspace({ name: 'WSE auto copilot', projectPaths: [repo(), repo()], scanModels: COPILOT_PICK });
+  _testing.setAutoRescan(true);
+  const out = await _testing.afterMembersChanged(ws, [], {});
+  assert.match(out.skipped || '', /^engine copilot:/);
+  assert.deepEqual(out.engineRefused, { overridable: true, engines: ['copilot'] });
+});
+
+test('a member-change re-scan refused for another reason carries no engineRefused', async () => {
+  const claudePick = { scanModel: 'claude-sonnet-5', scanEffort: 'medium', agentModel: 'sonnet', agentEffort: 'medium' };
+  const ws = await createWorkspace({ name: 'WSE auto other', projectPaths: [repo(), repo()], scanModels: claudePick });
+  const live = await send('POST', `/api/workspaces/${ws.id}/scan`, {});   // a scan the person started: it must end first
+  assert.equal(live.status, 200);
+  const { runId } = await live.json();
+  try {
+    _testing.setAutoRescan(true);
+    const out = await _testing.afterMembersChanged(ws, [], {});
+    assert.match(out.skipped || '', /live run/);
+    assert.equal('engineRefused' in out, false);
+  } finally { await stopAndSettle(runs, (e) => e.id === runId); }
 });
 
 test('a re-scan asked on gemini with no gemini model answers 428 and keeps the codex pick', async () => {
@@ -217,4 +295,17 @@ test('a consented re-scan refused by a live run stores no consent', async () => 
   } finally {
     runs.delete('fake-live');
   }
+});
+
+test('a consented re-scan of a workspace with no stored pick carries the consent into the run\'s scan models', async () => {
+  await writeSettingsKeys({ workspaces: { scan: COPILOT_PICK } });
+  try {
+    const ws = await createWorkspace({ name: 'WSE no pick', projectPaths: [repo(), repo()] });
+    assert.equal((await readWorkspace(ws.id)).scanModels ?? null, null);
+    const r = await send('POST', `/api/workspaces/${ws.id}/scan`, { engine: 'copilot', allowUnguardedEngine: true });
+    assert.equal(r.status, 200);
+    const { runId } = await r.json();
+    assert.equal(runs.get(runId).orch.opts.scanModels.allowUnguardedEngine, true);
+    await stopAndSettle(runs, (e) => e.id === runId);
+  } finally { await writeSettingsKeys({ workspaces: undefined }); }
 });

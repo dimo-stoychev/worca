@@ -14,7 +14,7 @@ import { join } from 'node:path';
 export {
   SEVERITIES, BLOCKING, normalizeSeverity, hasBlocking, blockingIssues,
 } from '../shared/graph/verdict.mjs';
-import { BLOCKING, normalizeSeverity } from '../shared/graph/verdict.mjs';
+import { BLOCKING, normalizeSeverity, stoppedOf } from '../shared/graph/verdict.mjs';
 import { normalizeReviewChecklist } from '../shared/review/checklist.mjs';
 
 /** Coerce any value to a trimmed string (empty string for null/undefined). */
@@ -309,7 +309,9 @@ export function normalizeReview(data) {
   // `fixed`: the refiner's issues found in its input and fixed in its output — information only, never blocking.
   const fixed = normalizeIssueList(data.fixed);
   const checklist = normalizeReviewChecklist(data.checklist);
+  const stopped = stoppedOf(data.stopped);
   return { issues, summary: asString(data.summary).trim(),
+    ...(stopped ? { stopped } : {}),
     ...(fixed.length ? { fixed } : {}), ...(checklist ? { checklist } : {}), ...(closed.length ? { closed } : {}) };
 }
 

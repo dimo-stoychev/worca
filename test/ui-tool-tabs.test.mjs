@@ -2,7 +2,7 @@
 // moves, hidden counts, the server-shell sync, persistence; and kinds as registrations.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { viewOf, viewKey, inView, sessionScope, scopeQuery, runQuery, createTabModel, cleanScope, BLOCKED, TOOLS_KEY, openKeyOf } from '../ui/public/tool-tabs.mjs';
+import { viewOf, viewKey, inView, sessionScope, scopeQuery, runQuery, createTabModel, cleanScope, targetOfState, stateOfTarget, BLOCKED, TOOLS_KEY, openKeyOf } from '../ui/public/tool-tabs.mjs';
 import { createToolRegistry, ICON_SLOTS } from '../ui/public/tool-kinds.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -338,4 +338,22 @@ test('knownKind: a kept or mirrored tab of a turned-off kind (Changes) is droppe
   const added = m.adopt(P, [{ id: 'tab_ac', kind: 'changes' }, { id: 'tab_af', kind: 'files' }]);
   assert.deepEqual(added.map((t) => t.id), ['tab_af'], 'a mirrored Changes tab is not adopted');
   assert.deepEqual(createTabModel({ storage: { getItem: () => store.get(TOOLS_KEY), setItem() {} } }).tabs().map((t) => t.kind).includes('files'), true, 'without knownKind every kind is kept');
+});
+
+test('adopt: a terminal tab takes its member into state', () => {
+  const m = createTabModel({ storage: memStore(), newId: ids });
+  const chat = { type: 'chat', id: 'ask_0000aaaa' };
+  const [withMember, without] = m.adopt(chat, [{ id: 'tab_wm', kind: 'terminal', target: { member: 'api-2' } }, { id: 'tab_nm', kind: 'terminal' }]);
+  assert.equal(withMember.state.member, 'api-2');
+  assert.equal('member' in without.state, false);
+});
+
+test('a member Files tab at the member root round-trips its member through the mirror target', () => {
+  assert.deepEqual(targetOfState({ member: 'app-1' }), { path: '.', dir: true, member: 'app-1' });
+  assert.equal(targetOfState({}), null);
+  const st = stateOfTarget({ path: '.', dir: true, member: 'app-1' });
+  assert.equal(st.member, 'app-1');
+  assert.equal(st.path, undefined);
+  assert.equal(st.file, undefined);
+  assert.deepEqual(targetOfState({ ...st }), { path: '.', dir: true, member: 'app-1' });
 });

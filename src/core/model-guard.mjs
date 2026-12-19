@@ -28,10 +28,11 @@ export function preStepVerdict({ model, source, step, confirmed = [], premium })
 /**
  * At the step's [init] line (the model Claude Code actually started).
  * @param {{requested?:string, init?:string, source?:string|null, step:string, confirmed?:string[],
- *   premium:(id:string)=>boolean, routed:(id:string)=>boolean}} o
+ *   premium:(id:string)=>boolean, routed:(id:string)=>boolean, wire?:string}} o  `wire`: the id worca passed as
+ *   `--model` when it differs from `requested` (the model env's ANTHROPIC_MODEL); `init` may report either one.
  * @returns {{ok:true, note?:string}|{pause:true, model:string, detail:string}}
  */
-export function initVerdict({ requested, init, source, step, confirmed = [], premium, routed }) {
+export function initVerdict({ requested, init, source, step, confirmed = [], premium, routed, wire }) {
   if (!init) return { ok: true };
   if (isConfirmed(confirmed, init)) return { ok: true };
   if (source === 'cli-decides') return premium(init) ? { ok: true, note: `Claude Code picked ${init} (premium).` } : { ok: true };
@@ -39,7 +40,11 @@ export function initVerdict({ requested, init, source, step, confirmed = [], pre
     return { pause: true, model: init, detail: `Claude Code started ${step} on ${init}, a premium model nobody chose.` };
   }
   if (requested && !isAlias(requested) && !routed(requested) && upstreamKey(init) !== upstreamKey(requested)) {
-    return { pause: true, model: init, detail: `${step} asked for ${requested} but Claude Code started ${init}.` };
+    const sent = typeof wire === 'string' && wire ? wire : null;
+    if (!sent || (!isAlias(sent) && upstreamKey(init) !== upstreamKey(sent))) {
+      const via = sent && upstreamKey(sent) !== upstreamKey(requested) ? ` (sent to Claude Code as ${sent})` : '';
+      return { pause: true, model: init, detail: `${step} asked for ${requested}${via} but Claude Code started ${init}.` };
+    }
   }
   if (premium(init) && unchosen(source)) {
     return { pause: true, model: init, detail: `Claude Code started ${step} on ${init}, a premium model nobody chose.` };

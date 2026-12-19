@@ -990,7 +990,7 @@ test('27 the snapshot carries the full resume state, including outputs and recor
   const s = h.last();
   assert.deepEqual(Object.keys(s).sort(), [
     'ask', 'asks', 'consumed', 'deadEnds', 'ended', 'execs', 'gate', 'gates', 'graph',
-    'ordinals', 'outputs', 'seq', 'tokens', 'version', 'wires',
+    'ordinals', 'outputs', 'seq', 'stopped', 'tokens', 'version', 'wires',
   ]);
   assert.equal(s.version, 2);
   assert.equal(s.outputs['n_make.out'].path, '/p/plan.md', 'latched OUTPUT tokens survive');
@@ -1610,4 +1610,85 @@ test('4.1: a sibling that never settles does not hold the run past the grace', {
   const t = Date.now();
   assert.equal(await sched.run(), 'error');
   assert.ok(Date.now() - t < 2000, 'bounded by the grace');
+});
+
+// ── a reviewer stop ──────────────────────────────────────────────────────────
+
+const STOPPING = (reason = 'the plan said stop') => ({ verdict: { ...BLOCKING(), stopped: { reason } } });
+
+test('31 a stopped verdict beats blocking issues: no token, no fix cycle, no End; the run resolves "stopped"', async () => {
+  const h = harness({
+    template: LOOP_TPL,
+    script: { n_make: () => md('/p/plan.md'), n_check: () => STOPPING('base check failed') },
+  });
+  assert.equal(await h.scheduler.run(), 'stopped');
+  assert.equal(h.callsFor('n_work').length, 1, 'no fix cycle');
+  assert.equal(h.callsFor('n_check').length, 1);
+  assert.equal(h.tokenEvents().some((t) => t.nodeId === 'n_check'), false, 'no output token from the stopping node');
+  assert.deepEqual(h.gates.filter((g) => g.state === 'held'), []);
+  const st = h.scheduler.getState();
+  assert.equal(st.endReached, false);
+  assert.deepEqual(st.stopped, { nodeId: 'n_check', executionId: 'x:n_check:1', reason: 'base check failed' });
+  assert.equal(h.execEvents().find((e) => e.nodeId === 'n_check' && e.status === 'done').verdict.stopped, true);
+});
+
+test('31b a stop withdraws a gate another branch holds and does not wait for an answer', { timeout: 5000 }, async () => {
+  const tpl = TPL(
+    [N('n_task', 'task'), N('n_pol', 'agent', 'polisher'), N('n_chk', 'agent', 'checker'), N('n_end', 'end')],
+    [W('w1', 'n_task.task', 'n_pol.plan'), W('w2', 'n_pol.revise', 'n_pol.revise', { maxCycles: 2 }),
+      W('w3', 'n_pol.plan', 'n_end.result'), W('w4', 'n_task.task', 'n_chk.plan'), W('w5', 'n_chk.pass', 'n_end.result')],
+  );
+  const hold = deferred();
+  const asked = deferred();
+  const h = harness({
+    template: tpl,
+    script: { n_pol: (a) => blockingRevise(`/p/r${a.ordinal}.md`), n_chk: () => hold.promise },
+    onAsk: (a) => { asked.resolve(a); return new Promise(() => {}); },
+  });
+  const run = h.scheduler.run();
+  await asked.promise;
+  hold.resolve(STOPPING());
+  assert.equal(await run, 'stopped');
+  assert.equal(h.scheduler.getState().gate, null);
+});
+
+test('31c a snapshot taken after the stop reattaches into a run that resolves "stopped" and runs nothing', async () => {
+  const first = harness({
+    template: LOOP_TPL,
+    script: { n_make: () => md('/p/plan.md'), n_check: () => STOPPING() },
+  });
+  await first.scheduler.run();
+  const resumed = harness({ template: LOOP_TPL, script: {} });
+  resumed.scheduler.reattach(first.last());
+  assert.equal(await resumed.scheduler.run(), 'stopped');
+  assert.deepEqual(resumed.calls, []);
+  assert.equal(resumed.scheduler.getState().stopped.reason, 'the plan said stop');
+});
+
+test('31d an abort requested before the stop settles still resolves "error"', async () => {
+  const hold = deferred();
+  const h = harness({
+    template: LOOP_TPL,
+    script: { n_make: () => md('/p/plan.md'), n_check: () => hold.promise },
+  });
+  const run = h.scheduler.run();
+  await tick();
+  h.scheduler.abort();
+  hold.resolve(STOPPING());
+  assert.equal(await run, 'error');
+});
+
+test("31d a user's Stop that a finishing reviewer races is not latched as the reviewer's stop", { timeout: 5000 }, async () => {
+  const tpl = TPL(
+    [N('n_task', 'task'), N('n_chk', 'agent', 'checker'), N('n_end', 'end')],
+    [W('w1', 'n_task.task', 'n_chk.plan'), W('w2', 'n_chk.pass', 'n_end.result')],
+  );
+  const hold = deferred();
+  const h = harness({ template: tpl, script: { n_chk: () => hold.promise } });
+  const run = h.scheduler.run();
+  await new Promise((r) => setTimeout(r, 20));
+  h.scheduler.abort();
+  hold.resolve(STOPPING());
+  assert.equal(await run, 'error');
+  assert.equal(h.scheduler.getState().stopped, null);
 });

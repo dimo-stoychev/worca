@@ -1,4 +1,4 @@
-// ui/public/automations-view.mjs — Git event automations (docs/git-automations.md, flag gitAutomations).
+// ui/public/automations-view.mjs — Git event automations (docs/git-automations.md).
 //   renderAutomations          a project's or a workspace's Automations tab: the Auto-handle switches, the rules, what
 //                              they did (a workspace's watches every member's repository)
 //   renderAutomationsOverview  Settings › Automations: which projects automate what, delivery, recent activity

@@ -11,7 +11,7 @@ import * as m_chat_status from './status.mjs';
 import * as m_chat_widgets from './widgets.mjs';
 import * as m_chat_follows from './follows.mjs';
 export const SEGMENTS = Object.freeze([
-  Object.freeze([]),   // before app.use('/api/automations', requireFlag('gitAutomations'));
+  Object.freeze([]),   // before the Git event automations routes
   Object.freeze([m_chat_thread_cards, m_chat_ask, m_chat_threads, m_chat_thread_turns, m_chat_groups, m_chat_pinpoint, m_chat_feature_run_card, m_chat_widgets, m_chat_follows]),   // before app.use('/api/mcp', (req, res, next) => {
   Object.freeze([]),   // before app.use((req, res, next) => {
   Object.freeze([]),   // before app.use('/api/skills', (req, res, next) => {

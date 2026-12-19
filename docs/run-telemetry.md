@@ -43,7 +43,7 @@ Prompts, answers, tool inputs and tool output are never recorded: only names, co
 |---|---|
 | Claude Code, Qwen Code | Yes, main agent and sub-agents |
 | OpenCode | Yes, main agent; sub-agents only as a total after the run |
-| Codex, Copilot, Cursor, Gemini CLI, Goose | No. One `result` per session, which adds up the input of every call in that session: it is not a context size, so the page shows it as **session input**, never as a peak. Goose's input already holds the cache tokens (checked on Gemini and through Claude Code, goose 1.55), so its cache is not added again. |
+| Codex, Copilot, Cursor, Antigravity, Goose | No. One `result` per session, which adds up the input of every call in that session: it is not a context size, so the page shows it as **session input**, never as a peak. Goose's input already holds the cache tokens (checked on Gemini and through Claude Code, goose 1.55), so its cache is not added again. |
 
 Calls through Worca's model bridge are recorded like any other Claude Code call. The bridge
 always reports zero cache-write tokens, and nothing here records the bridge's own timings.

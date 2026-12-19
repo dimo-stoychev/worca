@@ -85,7 +85,6 @@ function assertHiddenWins(sel) {
 const ROWS = [
   ['.rd-pause', 'ui-running-pause-fixes (f)'], ['.rd-stop', 'ui-running-pause-fixes (f)'],
   ['.rd-night-wrap', 'ui-night-mode: a hidden night switch really is hidden'],
-  ['.artifact-list', 'ui-run-artifacts: restates display:none for a hidden .artifact-list'],
   ['.sched-after', 'ui-schedule-sheet-after'],
   // (.sched-kind is never hidden by attribute: schedule-sheet.mjs mounts it or not.)
   // The New schedule dialog (scheduled-runs/schedule-dialog.mjs) shows one When block at a time by attribute.

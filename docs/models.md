@@ -46,7 +46,7 @@ model, **Change where it runs** in the model form's foot makes the choice again
 
 ### Harnesses, providers and models
 
-A **harness** runs the agents: Claude Code, Codex, Copilot, Cursor, Gemini CLI, Goose,
+A **harness** runs the agents: Claude Code, Codex, Copilot, Cursor, Antigravity, Goose,
 OpenCode or Qwen Code, picked per run (see [Engines](#engines)), and per step when a step's model names one (see
 [Per-step harness](#per-step-harness)). A **provider** is where a model's tokens are billed: a harness's own
 sign-in, or an endpoint. A **model** sits on one provider. Which harnesses can
@@ -120,9 +120,9 @@ Agents run on Claude Code by default. The other engines are all in **beta**: Ope
   **Allow unguarded** (`--allow-unguarded-engine`), or Permissive (`--guardrails permissive`); the partial
   rules still apply, and the run log lists what is held. One consent covers every harness the run uses, a Claude
   Code run with one step on Codex included.
-- Copilot, Cursor, Gemini CLI and Qwen Code report no dollar cost; Goose and OpenCode price
+- Copilot, Cursor, Antigravity and Qwen Code report no dollar cost; Goose and OpenCode price
   what they know. Each section's **Cost** note says how worca shows it.
-- Chat runs on every engine but Cursor ([Chat](#chat)).
+- Chat runs on every engine but Cursor and Antigravity ([Chat](#chat)).
 - A model's connection decides which engines can run it
   ([Harnesses, providers and models](#harnesses-providers-and-models)).
 
@@ -383,7 +383,7 @@ unchanged ([Model roles](#model-roles)).
 ## Model roles
 
 Every model slot that has no value of its own falls back to one of three
-roles. Set them once in the setup assistant (its Models step), or with the role
+roles. Set them once in the setup assistant (its Roles step, for the harness runs start on), or with the role
 tiles of Models › Jobs. Everything else then follows
 them: you only set a model elsewhere to override a role.
 
@@ -421,13 +421,12 @@ Roles are kept per harness (`modelRoles.claude`, `modelRoles.codex`,
 `modelRoles.copilot`, … one per engine): a Claude run never reads the Codex
 roles, not even for a step pinned to Codex: that step's own pick names its model. An empty role on Claude Code or Codex runs Worca's default for it (below);
 on every other harness the tool picks its own model. Nothing in `settings.json`
-is rewritten for this. Every engine has roles, so a Copilot, Cursor, Gemini CLI, Qwen Code,
+is rewritten for this. Every engine has roles, so a Copilot, Cursor, Antigravity, Qwen Code,
 Goose or OpenCode run takes its steps' models from that engine's roles. Helper
 jobs still run on Claude or Codex only, so the other engines' roles cover
 steps and Chat. On OpenCode, which refuses a step that names no model, roles
-are the simple way to give every step one. The setup assistant shows roles for
-Claude, the engines it found ready and your run engine; the harness tiles of
-Models › Jobs (Expert) show every engine. A team policy's `models.roles` and a
+are the simple way to give every step one. The setup assistant sets the roles of
+the harness runs start on; the harness tiles of Models › Jobs (Expert) show every engine. A team policy's `models.roles` and a
 shared team setup carry Claude's and Codex's roles only.
 
 A role names a catalog model that runs on its harness; the server refuses any
@@ -482,7 +481,8 @@ warnings (the tool decides, or Claude Code is signed out).
   `model_confirm`; `--yes` runs pause too, and nothing resumes it by itself. It
   also stops a step right after its `[init]` line when Claude Code started a
   premium model nobody chose, or a different model than was asked for (an alias,
-  a routed model and a session-group member are never compared). **Continue on
+  a routed model and a session-group member are never compared; a model whose env
+  sets `ANTHROPIC_MODEL` is compared with that id as well). **Continue on
   <model>** (`POST /api/resume { "confirmModel": "<id>" }`, or
   `worca resume <id> --confirm-model <model>`) runs it, and the run does not ask
   again for that model; **Switch model and continue…** (`worca resume <id>
@@ -625,6 +625,8 @@ URL on this machine or a private network (`localhost`, `127.x`, `10.x`,
 LM Studio, a LAN vLLM, needs no key: leave it empty and the bridge sends no
 `Authorization` header. The OpenAI-compatible row's **Import models** opens Add
 model's list for the base URL typed in the row ([Import from a server you run](#import-from-a-server-you-run)).
+In the [setup assistant](setup-assistant.md#the-guide), the Models step's **Find models** lists the same server,
+and the OpenAI-compatible models you tick there are imported when you apply.
 
 **Max concurrent requests** is per provider. Requests over the cap wait; they
 never fail. Copilot's ships at 4 (keep it low), the others' at 8. OpenRouter
@@ -1724,7 +1726,7 @@ talks to answers at all.
   that time. Cost-cap, usage-limit, sign-in, quota, model and error pauses, and your
   own pauses, are never resumed. The audit trail says "Network back: … run resumed
   by worca (network watch)": the system resumed it, not a person.
-- **Settings**: *Settings › Runs › Wait for the network* (Advanced) switches it off
+- **Settings**: *Settings › General › Wait for the network* (Advanced) switches it off
   or changes the longest wait (30 minutes to 24 hours); `settings.json` key
   `networkWait: { enabled, maxWaitMin }`. For tests and CI the env wins when set:
   `WORCA_NETWORK_WAIT` (`0` / `false` = off), `WORCA_NETWORK_WAIT_MAX_MS` (the longest
@@ -1775,7 +1777,7 @@ talks to answers at all.
   of the CLI's own ~3 minutes of retries, then pauses as recoverable, resume it
   once the limit clears.
 - **A step loses the network**: worca waits for the endpoint (up to 4 hours by
-  default, Settings › Runs › Wait for the network) and retries by itself; see
+  default, Settings › General › Wait for the network) and retries by itself; see
   [When the network drops](#when-the-network-drops).
 - **"prompt is too long" early in a run**: expected on a translated model:
   Copilot's prompt limits are well below Anthropic's, and the run compacts.

@@ -17,7 +17,6 @@ process.env.WORCA_AUTOMATIONS_POLL = '0';
 
 const JSONH = { 'Content-Type': 'application/json' };
 let srv, base, repoA, repoB, lone, server, gitInfo, db, ws;
-const prevFlags = process.env.WORCA_FLAGS;
 const call = (method, p, body) => fetch(`${base}${p}`, { method, headers: JSONH, ...(body ? { body: JSON.stringify(body) } : {}) });
 
 async function gitRepo(prefix, remote) {
@@ -54,19 +53,17 @@ after(async () => {
   await stopAndSettle(server.runs, () => true).catch(() => {});
   if (srv) await new Promise((r) => srv.close(r));
   gitInfo.reset();
-  if (prevFlags === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = prevFlags;
   for (const d of [repoA, repoB, lone]) await rm(d, { recursive: true, force: true });
 });
 
 beforeEach(() => {
-  process.env.WORCA_FLAGS = 'gitAutomations';
   db.getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM automation_cursors; DELETE FROM automation_deliveries');
   gitInfo.setRunner((cmd, args, o) => (cmd === 'gh' ? Promise.resolve({ ok: false, stdout: '', stderr: 'offline', code: 1 }) : gitInfo.defaultRun(cmd, args, o)));
 });
 
-test('with the flag off the workspace routes answer 404', async () => {
-  delete process.env.WORCA_FLAGS;
-  assert.equal((await call('GET', `/api/automations?workspaceId=${ws.id}`)).status, 404);
+test('the workspace routes answer with no WORCA_FLAGS', async () => {
+  assert.equal(process.env.WORCA_FLAGS, undefined);
+  assert.equal((await call('GET', `/api/automations?workspaceId=${ws.id}`)).status, 200);
 });
 
 test('a workspace\'s rules: its members\' repositories, the workspace limits, its own switches', async () => {

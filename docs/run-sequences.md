@@ -99,7 +99,7 @@ run 1 is due now, run k waits **after** run k−1 and starts from its branch. Th
 - While the run before works, asks a question, is paused or was interrupted and can still be resumed, the next run
   waits.
 - When the run before is done, the next run starts on its feature branch.
-- When the run before ends badly (an error, stopped by you, canceled, missed or archived), the runs after it are not
+- When the run before ends badly (an error, stopped by you or by the reviewer because the plan said to stop, canceled, missed or archived), the runs after it are not
   marked missed: they keep waiting, and the sequence reads **stopped**. No notice is sent for each of them.
 
 A member's ticket is changed only from its sequence. Run now, Cancel and Change… on the Schedules page, `worca schedule
@@ -109,16 +109,20 @@ as skipped.
 
 ## When a run fails
 
-A sequence stops when one of its runs fails, is stopped by you, or could not start. Worca finds that stop on its next
+A sequence stops when one of its runs fails, is stopped (by you, or by the reviewer because the plan said to stop), or could not start. Worca finds that stop on its next
 scheduler pass (and right after each answer below) and tells it **once**, in one message:
 
 - **A notice** in the Activity feed (Schedules › Needs you), kind `sequence_stopped`, for example "“Invites” failed. 2 runs after it are
-  waiting." (or "was stopped", "could not start"; "It was the last run." when none wait).
+  waiting." (or "was stopped", "could not start"; "It was the last run." when none wait). When the reviewer stopped it, the
+  notice gives the reason: "“Invites” was stopped by the reviewer: the plan said stop. 2 runs after it are waiting." The
+  sequence page, its card, the Activity row and the chat's event give the reviewer's reason the same way.
 - **A card in the chat** the sequence was started from (type `sequence-stop`), when that chat still exists and is not
   archived. It names the run, how many wait after it and, when Skip would leave out more, "Skip also leaves out: …".
-  The chat's list marks it unread.
+  When the reviewer stopped the run, its head reads "“Invites” was stopped by the reviewer: the plan said stop", on one
+  line, with the whole text in its tooltip. The chat's list marks it unread.
 - **On a chat channel** bound to that chat, the card is posted as text that says to choose in Worca, with an
-  **Open in worca** link. A channel that also receives notifications gets the card's post only, not the notice too:
+  **Open in worca** link. When the reviewer stopped the run, the post's head reads the same, with the reason on one line.
+  A channel that also receives notifications gets the card's post only, not the notice too:
   one stop is told once in each place. A channel not bound to the chat gets the notice as usual, labelled "Run
   sequence".
 

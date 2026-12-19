@@ -33,6 +33,7 @@ import { createRunSequence, noteMemberPipeline, prepareRunSequence, readRunSeque
   sweepCanceledSequenceFiles, SEQUENCE_REFUSALS } from '../../../src/core/run-sequences.mjs';
 import { growSequences } from '../../../src/core/run-sequence-grow.mjs';
 import { readPlanIndex } from '../../../src/core/plan-index.mjs';
+import { endSentence } from '../../../src/shared/reviewer-stop-words.mjs';
 import { growStopText, isGrowStop, sequenceStopHead, sequenceStopLine } from '../../../src/shared/run-sequence-words.mjs';
 import { assertRunnableWorkflow, readRunTemplate } from '../../../src/core/workflows.mjs';
 import { currentBranch, isValidSourceRef } from '../../../src/core/worktree.mjs';
@@ -331,7 +332,7 @@ export async function tellSequenceStop(view, stop) {
   // checked again.
   const noRetry = (grown || planning) && view.grow
     ? Boolean(await planAgainRefusal(view.id, view.grow, growDeps()).catch(() => null)) : false;
-  const head = `${sequenceStopHead({ title: stop.title, reason: stop.reason })}.`;
+  const head = endSentence(sequenceStopHead({ title: stop.title, reason: stop.reason, reviewReason: stop.reviewReason }));
   const message = grown ? text : planning ? head : `${head} ${sequenceStopLine(stop.waiting)}`;
   addNotification({ kind: 'sequence_stopped', severity: 'problem', ticketId: stop.ticketId || null, pipelineId: stop.run || null,
     projectDir: stop.projectDir || null, title: view.title, message });
@@ -340,7 +341,8 @@ export async function tellSequenceStop(view, stop) {
   if (thread && !thread.archivedAt) {
     cardId = newAskId('card');
     const card = { type: 'sequence-stop', sequenceId: view.id, position: stop.position, title: stop.title, reason: stop.reason,
-      waiting: stop.waiting, alsoSkips: stop.alsoSkips || [], ...(grown ? { text, grow: true } : {}), ...(planning ? { planning: true } : {}), ...(noRetry ? { noRetry: true } : {}) };
+      waiting: stop.waiting, alsoSkips: stop.alsoSkips || [],
+      ...(stop.reason === 'stopped' && typeof stop.reviewReason === 'string' && stop.reviewReason ? { reviewReason: stop.reviewReason } : {}), ...(grown ? { text, grow: true } : {}), ...(planning ? { planning: true } : {}), ...(noRetry ? { noRetry: true } : {}) };
     const message = appendMessage(thread.id, { role: 'assistant', text: '', status: 'done', blocks: [{ kind: 'card', id: cardId, state: 'proposed', card }] });
     broadcast({ type: 'ask-message', threadId: thread.id, message, unread: true });
   }

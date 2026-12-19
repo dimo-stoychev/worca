@@ -21,6 +21,7 @@ import { runCostLabel, engineLabel } from '../shared/engine-switch.mjs';
 import { parseTag, hasTag } from '../shared/run-tags.mjs';
 import { runStatusLine } from '../core/run-status.mjs';
 import { liveFeature } from '../core/workspace-prs.mjs';
+import { reviewReasonShown } from '../shared/reviewer-stop-words.mjs';
 
 export const RUNS_HELP = `worca runs: list and inspect pipeline runs
 
@@ -244,6 +245,7 @@ async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
       pauseReason: row.pause_reason ?? null,
       pauseDetail: row.pause_detail ?? null,
       engine: st.runEngine || 'claude',
+      reviewStop: st.reviewStop ?? null,
       limitEngine: st.limitEngine ?? null,
       startedAt: row.started_at ?? null,
       updatedAt: row.updated_at ?? null,
@@ -269,6 +271,7 @@ async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
   const where = row.pause_detail ? `: ${row.pause_detail}` : '';
   out(`  status   ${row.status}${row.pause_reason ? ` (${String(row.pause_reason).replace(/_/g, ' ')})${where}` : ''}`);
   if (statusLine) out(`  state    ${statusLine}`);
+  if (row.status === 'stopped' && st.reviewStop) out(`  reason   stopped by the reviewer: ${reviewReasonShown(st.reviewStop.reason)}`);
   // The cycle scalar is harness-local (run-harness _phase) — the UI never shows
   // it either; it surfaces loop traffic as "N loop deliveries" instead. JSON keeps it.
   out(`  phase    ${row.phase || '—'}`);

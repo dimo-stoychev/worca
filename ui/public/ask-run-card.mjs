@@ -115,7 +115,7 @@ export function snapshotFromState(state, { now = Date.now(), extras = null, live
       // Chat flow C7: what the run page reads and this snapshot dropped (each null on a row without it), then `live`.
       wireDeliveries: state.wireDeliveries ?? null, gate: state.gate ?? null, elapsedMs: state.elapsedMs ?? null,
       elapsedSince: state.elapsedSince ?? null, setupStage: state.setupStage ?? null, lastAction: state.lastAction ?? null,
-      limitResetAt: state.limitResetAt ?? null,
+      limitResetAt: state.limitResetAt ?? null, reviewStop: state.reviewStop ?? null,
       // The helpers of the run's agents (the chat's agents line names the ones at work); null on a row without them.
       subAgents: Array.isArray(state.subAgents) ? state.subAgents : null, ...liveFacts(held) },
   };

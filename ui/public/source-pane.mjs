@@ -88,7 +88,9 @@ function taskRow(doc, t, now) {
   // still — that string also feeds the preview header and sourceMeta.title,
   // which is stored on the pipeline and shown as provenance.
   const title = h(doc, 'span', 'sp-row-title');
-  const id = t.id == null ? '' : String(t.id);
+  // A task may name its own short key (a mail's sender, say) when its id is an
+  // opaque handle nobody reads; '' shows none. Any other type: the id, as before.
+  const id = typeof t.key === 'string' ? t.key : (t.id == null ? '' : String(t.id));
   const text = t.title == null ? '' : String(t.title);
   if (id && !text.startsWith(id)) title.appendChild(h(doc, 'span', 'sp-key', id));
   title.appendChild(doc.createTextNode(text));

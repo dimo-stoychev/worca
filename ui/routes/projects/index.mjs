@@ -4,7 +4,7 @@ import * as m_projects_project_settings from './project-settings.mjs';
 import * as m_projects_terminal_and_actions from './terminal-and-actions.mjs';
 import * as m_projects_projects from './projects.mjs';
 export const SEGMENTS = Object.freeze([
-  Object.freeze([m_projects_project_settings]),   // before app.use('/api/automations', requireFlag('gitAutomations'));
+  Object.freeze([m_projects_project_settings]),   // before the Git event automations routes
   Object.freeze([m_projects_terminal_and_actions, m_projects_projects]),   // before app.use('/api/mcp', (req, res, next) => {
   Object.freeze([]),   // before app.use((req, res, next) => {
   Object.freeze([]),   // before app.use('/api/skills', (req, res, next) => {

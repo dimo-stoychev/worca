@@ -125,7 +125,9 @@ export function targetOfState(s) {
   if (!s || s.att) return null;
   const file = typeof s.file === 'string' && s.file ? s.file : '';
   const path = file || (typeof s.path === 'string' && s.path ? s.path : '');
-  if (!path) return null;
+  const member = typeof s.member === 'string' && s.member ? s.member : '';
+  // A member's top folder has no path in the tab state; the mirror stores it as '.' so the member survives.
+  if (!path) return member ? { path: '.', dir: true, member } : null;
   const line = file && Number.isInteger(s.line) ? s.line : null;
   return { path, ...(file ? {} : { dir: true }), ...(line ? { line } : {}), ...(line && Number.isInteger(s.endLine) ? { endLine: s.endLine } : {}),
     ...(typeof s.root === 'string' && s.root ? { root: s.root } : {}), ...(typeof s.member === 'string' && s.member ? { member: s.member } : {}) };
@@ -133,6 +135,8 @@ export function targetOfState(s) {
 /** A mirrored target back as Files tab state. */
 export function stateOfTarget(t) {
   if (!t || typeof t.path !== 'string' || !t.path) return {};
+  // The member's top folder ('.') is the empty path in the tab state: no "." crumb, no Up row at the root.
+  if (t.path === '.' && t.dir && typeof t.member === 'string') return { path: undefined, file: undefined, line: undefined, endLine: undefined, root: undefined, member: t.member };
   return { ...(t.dir ? { path: t.path, file: undefined } : { file: t.path }),
     line: Number.isInteger(t.line) ? t.line : undefined, endLine: Number.isInteger(t.endLine) ? t.endLine : undefined,
     root: typeof t.root === 'string' ? t.root : undefined, member: typeof t.member === 'string' ? t.member : undefined };
@@ -322,7 +326,8 @@ export function createTabModel({ storage = null, newId = defaultId, now = () => 
         if (!makeRoom(s, keep)) break;
         // stateOfTarget's undefined keys are deletes for focusTab; a new tab's state leaves them out
         const state = { openedBy: 'assistant', ...(m.kind === 'browser' && typeof m.url === 'string' && m.url.length <= 2048 ? { url: m.url } : {}),
-          ...(m.kind === 'files' ? Object.fromEntries(Object.entries(stateOfTarget(m.target)).filter(([, v]) => v !== undefined)) : {}) };
+          ...(m.kind === 'files' ? Object.fromEntries(Object.entries(stateOfTarget(m.target)).filter(([, v]) => v !== undefined)) : {}),
+          ...(m.kind === 'terminal' && typeof m.target?.member === 'string' && m.target.member ? { member: m.target.member } : {}) };
         const tab = { id: m.id, kind: m.kind, scope: s, state, at: now() };
         st.tabs.push(tab);
         added.push(tab);

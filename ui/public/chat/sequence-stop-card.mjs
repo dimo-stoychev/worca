@@ -8,6 +8,7 @@
 // (`planning`) offers no Skip. Neither says how many runs wait: none does yet. A card told while the build workflow could
 // not take the plans (`noRetry`) offers only Cancel the rest: a new planning run would stop the same way.
 import { isGrowStop, sequenceStopAlso, sequenceStopHead, sequenceStopLine, sequenceVerbWord, SEQUENCE_VERB_DONE } from '../../../src/shared/run-sequence-words.mjs';
+import { reviewReasonText } from '../../../src/shared/reviewer-stop-words.mjs';
 import { stateMark } from '../../../src/shared/chat-widgets/view.mjs';
 import { paintStatusDot } from '../status-dot.mjs';
 import { MARK_DOTS } from './widget-card.mjs';
@@ -47,7 +48,7 @@ function answeredLine(doc, block, card) {
 }
 
 /**
- * @param {{ id: string, state: string, card: { sequenceId: string, title: string, reason: string, waiting: number, alsoSkips: string[], result?: { verb: string } } }} block
+ * @param {{ id: string, state: string, card: { sequenceId: string, title: string, reason: string, waiting: number, alsoSkips: string[], reviewReason?: string, result?: { verb: string } } }} block
  * @param {{ doc: Document, fetch: Function, threadId: () => string|null }} ctx
  * @returns {{ el: HTMLElement }}
  */
@@ -66,8 +67,11 @@ export function buildSequenceStopCard(block, ctx) {
   const { mark } = stateMark(card.reason === 'stopped' ? 'stopped' : 'failed');
   paintStatusDot(dot, MARK_DOTS[mark]);
   const grown = !!card.grow && isGrowStop(card);
-  const said = grown && typeof card.text === 'string' && card.text ? card.text : sequenceStopHead({ title: card.title || '', reason: card.reason });
-  head.append(dot, make(doc, 'span', 'ask-seqstop-text', said));
+  const why = typeof card.reviewReason === 'string' ? card.reviewReason : '';
+  const said = grown && typeof card.text === 'string' && card.text ? card.text : sequenceStopHead({ title: card.title || '', reason: card.reason, reviewReason: why });
+  const text = make(doc, 'span', 'ask-seqstop-text', said);
+  if (!grown && card.reason === 'stopped' && reviewReasonText(why)) { head.dataset.by = 'reviewer'; text.title = said; }
+  head.append(dot, text);
   root.append(head);
   if (!grown && !card.planning) {
     root.append(make(doc, 'div', 'ask-seqstop-line', sequenceStopLine(card.waiting)));

@@ -1163,3 +1163,18 @@ test('app: the run store hands on a step\'s last tool line and the error', async
   await ctx.settle(2);
   assert.equal(snap().run.error, `push refused: ${'x'.repeat(300)}`.slice(0, 200), 'at most 200 characters');
 });
+
+test('the tab\'s copy of why the reviewer stopped the run rides over the server\'s read of the ending', async () => {
+  const own = { ...moment(3), status: 'stopped', active: [], reviewStop: { reason: 'The plan said stop.', nodeId: 'n_review' } };
+  const r = rig({ snaps: [held(own)], answers: {
+    [RUN_URL]: json(200, { state: stoppedState(), live: null, extras: null }) } });
+  const f = follow({ liveId: 'r1', ended: true });
+  r.facts.want([f]);
+  r.facts.cardOf(f);
+  await flush();
+  const c = r.facts.cardOf(f);
+  assert.equal(c.wait.title, 'Stopped by the reviewer');
+  assert.equal(c.wait.text, 'The plan said stop.');
+  assert.equal(c.wait.tip, 'The plan said stop.');
+  r.facts.destroy();
+});

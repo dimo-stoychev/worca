@@ -616,3 +616,51 @@ test('a held member fires once the run before is done, on the runDueTickets hold
   assert.deepEqual(out.blocked, [made.members[1].ticketId]);
   assert.equal(readRunSequence(made.id).state, 'stopped');
 });
+
+test('a member the reviewer stopped holds the next one and stops the sequence', async () => {
+  const made = createRunSequence(seqInput({ members: seqInput().members.slice(0, 2) }));
+  seedPipelineRow({ id: 'g0000002', projectKey: KEY, title: 'Roles', status: 'stopped', startedAt: new Date(T0).toISOString() });
+  getDb().prepare('UPDATE pipelines SET outcome = ? WHERE id = ?')
+    .run(JSON.stringify({ endReached: false, reviewStop: { reason: 'the plan said stop', nodeId: 'n_review' } }), 'g0000002');
+  markTicketFired(made.members[0].ticketId, { pipelineId: 'g0000002', now: T0 });
+  let started = 0;
+  const out = await runDueTickets({ now: T0 + MIN, start: async () => { started += 1; return { ok: true }; } });
+  assert.deepEqual(out.blocked, [made.members[1].ticketId]);
+  assert.equal(started, 0);
+  const seq = readRunSequence(made.id);
+  assert.equal(seq.state, 'stopped');
+  assert.equal(seq.stop.reason, 'stopped');
+  assert.equal(seq.stop.position, 1);
+  assert.equal(seq.stop.by, 'reviewer');
+  assert.equal(seq.stop.reviewReason, 'the plan said stop');
+  // Read again with no live probe: the reason comes from the stored outcome alone.
+  assert.equal(readRunSequence(made.id).stop.reviewReason, 'the plan said stop');
+});
+
+const stoppedMember = (pid, over = {}, outcome = null) => {
+  seedPipelineRow({ id: pid, projectKey: KEY, title: 'Roles', status: 'stopped', startedAt: new Date(T0).toISOString(), ...over });
+  if (outcome) getDb().prepare('UPDATE pipelines SET outcome = ? WHERE id = ?').run(JSON.stringify(outcome), pid);
+};
+
+test('a stop by a person carries no by and no reviewReason; a workspace member reads like a plain one', () => {
+  const person = createRunSequence(seqInput({ members: seqInput().members.slice(0, 2) }));
+  stoppedMember('g0000011');
+  markTicketFired(person.members[0].ticketId, { pipelineId: 'g0000011', now: T0 });
+  assert.deepEqual(readRunSequence(person.id).stop, { position: 1, title: 'Roles and permissions', reason: 'stopped', waiting: 1, alsoSkips: ['Invites'] });
+  const ws = createRunSequence(seqInput({ members: seqInput().members.slice(0, 2) }));
+  stoppedMember('g0000012', { target: 'workspace' }, { reviewStop: { reason: 'no good', nodeId: 'n_review' } });
+  markTicketFired(ws.members[0].ticketId, { pipelineId: 'g0000012', now: T0 });
+  const st = readRunSequence(ws.id).stop;
+  assert.equal(st.by, 'reviewer'); assert.equal(st.reviewReason, 'no good');
+});
+
+test('a retried member reads its current run: the old attempt\'s reviewer stop does not show', () => {
+  const made = createRunSequence(seqInput({ members: seqInput().members.slice(0, 2) }));
+  stoppedMember('g0000021', {}, { reviewStop: { reason: 'old', nodeId: 'n_review' } });
+  stoppedMember('g0000022');
+  markTicketFired(made.members[0].ticketId, { pipelineId: 'g0000022', now: T0 });
+  getDb().prepare("UPDATE run_sequence_members SET pipeline_id = 'g0000022', attempts = '[\"g0000021\"]' WHERE sequence_id = ? AND position = 1").run(made.id);
+  const st = readRunSequence(made.id).stop;
+  assert.equal(st.reason, 'stopped');
+  assert.equal('by' in st, false); assert.equal('reviewReason' in st, false);
+});

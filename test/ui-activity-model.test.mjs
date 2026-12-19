@@ -158,6 +158,17 @@ test('Needs you lists a stopped run sequence once: a row that opens its group pa
   assert.equal(activityCounts(counted).needs, countNeedsYou(counted));
 });
 
+test('Needs you: a reviewer stop of a run sequence says who and why, next to a person\'s stop', () => {
+  const row = (reviewReason) => {
+    const stop = { position: 1, title: 'Invites', reason: 'stopped', waiting: 2, alsoSkips: [], ticketId: 't1', ...(reviewReason ? { by: 'reviewer', reviewReason } : {}) };
+    const seq = { id: 'seq_0a1b2c3d', kind: 'sequence', title: 'Onboarding', projectKey: 'worca-2', planning: null, state: 'stopped', stop,
+      members: [{ position: 1, title: 'Invites', pipelineId: 'p8', ticketId: 't1', status: 'stopped' }] };
+    return activityModel({ ...RUNS, groups: [seq], now: NOW, tz: 'UTC' }).needs.find((r) => r.key.startsWith('group:')).meta;
+  };
+  assert.equal(row(''), '“Invites” was stopped');
+  assert.equal(row('the plan said stop'), '“Invites” was stopped by the reviewer: the plan said stop');
+});
+
 test('a growing sequence\'s growth stop (chat flow C15) says its one sentence under the row, never "… failed"', () => {
   const stop = { position: 1, title: 'Plan accounts', reason: 'no-plans', waiting: 0, alsoSkips: [], ticketId: 't1' };
   const seq = { id: 'seq_0b1c2d3e', kind: 'sequence', title: 'Accounts', projectKey: 'worca-2', planning: null, state: 'stopped', stop,

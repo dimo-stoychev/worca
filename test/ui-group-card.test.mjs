@@ -172,3 +172,15 @@ test('a card with nothing to say about time or cost hides its stats', () => {
   assert.equal(m.card.querySelector('.gcard-stat[data-stat="cost"]').hidden, true);
   assert.equal(m.card.querySelector('.gcard-stat[data-stat="time"]').hidden, false);
 });
+
+test('a reviewer stop: the reason is text in the help, never markup', () => {
+  const { card } = mount('stopped');
+  const s = S('stopped');
+  const row = { ...s.row, stop: { ...s.row.stop, by: 'reviewer', reviewReason: '<img src=x onerror=1>' } };
+  const gc = groupCard(row, { now: s.now, clock: groupClock, at, facts: s.facts });
+  const head = groupHead({ state: row.model.state, prs: groupPrList(row), stop: row.stop, owned: true, words: null });
+  paintGroupCard(card, gc, { cost: '', onAction() {}, head, paintHead() {} });
+  const help = card.querySelector('.gcard-help');
+  assert.equal(help.textContent, 'Stopped by the reviewer: <img src=x onerror=1>.');
+  assert.equal(card.querySelector('img'), null);
+});

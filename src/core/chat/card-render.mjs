@@ -4,6 +4,7 @@
 import { cardTarget, namedOf } from '../../shared/run-card-body.mjs';
 import { RUN_QUESTION_TYPE } from '../../shared/run-question.mjs';
 import { sequenceStopAlso, sequenceStopHead, sequenceStopLine, sequenceVerbWord } from '../../shared/run-sequence-words.mjs';
+import { reviewReasonLine } from '../../shared/reviewer-stop-words.mjs';
 import { oldShaperCard } from '../../shared/old-shaper-card.mjs';
 
 /** Run-card fields only worca can start. A task source (`source`, an issue-backed proposal) is NOT one: chat sends its
@@ -21,6 +22,10 @@ const NO_RETRY_CHOOSE = 'Choose in worca: Cancel the rest.';
 // 05-2a (C7): the Start body moved to src/shared/run-card-body.mjs, one builder for the browser and for chat channels.
 export { cardTarget, runBodyFromCard } from '../../shared/run-card-body.mjs';
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+/** Free text as plain Markdown text: a backslash before each punctuation mark that could start markup. */
+const plainMd = (s) => String(s ?? '').replace(/[\\*_~`[\]<>|]/g, '\\$&');
+/** The reviewer's reason for a channel head: one line, at most 300 characters, no markup. */
+const reasonMd = (r) => plainMd(clip(reviewReasonLine(r), 300));
 
 /** Is a proposed run card startable from chat (D4 row 1)? */
 export function isNativeRunCard(card) {
@@ -178,12 +183,12 @@ export function renderCardPost(block, { issue, links }) {
     const verb = c.result ? sequenceVerbWord(c.result.verb, { grow: !!c.grow }) : null;
     if (state !== 'proposed' && verb) return { state, text: `${verb}: ${clip(c.title || '', 120)}`, controls: open };
     if (c.grow) {
-      const text = typeof c.text === 'string' && c.text ? clip(c.text, 600) : sequenceStopHead({ title: clip(c.title || '', 120), reason: c.reason });
+      const text = typeof c.text === 'string' && c.text ? clip(c.text, 600) : sequenceStopHead({ title: clip(c.title || '', 120), reason: c.reason, reviewReason: reasonMd(c.reviewReason) });
       const choose = c.noRetry ? NO_RETRY_CHOOSE
         : c.reason === 'open-plans' ? 'Choose in worca: Build anyway, Plan again or Cancel the rest.' : 'Choose in worca: Plan again or Cancel the rest.';
       return { state, text: [`**${text}**`, choose].join('\n'), controls: open };
     }
-    const head = `**${sequenceStopHead({ title: clip(c.title || '', 120), reason: c.reason })}**`;
+    const head = `**${sequenceStopHead({ title: clip(c.title || '', 120), reason: c.reason, reviewReason: reasonMd(c.reviewReason) })}**`;
     if (c.planning) return { state, text: [head, c.noRetry ? NO_RETRY_CHOOSE : 'Choose in worca: Retry or Cancel the rest.'].join('\n'), controls: open };
     const lines = [head, sequenceStopLine(c.waiting),
       sequenceStopAlso((Array.isArray(c.alsoSkips) ? c.alsoSkips : []).map((t) => clip(t, 120))), 'Choose in worca: Retry, Skip or Cancel the rest.'];

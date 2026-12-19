@@ -22,7 +22,7 @@
 import { FLOW_KINDS, KEYED_KINDS, DEFAULT_MAX_CYCLES, AWAIT_PORT } from '../../shared/graph/constants.mjs';
 import { classifyLoops } from '../../shared/graph/loops.mjs';
 import { firedOutputs, resolveOrOutType } from '../../shared/graph/ports.mjs';
-import { blockingIssues, hasBlocking, normalizeSeverity } from '../../shared/graph/verdict.mjs';
+import { blockingIssues, hasBlocking, isStopped, normalizeSeverity } from '../../shared/graph/verdict.mjs';
 import { roleReviewOf } from '../../shared/graph/role-review-step.mjs';
 
 /** Execution statuses that need no re-invocation on restore. */
@@ -172,6 +172,8 @@ export function createScheduler(opts) {
   const scopeNotices = [];
   const controller = new AbortController();
   let ended = null;
+  // The reviewer ended the run: { nodeId, executionId, reason }. Latched by publish(); run() resolves 'stopped'.
+  let stopped = null;
   let gate = null;                // the CURRENT gate for state.gate (P4 stamps it)
   let failure = null;
   let pauseRequested = false;
@@ -652,7 +654,7 @@ export function createScheduler(opts) {
     if (res?.sessionId) entry.sessionId = res.sessionId;
     emitExec(node, entry, 'done', {
       ...(node.kind === 'end' ? { result: boundResult(entry) } : null),
-      ...(res?.verdict ? { verdict: { hasBlocking: hasBlocking(res.verdict), ...(res.verdict.missing ? { missing: true } : {}) } } : null),
+      ...(res?.verdict ? { verdict: { hasBlocking: hasBlocking(res.verdict), ...(res.verdict.missing ? { missing: true } : {}), ...(isStopped(res.verdict) ? { stopped: true } : {}) } } : null),
     });
     publish(node, entry, res);
     snap();
@@ -708,6 +710,12 @@ export function createScheduler(opts) {
       return;                                 // zero outputs — the publish step fires no token
     }
     const verdict = res?.verdict ?? null;
+    if (isStopped(verdict) && !abortRequested && !failure) {   // a user's Stop or a failure in flight is not the reviewer's stop
+      stopped = { nodeId: node.id, executionId: entry.executionId, reason: verdict.stopped.reason };
+      withdrawGates();
+      wake();
+      return;                                 // a stop routes nothing: no token, no fix cycle, no End
+    }
     if (verdict && !hasBlocking(verdict)) openIssues.delete(node.id);
     for (const port of firedOutputs(portsOfNode(node).outputs || [], verdict)) {
       const token = makeToken({
@@ -954,6 +962,7 @@ export function createScheduler(opts) {
       deadEnds: [...deadEnds].sort(),
       ...(openIssues.size ? { openIssues: [...openIssues.values()].map((o) => ({ ...o, titles: [...o.titles] })) } : {}),
       ended: ended ? { ...ended, result: { ...ended.result } } : null,
+      stopped: stopped ? { ...stopped } : null,
       // The FULL ledger entry is serialized (bindings + trigger included): reattach
       // re-invokes `execute` with the RECORDED args, and recomputing them from
       // `consumed` + `tokens` would silently change what a resumed execution works on.
@@ -979,10 +988,11 @@ export function createScheduler(opts) {
     for (const o of Array.isArray(s.openIssues) ? s.openIssues : []) if (o?.nodeId) openIssues.set(o.nodeId, { ...o });
     for (const e of s.execs || []) execs.set(e.executionId, { ...e });
     ended = s.ended ? { ...s.ended, result: { ...s.ended.result } } : null;
+    stopped = s.stopped && typeof s.stopped.reason === 'string' ? { ...s.stopped } : null;
     // Every hold comes back (reattach re-asks all of them). A pre-plural resume point
     // carries only the singular `gate`; read it as a one-element list.
     const gates = Array.isArray(s.gates) ? s.gates : (s.gate ? [s.gate] : []);
-    if (!ended) for (const g of gates) held.set(g.wireId, { ...g });
+    if (!ended && !stopped) for (const g of gates) held.set(g.wireId, { ...g });
     // A point written before approval stops were removed may still carry `approvals` / `approvalRounds`: ignored.
   }
 
@@ -1131,7 +1141,7 @@ export function createScheduler(opts) {
     return barrier;
   }
 
-  const halted = () => Boolean(ended) || Boolean(failure) || pauseRequested || abortRequested;
+  const halted = () => Boolean(ended) || Boolean(stopped) || Boolean(failure) || pauseRequested || abortRequested;
 
   async function drainPasses() {
     for (;;) {
@@ -1190,6 +1200,7 @@ export function createScheduler(opts) {
         settle(c.h, c.res, c.err);
       }
       if (failure || abortRequested) { await settleRunning(); return finish('error'); }
+      if (stopped) { await settleRunning(); return finish('stopped'); }
       if (!halted()) await drainPasses();
       if (failure || abortRequested) { await settleRunning(); return finish('error'); }
       // Anything that landed while the pass ran — a completion, or a gate answer
@@ -1219,6 +1230,7 @@ export function createScheduler(opts) {
         ])),
         wireDeliveries: Object.fromEntries([...wireState].map(([id, st]) => [id, st.deliveries])),
         ended: ended ? { ...ended, result: { ...ended.result } } : null,
+        stopped: stopped ? { ...stopped } : null,
         endReached: Boolean(ended),
         result: ended ? { ...ended.result } : null,
         warnings: [...warnings],

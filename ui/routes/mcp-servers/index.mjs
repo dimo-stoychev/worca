@@ -3,7 +3,7 @@
 import * as m_mcp_servers_preview from './preview.mjs';
 import * as m_mcp_servers_servers from './servers.mjs';
 export const SEGMENTS = Object.freeze([
-  Object.freeze([m_mcp_servers_preview]),   // before app.use('/api/automations', requireFlag('gitAutomations'));
+  Object.freeze([m_mcp_servers_preview]),   // before the Git event automations routes
   Object.freeze([]),   // before app.use('/api/mcp', (req, res, next) => {
   Object.freeze([]),   // before app.use((req, res, next) => {
   Object.freeze([m_mcp_servers_servers]),   // before app.use('/api/skills', (req, res, next) => {

@@ -27,7 +27,7 @@ import { mockEnabled } from '../../../src/core/claude-runner.mjs';
 import { chatScopeOf, scopeCardTurnOrigin, scopeEventPrompt, scopeNoticeText } from '../../../src/core/ask/scope.mjs';
 import { applyScriptCard } from '../../../src/core/ask/script-approval.mjs';
 import { defaultScriptDeps as askScriptDeps } from '../../../src/core/ask/script-deps.mjs';
-import { findCard as askFindCard, getThread as askGetThread, listMessages as askListMessages, newAskId, setActiveDesign as askSetActiveDesign } from '../../../src/core/ask/store.mjs';
+import { appendMessage as askAppendMessage, findCard as askFindCard, getThread as askGetThread, linkRun as askLinkRun, listMessages as askListMessages, newAskId, setActiveDesign as askSetActiveDesign } from '../../../src/core/ask/store.mjs';
 import { applyTunables, modelsOfEngine, revalidateWorkflowProposal, workflowEventPrompt, workflowNoticeText } from '../../../src/core/ask/workflow-deps.mjs';
 import { applyWorkspaceChange } from '../../../src/core/ask/workspace-deps.mjs';
 import { mintAutoWorkflowId, sanitizeProposalAnswer } from '../../../src/core/auto/proposal.mjs';
@@ -41,6 +41,7 @@ import { PROXY_AGENT_TEXT } from '../../../src/core/proxy-host.mjs';
 import { isInContainer } from '../../../src/core/remote-access.mjs';
 import { HARDENED_CLONE_ONLY_TEXT, isHardenedBox } from '../../../src/core/security-posture.mjs';
 import { addAskWebHost } from '../../../src/core/settings.mjs';
+import { projectKey } from '../../../src/core/store.mjs';
 import { inheritFromRun } from '../../../src/core/run-inherit.mjs';
 import { nextRound } from '../../../src/core/run-rounds.mjs';
 import { hostAllowed as askHostAllowed } from '../../../src/core/web-allowlist.mjs';
@@ -49,7 +50,7 @@ import { readWorkflow, writeGraphWorkflow } from '../../../src/core/workflows.mj
 import { RESCAN_CHOICES, memoGitProbe, readWorkspace, removeWorkspaceMember } from '../../../src/core/workspaces.mjs';
 import { formatInstant } from '../../../src/shared/schedule/recurrence.mjs';
 import { applyRunChanges, changesCardVerb } from '../../../src/core/run-changes.mjs';
-import { AGENTS_DIR, ASK_DEFERRED_REPLIES_MAX, afterMembersChanged, afterProjectRegistered, agentMayBeCaller, appendDesignCardRow, askChatActions, askDeferred, askDeferredReplies, askEventPick, askIdParam, askInFlight, askTabBridges, askTabsEnabled, askViewer, askWebAccessFor, badRequest, broadcast, broadcastDesignAttached, chatLinkRoots, chatLinks, designApi, designChatActions, emitChanged, failedEventTurn, flipCard, followCloneCard, fsAllowedRoots, fsLimitedHere, pinUiLevel, postAskSystemNotice, proxyHost, prunedNote, refuseAgentCaller, removeRecommendation, runs, scheduleVerb, soundCards, startAskTurn, startCloneJob, startMetricsEventTurn, startRunAs, startScopeEventTurn, tabFailure, tabTools, terminalCallerOk, terminalSameOrigin, toolPanelOn, workspaceMembersBusy } from '../../server.mjs';
+import { AGENTS_DIR, ASK_DEFERRED_REPLIES_MAX, SETTLED_RUN, afterMembersChanged, afterProjectRegistered, agentMayBeCaller, appendDesignCardRow, askChatActions, askDeferred, askDeferredReplies, askEventPick, askIdParam, askInFlight, askTabBridges, askTabsEnabled, askViewer, askWebAccessFor, attachAskFollower, badRequest, broadcast, broadcastDesignAttached, chatLinkRoots, chatLinks, designApi, designChatActions, emitChanged, failedEventTurn, flipCard, followCloneCard, fsAllowedRoots, fsLimitedHere, liveRunEntry, pinUiLevel, postAskSystemNotice, proxyHost, prunedNote, refuseAgentCaller, removeRecommendation, runs, scheduleVerb, soundCards, startAskTurn, startCloneJob, startMetricsEventTurn, startRunAs, startScopeEventTurn, tabFailure, tabTools, terminalCallerOk, terminalSameOrigin, toolPanelOn, workspaceMembersBusy } from '../../server.mjs';
 import { FILE_PATH_MAX, FILE_REFS_MAX } from '../../../src/shared/file-refs.mjs';
 
 /** The cards route's handler, set by register(): the chat bridge applies a chat channel's card actions through it
@@ -68,6 +69,33 @@ export function askDesignHandoff(threadId) {
 /** A Changes card that lands in an old Shaper feature (a featureId, or a next-plan / extra-run landing), as the chat's
  *  closed line reads it (ui/public/chat/action-cards.mjs featureChanges): it can only be dismissed (plan 08, D14). */
 const oldFeatureChanges = (card) => card.featureId != null || !card.landing || (card.landing.kind !== 'round' && card.landing.kind !== 'follow-up');
+
+/** Link a run a Changes card just started to the thread and post its `progress` run line below the card (the feature-run
+ *  route's pattern; the card's own `applied` wording stays).
+ *  The run's one link (#1949) names the run line, not the Changes card. Never throws: the run has started, so a failure is logged. */
+function trackCardRun(threadId, runId, text, changes) {
+  try {
+    const entry = liveRunEntry(runId);
+    const cardId = newAskId('card');
+    askLinkRun(threadId, { runId, cardId, pipelineId: (entry && entry.pipelineId) || null, status: (entry && entry.status) || null, origin: 'card' });
+    const dir = entry && entry.projectDir ? String(entry.projectDir) : '';
+    const card = {
+      type: 'progress', runId, pipelineId: (entry && entry.pipelineId) || null,
+      projectKey: dir ? projectKey(dir) : null, workspaceId: null,
+      title: (entry && entry.title) || String(text || '').split('\n')[0],
+      label: dir.split(/[\\/]/).filter(Boolean).pop() || '',
+      status: (entry && entry.status) || null,
+      changes,   // the Changes card that started it: the line reads Started run, as a fix's or a feature's
+    };
+    const message = askAppendMessage(threadId, { role: 'assistant', text: '', status: 'done', blocks: [{ kind: 'card', id: cardId, state: 'tracked', card }] });
+    broadcast({ type: 'ask-message', threadId, message });
+    if (entry && entry.orch && !SETTLED_RUN.has(String(entry.status || ''))) attachAskFollower(entry.orch, { threadId, runId, cardId });
+    return { cardId };
+  } catch (err) {
+    console.error(`[worca-ui] changes card run link failed: ${err && err.message ? err.message : err}`);
+    return null;
+  }
+}
 
 export function register(app) {
 
@@ -579,6 +607,7 @@ async function askCardHandler(req, res) {
       if (!r.ok) return res.status(r.status || 500).json({ error: r.error, ...(r.code ? { code: r.code } : {}) });
       if (c.landing.kind === 'round') broadcast({ type: 'round-changed', origin: c.landing.target.roundOf });
       const block = flipCard(id, cardId, { state: 'applied', card: { result: { ...r.result, verb: v.verb, where: null } } });
+      if (block && typeof r.result.runId === 'string') trackCardRun(id, r.result.runId, c.text, { cardId, kind: c.landing.kind });
       return block ? res.json({ block }) : res.status(409).json({ error: 'card vanished' });
     }
     if (found.block.card && found.block.card.type === 'pull-request') {
@@ -749,6 +778,7 @@ async function askCardHandler(req, res) {
               const what = rescan.mode === 'none' ? 'map pruned, not re-scanned'
                 : rescan.runId ? (rescan.mode === 'partial' ? 'partial re-scan (the overview and notes are rewritten)' : 're-scanning the workspace')
                 : rescan.needsModel ? 'no re-scan (the workspace has no scan model yet; pick one with Re-scan on its page)'
+                : rescan.engineRefused?.overridable === true ? `no re-scan (${String(rescan.skipped).replace(/(,? or |; )tick Allow unguarded to run it (without them|with them as a partial guard)/g, '')}); press Re-scan on the workspace page to allow it`
                 : `no re-scan (${rescan.skipped || 'it could not start'})`;
               result = { ...result, rescan: rescan.mode, ...(rescan.runId ? { rescanRunId: rescan.runId } : {}),
                 detail: `${result.detail} · ${what}${rescan.note ? `, ${rescan.note}` : ''}` };

@@ -63,7 +63,7 @@ the run is refused with one line that says so.
 
 | Setting | Where | Default | Effect |
 | --- | --- | --- | --- |
-| Where runs execute (`run.execEnv` = `docker`) | New run, project page, Settings › Runs, the setup assistant's How you work › Where agents run (offered once its check finds Docker running) | Local | Runs execute in a container. |
+| Where runs execute (`run.execEnv` = `docker`) | New run, project page, Settings › Runs, the setup assistant's Preferences › Where agents run (offered once its check finds Docker running) | Local | Runs execute in a container. |
 | `dockerMaxSandboxes` | Settings › Runs › Execution environment (Sandboxes at once), `settings.json` | 2 | How many containers run at once. More runs wait. |
 | `dockerMaxWaitMin` | Settings › Runs › Execution environment (Max wait for an answer), `settings.json` | 240 | How long a container waits for an answer before it is released. |
 | `dockerSandbox.memory` | Settings › Runs › Execution environment (Memory per sandbox), `settings.json` | `4g` | Memory per container, no swap. At least `512m`. |

@@ -1749,11 +1749,11 @@ async function cmdResume(argv) {
       + 'Raise it: worca config set totalCostLimitUsd <usd>\n');
     return 1;
   }
-  // Override persists only once the never-bypassable total gate passes.
-  if (ignoreCap) setCostCapOverride(id);
+  // --ignore-cost-cap lifts this check; the override itself is written below, once every
+  // refusal has passed and just before the run starts.
   const spentSoFar = Number(saved.row.total_cost_usd || 0);
   if (budget.pipelineLimitUsd != null && spentSoFar >= budget.pipelineLimitUsd
-      && !readCostCapOverride(id)) {
+      && !ignoreCap && !readCostCapOverride(id)) {
     process.stderr.write(`worca: pipeline cost limit reached: $${spentSoFar.toFixed(2)} spent `
       + `>= $${budget.pipelineLimitUsd.toFixed(2)} cap. Resume anyway: worca resume ${id} --ignore-cost-cap\n`);
     return 1;
@@ -1819,7 +1819,33 @@ async function cmdResume(argv) {
     resume: saved,
     ...(confirmModel ? { confirmModel } : {}),
   });
-  const code = await attachAndDrive(orch, { auto }, () => orch.resume());
+  // Cheap refusals the server also answers before it commits a resume: the run stays paused
+  // and nothing is armed. (resume() checks them all again.)
+  const branch = saved.row.branch ? JSON.parse(saved.row.branch) : null;
+  if (branch?.worktreeDir && !existsSync(branch.worktreeDir)) {
+    process.stderr.write(`worca resume: worktree missing: ${branch.worktreeDir}\n`);
+    return 1;
+  }
+  if (branch?.workMode === 'folder' && branch.copyDir && !existsSync(branch.copyDir)) {
+    process.stderr.write(`worca resume: copy missing: ${branch.copyDir}\n`);
+    return 1;
+  }
+  const engineRefusal = await orch.engineResumeRefusal();
+  if (engineRefusal) { process.stderr.write(`worca resume: ${engineRefusal.error}\n`); return 1; }
+  const execRefusal = orch.execEnvStartRefusal();
+  if (execRefusal) { process.stderr.write(`worca resume: ${execRefusal}\n`); return 1; }
+  if (ignoreCap) setCostCapOverride(id);
+  let code;
+  try {
+    code = await attachAndDrive(orch, { auto }, () => orch.resume());
+  } catch (err) {
+    if (err?.code !== 'RESUME_CLAIM_LOST') throw err;
+    // Another resume or a stop took the row first: nothing ran, so refuse in one plain line.
+    process.stderr.write(err.rowStatus === 'running'
+      ? `worca resume: ${id} is already being resumed (it is running)\n`
+      : `worca resume: ${id} is no longer resumable (it is ${err.rowStatus})\n`);
+    return 1;
+  }
   await drainTeamPushes();
   return code;
 }

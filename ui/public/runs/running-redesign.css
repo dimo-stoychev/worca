@@ -73,6 +73,8 @@ body.view-runs .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .chat-origin svg{display:block;}
 .runs-row-right{flex:0 0 auto;max-width:100%;margin-left:auto;display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;align-items:center;font-variant-numeric:tabular-nums;}
 .runs-row-sub{flex:1 0 100%;color:var(--ink-2);font-size:12px;}
+/* A line whose tooltip holds its full text stays on one line. */
+.runs-row-sub[title]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .runs-row-tail{display:inline-flex;justify-content:flex-end;align-items:center;height:36px;}
 .runs-members{grid-column:1 / -1;list-style:none;margin:0;padding:0;}
 /* Rows inside a group draw no dividers; the group item's own bottom border separates it from the next top-level row. */

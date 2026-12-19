@@ -323,8 +323,10 @@ export function createRunCardFacts({ runStore = null, fetch, now = () => Date.no
    *  only the tab may hold (the server's entry is gone after a restart): it is kept. */
   function serverRun(held, r) {
     const why = str(held.run.error);
-    if (!why || str(r.run.error)) return r;
-    const s = { ...r, run: { ...r.run, error: why } };
+    const stop = held.run.reviewStop && str(held.run.reviewStop.reason) && !r.run.reviewStop ? held.run.reviewStop : null;
+    const keepWhy = why && !str(r.run.error);
+    if (!keepWhy && !stop) return r;
+    const s = { ...r, run: { ...r.run, ...(keepWhy ? { error: why } : {}), ...(stop ? { reviewStop: stop } : {}) } };
     readNo.set(s, readNo.get(r) || 0);                  // the line cache's sequence is the read's
     return s;
   }

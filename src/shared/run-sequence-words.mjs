@@ -1,7 +1,9 @@
 // src/shared/run-sequence-words.mjs — the words of a stopped run sequence's one message (plan 04 C8, README S17), shared
-// by the server (the notice, the chat's context line, the channel text) and the browser (the stop card). Pure, no imports.
+// by the server (the notice, the chat's context line, the channel text) and the browser (the stop card). Pure.
 // A sequence that grows (chat flow C15) stops at its planning run for one of four reasons of its own; growStopText gives
 // every reader that stop's one sentence, and buildMembersOf the runs a person counts.
+
+import { reviewReasonShown } from './reviewer-stop-words.mjs';
 
 /** The stop reasons of a growing sequence: its planning run is done and its plans did not become runs (C15). */
 export const GROW_STOP_REASONS = Object.freeze(['open-plans', 'no-plans', 'too-many', 'refused']);
@@ -11,10 +13,13 @@ export function isGrowStop(stop) {
   return !!stop && GROW_STOP_REASONS.includes(stop.reason);
 }
 
-/** “{title}” failed · “{title}” was stopped · “{title}” could not start, and the four growth stops' heads. */
-export function sequenceStopHead({ title, reason } = {}) {
+/** “{title}” failed · “{title}” was stopped (by the reviewer: {reason}, when it was) · “{title}” could not start, and the four growth stops' heads. */
+export function sequenceStopHead({ title, reason, reviewReason } = {}) {
   const t = `“${title ?? ''}”`;
-  if (reason === 'stopped') return `${t} was stopped`;
+  if (reason === 'stopped') {
+    const why = reviewReasonShown(reviewReason);
+    return why ? `${t} was stopped by the reviewer: ${why}` : `${t} was stopped`;
+  }
   if (reason === 'not-started') return `${t} could not start`;
   if (reason === 'open-plans') return `${t} has plans with open points`;
   if (reason === 'no-plans') return `${t} wrote no plans`;

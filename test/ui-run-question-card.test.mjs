@@ -154,6 +154,24 @@ test('Submit makes one answer call with the card\'s ids; a false or failed answe
   assert.deepEqual(r.log.answered, []);
 });
 
+test("an answer refused with a reason shows Not sent and the reason on the card's error line", async () => {
+  const REASON = 'the answer was not taken: the question is no longer pending';
+  const r = rig({ answer: async () => REASON });
+  const { el } = buildRunQuestionCard(block(), r.ctx, r.controls);
+  r.doc.body.appendChild(el);
+  el.querySelector('[data-qpanel-submit]').click();
+  await settle();
+  const err = el.querySelector('.chat-rc-q-err');
+  assert.equal(err.hidden, false);
+  assert.equal(err.textContent, `Not sent: ${REASON}`);
+  // the same element is reused: a later throw reads the connection text again
+  r.controls.answer = () => { throw new Error('offline'); };
+  el.querySelector('[data-qpanel-submit]').click();
+  await settle();
+  assert.equal(err.hidden, false);
+  assert.match(err.textContent, /^Answer not sent\./);
+});
+
 test('answered by you draws nothing; answered elsewhere reads Answered elsewhere; closed reads its reason', () => {
   const r = rig();
   const you = buildRunQuestionCard(block('answered', { by: 'you' }), r.ctx, r.controls).el;

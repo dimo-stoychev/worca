@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
-import { extractTarGz, isSafeRelPath, ARCHIVE_LIMITS, tarPending, SETTLE_MAX_MS } from '../src/core/git-free/archive.mjs';
+import { extractTarGz, isSafeRelPath, ARCHIVE_LIMITS } from '../src/core/git-free/archive.mjs';
 import { tarGz } from './helpers/tar-writer.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
@@ -130,11 +130,15 @@ test('a link to a link, and a link through a linked folder, land as git extracts
   await assert.rejects(extractTarGz(links, fresh(), { limits: { ...ARCHIVE_LIMITS, entries: 2 } }), { code: 'TOO_LARGE', limit: 'entries' });
 });
 
-test('the caps judge the bytes tar writes: a global pax size never shrinks a per-entry one', async () => {
+test('the caps judge the bytes tar writes: a per-entry pax size counts; an archive whose global pax header sets a size is refused', async () => {
+  const pax = tarGz([{ path: `${TOP}/PaxHeaders/a`, type: 'x', body: '13 size=3000\n' }, { path: `${TOP}/a`, body: 'x'.repeat(3000) }]);
+  await assert.rejects(extractTarGz(pax, fresh(), { limits: { ...ARCHIVE_LIMITS, fileBytes: 1000 } }), { code: 'TOO_LARGE', limit: 'fileBytes' });
+  await assert.rejects(extractTarGz(pax, fresh(), { limits: { ...ARCHIVE_LIMITS, extractBytes: 1000 } }), { code: 'TOO_LARGE', limit: 'extractBytes' });
   const lying = tarGz([{ path: 'pax_global_header', type: 'g', body: '10 size=1\n' },
     { path: `${TOP}/PaxHeaders/a`, type: 'x', body: '13 size=3000\n' }, { path: `${TOP}/a`, body: 'x'.repeat(3000) }]);
-  await assert.rejects(extractTarGz(lying, fresh(), { limits: { ...ARCHIVE_LIMITS, fileBytes: 1000 } }), { code: 'TOO_LARGE', limit: 'fileBytes' });
-  await assert.rejects(extractTarGz(lying, fresh(), { limits: { ...ARCHIVE_LIMITS, extractBytes: 1000 } }), { code: 'TOO_LARGE', limit: 'extractBytes' });
+  const dest = fresh();
+  await assert.rejects(extractTarGz(lying, dest), { code: 'TAR_BAD_ARCHIVE' });
+  assert.deepEqual(readdirSync(dest), []);
 });
 
 test('a folder that cannot be made fails the extraction and destroys the source: a later stream error has no one to crash', async () => {
@@ -220,16 +224,11 @@ test('a download that fails part-way through a file answers without the settle w
   const t0 = Date.now();
   const err = await extractTarGz(source, dest).then(() => null, (e) => e);
   assert.equal(err?.code, 'ECONNRESET');
-  assert.ok(Date.now() - t0 < SETTLE_MAX_MS / 2, `answered after ${Date.now() - t0} ms`);
+  assert.ok(Date.now() - t0 < 1000, `answered after ${Date.now() - t0} ms`);
   const atError = readdirSync(dest).sort().map((f) => `${f}:${statSync(join(dest, f)).size}`).join(' ');
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(readdirSync(dest).sort().map((f) => `${f}:${statSync(join(dest, f)).size}`).join(' '), atError, 'nothing is written after the error');
   rmSync(dest, { recursive: true });   // the cut file is closed: the tree can go
-});
-
-test('tarPending reads node-tar\'s count of writes in flight (a tar release that renames it skips the wait: update tarPending)', async () => {
-  const { x } = await import('tar');
-  assert.equal(tarPending(x({ cwd: fresh() })), 0);
 });
 
 test('an archive that stops before tar\'s end-of-archive marker fails the extraction: never a partial tree', async () => {
@@ -238,6 +237,27 @@ test('an archive that stops before tar\'s end-of-archive marker fails the extrac
   await assert.rejects(extractTarGz(gzipSync(whole.subarray(0, 512 * 3)), fresh()), { code: 'TAR_BAD_ARCHIVE', message: 'archive truncated (no end-of-archive marker)' });
   // every entry and ONE zero block: the marker is two
   await assert.rejects(extractTarGz(gzipSync(whole.subarray(0, 512 * 6)), fresh()), { code: 'TAR_BAD_ARCHIVE' });
+});
+
+test('the end marker is found however the download is cut into chunks, zipped or not; a download that expands too far stops', async () => {
+  const whole = gunzipSync(tarGz([{ path: `${TOP}/a.md`, body: 'a' }, { path: `${TOP}/zeros.bin`, body: Buffer.alloc(3000) }, { path: `${TOP}/b.md`, body: 'b' }]));
+  const end = 512 * 11 + 1024;   // three headers, eight body blocks, the two zero blocks
+  const cut = (buf, k) => { const parts = []; for (let i = 0; i < buf.length; i += k) parts.push(buf.subarray(i, i + k)); return Readable.from(parts); };
+  for (const k of [3, 512, 700, 1 << 20]) {
+    for (const zip of [(b) => b, gzipSync]) {
+      const dest = fresh();
+      await extractTarGz(cut(zip(whole.subarray(0, end)), k), dest);
+      assert.deepEqual(readdirSync(dest).sort(), ['a.md', 'b.md', 'zeros.bin'], `chunks of ${k}`);
+      await assert.rejects(extractTarGz(cut(zip(whole.subarray(0, end - 1)), k), fresh()), { code: 'TAR_BAD_ARCHIVE' }, `one byte short, chunks of ${k}`);
+    }
+  }
+  const gz = gzipSync(whole);
+  const oneByte = fresh();
+  await extractTarGz(Readable.from([gz.subarray(0, 1), gz.subarray(1)]), oneByte);
+  assert.deepEqual(readdirSync(oneByte).sort(), ['a.md', 'b.md', 'zeros.bin'], 'a first chunk of one byte');
+  await assert.rejects(extractTarGz(gz.subarray(0, gz.length - 8), fresh()), { code: 'Z_BUF_ERROR' }, 'a gzip without its own end');
+  const bomb = tarGz([{ path: `${TOP}/zeros.bin`, body: Buffer.alloc(64 * 2 ** 20) }]);
+  await assert.rejects(extractTarGz(bomb, fresh()), { code: 'TAR_ABORT' });
 });
 
 test('the path tar writes is judged: a drive letter that appears only once a prefix is stripped is unsafe, not a failed extraction; one stripped away is never written', async () => {
