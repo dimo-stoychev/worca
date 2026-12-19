@@ -2,7 +2,7 @@
 name: web-app-vite-traps
 description: Touching or planning on web/ (Vite + React, legacy bridge), the served index document, style URL rewrites, vitest, or extension/ TypeScript
 paths: web/**, extension/**, tools/build-extension.mjs, src/core/read-index-html.mjs, src/core/index-html.mjs, ui/public/react-host.mjs, ui/public/parts.json, test/web-build.test.mjs, test/web-app-wiring.test.mjs, test/web-pages-manifest.test.mjs, test/helpers/web-app-boot.mjs, test/ui-index-theme.test.mjs, rewrite/tools/build-wasm.mjs, crates/worca-wasm/**
-updated: 2026-12-19T09:49:21.953Z
+updated: 2026-12-19T13:09:43.156Z
 author: Denislav Prinov
 ---
 
@@ -58,6 +58,13 @@ config, no test. The `web/` files, tests and commands below apply only to a tree
   setupFiles: ['<worktree>/web/test/setup.ts'] }, server: { fs: { allow: [<worktree>, <scratch>] } } })` importing
   `<worktree>/web/vitest.config.ts`, the worktree's `node_modules` symlinked into scratch, then
   `npx vitest run --config <scratch>/cfg.ts --root <worktree> --dir <scratch>`.
+- **Under jsdom, `new URL(rel, import.meta.url)` is `http://localhost:3000/@fs/…`**, so `readFileSync` of it throws
+  "The URL must be of scheme file". Use `join(dirname(fileURLToPath(import.meta.url)), rel)` instead.
+- **macOS disks ignore case:** with `toasts.ts` and `Toasts.tsx` in one folder, an extensionless `./Toasts` loads
+  `toasts.ts`, which gives "Element type is invalid". Import the component as `./Toasts.tsx`.
+- **Inside a portal, React's `stopPropagation` stops the native event before the document's bubble listeners**, so a
+  document Escape stack never sees the key. Mark the key as handled with `preventDefault` and check `defaultPrevented`.
+- An extensionless `./vite/x` import in `vite.config.ts` warns under the native config loader: write `./vite/x.ts`.
 
 ## The wasm rules package (`web/src/wasm/rules.ts`, crates/worca-wasm)
 - `web/src/wasm/pkg/` is gitignored and exists only after `npm run build:wasm`. `rules.ts` imports `./pkg/worca_wasm.js`,
