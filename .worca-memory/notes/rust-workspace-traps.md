@@ -2,7 +2,7 @@
 name: rust-workspace-traps
 description: Touching the cargo workspace or Rust skeleton branch, ci.yml jobs, release wiring, Linux-only cfg, a mutation sweep, worca-secrets or a tools/*.mjs main
 paths: Cargo.toml, Cargo.lock, rust-toolchain.toml, crates/**, tools/**, .github/workflows/ci.yml, test/tiers.json
-updated: 2026-12-19T08:15:30.486Z
+updated: 2026-12-19T11:48:05.026Z
 author: Denislav Prinov
 ---
 
@@ -76,8 +76,13 @@ symlinked path (`tools` linked into scratch, `/tmp` -> `/private/tmp`): exit 0, 
   swap the store's key, put again; a refused write clears the cache, so re-cache with a good `get`. The `create_key`
   read-back compare needs the fake's `"keyReadBack":{"differsFromCall":2}` on an empty store. Any Rust port of Node's
   `keyForRead` / `keyForWrite` has the same shadowing.
-- Node parity: `tools/migration/node-probe.mjs` `vault-vector` / `vault-read` / `os-item` and `vault-put|get|release
-  <home> ...` (put/get/release need `WORCA_TEST_OS_STORE=<abs state file>` and add `NODE_TEST_CONTEXT` themselves). The
-  Rust marker is `WORCA_TEST_RUST=1` in the explicit `Env` map. Run probes with scratch `HOME` / `WORCA_HOME`.
+- Node parity: on the app-shell line `tools/migration/node-probe.mjs` does NOT exist (only on 3f21a02f5); the vault
+  goldens come from `node rewrite/tools/goldens/vault.mjs` and are pasted as constants into `tests/envelope.rs` /
+  `tests/os_store_select.rs`. The Rust fake marker is `WORCA_TEST_RUST=1` in the explicit `Env` map.
+- **`test_fake` sits behind `cfg(any(test, feature = "test-fake"))`, turned on by a self dev-dependency**: every
+  `--all-targets` or test build unifies the feature, so only `cargo clippy -p worca-secrets --lib -- -D warnings` shows
+  a plain build's dead code. To prove a gated string is gone, grep a LINKED binary: the `.rlib` keeps doc comments in
+  its metadata. `last_status()` is process-global: test rows writing it must hold one shared mutex, or parallel rows
+  race (1 run in ~5).
 - `cd ~/.cargo/registry/src/*/<crate>` plus `cat` in Bash is refused by a deny rule: Glob / Read / Grep the absolute
   `~/.cargo/registry/src/index.crates.io-<hash>/<crate>-<ver>` path.
