@@ -1,68 +1,83 @@
 ---
 name: rust-workspace-traps
-description: Traps in the cargo workspace (Cargo.toml, crates/*) and its CI job: cargo 1.100 unused-dep lints on stub crates, what Cargo.lock holds, pinning a new action, an
-paths: Cargo.toml, Cargo.lock, rust-toolchain.toml, crates/**, tools/sync-cargo-version.mjs, .github/workflows/ci.yml
-updated: 2026-12-15T11:28:06.220Z
+description: Touching the cargo workspace or Rust skeleton branch, ci.yml jobs, release wiring, Linux-only cfg, a mutation sweep, worca-secrets or a tools/*.mjs main
+paths: Cargo.toml, Cargo.lock, rust-toolchain.toml, crates/**, tools/**, .github/workflows/ci.yml, test/tiers.json
+updated: 2026-12-19T08:15:30.486Z
 author: Denislav Prinov
 ---
-Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
 
-- **Cargo 1.100 warns about unused dependencies by default**: `cargo::unused_dependencies` for a member dependency the
-  crate never names, and `cargo::unused_workspace_dependencies` for a `[workspace.dependencies]` entry no member uses.
-  Clippy `-D warnings` does NOT turn these manifest lints into errors (the exit code stays 0), so a green check can hide
-  27 warnings. The workspace handles them like this:
-  - a stub marks each internal dependency `use worca_x as _;`; delete that line once the crate really calls it;
-  - every crate has `[lints] workspace = true`; without it cargo warns "missing `[lints]` to inherit";
-  - the root has `[workspace.lints.cargo] unused_workspace_dependencies = "allow"`.
+## Workspace (toolchain 1.100.1)
+- **Cargo 1.100 warns about unused dependencies by default**, and clippy `-D warnings` does NOT fail on these manifest
+  lints. A new crate needs: `use worca_x as _;` per internal dependency a stub doesn't call yet (delete once it does)
+  and `[lints] workspace = true`; the root keeps `[workspace.lints.cargo] unused_workspace_dependencies = "allow"`.
+- Cargo.lock locks a workspace dependency only once a member uses it. Check versions or features with
+  `cargo generate-lockfile` in a scratch crate (keyring 4 refuses slash features: use its `v1` feature).
+- **Parallel crate tasks in one tree** (checked 2026-12-19, cargo 1.99): a root `[workspace.dependencies]` path entry
+  whose folder is missing is ignored, so a decomposer pre-adds every crate's entry once. But a `crates/<x>/` folder with
+  no `Cargo.toml`, a manifest that does not parse, or one inheriting a missing workspace dep fails EVERY cargo call in
+  the tree: write each manifest first, final form, by `mv`. A plain file under `crates/` (`.gitattributes`) is fine.
+- `rust-toolchain.toml` takes effect in every cargo call (rustup auto-installs it); in CI `rustup toolchain install`
+  with no argument reads it.
+- **reqwest 0.13 has no `rustls-tls` feature** (plans still name it) and `rustls` pulls aws-lc-rs, against the ring-only
+  pin. Use `rustls-no-provider`; building a Client then PANICS unless `worca_core::core::ensure_crypto_provider()` ran.
+  `grep -c 'name = "aws-lc' Cargo.lock` must stay 0 after adding any TLS crate.
+- **A mutation sweep with `CARGO_TARGET_DIR=<worktree>/target` poisons the worktree's build** (same unit hash; the next
+  `cargo test` can run the last mutant). Afterwards `touch` every mutated crate's `src/*.rs`, or give the copy its own
+  target dir. A fix pass whose first `cargo test` is red in code it didn't touch: `grep CARGO_TARGET_DIR
+  <scratch>/review*/*.sh`, `touch` the crate, rerun. A scratch copy also needs `migration/`. A tar copy under `.scratch`
+  with `CARGO_TARGET_DIR=<scratch>/target` costs ~1 min, then ~5 s per mutant; mutant anchors match the text AFTER
+  `cargo fmt` (the `ENGINES` table stays one row per engine under `#[rustfmt::skip]`).
+- **The Rust skeleton branch builds** (`worca-cc/foundation-and-side-by-side-running-2cfd40e8`, 3f21a02f5, 2026-12-18):
+  `cargo check --workspace --all-targets` 0 warnings, `cargo test --workspace` 277 tests, also under
+  `WORCA_NODE_PARITY=1`. To test a `git archive` scratch, `Cargo.* rust-toolchain.toml crates` is not enough: add
+  `migration/` (worca-server `include_str!`s `owners.json`, else no build), `src/core/db.mjs` (schema_version.rs) and
+  `test/fixtures/` (event_golden reads `<engine>/*.jsonl`); without `--no-fail-fast` the first red binary hides the
+  rest. This host's default toolchain is 1.99.1.
+- **Linux-only cfg arms never build for the host**, and this Mac has no C or Windows cross toolchain (Windows code can
+  only be checked in CI, and `dev`'s CI had no Rust, Windows or macOS job on 2026-12-18). A crate with pure-Rust deps (keyring's zbus store): `CARGO_TARGET_DIR=<scratch>/linux-target cargo
+  clippy -p <crate> --all-targets --target x86_64-unknown-linux-musl -- -D warnings` (~15 s). ring and libsqlite3-sys fail
+  in their build scripts: check such code in a scratch crate depending only on tokio + libc with
+  `cargo +1.100.1 check --offline --target x86_64-unknown-linux-musl`.
 
-  A new crate needs all three, or the warnings come back.
-- **Cargo.lock locks a workspace dependency only once a member uses it.** At p1t2 it held just the 10 workspace crates.
-  The first task that adds `tokio.workspace = true` (or any other) changes Cargo.lock. To check versions or features
-  without touching the workspace, run `cargo generate-lockfile` in a scratch crate that lists them all. That finds a bad
-  feature name (keyring 4 refuses `store/feature` slash features: use its `v1` feature).
-- **`rust-toolchain.toml` takes effect in every cargo call in the repo.** rustup auto-installs the pinned version and its
-  targets on the first `cargo` (the local default 1.99.1 was replaced by 1.100.1 at once). In CI, `rustup toolchain
-  install` with no argument reads the file.
-- **Every `uses:` must be `owner/repo@<40-hex commit>  # v<tag>`** (`test/supply-chain.test.mjs` "every third-party
-  action is pinned by full commit SHA"). An annotated tag needs two lookups:
-  - `gh api repos/<o>/<r>/git/ref/tags/<tag>` gives the tag object;
-  - `gh api repos/<o>/<r>/git/tags/<sha>` gives the commit.
-
-  Example: Swatinem/rust-cache v2.9.3 is `d1527c8f67ef9af357290475d4af4b0fab8f12e0`.
-- **A setup-node step must use `node-version-file: .nvmrc`** (supply-chain "one Node"). Only ci.yml's `test-fast` may
-  use `${{ matrix.node }}`: the test counts exactly one matrix job. A job that "installs Node 24" uses `.nvmrc` (it holds
-  `24`). An OS matrix is free.
-- **The `gateProblems` row (`test/tools-test-runner.test.mjs` "the real workflow has no gate problem") is GREEN while a
-  planned job is missing.** It checks only jobs that exist. A task file's "confirm the row is red first" cannot hold. Pin
-  the new job by importing the exported `gateProblems` with a `node:test` stub (a `registerHooks` resolve hook) and
+## CI
+- The `changes` job checks out at depth 1 with no Node (a `git diff origin/dev...HEAD` there needs `fetch-depth: 0` +
+  `setup-node`), runs on PRs only, outputs `engine` and `code` only, and its `code` filter is `'**'` minus `docs/**`.
+  `slow` entries of `test/tiers.json` are mirrored in ci.yml's filter.
+- `gateProblems` requires of every job `needs: changes`, an `if` with `!cancelled()` and
+  `needs.changes.outputs.code != 'false'`, and its id in `ci-gate.needs` in file order.
+- Every `uses:` is `owner/repo@<40-hex commit>  # v<tag>` (`test/supply-chain.test.mjs`). An annotated tag needs two
+  lookups: `gh api repos/<o>/<r>/git/ref/tags/<tag>`, then `gh api repos/<o>/<r>/git/tags/<sha>`.
+- A setup-node step uses `node-version-file: .nvmrc` (holds `24`); only `test-fast` may use `${{ matrix.node }}` (the
+  test counts one matrix job). An OS matrix is free.
+- **The `gateProblems` row (`test/tools-test-runner.test.mjs`) is GREEN while a planned job is missing** (it checks only
+  existing jobs). Pin a new job by importing `gateProblems` with a `node:test` stub (a `registerHooks` resolve hook) and
   mutating a parsed copy: drop it from `ci-gate.needs`, drop its `needs`, drop either `if` clause, swap the order.
-- **reqwest 0.13 has no `rustls-tls` feature** (plans still name it). `rustls` pulls aws-lc-rs (C toolchain, against
-  the ring-only pin); the workspace uses `rustls-no-provider`, and building a Client then PANICS unless a rustls provider
-  is installed: `worca_core::core::ensure_crypto_provider()` installs ring once (`#[allow(deprecated)]`: rustls 0.23.48
-  deprecated `crypto::ring::default_provider` for lacking post-quantum kx). Check `grep -c 'name = "aws-lc' Cargo.lock`
-  stays 0 after adding any TLS crate.
-- **A Rust mutation sweep on a scratch copy with `CARGO_TARGET_DIR=<worktree>/target` poisons the worktree's build.**
-  Workspace crates get the same unit hash from either path, and the last mutant's artifact is what the target holds; the
-  next `cargo test` in the worktree can run THAT code (seen 2026-12-15, p9t2: a `join(";")` mutant made a worktree row
-  red after the sweep). Sharing the target is worth it (deps stay built, ~5 s per mutant), but afterwards `touch` every
-  mutated crate's `src/*.rs` in the worktree before the final run, or give the copy its own target dir.
-  A REVIEWER's sweep does the same to the next fix cycle (review cycle 2: its `close_after` mutant was still in
-  `target/debug`, so the fix pass's new pin row went red on correct source). A fix pass whose first `cargo test` is red
-  in code it did not touch: `grep CARGO_TARGET_DIR <scratch>/review*/*.sh`, `touch` the crate, rerun before debugging.
-  A scratch copy also needs `migration/` (`worca-server` `include_str!`s `migration/owners.json`).
 
-**Release and CI wiring for the binaries (review cycle 1, 2026-12-15; each would have cost a release or a red gate):**
-- **`pipx install cargo-zigbuild` gives no `zig`.** cargo-zigbuild finds zig as a `zig` binary on PATH or through
-  `python3 -m ziglang`; pipx keeps `ziglang` inside its venv and exposes only the `cargo-zigbuild` binary, so every
-  `cargo zigbuild` step then fails `Error: Failed to find zig` (probed with a venv install and a system-only PATH). The
-  fix the workflows use (verified in a venv, fix cycle 1): keep the pipx install and point cargo-zigbuild at the venv's
-  own python, `CARGO_ZIGBUILD_PYTHON_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python"`
-  (`export` in the same step, or `>> "$GITHUB_ENV"` for a later one). `test/front-packages.test.mjs` pins it per install;
-  a pin that only checks a substring passes `X_CARGO_ZIGBUILD_PYTHON_PATH=…`, so it checks the `export`/`echo` word.
-- **Every file the `version` npm script touches must be in `tools/release-ci-verdict.mjs` `VERSION_FILES`** (with a
-  stripper for its version field), or `versionOnlyChange` answers "changes more than the version" and no release reuses dev
-  CI. `Cargo.lock` records every workspace member's version too: a bump must re-sync it (`cargo update -w --offline`) and
-  add it to the same list, else the first cargo command dirties the tree and the release skill's porcelain guard refuses.
-- **Check runner labels against GitHub's current list before pinning a matrix leg.** `macos-13` (the only Intel runner the
-  plan knew) was retired in December 2025; `test/front-packages.test.mjs` pins the matrix, so a stale label fails both the
-  release and the test when corrected in one place only.
+## Release wiring for the binaries
+- **`pipx install cargo-zigbuild` gives no `zig`** (`Failed to find zig`): keep the pipx install and set
+  `CARGO_ZIGBUILD_PYTHON_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python"` (`export` in the
+  step, or `>> "$GITHUB_ENV"` for a later one). `test/front-packages.test.mjs` pins it; a substring pin would pass
+  `X_CARGO_ZIGBUILD_PYTHON_PATH`, so it checks the `export`/`echo` word.
+- **Every file the `version` npm script touches must be in `tools/release-ci-verdict.mjs` `VERSION_FILES`** with a
+  stripper for its version field, or no release reuses dev CI. That includes `Cargo.lock` (re-sync with
+  `cargo update -w --offline`), else the release skill's porcelain guard refuses.
+- Check runner labels against GitHub's current list before pinning a matrix leg (`macos-13` was retired Dec 2025);
+  `test/front-packages.test.mjs` pins the matrix, so change both.
+
+## tools/*.mjs main check
+`if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();` never matches through a
+symlinked path (`tools` linked into scratch, `/tmp` -> `/private/tmp`): exit 0, no output, nothing done. Write
+`pathToFileURL(realpathSync(process.argv[1])).href` as `tools/check-pack.mjs` does. `sync-cargo-version.mjs` and
+`docker-build.mjs` still use the plain form. When a CLI dry run prints nothing, suspect this first.
+
+## worca-secrets
+- **The vault's write-path key re-check (`key_for_write`) is reached only through the read cache** (`Vault::load`
+  refuses first on a cold vault); it guards another process replacing the OS item. Pin with ONE vault instance: put,
+  swap the store's key, put again; a refused write clears the cache, so re-cache with a good `get`. The `create_key`
+  read-back compare needs the fake's `"keyReadBack":{"differsFromCall":2}` on an empty store. Any Rust port of Node's
+  `keyForRead` / `keyForWrite` has the same shadowing.
+- Node parity: `tools/migration/node-probe.mjs` `vault-vector` / `vault-read` / `os-item` and `vault-put|get|release
+  <home> ...` (put/get/release need `WORCA_TEST_OS_STORE=<abs state file>` and add `NODE_TEST_CONTEXT` themselves). The
+  Rust marker is `WORCA_TEST_RUST=1` in the explicit `Env` map. Run probes with scratch `HOME` / `WORCA_HOME`.
+- `cd ~/.cargo/registry/src/*/<crate>` plus `cat` in Bash is refused by a deny rule: Glob / Read / Grep the absolute
+  `~/.cargo/registry/src/index.crates.io-<hash>/<crate>-<ver>` path.
