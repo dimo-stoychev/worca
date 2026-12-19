@@ -2,7 +2,7 @@
 name: rust-front-hyper-axum-traps
 description: Working on crates/worca-server (Rust front over Node), a group served from Rust "with a register copy", or a paused-clock tokio test over real sockets
 paths: crates/worca-server/**, crates/worca-core/**, crates/**/tests/*.rs, tools/migration/**, migration/owners.json
-updated: 2026-12-19T11:25:31.360Z
+updated: 2026-12-19T11:53:31.259Z
 author: Denislav Prinov
 ---
 
@@ -50,6 +50,11 @@ author: Denislav Prinov
 - **A missing step can make a test hang, not fail** (a paused-clock `stop_child` without SIGKILL; a binary run with
   `.output()` when a refusal regresses into serving). Wrap paused-clock sequences in `tokio::time::timeout(3600 s)` and
   spawn binaries with a bounded wait (`wait_exit` in `tests/supervise.rs`). Stop a hung child by its literal pid.
+- **Killing a timed-out mutant's cargo group does not reach the children of `worca_core::spawn` tests** (2026-12-19,
+  p5t1): `own_group: true` puts each in its own process group, so a `trap '' TERM; while :; do sleep 0.05; done` fixture
+  lives on, reparented to pid 1, and loops forever. After any timed-out mutant: `ps -axo pid,ppid,pgid,command | grep
+  "trap ''"`, then `kill -9 <literal pid>`. Bound a test's wait on a TERM-ignoring child with `tokio::time::timeout`
+  (dropping the `supervise` future SIGKILLs its group), so a lost-escalation mutant fails in seconds and leaves nothing.
 - **A paused tokio clock jumps over loopback I/O that is still in flight** (on macOS a same-thread write is often not
   visible at the driver's zero-timeout poll): awaiting a pong, close frame or `next()` can fire a 30 s heartbeat or the
   test's own `timeout(5 s)` first. Spinning on `yield_now()` keeps the clock still but timers never fire. When a frame
