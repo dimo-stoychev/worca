@@ -2,7 +2,7 @@
 name: run-answers-sources
 description: Where a run's answers live and how to see a step's real prompt; read before planning anything that reads or shows step answers.
 paths: src/core/orchestrator.mjs, src/core/phases.mjs, src/core/graph/executor.mjs
-updated: 2026-12-19T17:04:19.260Z
+updated: 2026-12-19T17:13:55.626Z
 author: Bulibas
 ---
 
@@ -25,3 +25,9 @@ field set after that line never reaches those steps.
 **Changing what a step's prompt says about answers moves `test/fixtures/role-review/shaper-parity.json`** (its mock run
 has Clarify answers; the prompt and argv snapshot fixtures have none). `test/orchestrator-role-reviews.test.mjs` catches
 it, so keep it in the scoped list; regenerate with `UPDATE_ROLE_PARITY=1` and read the diff.
+
+**`G_PARALLEL` in `test/orchestrator-questions.test.mjs` does not overlap two asking siblings** (review cycle 1,
+2026-12-19, major). With `orchFor`'s injected producer and `setImmediate` answers, the second node is spawned only after
+the first has finished. So a row about "an answer a sibling gave while this step waited" passed with the
+`_questionsLoop` refresh deleted. A row that needs two steps in flight at once must hold both producers on a barrier
+until each has primed, and assert the held node's FIRST call too. Log the producer calls before trusting such a row.
