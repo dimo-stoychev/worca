@@ -2,7 +2,7 @@
 name: rust-node-json-parity-traps
 description: Writing Rust that must match Node (JSON byte for byte, paths, keys, SQL over worca-cc.db) or porting a JS module to a crate with twin fixtures
 paths: crates/**, tools/migration/twin-fixtures.mjs, migration/twins/**
-updated: 2026-12-19T09:36:53.893Z
+updated: 2026-12-19T11:27:41.071Z
 author: Denislav Prinov
 ---
 
@@ -34,7 +34,18 @@ Each was found by a parity test against `node tools/migration/node-probe.mjs`.
   ON` is an equivalent mutant, don't ask for a red row. Keep the pragma (Node's `node:sqlite` has no such default).
 - `ffi::Error::extended_code` is `NonZeroI32` (libsqlite3-sys 0.41, rusqlite 0.44): compare `.get()`.
 - `sqlite_master.sql` keeps the DDL's `--` comments, so collapsing whitespace without stripping comments outside quotes
-  comments out the rest of a statement. Reuse `normalizeSql` (`tools/migration/schema-snapshot.mjs`).
+  comments out the rest of a statement. Reuse `normalizeSql` (now `rewrite/tools/schema-snapshot.mjs`; the Rust port
+  is `worca_db::schema::normalize_sql`).
+- **Read `user_version` before any pragma.** `PRAGMA journal_mode = WAL` rewrites a rollback-journal file's header
+  (bytes and mtime change), so worca-db's "Nothing was changed" refusal (`tests/refuse.rs` checks bytes, mtime and the
+  folder listing) reads the version on a raw connection that sets only `busy_timeout`, then configures. A WAL file
+  grows `-wal`/`-shm` while open: list a test home only after the `Db` is dropped.
+- **ADD COLUMN refusals come in two kinds** (3.55): PK and UNIQUE are refused at prepare on any table. A non-constant
+  default, NOT NULL without a default, REFERENCES with a non-NULL default and a STORED generated column are refused
+  ONLY when the table has rows. A heal or rung test on an empty table passes all four: put a row in first.
+  `table_xinfo.hidden` is 3 for a stored generated column (2 virtual).
+- `VACUUM INTO ?1` takes a bound path and writes into an existing 0-byte file. That lets a backup claim its name with
+  `create_new` first, so two openers never share a file. It fails with CANTOPEN on a folder.
 - Home folders: Rust's `worca_store::db_path(home)` and the `node-probe.mjs` db subcommands take the `.worca-cc` folder
   itself, but Node's `WORCA_HOME` is its PARENT (`worcaHome()` = `<WORCA_HOME>/.worca-cc`). The probes refuse a home not
   named `.worca-cc`.
