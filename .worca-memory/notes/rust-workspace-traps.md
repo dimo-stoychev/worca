@@ -2,7 +2,7 @@
 name: rust-workspace-traps
 description: Touching the cargo workspace or Rust skeleton branch, ci.yml jobs, release wiring, Linux-only cfg, a mutation sweep, worca-secrets or a tools/*.mjs main
 paths: Cargo.toml, Cargo.lock, rust-toolchain.toml, crates/**, tools/**, .github/workflows/ci.yml, test/tiers.json
-updated: 2026-12-19T11:48:05.026Z
+updated: 2026-12-19T14:07:34.108Z
 author: Denislav Prinov
 ---
 
@@ -24,9 +24,14 @@ author: Denislav Prinov
 - **A mutation sweep with `CARGO_TARGET_DIR=<worktree>/target` poisons the worktree's build** (same unit hash; the next
   `cargo test` can run the last mutant). Afterwards `touch` every mutated crate's `src/*.rs`, or give the copy its own
   target dir. A fix pass whose first `cargo test` is red in code it didn't touch: `grep CARGO_TARGET_DIR
-  <scratch>/review*/*.sh`, `touch` the crate, rerun. A scratch copy also needs `migration/`. A tar copy under `.scratch`
+  <scratch>/review*/*.sh`, `touch` the crate, rerun. A scratch copy also needs the files crates `include_str!` from
+  outside `crates/`: `migration/` on 3f21a02f5, but on the foundation/app-shell line there is NO `migration/` (tar
+  fails) and worca-api needs `rewrite/inventory/` (`routes/mod.rs` reads `plans.json`); check with `grep -rn
+  'include_str!' crates | grep '\.\./\.\./'`. A tar copy under `.scratch`
   with `CARGO_TARGET_DIR=<scratch>/target` costs ~1 min, then ~5 s per mutant; mutant anchors match the text AFTER
-  `cargo fmt` (the `ENGINES` table stays one row per engine under `#[rustfmt::skip]`).
+  `cargo fmt` (the `ENGINES` table stays one row per engine under `#[rustfmt::skip]`). Give each mutant EVERY test
+  binary that may hold its row: a call-site mutant in `src/core.rs` survived a `--lib`-only run although
+  `tests/registry.rs` killed it.
 - **The Rust skeleton branch builds** (`worca-cc/foundation-and-side-by-side-running-2cfd40e8`, 3f21a02f5, 2026-12-18):
   `cargo check --workspace --all-targets` 0 warnings, `cargo test --workspace` 277 tests, also under
   `WORCA_NODE_PARITY=1`. To test a `git archive` scratch, `Cargo.* rust-toolchain.toml crates` is not enough: add
