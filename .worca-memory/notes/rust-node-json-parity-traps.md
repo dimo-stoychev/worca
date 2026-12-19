@@ -2,7 +2,7 @@
 name: rust-node-json-parity-traps
 description: Writing Rust that must match Node (JSON byte for byte, paths, keys, SQL over worca-cc.db) or porting a JS module to a crate with twin fixtures
 paths: crates/**, tools/migration/twin-fixtures.mjs, migration/twins/**
-updated: 2026-12-19T11:27:41.071Z
+updated: 2026-12-19T12:39:45.030Z
 author: Denislav Prinov
 ---
 
@@ -75,3 +75,12 @@ Each was found by a parity test against `node tools/migration/node-probe.mjs`.
     `SESSION_SUBAGENTS_VERIFIED` gate is false).
 - Testing `twin-fixtures.mjs` in-process: an ES module is imported once per process, so give each edit of a scratch
   module its own scratch root.
+
+## Settings writes (worca-settings, p6t1, 2026-12-19)
+- **`Settings::write_lock()` is a `tokio::sync::Mutex`, not reentrant.** `Flags::patch` takes it, so `apply_patch`
+  (which holds it) must never call `Flags::patch`: the `flags` `SettingsKey` returns its planned map as a `KeyWrite`,
+  and the writer sends the `flags` frame (`Flags::frame()`) itself when `flags` was written.
+- **A refusal quoting a path can turn into "has a value Worca can’t use"** (`settings_error_reply` `safe()`, ported
+  `INTERNAL_KEY`). tempfile's random suffix (`.tmpAbCd…`) and macOS `TMPDIR` often hold a camelCase word: a row asserting
+  the raw `mkdir '<tmp>'` text failed about 1 run in 4. Build the expected text by passing the exact raw message through
+  `settings_error_reply`, and pin the wording separately with a fixed path such as `/a/b`.
