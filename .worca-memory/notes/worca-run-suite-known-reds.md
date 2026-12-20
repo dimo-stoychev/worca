@@ -1,7 +1,7 @@
 ---
 name: worca-run-suite-known-reds
 description: Before blaming a red test in a worca run, changing package.json dependencies, installing a run worktree, or running a mutation sweep
-updated: 2026-12-20T19:30:03.145Z
+updated: 2026-12-20T20:03:38.935Z
 author: Denislav Prinov
 ---
 
@@ -51,6 +51,13 @@ followed: name the files and use `node tools/test.mjs <files>`.
   `ui/server.mjs`, 352 for `app.js`, 248 for `artifacts.mjs`. Leave the hubs to the tests a task names.
 - A plan's count or proof by a one-line grep (`foo\(.*\)\.catch\(`) misses calls whose arguments span lines: 64 counted,
   82 real `appendAudit(...).catch(() => {})` tails. Count with a scan that matches the call's parentheses.
+
+## Parallel siblings share one scratch folder
+In a decomposed run every implementer gets the SAME `$TMPDIR` (the run's `.scratch`). A sibling that also redirects to
+`$TMPDIR/close.log` overwrites yours, and its "ℹ fail 0" then reads as your result (2026-12-20: 330 tests of a sibling's UI
+list taken for a run that was still going). Edit scripts and a `mut/` copy collide the same way.
+- Make one private folder first, `P=$(mktemp -d "$TMPDIR/<task>.XXXXXX")`, and put every log, script and copy in it.
+- End a background log with `exit=$?`. A summary without that line is not your finished run.
 
 ## Mutation sweeps
 **A killed sweep over the worktree LEAVES THE MUTANT IN PLACE** (a `finally` never runs on SIGKILL, and nothing errors).
