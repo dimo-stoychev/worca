@@ -1,7 +1,7 @@
 ---
 name: worca-run-suite-known-reds
 description: Before blaming a red test in a worca run, changing package.json dependencies, installing a run worktree, or running a mutation sweep
-updated: 2026-12-20T19:12:09.618Z
+updated: 2026-12-20T19:30:03.145Z
 author: Denislav Prinov
 ---
 
@@ -47,6 +47,10 @@ lines over and nothing fails: a plan's "app.js size cap" Watch line is not a rea
 uncommitted diff. A run commits nothing, so after one edit to `artifacts.mjs`, `json-atomic.mjs` or `model-env.mjs` it
 picks about 1,700 of 2,870 test files. A plan line "close tests: `npm run test:related` on the changed files" cannot be
 followed: name the files and use `node tools/test.mjs <files>`.
+- "Plus the importing tests (`git grep -l <module> -- test`)" is the same trap for the hub modules: 420 test files for
+  `ui/server.mjs`, 352 for `app.js`, 248 for `artifacts.mjs`. Leave the hubs to the tests a task names.
+- A plan's count or proof by a one-line grep (`foo\(.*\)\.catch\(`) misses calls whose arguments span lines: 64 counted,
+  82 real `appendAudit(...).catch(() => {})` tails. Count with a scan that matches the call's parentheses.
 
 ## Mutation sweeps
 **A killed sweep over the worktree LEAVES THE MUTANT IN PLACE** (a `finally` never runs on SIGKILL, and nothing errors).
