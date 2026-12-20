@@ -1,7 +1,7 @@
 ---
 name: worca-run-suite-known-reds
 description: Before blaming a red test in a worca run, changing package.json dependencies, installing a run worktree, or running a mutation sweep
-updated: 2026-12-20T20:03:38.935Z
+updated: 2026-12-20T22:01:56.894Z
 author: Denislav Prinov
 ---
 
@@ -14,7 +14,9 @@ and macOS `/tmp` is a symlink to `/private/tmp`. Red before any change:
   `workflow-test-project-key.test.mjs:71` a git run in the copy.
 - Full suite only, green alone: `egress-policy.test.mjs:204` "child env: proxy variables only while enforcing" and `:254`
   "notice: an invalid mode and a replaced proxy"; `skills-gate-wiring.test.mjs:98` "detached + ZERO required skills"
-  (reads `run.json` while the run writes it). Now and then: `tools-test-runner` :293 "suiteTmpOutsideWorca".
+  (reads `run.json` while the run writes it; one more `await` in `run()` before setup made it red ALONE 3 of 3: the
+  cleanup run's listener now waits for `manifest.bytes`; a red there after that is a real regression). Now and then:
+  `tools-test-runner` :293 "suiteTmpOutsideWorca".
 - Clock reds whatever the diff: `worca-levels-facts.test.mjs:244` "runsOnDays and activeDays…" from 23:49 to 00:00 UTC;
   `ui-schedules-page.test.mjs:630` "the calendar: open, arrow keys move the focus…" from ~22:20 local to midnight (its
   ticket is due now + 100 min). A schedule mutant sweep must ignore that row by name, or every mutant reads as killed.
