@@ -2,7 +2,7 @@
 name: route-error-rule
 description: How a thrown route error becomes the HTTP answer (expose rule), and how to make an in-process route throw a chosen error in a test
 paths: ui/routes/**, ui/server.mjs, src/core/**/*.mjs
-updated: 2026-12-20T21:13:27.950Z
+updated: 2026-12-20T23:55:34.628Z
 author: Denislav Prinov
 ---
 
@@ -16,6 +16,10 @@ to the handler in `ui/server.mjs`, which calls `sendError` (`ui/routes/http.mjs`
 - A non-exposed error with a `syscall` (fs) answers `the data could not be read or saved (<code>)`, never its
   message, because the message holds a path. Every message is scrubbed with `scrubGitText`.
 - New code turns a thrown value into text with `errText` / `firstLine(err, max)` from `src/shared/error-text.mjs`.
+- **A route that keeps its own catch** (for its 4xx arms, or a `send*Error` mapper) answers the 500 arm with
+  `sendError(res, err)`, or a fixed text, or `scrubGitText(...)` of a value. Never `res.status(500).json({ error:
+  errText(err) })`, `err.message`, `String(err)` or a child's `.stderr`: the text skips the scrub and the syscall rule.
+  `test/route-errors.test.mjs` scans every `.status(500).json(` in `ui/server.mjs` and `ui/routes` for that.
 
 **Making a real in-process route throw (no ES-module stubbing).** Patch `node:sqlite`
 `StatementSync.prototype.all`, keyed on the statement's `this.sourceSQL`. Make it one-shot ("armed"), and restore
