@@ -2,7 +2,7 @@
 name: cdp-proofs-read-real-home
 description: Writing, running or debugging a verify-*-cdp.mjs proof or headless-Chrome walk: host settings leak, known reds, designs, chat-layout, tool panel
 paths: tools/verify-*-cdp.mjs, tools/lib/cdp.mjs, tools/proofs.json, test/cdp-lib.test.mjs, ui/public/design/**, ui/public/ask-panel.mjs, ui/public/tool-panel.mjs, ui/public/terminal/terminal-pane.css
-updated: 2026-12-21T19:04:34.350Z
+updated: 2026-12-21T19:44:04.665Z
 author: Denislav Prinov
 ---
 
@@ -19,7 +19,8 @@ question" looks like a regression). Check: `node -e "console.log(require(process
 - `verify:theme` `one button style` on `button.btn.btn-sm.toast-act` "See what to add" (`long-label`, `project-actions`): a
   one-time `readiness-added` toast race. Re-run.
 - `verify:chat-layout` red since `53ff942f8` ("the finished mock run ended"), even on the checkpoint: attribute to base.
-- `verify:design-stage` "overlay within one frame" (~33 ms, scale 1): timing flake, re-run.
+- `verify:design-stage` "overlay within one frame" (~33 ms, scale 1) and "the box covers the stage during the ease" (live frames:
+  "short in 1, least margin -0.6 px"; red 2 of 4 on the checkpoint, 2026-12-21): timing flakes, re-run.
 - `verify-run-status-rows-cdp` is red on the checkpoint too: compare check names.
 - A proof mounting rows on an overlay uses the pane's real background (`.runs-list-pane` is `--panel`, not `--bg`), and samples
   slots on every row fill (amber `.is-needs`, selected).
