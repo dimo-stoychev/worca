@@ -1,7 +1,7 @@
 ---
 name: origin-dev-moves-mid-run
 description: Rebase or "onto latest dev" runs: origin/dev can move while the run works, so re-check it right before the final commit.
-updated: 2026-12-21T13:24:33.503Z
+updated: 2026-12-21T13:26:20.343Z
 author: Bulibas
 ---
 
@@ -21,3 +21,7 @@ were stale on the new tip, and only the ancestry check caught it.
   check passed on `878a4e8fa`, then dev took `a8592ebb3` (#2028, new chat read tools) during the ~2 h review. That
   conflicted in `src/core/ask/prompt.mjs` (rule 1's tool list) and in `test/run-event-tools.test.mjs` (tool counts),
   so it was a blocking major. A feature that adds a chat tool collides with ANY dev commit that adds one.
+  Resolve: rule 1 = dev's list plus the feature's names; each `run-event-tools` count = old base + dev's delta +
+  the feature's delta (read the old base with `git show <old>:test/run-event-tools.test.mjs`), refused unchanged
+  unless a side added a refused tool. The 7 auto-merged ask files (`run-events.mjs` allowed list, `ask-mcp-stdio`,
+  `ask-prompt`, `ask-events`) merged right; their tests prove it.
