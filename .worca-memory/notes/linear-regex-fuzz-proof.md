@@ -1,7 +1,7 @@
 ---
 name: linear-regex-fuzz-proof
 description: Replacing a backtracking regex (ReDoS, "parsers must be linear") or fuzzing an old parser against a new one: the random generator trap, pumps that really go slo
-updated: 2026-12-21T06:51:02.134Z
+updated: 2026-12-21T11:13:50.381Z
 author: Denislav Prinov
 ---
 
@@ -17,6 +17,10 @@ outputs. One distinct output means the call is wrong (an un-awaited promise, a w
   `[ \t]+(.+?)[ \t]*$` is cubic (2,000 blanks: 1.8 s). A pump of plain blanks shows 0 ms.
 - Most parsers `.trim()` first: put the blanks in the middle, or end the pump on a letter. Otherwise the timing row is
   green on the old code too.
+
+- A line end written `(?:\r\n?|\n)` inside a repeated group is EXPONENTIAL: `\r\n` matches as one step or as two. `Bearer` and 28
+  empty CRLF lines froze the redactor for 5 s, 40 for good, while the `\n` row beside it read 0 ms. Write
+  `(?:\r\n|\r(?!\n)|\n)`, and give every row about line ends a CRLF twin.
 
 **Where the row goes:** `test/linear-text.test.mjs`, one table over all parsers (CPU time, 1 s). Run a new pump on the
 checkpoint's code first: about one in four first tries was green there, so it pinned nothing.

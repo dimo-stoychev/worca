@@ -2,7 +2,7 @@
 name: agent-writable-folder-link-race
 description: Before server code reads, writes or removes a path an agent can swap for a link (memory copies, run cwd), or when testing such a guard
 paths: src/core/regular-file.mjs, src/core/real-folder.mjs, src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/run-manifest.mjs, src/core/fs-atomic.mjs, src/core/workspace-map/graph.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, docker/entrypoint.sh, test/memory-sync.test.mjs, test/folder-run.test.mjs, test/orchestrator-no-project-resume.test.mjs, test/orchestrator-memory.test.mjs
-updated: 2026-12-21T10:20:31.277Z
+updated: 2026-12-21T11:13:50.381Z
 author: Denislav Prinov
 ---
 
@@ -46,7 +46,9 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   `src/` or `ui/` must join the register in `test/planted-links.test.mjs` with the reason it is safe.
 - **The checkout itself can be the link** (`runs/<id>/repos` is renameable): `realpath(cwd)` as the root then trusts the
   victim. Open it with `openCheckout(dir)` (`mount-folder.mjs`, from `runs/` down); a sync caller uses `trustedAbove(cwd)` as
-  the base of `inRealFolderSync`. A read judged after its open: `openRegularFile({ follow, root })`.
+  the base of `inRealFolderSync`. A read judged after its open: `openRegularFile({ follow, root })`;
+  `root` is the NATIVE realpath (`realpathSync.native`):
+  the plain one keeps the typed spelling, and a home typed another way refuses every read.
 - **git itself waits on a pipe** in `.git` (`info/exclude`, `index`, `HEAD`, `config`): a sync call spreads `SYNC_GIT_LIMIT`,
   the guarded env refuses first (`blockedGitFile`). A git ended that way gave NO answer: ask `gitAnswered(err)` before
   reading a failure as "no" (a slow git once gave a project a second key and dropped its own skills).
