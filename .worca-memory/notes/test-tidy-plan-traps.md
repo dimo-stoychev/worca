@@ -1,8 +1,8 @@
 ---
 name: test-tidy-plan-traps
-description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers
+description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers, turning
 paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
-updated: 2026-12-21T15:41:58.330Z
+updated: 2026-12-21T16:10:31.010Z
 author: Denislav Prinov
 ---
 
@@ -57,3 +57,15 @@ test counts a sibling only then, and the guard refuses a listed file with fewer 
 
 **"Delete the section" in `agents/*.md`:** a `MOCK_ASK_FORM:` line can sit under the heading being deleted
 (`worca-cc-promo-writer.md`); `test/promo-agents.test.mjs` and the mock engine need it.
+
+**Turning a source-text pin into an app test: fixtures that read right and paint nothing new** (2026-12-21).
+- Team metrics and policy answers are cached in the app. A second `/api/team-metrics/scopes` or `/api/policy/scopes` answer
+  reaches the project page only after a `team-metrics-changed` / `team-policy-changed` frame; a route away and back repaints the old one.
+- `bootApp` (`test/helpers/onboarding-app-boot.mjs`) answers every call with status 200. A path that waits for a 202 (the setup
+  guide's Apply) needs `window.fetch` and `globalThis.fetch` wrapped after the boot.
+- The Workflows Library knows a built-in by its reserved id (`RESERVED_WORKFLOW_IDS`, `ui/public/graph/composer.mjs`), not by
+  `origin`, and adds domain folders only when the built-ins span two domains. With one, a "folders on the way" mutant survives.
+- "Is this selector on the page" for a list of selectors: paint each state, ask the app for its list there
+  (`window.__np.gsHops`), and assert at the end that none was never shown (`test/ui-guide-hops.test.mjs`). A selector the app does not
+  OFFER in any walked state is not checked: mutate one per branch.
+- Never `assert.equal` two DOM nodes: the red prints the whole jsdom tree. Compare a dataset value.
