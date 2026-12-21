@@ -1,8 +1,8 @@
 ---
 name: test-tidy-plan-traps
 description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers, turning
-paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/db-shape.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
-updated: 2026-12-21T17:13:24.765Z
+paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/db-shape.mjs, test/helpers/*-boot.mjs, test/helpers/wait.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
+updated: 2026-12-21T17:22:23.933Z
 author: Denislav Prinov
 ---
 
@@ -24,8 +24,10 @@ The rung pins are the checks that DROP a table or column first, then stamp and m
 
 **`node tools/test.mjs` with an empty file list runs the FULL suite.** A script that picks files by pattern must refuse `[]`.
 
-**Counting sleeps.** A grep for `setTimeout(r, N>=500)` in `test/` is mostly close caps in `after()`
-(`Promise.race([srv.close, timer])`, about 125 of 184): they wait only when a close hangs. About 47 are awaited sleeps.
+**Counting and replacing sleeps.** A grep for `setTimeout(r, N>=500)` in `test/` is mostly close caps in `after()`: they wait
+only when a close hangs. It misses waits written with a constant (`BUTTON_DONE_MS + 20`).
+- A fixed sleep was also an upper bound. `waitFor`'s 10 s default drops it, and a break that makes the product slower stays
+  green: pass a `timeout` just over the product's own limit.
 
 **Converting a file to `useSharedApp`.** It may then boot only through the shared helper, and app.js must load once per
 file, so a "behaviour check through `useSharedApp`" cannot be added to a file that still boots per test. Tests that need
