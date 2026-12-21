@@ -1,8 +1,8 @@
 ---
 name: agent-writable-folder-link-race
 description: Before server code reads, writes or removes a path an agent can swap for a link (memory copies, run cwd), or when testing such a guard
-paths: src/core/regular-file.mjs, src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/run-manifest.mjs, src/core/fs-atomic.mjs, src/core/workspace-map/graph.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, docker/entrypoint.sh, test/memory-sync.test.mjs, test/folder-run.test.mjs, test/orchestrator-no-project-resume.test.mjs, test/orchestrator-memory.test.mjs
-updated: 2026-12-21T01:38:29.760Z
+paths: src/core/regular-file.mjs, src/core/real-folder.mjs, src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/run-manifest.mjs, src/core/fs-atomic.mjs, src/core/workspace-map/graph.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, docker/entrypoint.sh, test/memory-sync.test.mjs, test/folder-run.test.mjs, test/orchestrator-no-project-resume.test.mjs, test/orchestrator-memory.test.mjs
+updated: 2026-12-21T03:50:56.415Z
 author: Denislav Prinov
 ---
 
@@ -36,8 +36,9 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   with a bare `mkdir`, never `mkdir -p`. Verify the base too: it can be swapped for a link ([[agent-folder-walk-traps]]
   trap 1 has the sticky-bit detail).
 - Act through a handle on Linux: open each level `O_DIRECTORY|O_NOFOLLOW` through the one above, act on
-  `/proc/self/fd/<fd>/<name>` (precedents: `design/paths.mjs` `inFolder`, folder-copy's walk, memory-sync `Folder`). Off
-  Linux (no agent isolation) the path walk is accepted; say so in the comment.
+  `/proc/self/fd/<fd>/<name>`. Use `inRealFolder(base, dir, fn)` and `copyTreeEntry` (`src/core/real-folder.mjs`), never a
+  new walk and never `mkdir -p` below the base (it goes through a link above without a word). Off Linux (no agent
+  isolation) the path walk is accepted; say so in the comment.
 - Removals: `removeSubagentFolder` (`plugin-subagents.mjs`) opens each folder `O_NOFOLLOW` through its parent, lists via
   `readdirSync('/proc/self/fd/<fd>')`, unlinks or rmdirs through the handles, only unlinks a link, caps depth and
   entries. Pin with an `fs.openSync` hook that swaps the folder right after its open.
@@ -51,7 +52,8 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   so never reopen or read it back by path (`graphWriter` now opens `wx+` and reads through its handle). A read-merge-write
   is the same hole (run.json linked to any JSON file landed merged in the agent-readable run.json).
 - `src/core/regular-file.mjs` has the safe calls: `readRegularText`, `readRegularBytes` (`maxBytes`), `copyRegularFile`. Any
-  read of a file by a fixed name in a run or pipeline folder uses them, also for text that goes to a model or a page;
+  read of a file by a fixed name in a run, pipeline or chat folder uses them, also for text that goes to a model or a page,
+  and a sync read (`readRegularTextSync`): a pipe there stops the whole server;
   `test/run-log-tail.test.mjs` scans `src/` and `ui/` for a plain `readFile` on the `*_FILE` names. A copy with
   `dereference: true` out of an agent folder is the same leak: use `verbatimSymlinks`. Still open (2026-12-21): the
   engine's own reads of a step's output (`graph/*`, `protocol.mjs`, `orchestrator.mjs`) follow a link.
