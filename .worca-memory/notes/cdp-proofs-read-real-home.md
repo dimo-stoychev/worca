@@ -2,18 +2,24 @@
 name: cdp-proofs-read-real-home
 description: Writing, running or debugging a verify-*-cdp.mjs proof or headless-Chrome walk: host settings leak, known reds, designs, chat-layout, tool panel
 paths: tools/verify-*-cdp.mjs, tools/lib/cdp.mjs, tools/proofs.json, test/cdp-lib.test.mjs, ui/public/design/**, ui/public/ask-panel.mjs, ui/public/tool-panel.mjs, ui/public/terminal/terminal-pane.css
-updated: 2026-12-21T19:44:04.665Z
+updated: 2026-12-21T20:22:23.318Z
 author: Denislav Prinov
 ---
 
 ## Proofs read the real home
-A proof on `tools/lib/cdp.mjs` sets HOME itself. One marked `legacy` in `tools/proofs.json` may set only `WORCA_HOME`; `settings.mjs` reads `$HOME/.worca-cc/settings.json` (team note [[tests-read-real-home-settings]]).
-The host's `nightModeToggle: "on"` answers mock clarify questions at once (`verify:run-monitor` "never reached the clarify
-question" looks like a regression). Check: `node -e "console.log(require(process.env.HOME+'/.worca-cc/settings.json')
-.nightModeToggle)"`. Run from the worktree with a scratch user layer:
-`env -u ANTHROPIC_BASE_URL -u OPENAI_API_KEY -u FORCE_COLOR GIT_CONFIG_GLOBAL="$HOME/.gitconfig" HOME="$(mktemp -d
-"$TMPDIR/h.XXXXXX")" CDP_PORT=<free> npm run verify:run-monitor` (check ports with `lsof -nP -iTCP:<p> -sTCP:LISTEN`;
-9334-9336 are shared by every run).
+Since 2026-12-21 all 24 proofs run on `tools/lib/cdp.mjs`: `startProofServer` sets HOME, USERPROFILE and WORCA_HOME, and
+Chrome gets a free CDP port unless `CDP_PORT` is set. A hand-rolled walk or script that sets only `WORCA_HOME` still reads
+`$HOME/.worca-cc/settings.json` (team note [[tests-read-real-home-settings]]): the host's `nightModeToggle: "on"` answers
+mock clarify questions at once. Run proofs as `env -u ANTHROPIC_BASE_URL -u OPENAI_API_KEY -u FORCE_COLOR
+GIT_CONFIG_GLOBAL="$HOME/.gitconfig" HOME="$(mktemp -d "$TMPDIR/h.XXXXXX")" npm run verify:<name>`.
+
+## Changing a proof's code
+`npm test` never runs a proof, and `node --check` passes a name whose import was dropped: a moved scripts proof failed
+only when run. Before running, lint it for `no-undef`/`no-unused-vars` with eslint 9 and a scratch flat config (globals
+from `node_modules/globals` plus `WebSocket`, `fetch`), fed through stdin: `node_modules/.bin/eslint -c <scratch>/cfg.mjs
+--stdin --stdin-filename tools/__probe.mjs < <file>` (a path outside the config's base is "File ignored"). Compare check
+NAMES before and after (mask numbers), not only counts. To prove `--root` is honoured, break one CSS rule in a scratch
+`git archive` copy and expect reds with `--report-only` still exiting 0.
 
 ## Reds that are not yours
 - `verify:theme` `one button style` on `button.btn.btn-sm.toast-act` "See what to add" (`long-label`, `project-actions`): a
