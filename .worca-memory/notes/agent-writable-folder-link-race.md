@@ -2,7 +2,7 @@
 name: agent-writable-folder-link-race
 description: Before server code reads, writes or removes a path an agent can swap for a link (memory copies, run cwd), or when testing such a guard
 paths: src/core/regular-file.mjs, src/core/real-folder.mjs, src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/run-manifest.mjs, src/core/fs-atomic.mjs, src/core/workspace-map/graph.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, docker/entrypoint.sh, test/memory-sync.test.mjs, test/folder-run.test.mjs, test/orchestrator-no-project-resume.test.mjs, test/orchestrator-memory.test.mjs
-updated: 2026-12-21T11:13:50.381Z
+updated: 2026-12-21T12:13:38.253Z
 author: Denislav Prinov
 ---
 
@@ -19,9 +19,9 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
 - `realDirsBelow` (run-context) answers TRUE for a missing component (ENOENT): a folder flipped between absent and link
   passes about half the time. Pair it with `existsSync`; a missing level is no pass.
 - **A recursive `rm` by path deletes through a folder swapped DURING the removal.** `fs.promises.rm` and `fs.rmSync`
-  (Node 22) are JS rimraf: `lstat`, `rmdir` (ENOTEMPTY), `readdir(path)`, `rimraf(path/child)`, each by path. Swap the
-  folder for a link between `rmdir` and `readdir` and the server lists and deletes the link target.
-  - Remove through a handle (below); pin with a hook on `fs.rmdir`/`rmdirSync` that swaps on the first ENOTEMPTY.
+  (Node 22) list and delete by path at each level: a link put there between `rmdir` and `readdir` loses the target's files.
+  - `git worktree remove --force` deletes by path too. Use `removeFolderTree(base, dir)` or `removeTreeEntry` (`real-folder.mjs`);
+    pin with a hook on `rmdir`/`rmdirSync`: a test that hooks `fs.promises.rm` is blind off Windows.
 
 **What holds**
 - Walk down from a trusted base, one level at a time, never through a link; make a missing level with a bare `mkdir`, never
@@ -29,13 +29,10 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
 - Act through a handle on Linux: open each level `O_DIRECTORY|O_NOFOLLOW` through the one above, act on
   `/proc/self/fd/<fd>/<name>`. Use `inRealFolder(base, dir, fn)` and `copyTreeEntry` (`src/core/real-folder.mjs`), never a
   new walk. Off Linux (no agent isolation) the path walk is accepted.
-- Removals: `removeSubagentFolder` (`plugin-subagents.mjs`) opens each folder `O_NOFOLLOW` through its parent, lists via
-  `readdirSync('/proc/self/fd/<fd>')`, unlinks or rmdirs through the handles, only unlinks a link, caps depth and
-  entries. Pin with an `fs.openSync` hook that swaps the folder right after its open.
 - A handle walk that refuses links still deletes what an agent MOVES in (the run's `skills` rm on every start and
   archive's `rm(runDir)` are exposed too): `fstat` the fd BEFORE listing and refuse unless it is the server's uid with no
   group/other write. Full rule, same-parent renames and `MOUNT_SHAPE`: [[agent-folder-walk-traps]] trap 5.
-- Prefer writing nothing there. A re-read after a listing uses `readRegularText` (lstat + O_NOFOLLOW +
+- A re-read after a listing uses `readRegularText` (lstat + O_NOFOLLOW +
   O_NONBLOCK + `isFile`); a write goes to a `wx` temp file, then a rename.
 - A random `wx` temp stops only a link planted BEFORE: never reopen or read it back by path (open `wx+`, read through the
   handle). A read-merge-write is the same hole: the linked file's text lands in the agent-readable one.
@@ -54,6 +51,9 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   reading a failure as "no" (a slow git once gave a project a second key and dropped its own skills).
 - **A project may link its own `.claude`**, so "refuse every link" breaks real projects and "follow it" deletes through an
   agent's. `mountFolder` (`mount-folder.mjs`) follows a link only while it is the one recorded at mount (`mountLinks`).
+- **A mount's recorded path is no proof the files are Worca's**: an agent that links `.agents/skills` to `.claude/skills` made
+  the commit, the rescue and the teardown treat the PROJECT's skills as mounts (critical). Every reader of `injectedPaths`
+  asks `_leadsElsewhere`; a git listing of such paths needs `-z` (quoted non-ASCII names).
 - **A search for unsafe writers must also match the Sync forms, `copyFile`, `open(` and `rm(`** (review cycle 3): one for
   `writeFile(` and `mkdir(` missed the exclude append and chat attachments. Run it in node: `git grep` on macOS has no
   `\b` and prints nothing, which reads as "clean". A fixed file name is no safer than a random one: a link planted at
