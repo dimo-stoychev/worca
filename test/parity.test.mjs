@@ -97,6 +97,8 @@ test('main compare: identical snapshots exit 0; 5 samples with B 30% slower exit
 test('npm pack ships no harness file and no flaky register', () => {
   const paths = packJsonPaths(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: ROOT, encoding: 'utf8' }));
   assert.deepEqual(paths.filter((p) => p.startsWith('tools/parity') || p.startsWith('test/')), []);
+  assert.deepEqual(paths.filter((p) => p.startsWith('tools/kit/')), [], 'the dev kit stays out of the package');
+  assert.ok(paths.includes('src/core/dev-kit.mjs'), 'the loader ships, and returns null without the kit');
 });
 
 // A child process: only an exiting CLI proves that no server child (or browser) was left alive to hold its event loop.

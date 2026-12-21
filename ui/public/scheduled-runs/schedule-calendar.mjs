@@ -46,7 +46,7 @@ export function paintCalendar(aside, month, { onPick = () => {}, onClose = () =>
     grid.append(head);
   }
   for (const d of days) {
-    const b = el('button', `sx-cal-day${d.today ? ' is-today' : ''}${d.other ? ' is-other' : ''}`);
+    const b = el('button', `day-cell sx-cal-day${d.today ? ' is-today' : ''}${d.other ? ' is-other' : ''}`);
     b.type = 'button';
     b.dataset.day = d.key;
     b.setAttribute('aria-label', d.label);

@@ -56,8 +56,6 @@ section[data-view="team-metrics"] .topbar{align-items:flex-start;}
 .tm-run-tbl .tm-title{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* Actor and Started never wrap: with the Saved column in, Title (ellipsis) and Workflow give way first. */
 .tm-run-tbl td:nth-last-child(-n+2){white-space:nowrap;}
-.badge.grey{background:var(--field);color:var(--ink-2);}
-.badge.slate{background:var(--slate-bg);color:var(--slate-ink);}
 /* With the credential broker, a provider pill for a missing key links to the key page. */
 .mv-broker-pill{text-decoration:none;cursor:pointer;}
 .mv-broker-pill:hover{text-decoration:underline;}
@@ -68,7 +66,6 @@ section[data-view="team-metrics"] .topbar{align-items:flex-start;}
    the empty state's hints and the muted history line use --ink-2, not --ink-3, and the inline
    link is a darker blue than --blue-ink (3.8:1 on white). */
 .tm-empty .hint,.tm-empty-foot{color:var(--ink-2);}
-.linkish{background:none;border:0;padding:0;color:var(--blue-ink-strong);font:inherit;cursor:pointer;text-decoration:underline;}
 @media (max-width:1080px){ .tm-empty{grid-template-columns:1fr;} .tm-group{margin-left:0;} }
 
 /* Team metrics — Overview | Timeline tabs, and the Timeline (docs/team-metrics.md "Timeline").
@@ -280,7 +277,6 @@ button.tl-tile[aria-pressed="true"]{border-color:var(--ink);}
 .ws-member.home td{color:var(--ink);}
 .ws-members-more{margin-top:8px;}
 .ws-home-hint{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--ink-3);line-height:1.45;}
-.ws-home-hint.warn{color:var(--amber-ink);}
 .ws-home-hint .tm-dot{flex:0 0 auto;}
 /* Group by, now in the Spend per week card head: compact, right-aligned by .card-head's space-between. */
 .chart-card .card-head .tm-group{margin:0;}

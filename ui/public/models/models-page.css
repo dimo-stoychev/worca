@@ -1,5 +1,5 @@
 /* The Models page (Catalogue, Jobs, Providers): its head and tab strip, the panels, brand marks and state words.
-   The tabs wear the shared .tab skin (settings/info-tooltips.css); the mdl- tab hooks set layout only. */
+   The tabs wear the shared .tab skin (design-system/tabs.css); the mdl- tab hooks set layout only. */
 .mdl-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px;}
 /* The strip is built into the host at runtime, so the host is the flex item (as .mk-tabs on Marketplace). */
 #models-tabs-host{flex:1 1 auto;min-width:0;}

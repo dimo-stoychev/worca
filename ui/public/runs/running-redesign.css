@@ -46,7 +46,7 @@ body.view-runs .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .runs-item:has(> a.runs-row.member-open):not(:has(> .runs-members)){background:var(--row-open);border-radius:var(--r-sm);border-bottom-color:transparent;}
 .runs-pick{display:grid;place-items:center;height:36px;}
 .runs-pick .runs-check{display:none;margin:0;}
-/* A row's status mark is one size: the ring's 16px (running-detail-bar.css), and the dot's "?" and "!" with it.
+/* A row's status mark is one size: the ring's 16px (design-system/status-mark.css), and the dot's "?" and "!" with it.
    Only the row itself flips its mark: hovering or focusing an expanded member must not flip its group's too. */
 .runs-pick .status-dot.has-sym{width:16px;height:16px;}
 .runs-pick .status-dot.has-sym > svg{width:16px;height:16px;}

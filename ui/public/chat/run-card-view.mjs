@@ -148,16 +148,16 @@ function build(doc) {
   file.append(icon(doc, 'chevron', 14, 'ic chat-run-file-go'));
   // The actions: Open (alone, or beside an Advanced action), the main action, or the pull request's link.
   const acts = make(doc, 'div', 'chat-run-acts', foot);
-  const actOpen = make(doc, 'button', 'btn chat-run-act chat-run-act-open', acts);
+  const actOpen = make(doc, 'button', 'btn btn-pill btn-soft chat-run-act chat-run-act-open', acts);
   actOpen.type = 'button';
   actOpen.textContent = 'Open';
-  const actMain = make(doc, 'button', 'btn btn-primary chat-run-act chat-run-act-main', acts);
+  const actMain = make(doc, 'button', 'btn btn-primary btn-pill btn-accent chat-run-act chat-run-act-main', acts);
   actMain.type = 'button';
   const actLabel = make(doc, 'span', 'chat-run-act-label', actMain);
   const actGo = make(doc, 'span', 'chat-run-act-go', actMain);
   actGo.setAttribute('aria-hidden', 'true');
   actGo.append(icon(doc, 'arrow-up', 14));
-  const actLink = make(doc, 'a', 'btn chat-run-act chat-run-act-link', acts);
+  const actLink = make(doc, 'a', 'btn btn-pill btn-soft chat-run-act chat-run-act-link', acts);
   actLink.target = '_blank';
   actLink.rel = 'noopener noreferrer';
   const actLinkLabel = make(doc, 'span', 'chat-run-act-label', actLink);

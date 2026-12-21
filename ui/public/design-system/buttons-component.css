@@ -1,8 +1,9 @@
 /* ---------- buttons (runs-redesign spec §1.2): one component, 3 sizes x 4 variants ----------
    .btn is medium (32px) and secondary. Sizes: .btn-sm 28px, .btn-lg 40px (one per view: Start run).
-   Variants: .btn-primary, .btn-quiet, .btn-danger. Shape: .btn-icon (square), .btn-block (full width).
-   No pills, gradients, lift or resting shadow. Feature classes beside .btn may set layout only. */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;margin:0;
+   Variants: .btn-primary, .btn-quiet, .btn-danger. Shape: .btn-icon (square), .btn-block (full width), .btn-pill (40px,
+   fully round; replaces the size). Tones for the cards beside a chat and the Schedules page: .btn-soft, .btn-accent.
+   No gradients, lift or resting shadow. Feature classes beside .btn may set layout only. */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--h-md);padding:0 12px;margin:0;
   border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--panel);color:var(--ink);
   font-family:inherit;font-size:13px;font-weight:500;line-height:1;white-space:nowrap;text-decoration:none;cursor:pointer;
   box-shadow:none;transition:background-color .12s,border-color .12s;}
@@ -15,19 +16,40 @@
 .run-ic > svg{display:block;}
 /* Run controls that are not a .btn have no gap of their own. */
 :is(.chat-home-preset,.ask-card-open-np,.rd-prs-link) > .run-ic{margin-inline-end:6px;vertical-align:middle;}
-.btn-sm{height:28px;padding:0 10px;gap:5px;font-size:var(--fs-meta);}
-.btn-lg{height:40px;padding:0 18px;gap:8px;font-size:var(--fs-body);}
+.btn-sm{height:var(--h-sm);padding:0 10px;gap:5px;font-size:var(--fs-meta);}
+.btn-lg{height:var(--h-lg);padding:0 18px;gap:8px;font-size:var(--fs-body);}
+/* The pill: 40px and fully round, 16px sides, instead of a size. Put it on a .btn with no .btn-sm / .btn-lg. */
+.btn-pill{height:var(--h-lg);padding:0 16px;gap:8px;border-radius:var(--r-pill);font-size:var(--fs-body);}
 .btn-icon{width:32px;padding:0;}
 .btn-sm.btn-icon{width:28px;}
 .btn-lg.btn-icon{width:40px;}
+.btn-pill.btn-icon{width:40px;}
 .btn-block{width:100%;}
 .btn-primary{background:var(--ink);border-color:var(--ink);color:var(--on-ink);font-weight:600;}
-.btn-primary:hover:not(:disabled){background-color:color-mix(in srgb,var(--on-ink) 8%,var(--ink));}
+.btn-primary:hover:not(:disabled){background-color:var(--ink-hover);}
 .btn-quiet{background:transparent;border-color:transparent;color:var(--ink-2);}
 .btn-quiet:hover:not(:disabled){background-color:var(--quiet-hover);color:var(--ink);}
 /* --red-ink-strong, not --red-ink: --red-ink on --red-bg is 3.9:1; the hover also deepens the text to stay over 4.5:1. */
 .btn-danger{background:var(--red-bg);border-color:transparent;color:var(--red-ink-strong);}
 .btn-danger:hover:not(:disabled){background-color:var(--danger-hover);color:color-mix(in srgb,var(--red-ink-strong) 80%,var(--ink));}
+/* Two states. .btn-quiet.is-danger keeps its red on hover. .btn.is-picked is a button that holds a pick (Any day while a
+   day is picked): the house's pressed look, as a pressed filter chip (--field fill, an ink edge, ink text, 600). Solid
+   ink stays the primary's. They follow .btn-quiet and .btn-danger, so equal specificity goes to them. */
+.btn-quiet.is-danger{color:var(--red-ink-strong);}
+.btn-quiet.is-danger:hover:not(:disabled){color:var(--red-ink-strong);}
+.btn.is-picked{background:var(--field);border-color:var(--ink);color:var(--ink);font-weight:600;}
+.btn.is-picked:hover:not(:disabled){background-color:var(--field);border-color:var(--ink);}
+/* Two tones: the raised grey (.btn-soft) and the accent (.btn-accent, with .btn-primary beside it so toasts and the
+   one-primary rule still see the main action). No border, weight 600. Held (aria-disabled, never disabled) and starting
+   (data-state="starting" or aria-busy) are drawn on the two tones only, at (0,3,0) after every hover rule above, so
+   neither has a hover look; starting comes after held because a starting button is aria-disabled too. */
+.btn-soft,.btn-accent{border:0;font-weight:600;}
+.btn-soft{background:var(--cwg-fill);color:var(--ink);}
+.btn-soft:hover:not(:disabled){background-color:var(--line-2);}
+.btn-accent{background:var(--cwg-accent);color:var(--cwg-on-accent);}
+.btn-accent:hover:not(:disabled){background-color:var(--cwg-accent);opacity:.9;}
+.btn:is(.btn-soft,.btn-accent)[aria-disabled="true"]{background:var(--cwg-fill);color:var(--cwg-ink-3);opacity:1;cursor:default;}
+.btn:is(.btn-soft,.btn-accent):is([data-state="starting"],[aria-busy="true"]){background:var(--cwg-accent-bg);color:var(--cwg-accent-text);opacity:1;}
 /* Solid red only in a confirm dialog (spec §1.2). The hover rule is needed: .btn-danger:hover:not(:disabled) is (0,3,0)
    and would otherwise beat .confirm-modal .btn-danger (0,2,0) and flip the button back to the light fill. */
 .confirm-modal .btn-danger{background:var(--red-ink-strong);color:var(--panel);}
@@ -77,6 +99,8 @@
 .menu-item:is(:disabled,[aria-disabled="true"]):hover{background:none;}
 .menu-item.is-danger{color:var(--red-ink);}
 .menu-item.is-danger:hover:not(:disabled){background:var(--red-bg);}
+/* A gated danger item (Archive behind a local copy or kept work) reads disabled, as any other disabled item. */
+.menu-item.is-danger:is(:disabled,[aria-disabled="true"]){color:var(--ink-3);}
 .menu-sep{height:1px;margin:4px 6px;background:var(--line);}
 .menu-h{padding:8px 9px 4px;color:var(--ink-2);font-size:var(--fs-meta);font-weight:600;}
 
@@ -85,4 +109,6 @@
 .row-btn{width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:var(--r-sm);}
 .row-btn:hover{background:var(--hover);}
 .row-btn:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
+/* .row-btn-card: a row that is a card's whole face (the Schedules page): 68px, 12px 18px, the 12px card corner. */
+.row-btn-card{min-height:68px;padding:12px 18px;border-radius:var(--r-lg);}
 

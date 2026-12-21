@@ -1,8 +1,4 @@
 /* Run tags (#718): the one chip, filled; a removable chip's × sits inside it. The chip field wraps chips and its input. */
-.tag-chip{gap:2px;max-width:240px;padding:0 6px;background:var(--field);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;}
-.tag-x{display:inline-grid;place-items:center;width:14px;height:14px;margin-right:-3px;padding:0;border:0;border-radius:var(--r-xs);
-  background:none;color:var(--ink-2);cursor:pointer;}
-.tag-x:hover{color:var(--ink);background:var(--hover);}
 .tag-input{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
 .tag-input-chips{display:contents;}
 .tag-input-text{flex:1 1 160px;min-width:120px;}
@@ -29,7 +25,6 @@
 .tag-value-chips .tag-value-input{flex:1;min-width:80px;}
 .tag-rule-pickers{display:inline-flex;gap:6px;align-items:center;flex:none;}
 /* Cost tags (s2): the missing required-key slot, the run page's facts tile. */
-.tag-chip.tag-missing{background:transparent;border:1px dashed var(--amber);color:var(--amber-ink);}
 /* Run labels (slice 1): the outlined chip; colour only on the dot (labelHue → .hue-*). */
 .label-chip{display:inline-flex;align-items:center;gap:4px;max-width:160px;min-width:0;padding:2px 6px;border-radius:var(--r-xs);border:1px solid var(--line);
   color:var(--ink-2);font-size:var(--fs-caption);font-weight:500;white-space:nowrap;}

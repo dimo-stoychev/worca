@@ -80,6 +80,8 @@ project's working tree, so nothing is ever committed to your repo.
                                         before Implementation; an edited copy is left as it is.
                                         v118: pipelines.started_by_source (the identity source that named
                                         started_by: access, header, operator or local; NULL = unknown).
+                                        v119: old conflict-resolve runs are backfilled as by: 'resolve' rounds
+                                        of the run they fix (branch.roundOf).
   backup-<ts>/                          legacy JSON archived on first upgrade (see below)
   store/no-project-00000000/            runs without a project: one store, the History group "No project";
                                         a run's work/ moves into its pipeline folder as work/ when it ends

@@ -296,6 +296,25 @@ permission), how to tag an element, and the catalogue to update.
 `test/ui-levels.test.mjs` fails on a nav item, Settings tab or card, or detail
 tab with no level.
 
+A UI change also follows [`docs/design-system.md`](docs/design-system.md) › The rule: feature CSS may place a
+library component but not change how it looks (`test/ui-library-look.test.mjs` fails a new violation; the `worca-ui`
+skill says which class to use).
+
+### The UI kit and the jig
+
+Two developer tools draw the UI library from `tools/kit/registry.mjs`. Both are off by default and read `WORCA_KIT` once,
+when the server starts: unset, empty, `0` and `false` are off, anything else is on.
+
+```bash
+WORCA_KIT=1 HOME=/tmp/worca-kit WORCA_HOME=/tmp/worca-kit PORT=4401 npm start
+# /kit            every component, light and dark, side by side
+# /?jig=1#runs    any page with the inspector (hold Shift) and the token dock
+```
+
+The code is in `tools/kit/`, which the npm package and the published image do not ship, so a hosted install answers `/kit`
+like any unknown route. Use a scratch `HOME` and `WORCA_HOME`, as in "Trying a change a Worca run made". What each tool
+shows and its known gaps are in [`docs/design-system.md`](docs/design-system.md) › The kit and The jig.
+
 ## Feature flags
 
 New experimental UI ships behind a flag, off by default: one entry in

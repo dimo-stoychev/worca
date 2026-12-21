@@ -124,9 +124,9 @@ test('buttons: the four states', async () => {
   r.handle.relayout();
   await settle();
   ready(r.button());
-  assert.equal(r.button().className, 'btn btn-primary btn-block');
+  assert.equal(r.button().className, 'btn btn-primary btn-pill btn-accent');
   ready(r.button('one'), 'Build one');
-  assert.equal(r.button('one').className, 'btn btn-block');
+  assert.equal(r.button('one').className, 'btn btn-pill btn-soft');
   const main = r.button();
   for (const [n, label] of [[2, 'Waiting for your answer'], [3, 'Starting'], [4, 'Scheduled']]) {
     r.handle.onSignal({ type: 'ask-widgets', threadId: A, rev: n });
@@ -139,7 +139,7 @@ test('buttons: the four states', async () => {
     assert.equal(b.getAttribute('aria-disabled'), 'true', `${label}: not pressable`);
     assert.equal(b.hasAttribute('aria-busy'), false, `${label}: held by its card, no press is out`);
     assert.equal(b.disabled, false, `${label}: never disabled (Δ2)`);
-    assert.equal(b.className, 'btn btn-primary btn-block');
+    assert.equal(b.className, 'btn btn-primary btn-pill btn-accent');
     // Starting draws three dots after its word (so the word has no "…"); Scheduled a clock before it.
     assert.equal(!!dotsOf(b), label === 'Starting', `${label}: dots only while it starts`);
     assert.equal(!!clockOf(b), label === 'Scheduled', `${label}: a clock only while it is scheduled`);
@@ -162,7 +162,7 @@ test('buttons: the main button stands last in the card\'s row, at the right; eac
   r.handle.relayout();
   await settle();
   const row = () => [...r.card().querySelectorAll(':scope > .chat-widget-btns > button')];
-  assert.deepEqual(row().map((b) => [b.dataset.button, b.className]), [['one', 'btn btn-block'], ['build-all', 'btn btn-primary btn-block']],
+  assert.deepEqual(row().map((b) => [b.dataset.button, b.className]), [['one', 'btn btn-pill btn-soft'], ['build-all', 'btn btn-primary btn-pill btn-accent']],
     'the widget\'s first button is the main one, and the last in the row');
   // The first in the row is the second button: a press on it is its own, found by its id and not by its place.
   r.click(row()[0]);
@@ -184,7 +184,7 @@ test('buttons: the main button stands last in the card\'s row, at the right; eac
   await settle();
   assert.deepEqual(row().map((b) => [b.dataset.button, b.dataset.state]), [['one', 'waiting'], ['build-all', 'ready']]);
   assert.equal(r.button('one').textContent, 'Waiting for your answer');
-  assert.equal(r.button('one').className, 'btn btn-block', 'the class is kept in every state');
+  assert.equal(r.button('one').className, 'btn btn-pill btn-soft', 'the class is kept in every state');
   ready(r.button());
   r.handle.destroy();
 });
@@ -301,7 +301,7 @@ test('buttons: the chip\'s button and the card\'s share one guard', async () => 
   const cb = r.chipButton();
   assert.ok(cb, 'the first widget\'s first button, in the chip');
   assert.equal(r.chip.lastElementChild, cb, 'after the chip\'s left part');
-  assert.equal(cb.className, 'btn btn-sm btn-primary', 'primary while ready');
+  assert.equal(cb.className, 'btn btn-primary btn-pill btn-accent', 'primary while ready');
   assert.equal(cb.dataset.button, 'build-all');
   ready(cb);
   r.click(cb);
@@ -326,8 +326,8 @@ test('buttons: the chip\'s button and the card\'s share one guard', async () => 
     assert.equal(b.hasAttribute('aria-busy'), false);
   }
   assert.equal(r.chipButton(), cb, 'the chip\'s button is the same element through every state');
-  assert.equal(r.chipButton().className, 'btn btn-sm', 'no longer primary once held');
-  assert.equal(r.button().className, 'btn btn-primary btn-block', 'the card\'s keeps its class');
+  assert.equal(r.chipButton().className, 'btn btn-pill btn-soft', 'no longer primary once held');
+  assert.equal(r.button().className, 'btn btn-primary btn-pill btn-accent', 'the card\'s keeps its class');
   r.click(r.chipButton());
   await settle();
   assert.equal(n, 1, 'a held chip button posts nothing');

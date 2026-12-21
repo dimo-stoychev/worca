@@ -1,0 +1,21 @@
+{
+ "ui/public/agent-icon-picker.css": {
+  ".aip-cell:focus-within .aip-tile-x": ["opacity: 1"],
+  ".aip-cell:hover .aip-tile-x": ["opacity: 1"],
+  ".aip-paste": ["font-family: var(--mono)", "font-size: var(--fs-meta)", "min-height: 88px"],
+  ".aip-preview": ["background: var(--panel)", "border-radius: var(--r-sm)", "border: 1px solid var(--line)", "color: var(--ink-3)", "font: inherit", "height: 32px", "padding: 2px 6px 2px 2px"],
+  ".aip-preview:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".aip-preview:hover": ["border-color: var(--ink-3)"],
+  ".aip-tile": ["background: var(--panel)", "border-radius: var(--r-sm)", "border: 1px solid var(--line)", "height: 32px", "padding: 2px"],
+  ".aip-tile-x": ["background: var(--panel)", "border-radius: var(--r-sm)", "border: 1px solid var(--line-2)", "color: var(--ink-2)", "height: 16px", "height: 24px", "opacity: 0", "opacity: 1", "padding: 0"],
+  ".aip-tile:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".aip-tile:hover": ["border-color: var(--ink-3)"],
+  ".aip-tile[aria-pressed=\"true\"]": ["border-color: var(--ink)", "box-shadow: 0 0 0 1px var(--ink)"]
+ },
+ "ui/public/app.js": {
+  "inline style": ["font-family: var(--mono)"]
+ },
+ "ui/public/stats-view.mjs": {
+  "inline style": ["background: var(--blue)"]
+ }
+}

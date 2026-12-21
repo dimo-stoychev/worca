@@ -22,16 +22,25 @@ const has = (sel, decls, media = '') => {
   const b = body(sel, media);
   for (const d of decls) assert.match(b, new RegExp(`(?:^|;)${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:;|$)`), `${sel} ${media}: ${d}`);
 };
+/** A library part's rules: 4.4 moved these looks there (docs/design-system.md › Schedules page). */
+const lib = (file) => cssRules(readFileSync(`ui/public/design-system/${file}`, 'utf8'));
+const libHas = (file, sel, decls, media = '') => {
+  const r = lib(file).find((x) => x.sel === sel && x.media === media);
+  assert.ok(r, `${file}: ${sel} ${media}`);
+  for (const d of decls) assert.match(r.body, new RegExp(`(?:^|;)${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:;|$)`), `${sel} ${media}: ${d}`);
+};
 const noComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('the page part carries the boards\' values in tokens', () => {
   has('.view[data-view="schedules"]', ['max-width:860px']);
   has('.sx-headline', ['font-size:var(--fs-display)', 'color:var(--ink)']);
-  has('.sx-pill', ['border-radius:var(--r-pill)']);
-  has('.sx-day-btn[data-picked]', ['background:var(--ink)', 'color:var(--on-ink)']);
+  for (const gone of ['.sx-pill', '.sx-new', '.sx-pill svg']) assert.equal(RULES.some((r) => r.sel === gone), false, `${gone}: the pill is the library's .btn-pill`);
+  // The picked Any day is the library's `.btn.is-picked`: the house's pressed look, never solid ink. The need card's
+  // buttons are plain library pills: no tone of their own.
+  libHas('buttons-component.css', '.btn.is-picked', ['background:var(--field)', 'border-color:var(--ink)', 'color:var(--ink)', 'font-weight:600']);
   has('.sx-need', ['border:1px solid var(--amber-line)', 'border-radius:var(--r-lg)', 'background:var(--amber-wash)']);
   has('.sx-needs', ['color:var(--amber-ink-strong)']);
-  has('.sx-need-acts > .btn:not(.btn-primary)', ['border-color:var(--amber-ring)']);
+  for (const gone of ['.sx-day-btn[data-picked]', '.sx-need-acts > .btn:not(.btn-primary)', '.sx-danger', '.sx-chip', '.sx-chip:first-child', '.sx-cal-day']) assert.equal(RULES.some((r) => r.sel === gone), false, `${gone} is a library look now`);
   // The empty state is compact (2026-12-12): one 40px line per example, title and sub-line side by side.
   has('.sx-empty', ['gap:8px', 'padding:16px 20px']);
   has('.sx-empty h2', ['font-size:var(--fs-section)']);
@@ -45,7 +54,8 @@ test('the page part carries the boards\' values in tokens', () => {
   has('.sx-more', ['align-self:center']);
   assert.ok(!/\.sx-earlier/.test(part), 'the Earlier strip is gone');
   has('.sx-row', ['border-radius:var(--r-lg)', 'background:var(--panel)']);
-  has('.sx-row-btn', ['min-height:68px']);
+  has('.sx-row-btn', ['display:flex', 'flex-wrap:wrap', 'align-items:center']);
+  libHas('buttons-component.css', '.row-btn-card', ['min-height:68px', 'padding:12px 18px', 'border-radius:var(--r-lg)']);
   has('.sx-row-static', ['min-height:68px']);
   has('.sx-row.is-rail::before', ['left:-11px', 'background:var(--sess-line)']);
   has('.sx-rail-dot', ['left:-15px', 'top:29px', 'border:2px solid var(--group-line)', 'border-radius:50%', 'box-shadow:0 0 0 2px var(--bg)']);
@@ -56,16 +66,17 @@ test('the page part carries the boards\' values in tokens', () => {
   has('.sx-out-dot.is-green', ['background:var(--green)']);
   has('.sx-out-dot.is-red', ['background:var(--red-ink)']);
   has('.sx-out-dot.is-amber', ['background:var(--peach-ink)']);
-  has('.sx-danger', ['color:var(--red-ink-strong)']);
+  libHas('buttons-component.css', '.btn-quiet.is-danger', ['color:var(--red-ink-strong)']);
+  libHas('buttons-component.css', '.btn-quiet.is-danger:hover:not(:disabled)', ['color:var(--red-ink-strong)']);
   has('.sx-open', ['border-top:1px solid var(--line)']);
   has('.sx-sentence', ['font-size:var(--fs-page)']);
-  has('.sx-chip', ['border-radius:var(--r-pill)']);
+  libHas('badges.css', '.time-pill', ['border-radius:var(--r-pill)']);
   has('.sx-note', ['background:var(--green-bg)', 'color:var(--green-ink-strong)']);
   has('.sx-cal', ['position:absolute', 'width:340px', 'border:1px solid var(--line-2)', 'box-shadow:var(--shadow-pop)']);
   has('.sx-cal-wd', ['font-size:var(--fs-caption)']);
-  has('.sx-cal-day', ['height:40px', 'border-radius:var(--r-lg)']);
-  // The picked day is a selected filter, not the board's solid ink (the house's pressed-toggle rule, design-debt.json).
-  has('.sx-cal-day[aria-pressed="true"]', ['border:1px solid var(--ink)', 'background:var(--field)', 'color:var(--ink)']);
+  libHas('design-system.css', '.day-cell', ['height:40px', 'border-radius:var(--r-lg)']);
+  // The picked day is a selected filter, not the board's solid ink (the house's pressed-toggle rule, guide-rules.json).
+  libHas('design-system.css', '.day-cell[aria-pressed="true"]', ['border:1px solid var(--ink)', 'background:var(--field)', 'color:var(--ink)']);
   has('.sx-kv', ['grid-template-columns:minmax(0,160px) minmax(0,1fr)']);
   // Cards rest flat: the one shadow is the calendar's pop-over (the rail dot's ring is a 0-blur outline in --bg).
   assert.deepEqual(RULES.filter((r) => /box-shadow:(?!none|var\(--shadow-pop\)|0 0 0 2px var\(--bg\))/.test(r.body)).map((r) => r.sel), []);
@@ -105,8 +116,12 @@ test('a line of runs: the head names the run the others wait for, its mark sits 
   has('.sx-line-title', ['margin:0', 'font-size:var(--fs-body)', 'line-height:20px', 'font-weight:600', 'min-width:0', 'overflow-wrap:anywhere']);
   has('.sx-line-state', ['font-size:var(--fs-body)', 'line-height:20px', 'color:var(--ink-2)']);
   has('.sx-line-state.is-warn', ['color:var(--amber-ink-strong)']);
-  has('.sx-line-open', ['font-size:var(--fs-body)', 'font-weight:500', 'color:var(--ink)', 'text-decoration:underline', 'background:transparent', 'border:0', 'padding:0', 'min-height:24px']);
-  has('.sx-line-open:focus-visible', ['outline:2px solid var(--ink)']);
+  // Open run is `.link-btn.link-btn-ink.link-btn-line`: ink, 600, underlined, 24px; the page only pulls it back into the 20px line.
+  has('.sx-line-open', ['margin-block:-2px']);
+  libHas('link-button.css', '.link-btn-line', ['min-height:24px', 'font-size:var(--fs-body)']);
+  libHas('link-button.css', '.link-btn-ink', ['color:var(--ink)']);
+  libHas('link-button.css', '.link-btn', ['font-weight:600', 'text-decoration:underline']);
+  libHas('link-button.css', '.link-btn:focus-visible', ['outline:2px solid var(--ink)']);
   has('.sx-line-mark', ['position:absolute', 'pointer-events:none']);
   // A card with no eta (every card but a firing or blocked one): its empty span takes no gap in .sx-end (review cycle 1).
   has('.sx-eta:empty', ['display:none']);
@@ -150,7 +165,10 @@ test('parts.json orders the part after scheduled-runs.css', () => {
 test('the old page block is gone from scheduled-runs.css', () => {
   const old = cssRules(readFileSync('ui/public/scheduled-runs/scheduled-runs.css', 'utf8'));
   assert.deepEqual(old.filter((r) => /\.sched-(?:tabs|feed|item|pane|head|foot|acts|more|details-body|kv)\b/.test(r.sel)).map((r) => r.sel), []);
-  for (const kept of ['.sched-warn', '.sched-err', '.ask-card-sched', '.new-sched']) assert.ok(old.some((r) => r.sel === kept), `${kept} stays`);
+  for (const kept of ['.sched-err', '.ask-card-sched', '.new-sched']) assert.ok(old.some((r) => r.sel === kept), `${kept} stays`);
+  assert.equal(old.some((r) => r.sel === '.sched-warn'), false, '.sched-warn is the library .hint-box now (4.4)');
+  // `.ask-card-task*` had no emitter in ui/public: the block is deleted (4.4).
+  assert.deepEqual(old.filter((r) => /\.ask-card-task/.test(r.sel)).map((r) => r.sel), []);
 });
 
 test('the Needs you heading row holds Dismiss all at its end, as Done\'s heading holds Mark all read', () => {

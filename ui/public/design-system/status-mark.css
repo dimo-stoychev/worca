@@ -1,0 +1,52 @@
+/* The one status dot (runs redesign §2.1; ui/public/status-dot.mjs). The colour is currentColor; the symbol is 12px. */
+.status-dot{display:inline-block;flex:none;vertical-align:middle;width:8px;height:8px;border-radius:50%;background:currentColor;}
+.status-dot.is-peach{color:var(--peach);}
+.status-dot.is-amber{color:var(--amber);}
+.status-dot.is-red{color:var(--red);}
+.status-dot.is-green{color:var(--green);}
+.status-dot.is-violet{color:var(--violet);}
+.status-dot.is-grey{color:var(--slate);}
+.status-dot.is-dark-grey{color:var(--ink-2);}
+.status-dot.is-grey-ring{color:var(--slate);background:none;box-shadow:inset 0 0 0 2px currentColor;}
+/* Chat flow C9: a plan not yet planned, a dashed ring at the dot's own size. */
+.status-dot.is-todo{color:var(--slate);background:none;border:1.5px dashed currentColor;box-sizing:border-box;}
+.status-dot.has-sym{width:12px;height:12px;background:none;}
+.status-dot.has-sym > svg{display:block;}
+/* The green check (plan 02 C3): a chat widget's done row, 16px, the dark glyph of .status-sym on --green. */
+.status-dot.is-done-check{width:16px;height:16px;color:var(--green);}
+.status-dot.is-done-check > svg{width:16px;height:16px;}
+.status-dot.is-ask{width:14px;height:14px;color:var(--ask-disc);}
+.status-dot.is-ask > svg{width:14px;height:14px;}
+/* The group page's rail: a done member is a bare 14px check (stroke 2.4, --ink), no disc. */
+.status-dot.is-check{width:14px;height:14px;color:var(--ink);background:none;}
+.status-dot.is-check .status-ic{stroke-width:2.4;}
+.status-dot.has-ic{width:14px;height:14px;background:none;color:var(--ink-2);}
+.status-dot.has-ic > svg{display:block;}
+.status-dot.has-ic.is-peach{color:var(--peach-ink);}   /* Following a run: the run icon keeps the Following colour */
+.status-sym > g{stroke:var(--on-signal);}
+.status-dot.is-pulse{animation:wr-pulse 1.6s ease-in-out infinite;}
+@media (prefers-reduced-motion: reduce){.status-dot.is-pulse{animation:none;}}
+/* The status ring (ui/public/status-ring.mjs): a run's state on a list row, a ring that fills as the workflow's real
+   steps finish. 16px (a nested run's is 14px, running-redesign.css); the drawing is a 16-unit box. Working is a peach
+   arc on a faint track, Starting a peach centre dot, Paused a grey-blue arc with pause bars, Stopped a dark arc with a
+   square, Waiting a thin dashed ring, Finished a thin full green ring with a check; In review and Merged are the pull
+   request's own glyphs. Needs you and Failed stay the status dot's "?" and "!". */
+.status-ring{display:inline-block;flex:none;vertical-align:middle;width:16px;height:16px;line-height:0;}
+.status-ring > svg{display:block;width:100%;height:100%;}
+.status-ring circle,.status-ring path{fill:none;}
+.status-ring .ring-track{stroke:var(--ink);stroke-opacity:.14;stroke-width:2.5;}
+.status-ring .ring-arc{stroke-width:2.5;stroke-linecap:round;transition:stroke-dasharray .6s ease;}
+.status-ring .ring-mark{fill:var(--ink-2);stroke:none;}
+.status-ring.is-starting .ring-mark{fill:var(--peach);}
+.status-ring.is-working .ring-arc{stroke:var(--peach);}
+.status-ring.is-paused .ring-arc{stroke:var(--slate);}
+.status-ring.is-stopped .ring-arc{stroke:var(--ink-2);}
+.status-ring.is-waiting .ring-dash{stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:2.36 2.36;}
+.status-ring.is-finished .ring-full{stroke:var(--green);stroke-width:1.5;}
+.status-ring .ring-glyph{stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5;}
+.status-ring.is-finished .ring-glyph{stroke:var(--green-ink);stroke-width:5;}
+.status-ring.is-in-review .ring-glyph{stroke:var(--green-ink);}
+.status-ring.is-merged .ring-glyph{stroke:var(--violet-ink);}
+@keyframes ring-pulse{0%,100%{opacity:1;}50%{opacity:.45;}}
+.status-ring.is-pulse{animation:ring-pulse 2.2s ease-in-out infinite;}
+@media (prefers-reduced-motion: reduce){.status-ring.is-pulse{animation:none;}.status-ring .ring-arc{transition:none;}}

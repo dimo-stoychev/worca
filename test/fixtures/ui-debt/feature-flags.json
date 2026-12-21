@@ -1,0 +1,11 @@
+{
+ "ui/public/feature-flags/labs-flags.css": {
+  ".badge.flag-stage-beta": ["background: var(--blue-bg)", "color: var(--blue-ink-strong)"],
+  ".badge.flag-stage-experimental": ["background: var(--violet-bg)", "color: var(--violet-ink)"],
+  ".badge.team": ["background: var(--blue-bg)", "color: var(--blue-ink-strong)"],
+  ".flag-chip": ["background: var(--slate-bg)", "color: var(--slate-ink)", "height: 18px", "padding: 0 6px", "text-decoration: none"],
+  ".flag-chip-beta": ["background: var(--blue-bg)", "color: var(--blue-ink-strong)"],
+  ".flag-chip:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".nav button > span.flag-chip": ["line-height: 1"]
+ }
+}

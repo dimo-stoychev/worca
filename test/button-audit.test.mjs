@@ -3,18 +3,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
 import { auditButtons, auditSizes, auditStray, auditSurface, auditType, BUTTON_SPEC, SIZE_SPEC, STRAY_SPEC, SURFACE_SPEC, TYPE_SPEC } from '../tools/button-audit.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 
 const OK = { borderTopLeftRadius: '6px', borderTopRightRadius: '6px', borderBottomRightRadius: '6px', borderBottomLeftRadius: '6px',
   backgroundImage: 'none', boxShadow: 'none' };
+const PILL_CORNERS = { borderTopLeftRadius: '999px', borderTopRightRadius: '999px', borderBottomRightRadius: '999px', borderBottomLeftRadius: '999px' };
 function run(html, styles = {}, { height = 32, coarse = false } = {}) {
   const doc = new JSDOM(`<!doctype html><body>${html}</body>`).window.document;
   const env = {
     coarse,
     rect: (el) => ({ width: el.hasAttribute('data-hidden') ? 0 : 80, height: Number(el.dataset.h || height) }),
-    style: (el) => ({ ...OK, fontSize: el.classList.contains('btn-sm') ? '12px' : '13px',
-      fontWeight: el.classList.contains('btn-primary') ? '600' : '500', ...(styles[el.id] || {}) }),
+    style: (el) => ({ ...OK, ...(el.classList.contains('btn-pill') ? PILL_CORNERS : {}), fontSize: el.classList.contains('btn-sm') ? '12px' : '13px',
+      fontWeight: ['btn-primary', 'btn-soft', 'btn-accent'].some((c) => el.classList.contains(c)) ? '600' : '500', ...(styles[el.id] || {}) }),
   };
   return auditButtons(doc.body, BUTTON_SPEC, env);
 }
@@ -88,6 +90,28 @@ test('auditButtons and auditSurface are self-contained: their source runs after 
 
 test('corners are the 6px control token (decided 2026-10-19)', () => {
   assert.deepEqual(BUTTON_SPEC.corners, ['6px', '0px']);
+});
+
+// The specs are drawn from the registry (tools/kit/registry.mjs); the numbers are written out here so that a wrong
+// registry value cannot agree with itself.
+test('the specs read the registry and keep the literal sizes: 28 / 32 / 40, 12 / 13px, the 6px corner and the pill', () => {
+  assert.deepEqual(BUTTON_SPEC.sizes, ['btn-sm', 'btn-lg']);
+  assert.deepEqual(BUTTON_SPEC.variants, ['btn-primary', 'btn-quiet', 'btn-danger']);
+  assert.deepEqual(BUTTON_SPEC.heights, { 'btn-sm': 28, '': 32, 'btn-lg': 40 });
+  assert.deepEqual(BUTTON_SPEC.fontSizes, { 'btn-sm': '12px', '': '13px', 'btn-lg': '13px' });
+  assert.deepEqual(BUTTON_SPEC.corners, ['6px', '0px']);
+  assert.deepEqual(BUTTON_SPEC.shapes, { 'btn-pill': { height: 40, corner: '999px', fontSize: '13px' } });
+  assert.deepEqual(BUTTON_SPEC.tones, { 'btn-soft': { weight: '600' }, 'btn-accent': { weight: '600' } });
+  assert.deepEqual(SURFACE_SPEC.heights, [28, 32, 40]);
+  assert.deepEqual(SIZE_SPEC.chips.split(',').sort(), ['.badge', '.flag-chip', '.issue-sev', '.tp-kind', '.sk-kind', '.team-chip .kind',
+    '.hd-ov-file-kind', '.ask-mcard-kind', '.wf-log-live', '.kind-chip'].sort());
+  for (const spec of [BUTTON_SPEC, SURFACE_SPEC, SIZE_SPEC, STRAY_SPEC, TYPE_SPEC]) assert.deepEqual(JSON.parse(JSON.stringify(spec)), spec, 'JSON-safe: the CDP proofs pass them into the page');
+});
+
+test('the controls and stray lists hold each selector once, and the library\'s own selectors are in them', () => {
+  for (const list of [BUTTON_SPEC.controls, STRAY_SPEC.allow]) assert.equal(new Set(list).size, list.length);
+  for (const sel of ['.tab', '.seg button', '.switch', '.info-tip', '.row-btn', '.link-btn', '.btn-split-menu button', '.hd-tab', '.pd-tab']) assert.ok(BUTTON_SPEC.controls.includes(sel), sel);
+  for (const sel of ['.tab', '.seg button', '.switch', '.info-tip', '.row-btn', '.filter-chip']) assert.ok(STRAY_SPEC.allow.includes(sel), sel);
 });
 
 test('a .tab button is a control, not a stray button (D4)', () => {
@@ -240,51 +264,96 @@ test('typed-plus: no label is excused any more (slice 3 emptied plusDebt)', () =
   assert.deepEqual(BUTTON_SPEC.plusDebt, []);
 });
 
-test('the Schedules page\'s pills (Load more too), row toggles and calendar days are controls; "Cancel the N that wait" is a decided label (schedules page, 2026-12-12)', () => {
-  // docs/design-system.md › Schedules page: the boards' 40px pills (999px corner) and the rows a person opens. The
-  // theme proof (npm run verify:theme, state `schedules`) audits document.body with BUTTON_SPEC as is.
-  for (const hook of ['.sx-pill', 'button.sx-row-btn', 'button.sx-cal-day']) assert.ok(BUTTON_SPEC.controls.includes(hook), hook);
+test('the Schedules page\'s pills (Load more too) are .btn-pill buttons the audit checks; its row toggles and calendar days are controls; "Cancel the N that wait" is a decided label (schedules page, 2026-12-12)', () => {
+  // docs/design-system.md › Schedules page: the pills are `.btn.btn-pill` (40px, 999px corner), not controls: every audit
+  // rule reaches them. The rows a person opens are the page's own controls. The theme proof (npm run verify:theme, state
+  // `schedules`) audits document.body with BUTTON_SPEC as is.
+  assert.ok(!BUTTON_SPEC.controls.includes('.sx-pill'), 'the pill excuse is gone: `.btn-pill` is a shape of the component');
+  // The library's own selectors excuse them now (4.4): `.row-btn` for a row, `.day-cell` for a calendar day; no feature hook is left.
+  for (const hook of ['.row-btn', '.day-cell']) assert.ok(BUTTON_SPEC.controls.includes(hook), hook);
+  for (const gone of ['button.sx-row-btn', 'button.sx-cal-day']) assert.ok(!BUTTON_SPEC.controls.includes(gone), `${gone} is a library class now`);
   assert.ok(!BUTTON_SPEC.controls.includes('button.sx-earlier'), 'the Earlier strip is gone');
+  assert.deepEqual(run(`<div class="topbar-actions"><button class="btn btn-pill sx-day-btn" data-h="40">Any day</button>
+    <a class="btn btn-pill btn-primary" data-h="40" href="#new/schedule">New schedule</a></div>
+    <section><button class="btn btn-pill sx-more" data-h="40">Load more</button><button class="row-btn row-btn-card sx-row-btn" data-h="68">Nightly audit</button>
+    <button class="day-cell sx-cal-day" data-h="40">11</button><button class="btn btn-pill sx-back-days" data-h="40">Back to all days</button>
+    <button class="btn btn-pill" data-h="40">Add a run after this one</button><button class="btn btn-pill btn-primary" data-h="40">Start the next anyway</button></section>
+    <div><button class="btn btn-sm btn-quiet is-danger sx-cancel-waiting" data-h="28">Cancel the 4 that wait</button></div>
+    <div><button class="btn btn-sm btn-quiet" data-h="28">Cancel the 1 that waits</button></div>`), []);
+  // The pill is a shape, not an excuse: a plain .btn with that corner still fails, and so does a pill that is not 40px.
   const pill = { borderTopLeftRadius: '999px', borderTopRightRadius: '999px', borderBottomRightRadius: '999px', borderBottomLeftRadius: '999px' };
-  assert.deepEqual(run(`<div class="topbar-actions"><button id="d" class="btn btn-lg sx-pill sx-day-btn" data-h="40">Any day</button>
-    <a id="n" class="btn btn-lg btn-primary sx-pill sx-new" data-h="40" href="#new/schedule">New schedule</a></div>
-    <section><button id="m" class="btn btn-lg sx-pill sx-more" data-h="40">Load more</button><button class="sx-row-btn" data-h="68">Nightly audit</button>
-    <button class="sx-cal-day" data-h="40">11</button></section>
-    <div><button class="btn btn-sm btn-quiet sx-danger sx-cancel-waiting" data-h="28">Cancel the 4 that wait</button></div>
-    <div><button class="btn btn-sm btn-quiet" data-h="28">Cancel the 1 that waits</button></div>`, { d: pill, n: pill, m: pill }), []);
-  // The pill excuse is the page's own: a plain .btn with that corner still fails.
   assert.deepEqual([...new Set(run('<button id="p" class="btn">x</button>', { p: pill }).map((v) => v.rule))], ['corner']);
+  assert.deepEqual(run('<button class="btn btn-pill" data-h="32">x</button>').map((v) => v.rule), ['height']);
+  assert.deepEqual(run('<button id="p" class="btn btn-pill" data-h="40">x</button>', { p: { borderTopLeftRadius: '6px' } }).map((v) => v.rule), ['corner']);
+  assert.deepEqual(run('<button id="p" class="btn btn-pill" data-h="40">x</button>', { p: { fontSize: '12px' } }).map((v) => v.rule), ['font-size']);
+  assert.deepEqual(run('<button class="btn btn-pill" data-h="40">Four words are too many</button>').map((v) => v.rule), ['long-label'], 'the three-word rule now reaches the pills');
 });
 
-test('a line head\'s Open run is a page control, the boards\' ink link (schedules runs wait in line, 2026-12-12)', () => {
-  assert.ok(BUTTON_SPEC.controls.includes('button.sx-line-open'));
-  const html = '<div class="sx-line-head"><h3 class="sx-line-title">Defragment: store</h3><button class="sx-line-open" data-h="24">Open run</button></div>';
-  assert.deepEqual(run(html), []);
-  // Without the entry it is a button outside the one component.
-  const doc = new JSDOM(`<!doctype html><body>${html}</body>`).window.document;
-  const env = { rect: () => ({ width: 60, height: 24 }), style: () => OK };
-  const spec = { ...BUTTON_SPEC, controls: BUTTON_SPEC.controls.filter((c) => c !== 'button.sx-line-open') };
-  assert.deepEqual(auditButtons(doc.body, spec, env).map((v) => [v.sig, v.rule]), [['button.sx-line-open', 'not-the-component']]);
+test('BUTTON_SPEC.shapes and .tones: the pill is 40px, 999px, 13px; the soft and accent tones weigh 600 (registry, step 1b)', async () => {
+  assert.deepEqual(BUTTON_SPEC.shapes, { 'btn-pill': { height: 40, corner: '999px', fontSize: '13px' } });
+  assert.deepEqual(BUTTON_SPEC.tones, { 'btn-soft': { weight: '600' }, 'btn-accent': { weight: '600' } });
+  const { COMPONENTS } = await import('../tools/kit/registry.mjs');
+  const button = COMPONENTS.find((c) => c.id === 'button');
+  const shape = button.shapes.find((x) => x.class === 'btn-pill');
+  assert.deepEqual([shape.height, shape.corner, shape.fontSize], [40, '999px', '13px']);
+  for (const t of ['btn-soft', 'btn-accent']) assert.equal(button.tones.find((x) => x.class === t).weight, '600', t);
 });
 
-test('the New schedule dialog\'s pills, day chips and text buttons are controls (new schedule dialog, 2026-12-12)', () => {
-  // docs/design-system.md › Schedules page › New schedule dialog: Close, Cancel and Schedule are 40px pills (999px
-  // corner), the day chips and the More / Change text buttons are the boards' own look. Task 8's check 19 audits
-  // #schedule-dialog with BUTTON_SPEC as is.
-  for (const hook of ['.sx-ns-close', '.sx-ns-cancel', '.sx-ns-ok', 'button.sx-ns-day', 'button.sx-ns-more', 'button.sx-ns-change',
-    'button.sx-ns-tz-change', 'button.sx-ns-retry']) {
-    assert.ok(BUTTON_SPEC.controls.includes(hook), hook);
+test('a tone sets the weight: a soft or accent button at 500 fails, at 600 passes; a plain primary stays 600', () => {
+  assert.deepEqual(run('<button id="a" class="btn btn-pill btn-soft" data-h="40">Later</button>', { a: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
+  assert.deepEqual(run('<button class="btn btn-primary btn-pill btn-accent" data-h="40">Start</button>'), []);
+  assert.deepEqual(run('<button id="a" class="btn btn-primary btn-pill btn-accent" data-h="40">Start</button>', { a: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
+});
+
+test('the three-word rule: the Schedules labels are decided; widget, chip and run-card buttons skip it, a pill elsewhere does not', () => {
+  for (const label of ['Back to all days', 'Add a run after this one', 'Start the next anyway']) {
+    assert.deepEqual(run(`<button class="btn btn-pill" data-h="40">${label}</button>`), [], label);
   }
+  assert.deepEqual(BUTTON_SPEC.longLabelIn, ['.chat-widget-btns', '.chat-widgets-chip', '.chat-run-acts']);
+  assert.deepEqual(run('<div class="chat-widget-btns"><button class="btn btn-pill btn-soft" data-h="40">Waiting for your answer</button></div>'), []);
+  assert.deepEqual(run('<div class="chat-run-acts"><button class="btn btn-pill btn-soft" data-h="40">Open the finished run</button></div>'), []);
+  assert.deepEqual(run('<div class="topbar"><button class="btn btn-pill btn-soft" data-h="40">Waiting for your answer</button></div>').map((v) => v.rule), ['long-label']);
+  // The skip is for that one rule: a wrong height in the same row is still found.
+  assert.deepEqual(run('<div class="chat-widget-btns"><button class="btn btn-pill btn-soft" data-h="32">Waiting for your answer</button></div>').map((v) => v.rule), ['height']);
+});
+
+test('.sx-ns-ok is a plain primary pill since the cleanup (decision D8): weight 600, no exemption left', () => {
+  assert.deepEqual(BUTTON_SPEC.weightExempt, []);
+  assert.deepEqual(run('<button id="o" class="btn btn-primary btn-pill sx-ns-ok" data-h="40">Schedule</button>', { o: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
+  assert.deepEqual(run('<button class="btn btn-primary btn-pill sx-ns-ok" data-h="40">Schedule</button>'), []);
+  assert.deepEqual(run('<button id="o" class="btn btn-primary btn-pill" data-h="40">Schedule</button>', { o: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
+});
+
+test('a line head\'s Open run is a Link button (.link-btn.link-btn-line), a library control (4.4)', () => {
+  assert.ok(BUTTON_SPEC.controls.includes('.link-btn'));
+  assert.ok(!BUTTON_SPEC.controls.includes('button.sx-line-open'), 'no feature hook: the library class excuses it');
+  const html = '<div class="sx-line-head"><h3 class="sx-line-title">Defragment: store</h3><button class="link-btn link-btn-ink link-btn-line sx-line-open" data-h="24">Open run</button></div>';
+  assert.deepEqual(run(html), []);
+  // Without the library class it is a button outside the one component.
+  const doc = new JSDOM('<!doctype html><body><div class="sx-line-head"><button class="sx-line-open">Open run</button></div></body>').window.document;
+  const env = { rect: () => ({ width: 60, height: 24 }), style: () => OK };
+  assert.deepEqual(auditButtons(doc.body, BUTTON_SPEC, env).map((v) => [v.sig, v.rule]), [['button.sx-line-open', 'not-the-component']]);
+});
+
+test('the New schedule dialog\'s Close, Cancel and Schedule are .btn-pill buttons; its chips and text buttons are library controls (new schedule dialog, 4.4)', () => {
+  // docs/design-system.md › Schedules page › New schedule dialog: Close, Cancel and Schedule are 40px pills (999px
+  // corner) the audit checks; the presets and days are Filter chips and the More / Change buttons are Link buttons, so no
+  // feature hook is left in the controls list. Task 8's check 19 audits #schedule-dialog with BUTTON_SPEC as is.
+  for (const hook of ['button.sx-ns-day', 'button.sx-ns-more', 'button.sx-ns-change', 'button.sx-ns-tz-change', 'button.sx-ns-retry']) {
+    assert.ok(!BUTTON_SPEC.controls.includes(hook), `${hook} is a library class now`);
+  }
+  for (const hook of ['.link-btn', '[class*="chip"]']) assert.ok(BUTTON_SPEC.controls.includes(hook), hook);
+  for (const gone of ['.sx-ns-close', '.sx-ns-cancel', '.sx-ns-ok']) assert.ok(!BUTTON_SPEC.controls.includes(gone), `${gone} is a pill the audit reaches`);
   const pill = { borderTopLeftRadius: '999px', borderTopRightRadius: '999px', borderBottomRightRadius: '999px', borderBottomLeftRadius: '999px' };
-  assert.deepEqual(run(`<div id="schedule-dialog" class="viewer-modal sx-ns-modal"><div class="card sx-ns dlg">
-    <div class="dlg-head"><button id="x" class="btn btn-quiet btn-icon btn-lg sx-ns-close" data-h="40" aria-label="Close"></button></div>
-    <div class="dlg-body"><button class="sx-ns-chip" aria-pressed="true" data-h="40">Every day</button>
-    <button id="d" class="sx-ns-day" aria-pressed="false" data-h="40" aria-label="Monday">Mo</button>
-    <button class="sx-ns-more" data-h="40">More than once a day</button><button class="sx-ns-change" data-h="40">Change</button>
-    <button class="sx-ns-tz-change" data-h="40">Change</button><button class="sx-ns-retry" data-h="40">Try again</button></div>
-    <div class="dlg-foot"><button id="c" class="btn btn-lg sx-ns-cancel" data-h="40">Cancel</button>
-    <button id="o" class="btn btn-primary btn-lg sx-ns-ok" data-h="40">Schedule</button></div></div></div>`, { x: pill, d: pill, c: pill, o: pill }), []);
-  // The excuse is the dialog's own: a plain .btn with that corner still fails.
+  assert.deepEqual(run(`<div id="schedule-dialog" class="viewer-modal sx-ns-modal"><div class="card sx-ns dlg dlg-sheet">
+    <div class="dlg-head"><button class="btn btn-quiet btn-pill btn-icon sx-ns-close" data-h="40" aria-label="Close"></button></div>
+    <div class="dlg-body"><button class="filter-chip filter-chip-pill sx-ns-chip" aria-pressed="true" data-h="40">Every day</button>
+    <button id="d" class="filter-chip filter-chip-pill filter-chip-round sx-ns-day" aria-pressed="false" data-h="40" aria-label="Monday">Mo</button>
+    <button class="link-btn link-btn-quiet link-btn-tall sx-ns-more" data-h="40">More than once a day</button><button class="link-btn link-btn-ink link-btn-tall sx-ns-change" data-h="40">Change</button>
+    <button class="link-btn link-btn-ink link-btn-tall sx-ns-tz-change" data-h="40">Change</button><button class="link-btn link-btn-ink link-btn-tall sx-ns-retry" data-h="40">Try again</button></div>
+    <div class="dlg-foot"><button class="btn btn-pill sx-ns-cancel" data-h="40">Cancel</button>
+    <button class="btn btn-primary btn-pill sx-ns-ok" data-h="40">Schedule</button></div></div></div>`, { d: pill }), []);
+  // The excuse is the pill's own: a plain .btn with that corner still fails.
   assert.deepEqual([...new Set(run('<button id="p" class="btn btn-lg" data-h="40">x</button>', { p: pill }).map((v) => v.rule))], ['corner']);
 });
 
@@ -361,4 +430,10 @@ test('slice 3: the facts list\'s Watching and Commit it yourself are controls; a
     <button type="button" class="rd-fact-act">Commit it yourself</button></div><button type="button" class="odd">x</button></div>`).window.document;
   const got = auditStray(doc.getElementById('v'), STRAY_SPEC, { rect: () => ({ width: 10, height: 10 }) }).map((f) => f.sig);
   assert.deepEqual(got, ['button.odd']);
+});
+
+test('a state that sets its own weight is read from the registry: the picked button reads 600, like a tone', () => {
+  assert.deepEqual(BUTTON_SPEC.states['is-picked'], { weight: '600' });
+  const css = readFileSync(new URL('../ui/public/design-system/buttons-component.css', import.meta.url), 'utf8');
+  assert.match(css, /\.btn\.is-picked\{[^}]*font-weight:600/, 'the CSS and the registry agree');
 });

@@ -16,6 +16,7 @@ import { formatCountdown, zonedToUtc, zonedParts, isValidTimeZone } from '../../
 import { guardModal } from './modal-guard.mjs';
 import { layoutDialog } from './dialog-layout.mjs';
 import { whenLabel } from './runs-list.mjs';
+import { makeButton } from './button.mjs';
 
 /** The sheet's kind switch (run chains): a time, or another run. */
 const KINDS = [['time', 'At a time'], ['after', 'After a run']];
@@ -133,8 +134,8 @@ export function openScheduleSheet({
     const engineRow = engineSel ? h('div', { class: 'field field-compact' }, h('label', { for: 'sched-engine', text: 'Resume on' }), engineSel) : null;
 
     const err = h('div', { class: 'hint err sched-err', hidden: true });
-    const cancelBtn = h('button', { type: 'button', class: 'btn sched-cancel', text: 'Cancel' });
-    const okBtn = h('button', { type: 'button', class: 'btn btn-primary sched-ok', text: confirmLabel });
+    const cancelBtn = makeButton(document, { label: 'Cancel', hook: 'sched-cancel' });
+    const okBtn = makeButton(document, { label: confirmLabel, variant: 'primary', hook: 'sched-ok' });
 
     const head = h('div', { class: 'card-head' }, h('h2', { id: 'sched-title', text: heading }));
     const runTitleEl = runTitle ? h('div', { class: 'sched-run-title', text: runTitle }) : null;
@@ -146,7 +147,7 @@ export function openScheduleSheet({
       sentence, tzLine, tzIn, tzList,
       missedRow, engineRow,
       h('small', { class: 'hint sched-note', text: 'A scheduled run starts only while Worca is running and this computer is awake.' }),
-      warning ? h('div', { class: 'hint warn sched-warn', text: warning }) : null,
+      warning ? h('div', { class: 'hint warn hint-box sched-warn', text: warning }) : null,
       err, actions);
     // The error line goes with the buttons: a failed save must stay in view when the form is scrolled.
     layoutDialog(card, { head: [head, runTitleEl], foot: [err, actions] });
@@ -220,7 +221,7 @@ export function openScheduleSheet({
       for (const b of kindSeg.querySelectorAll('button')) { const on = b.dataset.kind === state.kind; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
       quick.hidden = after;
       quick.replaceChildren(...(!after ? quickChoices().map(([label, v]) => {
-        const b = h('button', { type: 'button', class: 'chip sched-chip', text: label });
+        const b = h('button', { type: 'button', class: 'filter-chip sched-chip', text: label });
         if (v.date === state.date && v.time === state.time) b.classList.add('on');
         b.addEventListener('click', () => { state.date = v.date; state.time = v.time; dateIn.value = v.date; timeIn.value = v.time; paint(); });
         return b;
@@ -252,7 +253,7 @@ export function openScheduleSheet({
       if (after) tzIn.hidden = true;
       tzLine.hidden = after;
       tzLine.replaceChildren(h('span', { text: `${tz} time` }), ' ',
-        h('button', { type: 'button', class: 'sched-tz-change', text: tzIn.hidden ? 'Change' : 'Done' }));
+        h('button', { type: 'button', class: 'link-btn link-btn-sm sched-tz-change', text: tzIn.hidden ? 'Change' : 'Done' }));
       tzLine.querySelector('button').addEventListener('click', () => {
         tzIn.hidden = !tzIn.hidden;
         if (!tzIn.hidden) { tzIn.value = tz; tzIn.focus(); tzIn.select(); }

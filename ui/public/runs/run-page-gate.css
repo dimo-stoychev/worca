@@ -39,18 +39,6 @@
   .rd-questions .qpanel:is([data-kind="gate"],[data-kind="recovery"]) > :is(.issues,.issue-detail){grid-column:1;}
 }
 
-/* status badge — shared family colors (green/red/running/waiting/violet), used by
-   guardrails-view.mjs, models-view.mjs and the chat-connection state pill */
-.badge{display:inline-flex;align-items:center;padding:0 6px;flex:0 0 auto;white-space:nowrap;
-  background:var(--field);color:var(--ink-2);}
-.badge.green,.badge.done{background:var(--green-bg);color:var(--green-ink);}
-.badge.running{background:var(--peach-bg);color:var(--peach-ink);}
-.badge.red,.badge.error,.badge.stopped{background:var(--red-bg);color:var(--red-ink);}
-.badge.waiting{background:var(--amber-bg);color:var(--amber-ink);}
-.badge.amber{background:var(--amber-bg);color:var(--amber-ink);}
-/* An engine still in beta (src/shared/engine-switch.mjs BETA_ENGINES), beside its name. */
-.badge.beta-badge{margin-left:6px;vertical-align:middle;}
-.badge.paused{background:var(--amber-bg);color:var(--amber-ink);}
 /* The server's mock mode, in the logo row after the wordmark: its margin-right:auto keeps it
    beside the wordmark (on the rail the row stacks and the pill sits under the mark). A solid chip: --amber-ink on --amber-bg is 3.9:1 in light,
    below the 4.5:1 text floor. */

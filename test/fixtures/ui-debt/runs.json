@@ -1,0 +1,242 @@
+{
+ "ui/public/runs/agent-pills.css": {
+  ".graphify-pill": ["background: var(--amber-bg)", "border-radius: var(--r-xs)", "color: var(--amber-ink)", "font-size: var(--fs-caption)", "font-weight: 700", "letter-spacing: .01em", "padding: 2px 9px"],
+  ".hd-ag-head .sub-model-pill": ["background: transparent", "border-radius: var(--r-xs)", "border: 1px solid var(--line-2)", "color: var(--ink-2)", "font-size: var(--fs-caption)", "font-weight: 600", "letter-spacing: .01em", "padding: 1px 8px"],
+  ".hd-ag-row .agent-type-pill": ["background: var(--slate-bg)", "border-radius: var(--r-xs)", "color: var(--slate-ink)", "font-size: var(--fs-caption)", "font-weight: 700", "letter-spacing: .01em", "padding: 2px 9px"],
+  ".hd-ag-row .sub-model-pill": ["background: transparent", "border-radius: var(--r-xs)", "border: 1px solid var(--line-2)", "color: var(--ink-2)", "font-size: var(--fs-caption)", "font-weight: 600", "letter-spacing: .01em", "padding: 1px 8px"],
+  ".rd-ag-head .sub-model-pill": ["background: transparent", "border-radius: var(--r-xs)", "border: 1px solid var(--line-2)", "color: var(--ink-2)", "font-size: var(--fs-caption)", "font-weight: 600", "letter-spacing: .01em", "padding: 1px 8px"],
+  ".rd-ag-name .agent-type-pill": ["background: var(--slate-bg)", "border-radius: var(--r-xs)", "color: var(--slate-ink)", "font-size: var(--fs-caption)", "font-weight: 700", "letter-spacing: .01em", "padding: 2px 9px"],
+  ".rd-ag-name .sub-model-pill": ["background: transparent", "border-radius: var(--r-xs)", "border: 1px solid var(--line-2)", "color: var(--ink-2)", "font-size: var(--fs-caption)", "font-weight: 600", "letter-spacing: .01em", "padding: 1px 8px"],
+  ".skill-pill": ["border-radius: var(--r-xs)", "font-size: var(--fs-caption)", "font-weight: 700", "letter-spacing: .01em", "padding: 2px 9px"],
+  ".skill-pill.is-mcp": ["background: var(--green-bg)", "box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green-ink) 18%, transparent)", "color: var(--green-ink)"],
+  ".skill-pill.is-mcp-tool": ["font-family: var(--mono)", "font-size: var(--fs-caption)", "font-weight: 600", "padding: 2px 7px"],
+  ".skill-pill.is-overflow": ["background: var(--field)", "box-shadow: inset 0 0 0 1px var(--line)", "color: var(--ink-3)", "font-weight: 600"],
+  ".skill-pill.is-skill": ["background: var(--blue-bg)", "color: var(--blue-ink)"]
+ },
+ "ui/public/runs/ask-forms.css": {
+  ".af-area": ["line-height: 1.5", "min-height: 64px"],
+  ".af-chips .af-choice": ["border-radius: var(--r-xs)"],
+  ".af-choice": ["background: var(--panel)", "border-radius: var(--r-sm)", "border: 1.5px solid var(--line)", "color: var(--ink)", "font-family: inherit", "font-size: var(--fs-body)", "font-weight: 500", "padding: 10px 14px"],
+  ".af-choice.on": ["background: var(--panel)", "border-color: var(--ink)", "box-shadow: 0 0 0 3px var(--line)"],
+  ".af-choice:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".af-choice:hover": ["border-color: var(--ink-3)"],
+  ".af-file-badge": ["background: var(--blue-bg)", "border-radius: var(--r-sm)", "color: var(--blue-ink)", "font: 700 var(--fs-caption) var(--mono)", "padding: 3px 7px"],
+  ".af-fld.af-bad .af-inp": ["border-color: var(--red)"],
+  ".af-form .seg button[data-tone=\"bad\"].on": ["color: var(--red-ink)"],
+  ".af-form .seg button[data-tone=\"info\"].on": ["color: var(--blue-ink)"],
+  ".af-form .seg button[data-tone=\"ok\"].on": ["color: var(--green-ink)"],
+  ".af-form .seg button[data-tone=\"warn\"].on": ["color: var(--amber-ink)"],
+  ".af-gal-card": ["background: var(--panel)", "border-radius: var(--r-card)", "border: 1.5px solid var(--line)", "font-family: inherit", "padding: 9px"],
+  ".af-gal-card[aria-pressed=\"true\"]": ["background: var(--green-bg)", "border-color: var(--green)"],
+  ".af-icon-btn": ["background: var(--panel)", "border-radius: var(--r-sm)", "border: 1.5px solid var(--line)", "color: var(--ink-2)", "height: 28px"],
+  ".af-icon-btn:disabled": ["opacity: .4"],
+  ".af-icon-btn:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".af-icon-btn:hover": ["border-color: var(--ink-3)", "color: var(--ink)"],
+  ".af-inp": ["background: var(--field)", "border-radius: var(--r-sm)", "border: 1.5px solid var(--line)", "color: var(--ink)", "font-family: inherit", "font-size: var(--fs-body)", "padding: 10px 14px"],
+  ".af-inp::placeholder": ["color: var(--ink-3)"],
+  ".af-inp:disabled": ["opacity: .72"],
+  ".af-inp:focus": ["background: var(--field-focus)", "border-color: var(--ink)", "outline: none"],
+  ".af-pill": ["background: var(--field)", "border-radius: var(--r-xs)", "color: var(--ink-2)", "font-size: 11px", "font-weight: 600", "padding: 3px 9px"],
+  ".af-pill[data-tone=\"bad\"]": ["background: var(--red-bg)", "color: var(--red-ink)"],
+  ".af-pill[data-tone=\"info\"]": ["background: var(--blue-bg)", "color: var(--blue-ink)"],
+  ".af-pill[data-tone=\"ok\"]": ["background: var(--green-bg)", "color: var(--green-ink)"],
+  ".af-pill[data-tone=\"warn\"]": ["background: var(--amber-bg)", "color: var(--amber-ink)"],
+  ".af-readonly .af-choice": ["opacity: .78"],
+  ".af-readonly .af-icon-btn": ["opacity: .78"],
+  ".af-readonly .af-inp": ["opacity: .78"],
+  ".af-seg-sm button": ["font-size: 12px", "padding: 5px 11px"],
+  ".issue-sev": ["padding: 2px 8px"],
+  ".sev-critical .issue-sev": ["background: var(--red-bg)", "color: var(--red-ink)"],
+  ".sev-major .issue-sev": ["background: var(--peach-bg)", "color: var(--peach-ink-strong)"],
+  ".sev-minor .issue-sev": ["background: var(--amber-bg)", "color: var(--amber-ink)"],
+  ".sev-suggestion .issue-sev": ["background: var(--blue-bg)", "color: var(--blue-ink)"],
+  ":is(.rd-questions,.chat-rc-q) .af-choice": ["border-radius: var(--r-sm)", "font-size: var(--fs-body)", "min-height: 52px", "padding: 12px 16px 12px 12px"],
+  ":is(.rd-questions,.chat-rc-q) .af-inp": ["border-radius: var(--r-sm)", "font-size: var(--fs-body)", "padding: 13px 16px"],
+  "button.af-gal-card:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  "button.af-gal-card:hover": ["border-color: var(--ink-3)"]
+ },
+ "ui/public/runs/group-page.css": {
+  ".gpage-tabs": ["border-bottom: 1px solid var(--line-2)"],
+  ".gruns-rail .status-dot.is-grey-ring": ["background: var(--panel)", "border: 1.5px solid var(--t-void)", "box-shadow: none", "color: var(--t-void)"],
+  ".kind-chip": ["background: var(--field)", "border: 0", "color: var(--ink-2)", "height: 18px", "padding: 0 6px"]
+ },
+ "ui/public/runs/header-badges.css": {
+  ".auto-badge": ["background: var(--slate-bg)", "border-radius: var(--r-xs)", "color: var(--slate-ink)", "font-size: 11px", "font-weight: 700", "padding: 3px 9px"],
+  ".auto-badge.is-deciding": ["background: var(--amber-bg)", "color: var(--amber-ink)"]
+ },
+ "ui/public/runs/live-log.css": {
+  ".log-thinking-head": ["all: unset", "color: var(--ink-2)"],
+  ".log-thinking-head:focus-visible": ["outline-offset: 1px", "outline: 2px solid var(--blue-ink)"]
+ },
+ "ui/public/runs/log-filters.css": {
+  ".log-filters .log-f:not(.btn)": ["background: var(--surface)", "border-radius: var(--r-sm)", "border: 1px solid var(--line)", "color: var(--ink-2)", "font-size: 12px", "font: inherit", "padding: 4px 6px"],
+  ".log-filters .log-search::placeholder": ["color: var(--ink-2)"]
+ },
+ "ui/public/runs/questions-panel.css": {
+  ".qfree": ["background: var(--field)", "border-radius: var(--r-sm)", "border: 1px solid var(--line-2)", "color: var(--ink)", "font-family: inherit", "font-size: var(--fs-body)", "padding: 6px 12px"],
+  ".qfree.has": ["background: var(--panel)", "border-color: var(--ink)"],
+  ".qfree::placeholder": ["color: var(--ink-3)"],
+  ".qfree:focus": ["background: var(--panel)", "border-color: var(--ink)", "outline: none"],
+  ".qopt": ["background: none", "border-radius: 0", "border-top: 1px solid var(--line)", "border: 0", "color: var(--ink)", "font-family: inherit", "font-size: var(--fs-body)", "font-weight: 500", "min-height: 40px", "padding: 8px 12px 8px 8px"],
+  ".qopt.sel": ["background: var(--field)", "border-radius: var(--r-sm)", "border-top-color: transparent", "color: var(--ink)"],
+  ".qopt.sel + .qopt": ["border-top-color: transparent"],
+  ".qopt.sel::before": ["background-color: var(--ink)", "border-color: var(--ink)"],
+  ".qopt::before": ["background-clip: content-box", "background: none", "border-radius: 50%", "border: 1px solid var(--line-2)", "height: 16px", "padding: 3px"],
+  ".qopt:first-child": ["border-top-color: transparent"],
+  ".qopt:focus-visible": ["outline-offset: -2px", "outline: 2px solid var(--ink)"],
+  ".qopt:hover": ["background: var(--hover)"]
+ },
+ "ui/public/runs/report-modal.css": {
+  ".report-field textarea.textarea": ["font-size: 13px", "min-height: 64px"],
+  ".report-modal .confirm-actions a.btn": ["text-decoration: none"],
+  ".report-modal .confirm-actions a.btn:not([href])": ["opacity: .5"]
+ },
+ "ui/public/runs/run-bar-controls.css": {
+  ":is(.rd,.hd) .rd-bar-end > .btn": ["font-size: var(--fs-body)", "height: 32px", "padding: 0 12px"],
+  ":is(.rd,.hd) .rd-bar-end > .btn.btn-icon": ["padding: 0"],
+  ":is(.rd,.hd) .rd-bar-end > :is(.rd-actions,.btn-split,.tool-icons,.rd-bar-result) > .btn": ["font-size: var(--fs-body)", "height: 32px", "padding: 0 12px"],
+  ":is(.rd,.hd) .rd-bar-end > :is(.rd-actions,.btn-split,.tool-icons,.rd-bar-result) > .btn.btn-icon": ["padding: 0"],
+  ":is(.rd,.hd) .rd-bar-end > :is(.rd-bar-more,.hd-bar-more)": ["background: var(--panel)", "border-color: var(--line-2)", "color: var(--ink)"],
+  ":is(.rd,.hd) .rd-bar-end > :is(.rd-bar-more,.hd-bar-more):hover:not(:disabled)": ["background-color: var(--btn-hover)"]
+ },
+ "ui/public/runs/run-chrome.css": {
+  ".rd-tab-badge.is-attn": ["background: var(--amber-bg)", "color: var(--amber-ink-strong)"],
+  ".rmem-row": ["color: inherit", "min-height: 40px", "padding: 0 8px", "text-decoration: none"],
+  ".rwf .rov-link": ["color: var(--blue-ink-strong)", "font-size: var(--fs-body)", "font-weight: 600", "min-height: 40px", "text-decoration: underline"],
+  ".rwf .rov-link:focus-visible": ["border-radius: var(--r-sm)", "outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".rwf .rov-link:hover": ["color: var(--ink)"],
+  ":is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]": ["background: var(--panel)", "border-bottom-left-radius: 0", "border-bottom-right-radius: 0", "border-color: var(--line-2)", "border-top-left-radius: 0", "border-top-right-radius: 0", "color: var(--ink)"],
+  ":is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]:hover:not(:disabled)": ["background-color: var(--btn-hover)"],
+  ":is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]:last-child": ["border-bottom-right-radius: var(--r-sm)", "border-top-right-radius: var(--r-sm)"],
+  ":is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]:not([hidden])": ["border-bottom-left-radius: var(--r-sm)", "border-top-left-radius: var(--r-sm)"],
+  ":is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]:not([hidden]) ~ .tool-icon[data-tool-kind]:not([hidden])": ["border-bottom-left-radius: 0", "border-left-color: var(--line)", "border-top-left-radius: 0"],
+  ":is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind][aria-pressed=\"true\"]": ["background: var(--hover)"]
+ },
+ "ui/public/runs/run-detail.css": {
+  ":is(.rd-questions,.chat-rc-q) .qblock > .qfree": ["background: var(--field)", "border-radius: var(--r-sm)", "border: 1px solid var(--line-2)", "font-size: var(--fs-body)", "line-height: 1.5", "min-height: 32px", "padding: 6px 12px"],
+  ":is(.rd-questions,.chat-rc-q) .qblock > .qfree:is(:focus,.has)": ["background: var(--field)", "border-color: var(--ink)", "box-shadow: none"],
+  ":is(.rd-questions,.chat-rc-q,.plan-decisions) .qopt": ["font-size: var(--fs-body)", "line-height: 1.5"]
+ },
+ "ui/public/runs/run-flow-decor.css": {
+  ".run-flow .node .fan": ["border-top: 1px solid var(--line)", "padding-top: 8px"]
+ },
+ "ui/public/runs/run-graph.css": {
+  ".run-flow.gv-host .gv-world .xfoot>.fan": ["border-top: 0"],
+  ".run-flow.gv-host .gv-world .xtoggle:hover": ["background: var(--hover)"]
+ },
+ "ui/public/runs/run-line.css": {
+  ".rl-pill": ["background: var(--panel)", "border-radius: var(--r-pill)", "color: var(--ink)", "height: 32px", "outline-offset: -1.5px", "outline: 1.5px solid transparent", "padding: 0 13px 0 5px"],
+  ".rl-pill.is-cur": ["opacity: 1", "outline-color: var(--rl-tone)"],
+  ".rl-pill.is-cur.has-rc": ["padding-right: 6px"],
+  ".rl-pill.is-off": ["opacity: 0"],
+  ".rl-pill.is-off.out-l": ["box-shadow: 0 0 0 3px color-mix(in srgb,var(--peach) 24%,transparent)", "outline-color: var(--rl-tone)"],
+  ".rl-pill.is-off.out-r": ["box-shadow: 0 0 0 3px color-mix(in srgb,var(--peach) 24%,transparent)", "outline-color: var(--rl-tone)"],
+  ".rl-pill.is-park": ["background: var(--bg)", "opacity: 1", "outline-color: var(--line-2)"],
+  ".rl-pill.is-park.is-compact": ["padding: 0 5px"],
+  ".rl[data-tone=\"asking\"] .rl-pill.is-cur": ["box-shadow: 0 0 0 3px color-mix(in srgb,var(--peach) 24%,transparent)"],
+  ".rl[data-tone=\"running\"] .rl-pill.is-cur": ["box-shadow: 0 0 0 3px color-mix(in srgb,var(--peach) 24%,transparent)"]
+ },
+ "ui/public/runs/run-overview.css": {
+  ".rov-need .rov-link": ["color: var(--blue-ink-strong)", "font-size: var(--fs-body)", "font-weight: 600", "min-height: 40px", "text-decoration: underline"],
+  ".rov-need .rov-link:focus-visible": ["border-radius: var(--r-sm)", "outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".rov-need .rov-link:hover": ["color: var(--ink)"],
+  ".rov-row": ["color: var(--ink)", "font-size: var(--fs-body)", "line-height: var(--lh-body)", "min-height: 52px", "padding: 14px 12px"]
+ },
+ "ui/public/runs/run-page-gate.css": {
+  ".brand .side-mock-pill": ["background: var(--amber-ink)", "color: var(--on-status)", "padding: 3px 7px"],
+  ":is(.rd-questions,.chat-rc-q) .issue-sev": ["font-size: var(--fs-meta)", "font-weight: 600", "letter-spacing: 0", "padding: 3px 9px", "text-transform: capitalize"]
+ },
+ "ui/public/runs/run-page-sessions.css": {
+  ".rs-turns td.table-main": ["font-weight: 500"]
+ },
+ "ui/public/runs/running-detail-bar.css": {
+  ".rd-diff-row": ["all: unset", "border-radius: var(--r-sm)", "font-size: var(--fs-body)", "padding: 8px 12px"],
+  ".rd-diff-row.active": ["background: var(--blue-bg)"],
+  ".rd-diff-row:focus-visible": ["outline-offset: -2px", "outline: 2px solid var(--ink)"],
+  ".rd-diff-row:hover": ["background: var(--hover)"],
+  ".rd-fact-act": ["all: unset", "border-radius: var(--r-xs)"],
+  ".rd-fact-act:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".rd-fact-act:not(.rd-fact-watch)": ["color: var(--blue-ink-strong)", "font-weight: 500"],
+  ".rd-fact-tx.is-merged": ["color: var(--violet-ink)"],
+  ".rd-fact-watch:not(.is-bad):not(.is-run)": ["text-decoration: underline dotted"],
+  ".rd-prs-link": ["color: var(--blue-ink-strong)", "font-weight: 600", "text-decoration: none"],
+  ".rd-prs-link:hover": ["text-decoration: underline"],
+  ".rd-route-place .rd-fact-tx.is-strong": ["font-weight: 600"],
+  ":is(.rd-fact-tx,.rd-fact-act).is-bad": ["color: var(--amber-ink)"],
+  ":is(.rd-fact-tx,.rd-fact-act).is-ok": ["color: var(--green-ink)"],
+  ":is(.rd-fact-tx,.rd-fact-act).is-run": ["color: var(--blue-ink)"],
+  ":is(.rd-head-acts,.rd-bar-result) > .rd-head-btn[aria-disabled=\"true\"]": ["opacity: .6"],
+  ":is(.rd-head-acts,.rd-bar-result) > .rd-head-btn[aria-disabled=\"true\"]:hover": ["background-color: var(--panel)"],
+  ":root[data-input=\"pointer\"] :is(button,a,summary,[role=\"button\"],[role=\"tab\"],[role=\"switch\"],[role=\"menuitem\"],[tabindex]):focus-visible": ["outline: none"],
+  "button.rd-prs-link": ["background: none", "border: 0", "font: inherit", "padding: 0"],
+  "button.rd-prs-link:disabled": ["opacity: .6", "text-decoration: none"],
+  "button.rd-srow:hover": ["background: var(--hover-on-field)"]
+ },
+ "ui/public/runs/running-detail-header.css": {
+  ".rd-back:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".rd-branch-copy": ["font-family: var(--mono)"]
+ },
+ "ui/public/runs/running-detail-question.css": {
+  ".away-body .hint": ["color: var(--ink-2)"],
+  ".away-body .input::placeholder": ["color: var(--ink-2)"],
+  ".rd-bar-end .rd-night": ["font-size: 12px", "height: 36px", "padding: 0 14px"],
+  ".rd-night-pill": ["border-radius: var(--r-xs)", "border: 1px solid var(--line)", "color: var(--ink-2)", "font-size: var(--fs-caption)", "padding: 1px 8px"],
+  ".rd-night-pill[data-state=\"now\"]": ["background: var(--amber-wash)", "border-color: var(--amber)"]
+ },
+ "ui/public/runs/running-detail-tab.css": {
+  ".rd-ov-chip": ["background: var(--field)", "border-radius: var(--r-xs)", "color: var(--ink-2)", "font: 600 var(--fs-caption) var(--sans)", "padding: 5px 12px"],
+  ".rd-ov-chip.st-amber": ["background: var(--amber-bg)", "color: var(--amber-ink)"],
+  ".rd-ov-chip.st-blue": ["background: var(--blue-bg)", "color: var(--blue-ink)"],
+  ".rd-ov-chip.st-green": ["background: var(--green-bg)", "color: var(--green-ink)"],
+  ".rd-ov-chip.st-red": ["background: var(--red-bg)", "color: var(--red-ink)"],
+  ".rd-tab-badge": ["background: var(--field)", "border-radius: var(--r-sm)", "color: var(--ink-2)", "font: 600 var(--fs-caption) var(--mono)", "padding: 2px 8px"],
+  ".rd-tab.active .rd-tab-badge": ["background: var(--blue-bg)", "color: var(--blue-ink-strong)"],
+  ".rd-tabs": ["background: var(--bg)", "padding-top: 18px"]
+ },
+ "ui/public/runs/running-redesign.css": {
+  ".runs-rounds-more": ["background: none", "border: 0", "color: var(--blue-ink)", "font-size: var(--fs-meta)", "font: inherit", "padding: 0", "padding: 3px 0"],
+  ".runs-rounds-more:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".runs-rounds-more:hover": ["color: var(--blue-ink-strong)"],
+  ".runs-rounds-toggle": ["background: none", "border: 0", "color: var(--blue-ink)", "font-size: var(--fs-meta)", "font: inherit", "padding: 0"],
+  ".runs-rounds-toggle:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".runs-rounds-toggle:hover": ["color: var(--blue-ink-strong)"],
+  ".runs-view-chip": ["border-radius: var(--r-xs)", "border: 1px solid var(--line-2)", "font-size: 12px", "padding: 0 0 0 6px"],
+  ".wfv-menu .wfv-menu-item[role=\"menuitemradio\"]::before": ["background: transparent", "height: 12px"],
+  ".wfv-menu .wfv-menu-item[role=\"menuitemradio\"][aria-checked=\"true\"]::before": ["background: currentColor"],
+  "button.runs-sec-head:focus-visible": ["outline-offset: -2px", "outline: 2px solid var(--ink)"]
+ },
+ "ui/public/runs/runs-line.css": {
+  ".rl-runs-badge": ["background: var(--rl-tone-bg)", "border-radius: var(--r-pill)", "color: var(--rl-tone-ink)", "font-size: var(--fs-meta)", "font-variant-numeric: tabular-nums", "font-weight: 600", "height: 22px", "padding: 0 4px"],
+  ".rl-runs-pill": ["background: var(--panel)", "border-radius: var(--r-pill)", "box-shadow: 0 0 0 3px color-mix(in srgb,var(--rl-tone) 20%,transparent)", "height: 32px", "outline-offset: -1.5px", "outline: 1.5px solid var(--rl-tone)", "padding: 0 13px 0 5px"]
+ },
+ "ui/public/runs/smart-naming.css": {
+  ".sn-adorn .input": ["padding-right: 64px"],
+  ".sn-adorn.sn-loading .input": ["background-size: 200% 100%", "background: linear-gradient(90deg,var(--field),var(--violet-wash),var(--field))"],
+  ".sn-branch-row .input": ["font-family: var(--mono)"],
+  ".sn-branch-row .sn-type .select": ["font-family: var(--mono)"],
+  ".sn-btn": ["background: var(--line-2)", "border-radius: var(--r-xs)", "border: 0", "color: var(--ink-2)", "height: 24px", "padding: 0"],
+  ".sn-btn:hover": ["color: var(--ink)"],
+  ".sn-chip": ["background: var(--violet-bg)", "color: var(--violet-ink)"]
+ },
+ "ui/public/runs/step-log-drawer.css": {
+  ".wf-log-close:focus-visible": ["outline-offset: 1px", "outline: 2px solid var(--ink)"],
+  ":root[data-flags~=\"commandSummaries\"] .wf-log-head:has(> .log-view-seg) .log-view-seg button": ["padding: 0 7px"]
+ },
+ "ui/public/runs/tags-and-labels.css": {
+  ".label-chip": ["border-radius: var(--r-xs)", "border: 1px solid var(--line)", "color: var(--ink-2)", "font-size: var(--fs-caption)", "font-weight: 500", "padding: 2px 6px"],
+  ".label-x": ["background: none", "border: 0", "color: var(--ink-3)", "font: inherit", "padding: 0 2px"],
+  ".lp-create": ["background: none", "border: 0", "color: inherit", "font: inherit", "padding: 6px 4px"],
+  ".lp-create:hover": ["background: var(--hover)"],
+  ".tag-dim-key-small": ["background: transparent", "border-color: transparent", "color: var(--ink-2)", "font-family: var(--mono)", "font-size: var(--fs-caption)", "height: auto", "padding: 0 2px"],
+  ".tag-input-text::placeholder": ["color: var(--ink-2)"],
+  ".tag-input-text[aria-invalid=\"true\"]": ["border-color: var(--red-ink)"],
+  ".tag-line .tag-chip.tag-missing": ["font: inherit"]
+ },
+ "ui/public/runs/workflow-question.css": {
+  ".qfree-area": ["line-height: 1.5", "min-height: 64px"],
+  ".qfree.qfree-err": ["border-color: var(--red)"],
+  ".qtune .select-wrap select": ["border-radius: var(--r-sm)", "height: 34px", "padding: 0 40px 0 12px"],
+  ".wf-preview": ["background: transparent", "border-radius: var(--r-sm)", "border: 0", "font: inherit", "padding: 0"],
+  ".wf-preview:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"]
+ }
+}

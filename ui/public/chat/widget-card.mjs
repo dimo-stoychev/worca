@@ -252,7 +252,7 @@ function paintMore(doc, li, view) {
  *  kept in every state. */
 function paintButton(doc, box, at, button, primary) {
   const b = box.children[at];
-  const cls = primary ? 'btn btn-primary btn-block' : 'btn btn-block';
+  const cls = primary ? 'btn btn-primary btn-pill btn-accent' : 'btn btn-pill btn-soft';
   if (b.className !== cls) b.className = cls;
   paintButtonFace(doc, b, button);
 }

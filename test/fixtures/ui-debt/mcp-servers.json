@@ -1,0 +1,7 @@
+{
+ "ui/public/mcp-servers/server-sets.css": {
+  ".cx-greyed": ["opacity: .55"],
+  ".mcp-usedby .hint": ["color: var(--ink-2)"],
+  ".mcp-usedby > .chip:has(> .btn)": ["padding-block: 0"]
+ }
+}

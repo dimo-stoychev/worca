@@ -149,3 +149,5 @@ input[type="search"]::-webkit-search-decoration{-webkit-appearance:none;}
 /* Firefox has no ::-webkit-scrollbar, so :899 never reaches it */
 html{scrollbar-color:var(--line-2) transparent;scrollbar-width:thin;}
 
+.radio,.check{display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-body);font-weight:500;cursor:pointer;user-select:none;}
+.check{margin-bottom:12px;}

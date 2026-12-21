@@ -450,7 +450,7 @@ test('column: a card draws its main button last, and a press goes to the button 
   await settle();
   const btns = () => [...r.cards()[0].querySelectorAll(':scope > .chat-widget-btns > button')];
   assert.deepEqual(btns().map((b) => [b.dataset.button, b.className, b.textContent]),
-    [['later', 'btn btn-block', 'Later'], ['start', 'btn btn-primary btn-block', 'Start']],
+    [['later', 'btn btn-pill btn-soft', 'Later'], ['start', 'btn btn-primary btn-pill btn-accent', 'Start']],
     'the stored first button is the main one: primary, and last in the row (at the right)');
   assert.equal(r.cards()[0].lastElementChild.className, 'chat-widget-btns', 'the buttons close the card');
   const presses = () => r.calls.filter((c) => c.method === 'POST').map((c) => c.url);

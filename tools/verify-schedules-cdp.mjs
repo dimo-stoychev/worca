@@ -30,11 +30,11 @@ if (!existsSync(CHROME)) { console.error(`no Chrome at ${CHROME} - set CHROME_BI
 const T0 = Date.now();
 const log = (m) => process.stderr.write(`[${((Date.now() - T0) / 1000).toFixed(1)}s] ${m}\n`);
 
-// The page's own controls the boards draw (40px pills, Done's Load more among them, the row toggles, the calendar cells): the
-// button audit treats them like the other screen-specific controls BUTTON_SPEC.controls lists. Anything else on the
-// page is held to the one button component. The plan's own copy "Cancel the N that wait" (the chain foot) is a decided
+// The page's own controls the boards draw (the row toggles, the calendar cells): the button audit treats them like the
+// other screen-specific controls BUTTON_SPEC.controls lists. Anything else on the page is held to the one button
+// component, the 40px pills (`.btn-pill`, Done's Load more among them) included. The plan's own copy "Cancel the N that wait" (the chain foot) is a decided
 // label past the audit's three-word rule, like the exceptions auditButtons already names; nothing else is excused.
-const PAGE_CONTROLS = ['.sx-pill', '.sx-row-btn', '.sx-cal-day'];
+const PAGE_CONTROLS = ['.sx-row-btn', '.sx-cal-day'];
 const DECIDED_LABEL = /^Cancel the \d+ that waits?$/;
 
 const made = [];   // every temp folder this run created (removed by exact path at the end; the shots stay)

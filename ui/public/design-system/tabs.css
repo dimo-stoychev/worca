@@ -1,0 +1,20 @@
+/* One tab (review B4): underline, 32px row, 13px, 2px ink underline on the selected one. */
+.tabs{display:flex;align-items:flex-end;gap:16px;box-shadow:inset 0 -1px 0 var(--line);overflow-x:auto;scrollbar-width:none;}
+.tab{position:relative;display:inline-flex;align-items:center;gap:6px;height:var(--h-md);padding:0 2px;border:0;background:none;
+  color:var(--ink-2);font:500 13px/1 var(--sans);white-space:nowrap;cursor:pointer;}
+.tab:hover{color:var(--ink);}
+.tab:is(.on,.active,[aria-selected="true"]){color:var(--ink);}
+.tab:is(.on,.active,[aria-selected="true"])::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--ink);}
+.tab:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;border-radius:var(--r-sm);}
+
+/* One segmented control (review B5): one container, the selected segment filled, no inner border. */
+.seg{display:inline-flex;background:var(--field);border-radius:var(--r-sm);padding:2px;gap:2px;}
+.seg button{height:var(--h-sm);padding:0 12px;border:0;border-radius:var(--r-xs);background:transparent;
+  color:var(--ink-2);font:500 13px/1 var(--sans);cursor:pointer;transition:.15s;}
+.seg button.on,.seg button[aria-pressed="true"],.seg button[aria-checked="true"]{background:var(--surface);color:var(--ink);}
+.seg button:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+
+/* "More" (initDetailTabs overflow, both run pages) exists only when the line does not hold every tab: a folded tab is
+   not drawn, and More wears .tab with its chevron close to the word. */
+.tabs > .tab[data-overflow]:not(.active){display:none;}
+.tabs > .tab-more{gap:4px;}

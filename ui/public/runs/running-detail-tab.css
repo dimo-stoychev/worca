@@ -18,10 +18,6 @@
 .rd-tab-badge{padding:2px 8px;border-radius:var(--r-sm);background:var(--field);color:var(--ink-2);
   font:600 var(--fs-caption) var(--mono);}
 .rd-tab.active .rd-tab-badge{background:var(--blue-bg);color:var(--blue-ink-strong);}
-/* "More" (initDetailTabs overflow, both run pages) exists only when the line does not hold every tab: a folded tab is
-   not drawn, and More wears .tab with its chevron close to the word. */
-.tabs > .tab[data-overflow]:not(.active){display:none;}
-.tabs > .tab-more{gap:4px;}
 /* The run pages' tab line never scrolls (the fold keeps it short). The group page wears .rd-tabs too and never folds,
    so it keeps its scroll. */
 .tabs:is(.rd-tabs,.hd-tabs):not(.gpage-tabs){overflow-x:hidden;}

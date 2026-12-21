@@ -16,6 +16,14 @@ const BANNER = '/* ---------- Chat: widgets ---------- */';
 const part = readFileSync('ui/public/chat/chat-widgets.css', 'utf8');
 const style = readStyleCss();
 const RULES = cssRules(part);
+// The pills' look is the library's: .btn-pill and the two tones live in design-system/buttons-component.css.
+const LIB = cssRules(readFileSync('ui/public/design-system/buttons-component.css', 'utf8'));
+const lib = (sel) => {
+  const r = LIB.find((x) => x.sel === sel && x.media === '');
+  assert.ok(r, `library rule ${sel}`);
+  return r.body;
+};
+const libAt = (sel) => LIB.findIndex((r) => r.sel === sel && r.media === '');
 const body = (sel, media = '') => {
   const r = RULES.find((x) => x.sel === sel && x.media === media);
   assert.ok(r, `${sel} ${media}`);
@@ -73,9 +81,10 @@ test('css: tokens only, no left edge, no !important; the grey scale and the one 
   // ink, the head icon's squares the icon's. That colour is a token's; nothing else may say it.
   const OWN_INK = ['.chat-widget-btn-dots > span', '.chat-widgets-toggle[aria-pressed="true"] rect'];
   // The colours a widget rule may use: ink and its quiet steps, the page and the card, one line, the hover and the
-  // scrim, and the cards' own accent and greys (--cwg-*).
+  // scrim, and the cards' own accent and greys (--cwg-*). The pills' fill, held and starting colours (--cwg-fill,
+  // --cwg-accent-bg, --cwg-accent-text) are the library's tones now (design-system/buttons-component.css).
   const COLOURS = new Set(['--ink', '--ink-2', '--on-ink', '--panel', '--line-2', '--hover', '--scrim-soft',
-    '--cwg-accent', '--cwg-on-accent', '--cwg-accent-ink', '--cwg-accent-text', '--cwg-accent-bg', '--cwg-fill', '--cwg-mid', '--cwg-ink-3']);
+    '--cwg-accent', '--cwg-on-accent', '--cwg-accent-ink', '--cwg-mid', '--cwg-ink-3']);
   const used = new Set();
   for (const r of RULES) {
     for (const m of r.body.matchAll(/(?:^|;)\s*(color|background(?:-color)?|border(?:-[a-z]+)?|outline|stroke|fill)\s*:\s*([^;]+)/g)) {
@@ -342,7 +351,6 @@ test('css: every text takes a step of the type scale: the card\'s, the figure\'s
     ['.chat-widget-row', '--fs-body', '13px'],
     ['.chat-widget-row.is-child', '--fs-meta', '12px'],
     ['.chat-widget-end', '--fs-meta', '12px'],
-    ['.chat-widget-btns > .btn', '--fs-body', '13px'],
     // A written row's picture (chat/widget-pieces.mjs): the ring's count steps down as it grows, the changes are the
     // ring's size, the clock is the card's largest type and takes the figure's once its words are long.
     ['.chat-piece-ring text', '--fs-hero', '32px'],
@@ -354,7 +362,6 @@ test('css: every text takes a step of the type scale: the card\'s, the figure\'s
     ['.chat-piece-clock[data-fit="m"]', '--fs-figure', '44px'],
     ['.chat-widgets-chip-open', '--fs-body', '13px'],
     ['.chat-widgets-chip-more', '--fs-meta', '12px'],
-    ['.chat-widgets-chip > .btn', '--fs-body', '13px'],
   ];
   for (const [sel, name, px] of SIZES) {
     assert.match(body(sel), new RegExp(`(?:^|;)font-size:var\\(${name}\\);`), sel);
@@ -412,45 +419,52 @@ test('css: the marks are the shared status dot in the cards\' own look: grey, in
   assert.match(body('.chat-widget-row.is-child > .chat-widget-mark > .status-dot.has-sym > svg'), /^width:18px;height:18px;?$/);
 });
 
-test('css: the buttons are one row of 40px pills at the card\'s foot: the main one the accent, the second the raised grey', () => {
+test('css: the buttons are one row of 40px pills at the card\'s foot: the layout is here, the look is the library\'s pill and tones', () => {
   const row = body('.chat-widget-btns');
   assert.match(row, /(?:^|;)display:flex;/);
   assert.doesNotMatch(row, /flex-direction/, 'one row: the main button is last in it (widget-card.mjs), so it stands at the right');
   assert.match(row, /(?:^|;)gap:6px;/);
   assert.match(row, /(?:^|;)margin-top:10px;/, '10px under the rows, or under the head of a folded card');
-  const btn = body('.chat-widget-btns > .btn');
-  assert.match(btn, /(?:^|;)height:40px;/);
-  assert.match(btn, /(?:^|;)padding:0 14px;/);
-  assert.match(btn, /(?:^|;)border-radius:var\(--r-pill\);/);
-  assert.match(btn, /(?:^|;)border:0;/);
-  assert.match(btn, /(?:^|;)background:var\(--cwg-fill\);/);
-  assert.match(btn, /(?:^|;)color:var\(--ink\);/);
-  assert.match(btn, /(?:^|;)font-size:var\(--fs-body\);/);
-  assert.match(btn, /(?:^|;)font-weight:600;/);
-  assert.match(btn, /(?:^|;)flex:1 1 0;/);
-  assert.match(btn, /(?:^|;)min-width:0;/, 'a long label is cut, the row never grows past the card');
-  const main = body('.chat-widget-btns > .btn-primary');
-  assert.match(main, /(?:^|;)background:var\(--cwg-accent\);/);
-  assert.match(main, /(?:^|;)color:var\(--cwg-on-accent\);/);
-  assert.match(main, /(?:^|;)flex:1\.35 1 0;/, 'a little wider than the second');
-  assert.ok(place('.chat-widget-btns > .btn-primary') > place('.chat-widget-btns > .btn'), 'the accent over the grey');
+  // The row keeps the flex ratios and nothing of the look: the pill and the tones carry it.
+  assert.equal(body('.chat-widget-btns > .btn'), 'flex:1 1 0;min-width:0;', 'a long label is cut, the row never grows past the card');
+  assert.equal(body('.chat-widget-btns > .btn-primary'), 'flex:1.35 1 0;', 'a little wider than the second');
+  assert.ok(place('.chat-widget-btns > .btn-primary') > place('.chat-widget-btns > .btn'));
   assert.match(body('.chat-widget-btn-label'), /text-overflow:ellipsis;/);
   assert.match(body('.chat-widget-btn-label'), /(?:^|;)overflow:hidden;/);
+  for (const gone of ['.chat-widget-btns > .btn:hover:not(:disabled):not([aria-disabled="true"])', '.chat-widget-btns > .btn-primary:hover:not(:disabled):not([aria-disabled="true"])',
+    ':is(.chat-widget-btns,.chat-widgets-chip) > .btn[aria-disabled="true"]', ':is(.chat-widget-btns,.chat-widgets-chip) > .btn:is([data-state="starting"],[aria-busy="true"])']) {
+    assert.equal(RULES.some((r) => r.sel === gone), false, `${gone} moved to the library`);
+  }
+  // The pill: 40px, fully round, the body size; one padding (16px, 8px gap), no other step.
+  const pill = lib('.btn-pill');
+  for (const d of ['height:var(--h-lg)', 'padding:0 16px', 'gap:8px', 'border-radius:var(--r-pill)', 'font-size:var(--fs-body)']) assert.match(pill, new RegExp(`(?:^|;)${d.replace(/[()]/g, '\\$&')};`), d);
+  for (const gone of ['.btn-pill-snug', '.btn-pill-wide', '.btn-on-amber']) assert.equal(LIB.some((r) => r.sel.includes(gone)), false, `${gone}: one pill, no page tone`);
+  assert.match(lib('.btn-pill.btn-icon'), /^width:40px;?$/);
+  assert.ok(libAt('.btn-pill') > libAt('.btn-lg') && libAt('.btn-pill') < libAt('.btn-icon') && libAt('.btn-pill.btn-icon') > libAt('.btn-icon'), 'after .btn-lg, before .btn-icon; the icon square after it');
+  // The tones: no border, weight 600; the soft grey and the accent. A ready accent is .btn-primary too: .btn-accent comes after it.
+  assert.match(lib('.btn-soft,.btn-accent'), /^border:0;font-weight:600;?$/);
+  assert.match(lib('.btn-soft'), /^background:var\(--cwg-fill\);color:var\(--ink\);?$/);
+  assert.match(lib('.btn-accent'), /^background:var\(--cwg-accent\);color:var\(--cwg-on-accent\);?$/);
+  assert.match(lib('.btn-soft:hover:not(:disabled)'), /^background-color:var\(--line-2\);?$/);
+  assert.match(lib('.btn-accent:hover:not(:disabled)'), /^background-color:var\(--cwg-accent\);opacity:\.9;?$/);
+  for (const sel of ['.btn-soft', '.btn-accent', '.btn-accent:hover:not(:disabled)']) assert.ok(libAt(sel) > libAt('.btn-danger'), `${sel} after .btn-danger`);
+  assert.ok(libAt('.btn-accent') > libAt('.btn-primary') && libAt('.btn-accent:hover:not(:disabled)') > libAt('.btn-primary:hover:not(:disabled)'), 'the accent over the ink primary');
 
   // A button that cannot be pressed is grey, at full strength (it is not `disabled`, so nothing dims it).
-  const HELD = ':is(.chat-widget-btns,.chat-widgets-chip) > .btn[aria-disabled="true"]';
-  const held = body(HELD);
+  const HELD = '.btn:is(.btn-soft,.btn-accent)[aria-disabled="true"]';
+  const held = lib(HELD);
   assert.match(held, /(?:^|;)background:var\(--cwg-fill\);/);
   assert.match(held, /(?:^|;)color:var\(--cwg-ink-3\);/);
   assert.match(held, /(?:^|;)opacity:1;/);
   assert.match(held, /(?:^|;)cursor:default;/);
   // Starting, or its press out: the accent's tint, in the accent's text. It is aria-disabled too: its rule comes after
-  // the grey one, with the same weight, so the tint wins.
-  const STARTING = ':is(.chat-widget-btns,.chat-widgets-chip) > .btn:is([data-state="starting"],[aria-busy="true"])';
-  const starting = body(STARTING);
+  // the grey one, with the same weight, so the tint wins. The Schedules pills also set aria-busy: they are no tone.
+  const STARTING = '.btn:is(.btn-soft,.btn-accent):is([data-state="starting"],[aria-busy="true"])';
+  const starting = lib(STARTING);
   assert.match(starting, /(?:^|;)background:var\(--cwg-accent-bg\);/);
   assert.match(starting, /(?:^|;)color:var\(--cwg-accent-text\);/);
-  assert.ok(place(STARTING) > place(HELD), 'the tint after the grey');
+  assert.match(starting, /(?:^|;)opacity:1;/);
+  assert.ok(libAt(STARTING) > libAt(HELD), 'the tint after the grey');
   // Waiting: its words are long, so the two buttons stand one over the other, in their own order (the main one last):
   // a reversed column would put the tab order against the order on screen. Its words are the buttons' own 13px.
   assert.equal(RULES.some((r) => r.sel === '.chat-widget-btns > .btn[data-state="waiting"]'), false, 'no size of its own');
@@ -474,7 +488,7 @@ test('css: the buttons are one row of 40px pills at the card\'s foot: the main o
 });
 
 /** A selector's weight, in classes: each class, attribute and pseudo-class is one; `:is()`, `:not()` and `:has()` weigh
- *  as their heaviest part. Enough for the part's own selectors, which hold no id, tag or pseudo-element where it counts. */
+ *  as their heaviest part. Enough for the library's own selectors, which hold no id, tag or pseudo-element where it counts. */
 function weight(sel) {
   let rest = sel;
   let n = 0;
@@ -489,28 +503,28 @@ function weight(sel) {
 test('css: a button that cannot be pressed keeps its look under the pointer: no hover rule outranks the grey and the tint', () => {
   // A held button and one whose press is out are aria-disabled, never `disabled` (Δ2), so a `:hover:not(:disabled)` rule
   // still fits them; and the pointer rests on a button that was just pressed. The rule that draws the held look, and
-  // the one that draws the tint, must win over every hover rule that can fit such a button.
-  assert.equal(weight('.chat-widget-btns > .btn'), 2);
-  assert.equal(weight(':is(.chat-widget-btns,.chat-widgets-chip) > .btn[aria-disabled="true"]'), 3);
+  // the one that draws the tint, must win over every hover rule that can fit such a button: the .btn's own, the primary's
+  // and the tones'. Both are at (0,3,0), after every hover rule (a held button has no hover look at all).
+  assert.equal(weight('.btn-soft'), 1);
+  assert.equal(weight('.btn:is(.btn-soft,.btn-accent)[aria-disabled="true"]'), 3);
   assert.equal(weight('.a > .b:hover:not(:disabled)'), 4);
   const LOOKS = [
-    ':is(.chat-widget-btns,.chat-widgets-chip) > .btn[aria-disabled="true"]',
-    ':is(.chat-widget-btns,.chat-widgets-chip) > .btn:is([data-state="starting"],[aria-busy="true"])',
+    '.btn:is(.btn-soft,.btn-accent)[aria-disabled="true"]',
+    '.btn:is(.btn-soft,.btn-accent):is([data-state="starting"],[aria-busy="true"])',
   ];
-  // Every hover rule of a card's or the chip's button stands down for a button that cannot be pressed …
-  const allHovers = RULES.filter((r) => r.media === '' && /^\.(?:chat-widget-btns|chat-widgets-chip) > \.btn[\w-]*:hover/.test(r.sel));
-  assert.ok(allHovers.length >= 3, 'the card\'s two hover rules and the chip\'s');
-  assert.deepEqual(allHovers.filter((r) => !r.sel.includes(':not([aria-disabled="true"])')).map((r) => r.sel), []);
-  // … and one that did not would still have to lose to the held look and the tint.
-  const hovers = allHovers.filter((r) => !r.sel.includes(':not([aria-disabled="true"])'));
+  const hovers = LIB.filter((r) => r.media === '' && /^\.btn[\w-]*:hover/.test(r.sel) && !r.sel.includes('.confirm-modal'));
+  assert.deepEqual(hovers.map((r) => r.sel), ['.btn:hover:not(:disabled)', '.btn-primary:hover:not(:disabled)', '.btn-quiet:hover:not(:disabled)',
+    '.btn-danger:hover:not(:disabled)', '.btn-soft:hover:not(:disabled)', '.btn-accent:hover:not(:disabled)']);
   const lost = [];
   for (const h of hovers) {
     for (const look of LOOKS) {
-      const wins = weight(look) > weight(h.sel) || (weight(look) === weight(h.sel) && place(look) > place(h.sel));
+      const wins = weight(look) > weight(h.sel) || (weight(look) === weight(h.sel) && libAt(look) > LIB.findIndex((r) => r.sel === h.sel && r.media === ''));
       if (!wins) lost.push(`${h.sel} {${h.body}} outranks ${look}`);
     }
   }
   assert.deepEqual(lost, []);
+  // The chip's button has no hover rule of the part's own: nothing in the part draws a button's colour any more.
+  assert.deepEqual(RULES.filter((r) => /^\.(?:chat-widget-btns|chat-widgets-chip) > \.btn[\w-]*:hover/.test(r.sel)).map((r) => r.sel), []);
 });
 
 test('css: a new card rises as a chat row does; reduced motion stops the rise, the segment at work and the dots', () => {
@@ -586,21 +600,11 @@ test('css: the chip is one 52px pill capped at the text column, its button a 40p
   assert.match(body('.chat-widgets-chip-mark'), /(?:^|;)width:20px;height:20px;/);
   assert.match(body('.chat-widgets-chip-mark:empty'), /^display:none;?$/);
   assert.ok(MARKS.includes('.chat-widgets-chip-mark'));
-  // The first card's button: a 40px pill, the accent while it is ready (the column gives it .btn-primary then), and
-  // the card's grey and tint while it is held or starts (one rule for the card and the chip): the chip is --panel, so
-  // the raised grey shows on it.
-  const btn = body('.chat-widgets-chip > .btn');
-  assert.match(btn, /(?:^|;)height:40px;/);
-  assert.match(btn, /(?:^|;)flex:none;/);
-  assert.match(btn, /(?:^|;)border:0;/);
-  assert.match(btn, /(?:^|;)border-radius:var\(--r-pill\);/);
-  assert.match(btn, /(?:^|;)background:var\(--cwg-fill\);/);
-  assert.equal(RULES.some((r) => r.sel.startsWith('.chat-widgets-chip > .btn[aria-disabled')), false, 'no held look of the chip\'s own');
-  assert.match(btn, /(?:^|;)font-weight:600;/);
-  const main = body('.chat-widgets-chip > .btn-primary');
-  assert.match(main, /(?:^|;)background:var\(--cwg-accent\);/);
-  assert.match(main, /(?:^|;)color:var\(--cwg-on-accent\);/);
-  assert.ok(place('.chat-widgets-chip > .btn-primary') > place('.chat-widgets-chip > .btn'));
+  // The first card's button: a 40px pill (.btn-pill), the accent while it is ready (the column gives it .btn-primary and
+  // .btn-accent then), and the card's grey and tint while it is held or starts (the library's one held rule and one
+  // starting rule): the chip is --panel, so the raised grey shows on it. The part keeps only that it does not shrink.
+  assert.equal(body('.chat-widgets-chip > .btn'), 'flex:none;');
+  assert.equal(RULES.some((r) => r.sel.startsWith('.chat-widgets-chip > .btn-primary') || r.sel.startsWith('.chat-widgets-chip > .btn[aria-disabled')), false, 'no look of the chip\'s own');
   assert.match(body('.chat-widgets-head'), /^display:contents;?$/, 'an empty head slot adds no gap to the head\'s row');
   // The head's icon: ink, its squares outlines until the button is pressed (the widgets show), then filled.
   assert.match(body('.chat-widgets-toggle'), /^color:var\(--ink\);?$/);

@@ -1,0 +1,6 @@
+{
+ "ui/public/ask/ask-cards.css": {
+  ".plan-fold": ["background: none", "border: 0", "color: var(--ink-2)", "font: 500 12px/1.4 var(--sans)", "height: auto", "padding: 2px 0"],
+  ".shape-cl-toggle": ["font-size: 12px"]
+ }
+}

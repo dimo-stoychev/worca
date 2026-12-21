@@ -113,6 +113,7 @@ test('the headline and the day button paint from the model', async () => {
     assert.equal(m.headlineEl.textContent, 'Next run starts in 1 h 40 min');
     assert.equal(m.dayBtn.querySelector('.sx-day-label').textContent, 'Any day');
     assert.equal(m.dayBtn.hasAttribute('data-picked'), false);
+    assert.equal(m.dayBtn.classList.contains('is-picked'), false);
     assert.equal(m.dayBtn.getAttribute('aria-expanded'), 'false');
     // The sentence follows the data.
     m.srv.routes['GET /api/schedules'] = { schedules: [], tickets: [ticket('t_m', { status: 'missed', runAt: iso(Date.now() - 3600_000) })], counts: {} };
@@ -170,6 +171,9 @@ test('an opened series row: When, three chips, Last run, Rules, Details closed, 
     assert.equal(body.querySelector('.sx-col-when .sx-label').textContent, 'When');
     assert.equal(body.querySelector('.sx-sentence').textContent, 'Every day at 02:00');
     assert.equal(body.querySelectorAll('.sx-chips > span.sx-chip').length, 3);
+    // 4.4: the library's Time pill; the first start is the ink one, the rest are plain.
+    assert.deepEqual([...body.querySelectorAll('.sx-chips > .time-pill')].map((c) => c.classList.contains('is-next')), [true, false, false]);
+    assert.ok(r.querySelector('button.sx-row-btn').matches('.row-btn.row-btn-card'), 'the row is the library\'s card Row button');
     assert.deepEqual([...body.querySelectorAll('.sx-col-facts .sx-label')].map((x) => x.textContent), ['Last run', 'Rules']);
     assert.match(body.querySelector('.sx-last-line').textContent, /, finished in 14 min$/);
     assert.equal(body.querySelectorAll('ul.sx-rules > li').length, 3);
@@ -179,9 +183,9 @@ test('an opened series row: When, three chips, Last run, Rules, Details closed, 
     assert.equal(body.querySelector('.sx-note'), null);
     const acts = body.querySelector('.sx-acts');
     assert.deepEqual([...acts.querySelectorAll('[data-act]')].map((b) => b.dataset.act), ['run', 'skip', 'edit', 'switch', 'delete']);
-    assert.equal(acts.querySelector('[data-act="run"]').className, 'btn btn-lg btn-primary sx-pill');
-    assert.equal(acts.querySelector('[data-act="skip"]').className, 'btn btn-lg sx-pill');
-    assert.equal(acts.querySelector('[data-act="delete"]').className, 'btn btn-lg btn-quiet sx-danger');
+    assert.equal(acts.querySelector('[data-act="run"]').className, 'btn btn-primary btn-pill');
+    assert.equal(acts.querySelector('[data-act="skip"]').className, 'btn btn-pill');
+    assert.equal(acts.querySelector('[data-act="delete"]').className, 'btn btn-lg btn-quiet is-danger');
     const onoff = acts.querySelector('label.sx-onoff');
     assert.equal(onoff.querySelector('.switch[role="switch"]').getAttribute('aria-checked'), 'true');
     assert.equal(onoff.textContent, 'On');
@@ -367,8 +371,8 @@ test('Needs you: Run now, Cancel it, Reschedule; Dismiss resolves; every action 
     assert.equal(card.querySelector('.sx-need-title').textContent, '‘Run t_m’ did not start');
     const btns = [...card.querySelectorAll('.sx-need-acts button')];
     assert.deepEqual(btns.map((b) => b.textContent), ['Run now', 'Cancel it', 'Reschedule']);
-    assert.equal(btns[0].className, 'btn btn-lg sx-pill btn-primary');
-    assert.equal(btns[1].className, 'btn btn-lg sx-pill');
+    assert.equal(btns[0].className, 'btn btn-pill btn-primary');
+    assert.equal(btns[1].className, 'btn btn-pill');
     // Run now: the run-now verb, then the card's notice resolved, then the reload.
     let from = m.srv.calls.length;
     card.querySelector('[data-act="run"]').click();
@@ -550,7 +554,7 @@ test('Done shows 40 rows and Load more adds 40: loaded rows at once, the rest re
   try {
     await m.view.load();
     assert.deepEqual([rows().length, rows()[0], rows().at(-1)], [40, 'h:t_h000', 'h:t_h039']);
-    assert.deepEqual([more().textContent, more().disabled, more().classList.contains('sx-pill')], ['Load more', false, true]);
+    assert.deepEqual([more().textContent, more().disabled, more().classList.contains('btn-pill')], ['Load more', false, true]);
     assert.equal(m.host.querySelector('#sx-done').lastElementChild, more(), 'Load more ends the list');
     // The page read the newest 200: the next pages show with no request, and the focus stays on Load more.
     const from = m.srv.calls.length;
@@ -642,6 +646,7 @@ test('the calendar: open, arrow keys move the focus, Enter picks, Escape closes 
     assert.equal(aside.hidden, false);
     const cells = () => [...aside.querySelectorAll('button.sx-cal-day')];
     assert.ok([35, 42].includes(cells().length));
+    assert.ok(cells().every((c) => c.classList.contains('day-cell')), 'every day is the library\'s Calendar day');
     assert.deepEqual([...aside.querySelectorAll('.sx-cal-wd')].map((x) => x.textContent), ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']);
     assert.match(aside.querySelector('.sx-cal-legend').textContent, /Will start.*Finished.*Problem/);
     const today = dayKey(Date.now(), tz);
@@ -670,6 +675,7 @@ test('the calendar: open, arrow keys move the focus, Enter picks, Escape closes 
     const title = dayTitle(Date.now(), tz);
     assert.equal(m.dayBtn.querySelector('.sx-day-label').textContent, title);
     assert.equal(m.dayBtn.hasAttribute('data-picked'), true);
+    assert.equal(m.dayBtn.classList.contains('is-picked'), true, 'a picked day is the library\'s .btn.is-picked');
     assert.equal(aside.hidden, true);
     const head = m.host.querySelector('.sx-dayhead');
     assert.equal(head.querySelector('h2').textContent, title);
@@ -917,6 +923,7 @@ test('a focused head Open run keeps the focus across a load; a link to a line\'s
   try {
     await m.view.load();
     const first = lineOf(m.host, 't:t_h1').querySelector('.sx-line-open');
+    assert.ok(first.matches('.link-btn.link-btn-ink.link-btn-line'), 'Open run is the library\'s ink Link button, 24px');
     first.focus();
     await m.view.load();
     const again = lineOf(m.host, 't:t_h1').querySelector('.sx-line-open');
@@ -1134,7 +1141,7 @@ test('Dismiss all resolves every dismissable card in one request', async () => {
     assert.equal(head.querySelector('h2.sx-needs').textContent, 'Needs you');
     const btn = () => m.host.querySelector('.sx-needs-head [data-act="dismiss-all"]');
     assert.equal(btn().textContent, 'Dismiss all');
-    assert.equal(btn().className, 'btn btn-sm btn-quiet sx-dismiss-all');
+    assert.equal(btn().className, 'btn btn-quiet btn-sm sx-dismiss-all');
     assert.equal(m.host.querySelector('.sx-needs-head .sx-mark-read'), null);
     m.srv.hold('POST /api/notifications/resolve');
     const node = btn();

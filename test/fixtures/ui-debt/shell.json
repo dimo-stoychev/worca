@@ -1,0 +1,46 @@
+{
+ "ui/public/shell/account-corner.css": {
+  ".acct": ["background: transparent", "border-radius: var(--r-sm)", "border: 0", "color: var(--ink)", "font-family: inherit", "height: 46px", "padding: 0 8px 0 4px"],
+  ".acct:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".acct:hover": ["background: var(--field)"],
+  ".acct[aria-expanded=\"true\"]": ["background: var(--field)"],
+  ".lv-opt": ["background: transparent", "border-radius: var(--r-sm)", "border: 0", "color: var(--ink-2)", "font-family: inherit", "padding: 8px 9px"],
+  ".lv-opt[aria-checked=\"true\"]": ["color: var(--ink)"],
+  ".mc-free": ["border-radius: 0", "border-top: 1px solid var(--line)", "height: auto", "padding: 8px 0 0"],
+  ".mc-free:first-child": ["border-top: 0", "padding-top: 0"],
+  ".mc-free:hover": ["background: transparent"],
+  ".mi": ["font: 400 var(--fs-body)/1 var(--sans)"],
+  ".mi[aria-current=\"page\"]": ["font-weight: 500"],
+  ".mi[aria-disabled=\"true\"]": ["color: var(--ink-2)"],
+  ".mi[aria-expanded=\"true\"]": ["background: var(--hover)"],
+  ".sidebar.collapsed .acct": ["padding: 0 2px"],
+  ".theme-ic": ["background: transparent", "border-radius: var(--r-sm)", "border: 0", "color: var(--ink-2)", "height: 26px", "padding: 0"],
+  ".theme-ic.on": ["background: var(--surface)", "box-shadow: var(--knob-shadow)", "color: var(--ink)"],
+  ".theme-ic:focus-visible": ["outline-offset: -2px", "outline: 2px solid var(--ink)"],
+  ".theme-ic:hover": ["color: var(--ink)"]
+ },
+ "ui/public/shell/collapsible-sidebar.css": {
+  ".sidebar.collapsed .brand .side-mock-pill": ["font-size: var(--fs-caption)", "letter-spacing: .02em", "line-height: 11px", "padding: 2px 4px"],
+  ".sidebar.collapsed .gs-pill-host > button": ["height: 32px", "padding: 0"],
+  ".sidebar.collapsed .nav > button": ["height: 32px", "padding: 0"]
+ },
+ "ui/public/shell/responsive-nav.css": {
+  ".topnav-act": ["padding: 0 8px"]
+ },
+ "ui/public/shell/sidebar.css": {
+  ".nav button": ["background: transparent", "border-radius: var(--r-sm)", "border: 0", "color: var(--side-ink)", "font-family: inherit", "font-size: var(--fs-body)", "font-weight: 500", "height: 32px", "line-height: 1", "padding: 0 8px 0 9px"],
+  ".nav button.active": ["background: var(--side-sel-bg)", "color: var(--side-sel-ink)"],
+  ".nav button:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".nav button:hover": ["background: var(--field)", "color: var(--ink)"]
+ },
+ "ui/public/shell/top-bar.css": {
+  ".activity-pill": ["background: var(--field)", "border-radius: var(--r-xs)", "color: var(--ink-2)", "font: 500 var(--fs-caption)/18px var(--sans)", "height: 18px", "padding: 0 6px"],
+  ".activity-pill[data-tone=\"need\"]": ["background: var(--amber-bg)", "color: var(--amber-ink-strong)"],
+  ".topnav-act:has(> .topnav-badge:not([hidden]))": ["padding-right: 6px"],
+  ".topnav-act[aria-expanded=\"true\"]": ["background: var(--hover)", "color: var(--ink)"],
+  ".topnav-badge": ["background: var(--field)", "border-radius: var(--r-xs)", "color: var(--ink-2)", "font-variant-numeric: tabular-nums", "font: 600 var(--fs-caption)/1 var(--sans)", "height: 20px", "padding: 0 6px"],
+  ".topnav-badge[data-tone=\"need\"]": ["background: var(--amber-bg)", "color: var(--amber-ink-strong)"],
+  ".tsearch-input": ["background: transparent", "border: 0", "color: var(--ink)", "font: 400 var(--fs-body) var(--sans)", "height: 100%", "outline: none", "padding: 0"],
+  ".tsearch-input::placeholder": ["color: var(--ink-2)"]
+ }
+}

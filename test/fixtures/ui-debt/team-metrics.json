@@ -1,0 +1,25 @@
+{
+ "ui/public/team-metrics/team-metrics.css": {
+  ".chart-card .card-head .select-sm": ["font-size: 12px", "line-height: 1.3", "padding-left: 10px", "padding-right: 30px"],
+  ".mv-broker-pill": ["text-decoration: none"],
+  ".mv-broker-pill:hover": ["text-decoration: underline"],
+  ".radio-card.disabled": ["opacity: .55"],
+  ".tl-crumb": ["background: none", "border-radius: var(--r-sm)", "border: 0", "color: var(--ink-3)", "font-weight: 500", "font: inherit", "padding: 4px 6px"],
+  ".tl-crumb:hover": ["background: var(--hover)", "color: var(--ink)"],
+  ".tl-hcell": ["background: none", "border-left: 1px solid var(--line)", "border: 0", "color: var(--ink-3)", "font-size: 11px", "font: inherit", "padding: 0"],
+  ".tl-hcell:hover": ["background: var(--hover)", "color: var(--ink)"],
+  ".tl-hit": ["background: none", "border: 0", "padding: 0"],
+  ".tl-hit:focus-visible": ["border-radius: var(--r-sm)", "outline-offset: -2px", "outline: 2px solid var(--ink)"],
+  ".tl-pill": ["background: var(--tl-bg)", "border-radius: var(--r-xs)", "color: var(--tl-ink)", "font-size: 11px", "font-weight: 600", "padding: 3px 10px"],
+  ".tl-tile": ["border: 1px solid var(--line)", "color: inherit", "font: inherit"],
+  ".tl-week": ["color: var(--ink-2)", "font-weight: 500", "padding-left: 8px"],
+  ".tm-empty .hint": ["color: var(--ink-2)"],
+  ".tm-refresh.busy": ["color: transparent"],
+  ".tm-refresh.busy::after": ["border-radius: 50%", "border-top-color: var(--ink)", "border: 2px solid var(--line-2)", "height: 12px"],
+  ".tm-route-list li.failed": ["color: var(--red-ink)"],
+  ".tm-run-tbl .badge.red": ["color: var(--red-ink-strong)"],
+  ".wiz-row.off": ["opacity: .55"],
+  "button.tl-tile:hover": ["border-color: var(--hover-outline)"],
+  "button.tl-tile[aria-pressed=\"true\"]": ["border-color: var(--ink)"]
+ }
+}

@@ -906,7 +906,6 @@
         "section": "^marketplace P7$",
         "selectors": [
           ".sn-",
-          ".hint.warn",
           "#smart-naming-settings-card"
         ],
         "feature": "runs",

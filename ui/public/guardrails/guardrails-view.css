@@ -1,5 +1,4 @@
 /* ---- Guardrails view ---- */
-.badge.violet{background:var(--slate-bg);color:var(--slate-ink);}
 .drow.drow-stack.grv-card{flex-direction:row;align-items:center;gap:14px;}
 .grv-body{flex:1 1 auto;min-width:0;}
 .grv-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}

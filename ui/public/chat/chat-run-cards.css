@@ -109,15 +109,13 @@
 .chat-run-file-tail{flex:none;}
 .chat-run-file-more{flex:none;font-size:var(--fs-meta);color:var(--cwg-ink-3);}
 .chat-run-file-go{flex:none;margin-top:2px;color:var(--cwg-ink-3);}
-/* The actions: 40px pills, as a widget's buttons are, 6px under the block above (8px under the file row). Open is the
-   raised grey (ink on a failed run); the main action is the accent, at the right, Answer too, with its arrow after its
-   label; View PR is a link. */
+/* The actions: 40px pills (.btn-pill with .btn-soft or .btn-accent), as a widget's buttons are, 6px under the block
+   above (8px under the file row). Open is the raised grey (ink on a failed run); the main action is the accent, at the
+   right, Answer too, with its arrow after its label; View PR is a link. Here: the flex ratios. */
 .chat-run-acts{display:flex;gap:6px;min-width:0;margin-top:6px;}
 .chat-run-file:not([hidden]) ~ .chat-run-acts{margin-top:8px;}
-.chat-run-acts > .chat-run-act{flex:1 1 0;min-width:0;height:40px;padding:0 14px;gap:6px;border:0;border-radius:var(--r-pill);background:var(--cwg-fill);color:var(--ink);font-size:var(--fs-body);font-weight:600;}
-.chat-run-acts > .chat-run-act:hover:not(:disabled){background-color:var(--line-2);}
-.chat-run-acts > .chat-run-act-main{flex:1.35 1 0;background:var(--cwg-accent);color:var(--cwg-on-accent);}
-.chat-run-acts > .chat-run-act-main:hover:not(:disabled){background-color:var(--cwg-accent);opacity:.9;}
+.chat-run-acts > .chat-run-act{flex:1 1 0;min-width:0;}
+.chat-run-acts > .chat-run-act-main{flex:1.35 1 0;}
 .chat-run-act-label{min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .chat-run-act-go{flex:none;display:inline-flex;color:inherit;}
 .chat-run-act-go > .ic{transform:rotate(90deg);}

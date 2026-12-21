@@ -70,7 +70,7 @@ const OPEN_BACKOFF_MS = 15;
 /** Latest schema version. Bump + append a new migration step when the DDL grows.
  *  Exported so migration tests assert "reached the module's current version"
  *  instead of hardcoding the number — a schema bump then touches no test file. */
-export const SCHEMA_VERSION = 118;
+export const SCHEMA_VERSION = 119;
 
 /** store_meta row holding the install's default guardrail set id (JSON string). */
 export const GUARDRAILS_DEFAULT_META_KEY = 'guardrails:default';
@@ -2409,6 +2409,47 @@ function applySchemaV69(db) {
   } catch { /* never fail the migration on the backfill */ }
 }
 
+/** v119: an old conflict-resolve run (branch.resolves.runId, no branch.roundOf) becomes a by:'resolve' round of the
+ *  run it fixes (the origin: one hop, as roundOrigin). Numbers continue after the origin's highest round, in start
+ *  order. A row that has any roundOf, valid or not, is never touched; idempotent. Gated + fenced like V69, and per row:
+ *  a row that throws is skipped and the rest are still backfilled (the ladder stamps 119 once, so there is no retry). */
+function applySchemaV119(db) {
+  if (!hasSqliteTable(db, 'pipelines')) return;
+  const cols = new Set(db.prepare('PRAGMA table_info(pipelines)').all().map((c) => c.name));
+  if (!['branch', 'started_at', 'title'].every((c) => cols.has(c))) return;
+  try {
+    const G = 'CASE WHEN json_valid(branch) THEN branch END';
+    const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+    const validRound = (r) => r && typeof r.pipelineId === 'string' && Number.isInteger(r.round) && r.round >= 2;
+    const cands = db.prepare(`SELECT id, title, branch FROM pipelines WHERE json_extract(${G}, '$.resolves.runId') IS NOT NULL AND json_type(${G}, '$.roundOf') IS NULL ORDER BY started_at, id`).all();
+    const byId = db.prepare('SELECT branch FROM pipelines WHERE id = ?');
+    const stored = db.prepare(`SELECT branch FROM pipelines WHERE ${ROUND_OF_EXPR} = ?`);
+    const write = db.prepare(`UPDATE pipelines SET branch = json_set(branch, '$.roundOf', json(?)) WHERE id = ? AND json_type(${G}, '$.roundOf') IS NULL AND json_valid(${G})`);
+    const assigned = new Map();
+    for (const c of cands) try {   // one row that fails is skipped, never the rest: the version is stamped once
+      const b = parse(c.branch);
+      const parent = String(b?.resolves?.runId);
+      if (parent === c.id) continue;
+      const prow = byId.get(parent);
+      if (!prow) continue;
+      const pr = parse(prow.branch)?.roundOf;
+      const origin = assigned.get(parent)?.pipelineId ?? (validRound(pr) ? pr.pipelineId : parent);
+      let max = 1;
+      for (const r of stored.all(origin)) {
+        const n = parse(r.branch)?.roundOf?.round;
+        if (Number.isInteger(n) && n > max) max = n;
+      }
+      for (const m of assigned.values()) if (m.pipelineId === origin && m.round > max) max = m.round;
+      const t = /^Resolve conflicts with ([^:]{1,120}):/.exec(String(c.title ?? ''));
+      const ref = b?.mergeIn?.ref;
+      const request = (t ? `Resolve conflicts with ${t[1]}` : typeof ref === 'string' ? `Resolve conflicts with ${ref}` : 'Resolve conflicts').slice(0, 200);
+      const marker = { pipelineId: origin, round: max + 1, request, by: 'resolve' };
+      write.run(JSON.stringify(marker), c.id);
+      assigned.set(c.id, marker);
+    } catch { /* skip this row */ }
+  } catch { /* never fail the migration on the backfill */ }
+}
+
 /** v81 (G13): a fresh install starts runs on Normal guardrails (guardrail-store.mjs
  *  defaultGuardrailSetId). An install that existed before keeps today's default, so
  *  it is recorded as Permissive here; a value already there is kept. */
@@ -3313,6 +3354,7 @@ export function migrate(db) {
     }
     // v118 (team metrics name a signed-in person by a key, dev's v113): pipelines.started_by_source — INCREMENTAL_COLUMNS,
     // added by the hoisted repairSchemaGaps (a database dev stamped 113 has it already).
+    if (current < 119) applySchemaV119(db);   // v119: old conflict-resolve runs become by:'resolve' rounds (data rung)
     if (current < SCHEMA_VERSION) refreshBuildPlanSeed(db);
     if (current < SCHEMA_VERSION) refreshShaperSeed(db);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);

@@ -8,11 +8,16 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { cssRules as rules } from './helpers/css-rules.mjs';
+import { ratchet } from './helpers/ratchet.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
+import { COMPONENTS, CONTROL_EXCEPTIONS } from '../tools/kit/registry.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+// The library's own vocabulary (tools/kit/registry.mjs): the lists below read it, so a class added there is checked here.
+const component = (id) => COMPONENTS.find((c) => c.id === id);
+const guestClasses = (c) => c.guests.map((g) => g.class);
 // Comments blanked but newlines kept, so a rule's line number is its real line.
 const css = readStyleCss().replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
 
@@ -27,7 +32,11 @@ function splitTop(v) {
   out.push(cur.trim());
   return out;
 }
-const ALL = rules(css);
+// Control heights are tokens (--h-sm/md/lg, :root in shell/self-hosted.css). The tests below keep their literal numbers:
+// this one helper resolves the three tokens in every rule body before they look.
+const H_TOKENS = { sm: '28px', md: '32px', lg: '40px' };
+const withHeights = (body) => body.replace(/var\(--h-(sm|md|lg)\)/g, (_, k) => H_TOKENS[k]);
+const ALL = rules(css).map((r) => ({ ...r, body: withHeights(r.body) }));
 const decls = (body, prop) => [...body.matchAll(new RegExp(`(?:^|;)\\s*(${prop})\\s*:\\s*([^;]+)`, 'g'))].map((m) => [m[1], m[2].replace(/!important/, '').trim()]);
 const where = (r, v) => `style.css:${r.line} ${r.sel.slice(0, 80)} → ${v}`;
 
@@ -43,6 +52,16 @@ test('radius tokens (decided 2026-10-19): xs 4, sm 6, md 8, lg 12, pill; card = 
   for (const re of [/--r-xs:4px;/, /--r-sm:6px;/, /--r-md:8px;/, /--r-lg:12px;/, /--r-pill:999px;/,
     /--r-card:var\(--r-md\);/, /--r-ctrl:var\(--r-sm\);/, /--r-widget:28px;/]) assert.match(root, re);
   assert.doesNotMatch(root, /--r-xl:/, 'no 20px corner: the run group beside a chat lost its outline (2026-12-07)');
+});
+
+test('height tokens: --h-sm 28, --h-md 32, --h-lg 40 in :root, and the library rules use them', () => {
+  const rawRoot = rules(css).find((r) => r.sel === ':root').body;
+  for (const [k, px] of Object.entries(H_TOKENS)) assert.match(rawRoot, new RegExp(`--h-${k}:${px};`), `--h-${k}`);
+  const raw = (sel) => rules(css).filter((r) => splitTop(r.sel).includes(sel)).map((r) => r.body).join(';');
+  for (const [sel, tok] of [['.btn', 'md'], ['.btn-sm', 'sm'], ['.btn-lg', 'lg'], ['.btn-pill', 'lg'], ['.tab', 'md'],
+    ['.filter-chip', 'sm'], ['select', 'md'], ['.select-sm', 'sm'], ['.input-sm', 'sm']]) assert.match(raw(sel), new RegExp(`height:var\\(--h-${tok}\\)`), `${sel} uses --h-${tok}`);
+  assert.match(rules(css).filter((r) => /\.seg button$/.test(r.sel)).map((r) => r.body).join(';'), /height:var\(--h-sm\)/, '.seg button');
+  assert.match(css, /@media \(pointer:coarse\)\{\.btn\{min-height:40px;\}/, 'the touch floor stays a literal');
 });
 
 test('the ask tokens exist in :root with light-dark arms (group card, design 2026-12)', () => {
@@ -69,19 +88,31 @@ const wgPart = (s) => /^\.(?:chat-widget|chat-widgets-chip|chat-run-|chat-piece-
 const sxPart = (s) => /^\.sx-/.test(s.trim());
 // --r-widget, the one large corner: a widget card and a followed run's card, by exact selector.
 const WIDGET_CORNER = ['.chat-widget', '.chat-run-card'];
+// The library's pill: `.btn-pill` takes --r-pill by exact selector (design-system/buttons-component.css).
+const PILL_SELECTORS = ['.btn-pill', '.filter-chip-pill', '.time-pill'];
+// The Schedules dialog's step number is the one pill the page still draws itself (a 24px disc); every other pill is the library's.
+const sxPill = (s) => /^(?:\.sx-ns )?\.sx-ns-num$/.test(s.trim());
+// --r-lg on a library selector, by exact name (the sheet card, the card-sized row button, the calendar day, the large textarea).
+const LG_SELECTORS = ['.dlg.dlg-sheet', '.row-btn-card', '.day-cell', '.textarea-lg'];
+// The two tones draw the cards' own accent and greys (--cwg-*), by exact selector: every rule of them, held and starting too.
+const TONE_SELECTORS = ['.btn-soft', '.btn-accent', '.btn-accent:hover:not(:disabled)', '.btn:is(.btn-soft,.btn-accent)[aria-disabled="true"]',
+  '.btn:is(.btn-soft,.btn-accent):is([data-state="starting"],[aria-busy="true"])'];
 test('--r-pill only on the switch track, the run status line (.rl-) and the chat widget cards\' pills; --r-lg only on the chat composer shell, the raised chat card and the run page\'s cards; --r-widget only on the cards beside a chat', () => {
   const uses = (tok) => ALL.filter((r) => decls(r.body, 'border-radius').some(([, v]) => v.includes(`var(--r-${tok})`)));
-  assert.deepEqual(uses('pill').filter((r) => !splitTop(r.sel).every((s) => /^\.switch$/.test(s) || rlPart(s) || wgPart(s) || sxPart(s))).map((r) => where(r, 'pill')), []);
-  assert.deepEqual(['.chat-widget-seg', '.chat-widget-btns > .btn', '.chat-widgets-chip', '.chat-run-file', '.chat-piece-bar > span',
+  assert.deepEqual(uses('pill').filter((r) => !splitTop(r.sel).every((s) => /^\.switch$/.test(s) || PILL_SELECTORS.includes(s.trim()) || rlPart(s) || wgPart(s) || sxPill(s))).map((r) => where(r, 'pill')), []);
+  assert.deepEqual(['.chat-widget-seg', '.chat-widget-btns > .btn-x', '.chat-widgets-chip', '.chat-run-file', '.chat-piece-bar > span',
     '.card .chat-widget-seg', '.btn', '.chat-home-preset', '.chat-live-row'].map(wgPart), [true, true, true, true, true, false, false, false, false]);
-  assert.deepEqual(['.sx-row', '.sx-pill', ' .sx-chip', '.card .sx-row', '.btn'].map(sxPart), [true, true, true, false, false]);
+  assert.deepEqual(['.sx-row', '.sx-ns-chip', ' .sx-chip', '.card .sx-row', '.btn'].map(sxPart), [true, true, true, false, false]);
+  assert.deepEqual(['.sx-ns .sx-ns-num', '.sx-ns-num', '.sx-ns-chip', '.sx-chip', '.card .sx-ns-num'].map(sxPill), [true, true, false, false, false], 'the .sx- pill allowance is the step number only');
   assert.deepEqual(uses('widget').map((r) => r.sel).filter((sel) => !WIDGET_CORNER.includes(sel)), [], '--r-widget on the cards beside a chat only');
   for (const sel of WIDGET_CORNER) assert.ok(uses('widget').some((r) => r.sel === sel), `${sel} has the large corner`);
+  for (const sel of PILL_SELECTORS) assert.ok(uses('pill').some((r) => r.sel === sel), `${sel} is a pill`);
+  assert.equal(PILL_SELECTORS.some((sel) => ['.btn', '.btn-soft', '.btn-accent'].includes(sel)), false, 'by exact selector: only the one pill class');
   assert.deepEqual(['.rl-track', '.rl[data-tone="x"] .rl-ink', '.rl-cell.is-now', '.rl .bar', '.rl-x .bar', '.btn:not(.rl-x)',
     '.card:has(.rl-pill)', '.chip:is(.rl-a, .x)', '.mk-tile[data-x=".rl-a"]'].map(rlPart), [true, true, true, false, false, false, false,
     false, false]);
   // Raised chat cards (design-system › Raised chat cards): the run proposal's shell, exactly `.rpc-card`.
-  assert.deepEqual(uses('lg').filter((r) => !splitTop(r.sel).every((s) => s === '.rpc-card' || lgPart(s) || sxPart(s))).map((r) => where(r, 'lg')), []);
+  assert.deepEqual(uses('lg').filter((r) => !splitTop(r.sel).every((s) => s === '.rpc-card' || LG_SELECTORS.includes(s.trim()) || lgPart(s) || sxPart(s))).map((r) => where(r, 'lg')), []);
   assert.deepEqual(['.rov .rov-card', '.rov-card.rov-extra', '.rov-card:hover', ':is(.rov-card, .rov-strip)'].map((s) => splitTop(s).every(lgPart)),
     [true, false, false, false]);
   for (const end of ['.rov-card', '.rov-strip', '.chat-live-strip']) {
@@ -130,7 +161,7 @@ function walk(dir, out = []) {
 /** Block comments (newlines kept, so hit line numbers are real), then whole-line and trailing `// ` comments. */
 const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''))
   .split('\n').map((l) => (/^\s*\/\//.test(l) ? '' : l.replace(/\s\/\/\s.*$/, ''))).join('\n');
-const FILES = [...walk(join(ROOT, 'ui/public')), join(ROOT, 'test/fixtures/theme-kitchen-sink.html')];
+const FILES = [...walk(join(ROOT, 'ui/public')), join(ROOT, 'tools/kit/registry.mjs'), join(ROOT, 'tools/kit/specimens.mjs')];
 const rel = (f) => relative(ROOT, f).split(sep).join('/');
 function scan(re, files = FILES) {
   const hits = [];
@@ -141,27 +172,11 @@ function scan(re, files = FILES) {
 // D4: shared skin vocabularies, folded into .btn.
 const REMOVED = ['btn-go', 'btn-ghost', 'btn-mini', 'btn-clear', 'btn-expand', 'icon-btn', 'rd-cta', 'ask-card-start',
   'wfv-btn', 'wfv-btn-primary', 'wfv-icon-btn', 'apv-btn', 'apv-btn-primary', 'pp-btn', 'chat-rc-btn', 'ask-icon-btn'];
-// D5: single-element hooks that stay for JS and tests, with layout only.
-const HOOKS = ['stop-confirm', 'stop-cancel', 'shipit-ok', 'guide-next', 'mc-btn', 'pp-send', 'gv-nav-btn', 'ask-cmd-stop',
-  'sync-check-now', 'hd-stop', 'rd-stop', 'rd-pause', 'topnav-new', 'ask-card-not-now', 'btn-split-more'];
 // A whole class token: not part of a longer class or of a data- attribute (data-ask-card-start stays).
 const classRe = (c) => new RegExp(`(?<![\\w-])${c}(?![\\w-])`);
 
 test('no removed button skin class anywhere in ui/ (known bug 4, spec §5.2)', () => {
   assert.deepEqual(REMOVED.flatMap((c) => scan(classRe(c)).map((h) => `${c} — ${h}`)), []);
-});
-
-const SKIN = /^(?:height|min-height|padding(?:-[a-z]+)?|border(?:-[a-z]+)*|background(?:-[a-z]+)?|color|font(?:-[a-z]+)?|box-shadow|letter-spacing|text-transform|line-height)$/;
-test('button hook classes keep layout only; the skin is .btn in markup (D5)', () => {
-  const bad = [];
-  for (const r of ALL) {
-    for (const s of splitTop(r.sel)) {
-      const last = s.split(/\s*[>+~]\s*|\s+/).at(-1);
-      if (last.includes('::') || !HOOKS.some((c) => new RegExp(`\\.${c}(?![\\w-])`).test(last))) continue;
-      for (const [p, v] of decls(r.body, '[\\w-]+')) if (SKIN.test(p)) bad.push(where(r, `${p}:${v}`));
-    }
-  }
-  assert.deepEqual(bad, []);
 });
 
 test('no inline padding on a .btn: the three sizes own it (spec §5.1)', () => {
@@ -239,8 +254,11 @@ test('no coloured left-border accent cards (D16)', () => {
   assert.deepEqual(bad, []);
 });
 
-const KIND_CHIPS = ['.badge', '.flag-chip', '.issue-sev', '.tp-kind', '.sk-kind', '.team-chip .kind',
-  '.hd-ov-file-kind', '.ask-mcard-kind', '.wf-log-live', '.kind-chip', '.tag-chip', '.ps-pill', '.ask-cmd-pill', '.tp-tab-badge'];
+// Chips and badges, then the tag chip: the badge's base classes (not the generic `chip`), the guests that wear its look
+// (`posture-badge` only takes its ink, `team-chip` is the box around `.kind`) and the tag chip.
+const KIND_CHIPS = [...component('badge').base.filter((b) => b !== 'chip'),
+  ...guestClasses(component('badge')).filter((g) => !['posture-badge', 'team-chip', 'kind'].includes(g)),
+  ...component('tag-chip').base].map((c) => `.${c}`).concat('.team-chip .kind');
 test('kind and state chips are one 11px sans chip with 4px corners (D13)', () => {
   const group = ALL.find((r) => r.sel.startsWith(':is(.badge,'));
   assert.ok(group, 'the grouped chip rule');
@@ -317,7 +335,7 @@ test('the Runs header holds no search field or filter row (spec §3.1, Known bug
 // FLOATING names it or some rule for its last compound positions it fixed/absolute/sticky.
 // drop-label: the drag-and-drop overlay label; sheet-card: the card inside the absolute .wfv-sheet overlay;
 // apv-card: the preview modal; [data-open: the expanded chat composer floats over the page.
-const FLOATING = /menu|pop|modal|dialog|bubble|balloon|toast|drawer|dock|tip|picker|dropdown|overlay|fly|tsearch-(?:list|panel)|confirm|knob|switch::after|tog::after|drop-label|sheet-card|apv-card|\[data-open/;
+const FLOATING = /menu|pop|modal|dialog|bubble|balloon|toast|drawer|dock|tip|picker|dropdown|overlay|fly|tsearch-(?:list|panel)|confirm|knob|switch::after|tog::after|drop-label|sheet-card|dlg-sheet|apv-card|\[data-open/;
 const lastCompound = (s) => s.split(/\s*[>+~]\s*|\s+/).at(-1).replace(/:(?:hover|focus(?:-visible)?|active)\b/g, '');
 const POSITIONED = new Set(ALL.filter((r) => decls(r.body, 'position').some(([, v]) => /^(?:fixed|absolute|sticky)$/.test(v)))
   .flatMap((r) => splitTop(r.sel).map(lastCompound)));
@@ -332,7 +350,9 @@ test('the floating shadow tokens only on floating surfaces (A2)', () => {
 });
 
 // One tab style (review A3, B4): .tab is underline; per-view tab classes keep spacing only.
-const TAB_HOOKS = ['rd-tab', 'hd-tab', 'pd-tab', 'tp-tab', 'wfl-tab', 'af-tab', 'md-tab', 'hd-cmt-tab', 'mdl-tab'];
+// Per-view tab classes: the tabs hooks that reach the DOM through initDetailTabs, and every feature tab class the
+// registry lists as an exception.
+const TAB_HOOKS = [...component('tabs').hooks, ...CONTROL_EXCEPTIONS.filter((e) => /^a per-view tab class/.test(e.why)).map((e) => e.selector.slice(1)), 'mdl-tab'];
 const TAB_SKIN = /^(?:height|min-height|border(?:-[a-z]+)*|background(?:-[a-z]+)?|color|font(?:-[a-z]+)?|box-shadow|letter-spacing|text-transform|line-height)$/;
 test('tabs: one underline .tab at 32px; no boxed or per-view tab skin (A3)', () => {
   const tab = (ALL.find((r) => r.sel === '.tab') || {}).body || '';
@@ -393,8 +413,11 @@ test('the tab-emitter scan flags a bare per-view tab (self-test)', () => {
 });
 
 // Size scale (review A5, C): controls at 28/32/40, tiles 56-64, an info tip's hit target at least 24.
-const CONTROL_HEIGHTS = { '.tab': 32, '.seg button': 28, '.chat-home-preset': 28, '.filter-chip': 28,
-  '.wfl-folder': 32, '.info-tip': 28 };
+// The selector of each component comes from the registry; the numbers stay here, so a wrong registry cannot agree with itself.
+const firstSelector = (id) => component(id).audit.controls[0] ?? `.${component(id).base[0]}`;
+// `.chat-home-preset` is a guest of the button; `.wfl-folder` is a feature control the registry does not list.
+const CONTROL_HEIGHTS = { [firstSelector('tabs')]: 32, [firstSelector('segmented-control')]: 28, '.chat-home-preset': 28,
+  [firstSelector('filter-chip')]: 28, '.wfl-folder': 32, [firstSelector('info-tip')]: 28 };
 const OFF_SCALE = [26, 31, 34, 36, 43, 44, 55, 78];
 const CONTROL_WORD = /^(?:tab|tabs|seg|btn|chip|preset|act|folder|switch|button)$/;
 // Rows, not controls (spec §1.2): allowed at their own height. Each entry names its reason.
@@ -403,6 +426,7 @@ const ROW_OK = ['.act-srow'];                          // activity list row, 26p
 const rowOk = (r, s) => ROW_OK.some((ok) => s.includes(ok)) || (!!r.media && /max-width:\s*600px/.test(r.media) && /\.mk-tu/.test(s));
 const classWords = (s) => (s.match(/\.[\w-]+/g) || []).flatMap((c) => c.slice(1).split('-'));
 test('control heights on the scale (A5)', () => {
+  assert.ok(guestClasses(component('button')).includes('chat-home-preset'), 'the registry still lists the preset as a button guest');
   for (const [sel, h] of Object.entries(CONTROL_HEIGHTS)) {
     const body = ALL.filter((r) => splitTop(r.sel).includes(sel)).map((r) => r.body).join(';');
     assert.match(body, new RegExp(`(?:^|;)\\s*(?:min-)?height\\s*:\\s*${h}px`), `${sel} is ${h}px`);
@@ -476,7 +500,7 @@ test('chat widgets: square cards (redesign 2026-12-09, tighter 2026-12-11) — o
     assert.match(root, new RegExp(`--${t}:light-dark\\(#[0-9A-Fa-f]{6},#[0-9A-Fa-f]{6}\\);`), t);
   }
   // The accent tokens stay in the cards beside a chat (and the run line inside a card): nowhere else in style.css.
-  const out = ALL.filter((r) => r.sel !== ':root' && /var\(--cwg-(?:accent|on-accent|fill|mid|ink-3)/.test(r.body) && !splitTop(r.sel).every((s) => /\.chat-widgets?(?![\w-])|\.chat-widget-|\.chat-widgets-chip|\.chat-run-|\.chat-cells?(?![\w-])|\.chat-piece-/.test(s)))
+  const out = ALL.filter((r) => r.sel !== ':root' && /var\(--cwg-(?:accent|on-accent|fill|mid|ink-3)/.test(r.body) && !splitTop(r.sel).every((s) => TONE_SELECTORS.includes(s.trim()) || /\.chat-widgets?(?![\w-])|\.chat-widget-|\.chat-widgets-chip|\.chat-run-|\.chat-cells?(?![\w-])|\.chat-piece-/.test(s)))
     .map((r) => where(r, '--cwg-*'));
   assert.deepEqual(out, []);
 });
@@ -583,17 +607,10 @@ test('narrow layouts: the Progress numerals take the stat size, the facts block 
 });
 
 // Design system (docs/design-system.md): the guide's tables match style.css, and drift only shrinks.
-const DEBT = JSON.parse(readFileSync(join(ROOT, 'test/fixtures/design-debt.json'), 'utf8'));
+const DEBT = JSON.parse(readFileSync(join(ROOT, 'test/fixtures/ui-debt/guide-rules.json'), 'utf8'));
 const GUIDE = join(ROOT, 'docs/design-system.md');
 // `| \`--r-xs\` | 4px | …` and `| small | 28px | …` rows of the guide's tables.
 const guideRows = (text, re) => [...text.matchAll(re)].map((m) => [m[1], m[2]]);
-const ratchet = (found, listed, what) => {
-  const extra = found.filter((s) => !listed.includes(s));
-  const stale = listed.filter((s) => !found.includes(s));
-  assert.deepEqual(extra, [], `new ${what}: fix it, do not add it to test/fixtures/design-debt.json`);
-  assert.deepEqual(stale, [], `${what} no longer in the code: remove it from test/fixtures/design-debt.json`);
-};
-
 test('the ratchet rejects a new offender and a stale entry, and passes an exact list', () => {
   assert.doesNotThrow(() => ratchet(['.a select', '.b select'], ['.a select', '.b select'], 'x'));
   assert.throws(() => ratchet(['.a select', '.b select'], ['.a select'], 'x'), /new x/);
@@ -604,6 +621,27 @@ test('the guide exists with Foundations, Components, Patterns and Do and don\'t'
   assert.ok(existsSync(GUIDE), 'docs/design-system.md');
   const g = readFileSync(GUIDE, 'utf8');
   for (const h of ['## Foundations', '## Components', '## Patterns', '## Do and don\'t']) assert.ok(g.includes(`\n${h}\n`), h);
+});
+
+test('the guide covers the rule, the registry, the kit and the jig, and says how WORCA_KIT reads', () => {
+  const g = readFileSync(GUIDE, 'utf8');
+  const section = (h) => {
+    const at = g.indexOf(`\n${h}\n`);
+    assert.ok(at >= 0, h);
+    return g.slice(at + 1).split(/\n## /)[0];
+  };
+  assert.match(section('## The rule (checked)'), /Known misses/);
+  assert.match(section('## The registry (checked)'), /tools\/kit\/registry\.mjs/);
+  const kit = section('## The kit (`/kit`)');
+  assert.match(kit, /WORCA_KIT=1/);
+  assert.match(kit, /Unset, empty, `0` and `false` are off/);
+  const jig = section('## The jig (`?jig=1`)');
+  assert.match(jig, /Known gaps/);
+  assert.match(jig, /sidebar/, 'the extension sidebar gap');
+  assert.match(jig, /fullscreen/, 'the fullscreen artifact gap');
+  const contributing = readFileSync(join(ROOT, 'CONTRIBUTING.md'), 'utf8');
+  assert.match(contributing, /WORCA_KIT=1/);
+  assert.match(contributing, /unset, empty, `0` and `false` are off/i);
 });
 
 test('the guide\'s corner table is the :root radius set, 4/6/8/12, the chat widget card\'s 28, and nothing else', () => {
@@ -637,7 +675,11 @@ const isFieldCompound = (s) => {
   const lc = lastCompound(s);
   return /^(?:select|input\[type="(?:text|number)"\])(?![\w-])/.test(lc) || /\.(?:input|select)(?![\w-])/.test(lc);
 };
-const FIELD_BASE = ['.input', '.select', 'input[type="text"]', 'input[type="number"]', 'select', '.input-sm', '.select-sm', 'textarea.input'];
+// The field's own selectors: its two base classes and their small sizes, the native elements and the textarea's `.input`.
+const FIELD = component('field');
+const FIELD_ELEMENTS = { input: ['input[type="text"]', 'input[type="number"]'], select: ['select'], textarea: ['textarea.input'] };
+const FIELD_BASE = [...FIELD.base.filter((b) => b === 'input' || b === 'select').map((b) => `.${b}`),
+  ...FIELD.elements.flatMap((e) => FIELD_ELEMENTS[e]), ...FIELD.sizes.filter((z) => z.class).map((z) => `.${z.class}`)];
 function fieldOverrides() {
   const out = new Set();
   for (const r of ALL) {
@@ -649,7 +691,7 @@ function fieldOverrides() {
   }
   return [...out].sort();
 }
-test('fields: one 32px / 28px size; per-view size overrides only shrink (design-debt.json)', () => {
+test('fields: one 32px / 28px size; per-view size overrides only shrink (guide-rules.json)', () => {
   assert.equal(isFieldCompound('.wm-filters .select'), true);
   assert.equal(isFieldCompound('.step-config select:focus'), true);
   assert.equal(isFieldCompound('.ins-select'), false);
@@ -700,7 +742,7 @@ const PRESSED = /\[aria-pressed="true"\]|\.(?:on|active)(?![\w-])/;
 // The toggle's own fill only: the pressed state sits on the last compound, and a pseudo-element (a tab's underline,
 // a switch knob) or a descendant (a radio's mark inside a pressed choice) is not the toggle.
 const pressedFill = (s) => !/::?(?:before|after)(?![\w-])/.test(s) && PRESSED.test(lastCompound(s)) && !/\.(?:btn|nav)(?![\w-])/.test(s);
-test('no pressed toggle goes solid ink outside the button (design-debt.json)', () => {
+test('no pressed toggle goes solid ink outside the button (guide-rules.json)', () => {
   assert.equal(PRESSED.test('.x-chip.on'), true);
   assert.equal(PRESSED.test('.x-chip.on-dark'), false);
   assert.equal(PRESSED.test('.tab.active-tab'), false);
@@ -896,7 +938,7 @@ test('focus rings: no :focus rule (without -visible) draws an outline ring', () 
 // The same pattern as the button audit's typed-plus rule: "+" then a capitalised word ("+ Add", "+ Case", "+ Override").
 // "+N more" counters do not match (an uppercase letter followed by a space, not a lowercase letter).
 const TYPED_PLUS = /['"`>]\+ ?[A-Z][a-z]/;
-test('no typed "+" as an icon in a label (design-debt.json)', () => {
+test('no typed "+" as an icon in a label (guide-rules.json)', () => {
   assert.equal(TYPED_PLUS.test("button(doc, 'btn btn-sm', '+ Add server')"), true);
   assert.equal(TYPED_PLUS.test("chip.textContent = '+3 more'"), false);
   assert.equal(TYPED_PLUS.test('`+N more`'), false);
@@ -979,7 +1021,7 @@ test('type: the guide\'s Type table is the :root --fs-* set; titles 1.25, the re
   assert.match(ALL.filter((r) => r.sel === 'button').map((r) => r.body).join(';'), /font:inherit/, 'a bare button takes its parent\'s step');
 });
 
-test('type: every px size in style.css is a step, 32px only on the Chat home hero (design-debt.json typeScale)', () => {
+test('type: every px size in style.css is a step, 32px only on the Chat home hero (guide-rules.json typeScale)', () => {
   ratchet(offScale(), DEBT.typeScale, 'off-scale font size');
 });
 
@@ -997,7 +1039,7 @@ test('type: stat values 22, the page title 22, the Chat home hero 32 (22 under 7
 
 // D24: chart text is drawn as SVG 'font-size' attributes; slice 2 moves the three chart files onto the scale.
 const SVG_TYPE = /'font-size':\s*(?!(?:11|12|13|15|18|22)(?![\d.]))[\d.]+/;
-test('charts: the guide sets their heights and text steps; off-scale SVG text sizes only shrink (design-debt.json svgTypeScale)', () => {
+test('charts: the guide sets their heights and text steps; off-scale SVG text sizes only shrink (guide-rules.json svgTypeScale)', () => {
   assert.equal(SVG_TYPE.test("'font-size': 10.5,"), true);
   assert.equal(SVG_TYPE.test("'font-size': 11.5,"), true);
   assert.equal(SVG_TYPE.test("'font-size': 11,"), false);

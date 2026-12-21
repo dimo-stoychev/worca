@@ -599,8 +599,8 @@ test('card: buttons in their states', () => {
   assert.equal(el.lastElementChild, box, 'at the card\'s foot');
   let first = buttonOf(el, 'build-all');
   let second = buttonOf(el, 'one');
-  assert.equal(first.className, 'btn btn-primary btn-block');
-  assert.equal(second.className, 'btn btn-block');
+  assert.equal(first.className, 'btn btn-primary btn-pill btn-accent');
+  assert.equal(second.className, 'btn btn-pill btn-soft');
   assert.deepEqual([first.textContent, second.textContent], ['Build all in a row', 'Build one']);
   assert.deepEqual([first.dataset.state, second.dataset.state], ['ready', 'ready']);
   for (const [state, label] of [['waiting', 'Waiting for your answer'], ['starting', 'Starting'], ['scheduled', 'Scheduled']]) {
@@ -609,7 +609,7 @@ test('card: buttons in their states', () => {
     assert.equal(buttonOf(el, 'build-all'), first, `${state}: the same element`);
     assert.equal(first.textContent, label, state);
     assert.equal(first.dataset.state, state, `${state}: said in data-state`);
-    assert.equal(first.className, 'btn btn-primary btn-block', `${state}: the same class`);
+    assert.equal(first.className, 'btn btn-primary btn-pill btn-accent', `${state}: the same class`);
     assert.equal(first.getAttribute('aria-disabled'), 'true', `${state}: not pressable`);
     assert.equal(first.disabled, false, `${state}: focusable, never disabled (Δ2)`);
     assert.equal(first.hasAttribute('aria-busy'), false);
@@ -625,7 +625,7 @@ test('card: buttons in their states', () => {
   assert.equal(buttonsOf(el).length, 1, 'a button that went is removed');
   [first] = buttonsOf(el);
   assert.equal(first.dataset.button, 'build-all');
-  assert.equal(first.className, 'btn btn-primary btn-block', 'the one left is the main one');
+  assert.equal(first.className, 'btn btn-primary btn-pill btn-accent', 'the one left is the main one');
   assert.equal(first.textContent, 'Build all in a row');
   assert.equal(first.dataset.state, 'ready', 'busy is not a state of the button: its press is out');
   assert.equal(first.getAttribute('aria-busy'), 'true');
@@ -653,7 +653,7 @@ test('card: the main button stands last in the row, at the right; a click finds 
   const one = btn('one', 'Build one');
   const el = paintWidget(doc, null, plans({ buttons: [all, one] }), handlers);
   assert.deepEqual(buttonsOf(el).map((b) => b.dataset.button), ['one', 'build-all'], 'the view\'s buttons, its first one last');
-  assert.deepEqual(buttonsOf(el).map((b) => b.className), ['btn btn-block', 'btn btn-primary btn-block'],
+  assert.deepEqual(buttonsOf(el).map((b) => b.className), ['btn btn-pill btn-soft', 'btn btn-primary btn-pill btn-accent'],
     'the view\'s first is still the primary');
   assert.ok(buttonsOf(el).every((b) => b.type === 'button'));
   buttonsOf(el)[1].click();
@@ -667,7 +667,7 @@ test('card: the main button stands last in the row, at the right; a click finds 
   log.length = 0;
   paintWidget(doc, el, plans({ buttons: [one, all] }), handlers);
   assert.deepEqual(buttonsOf(el).map((b) => [b.dataset.button, b.textContent, b.className]), [
-    ['build-all', 'Build all in a row', 'btn btn-block'], ['one', 'Build one', 'btn btn-primary btn-block']]);
+    ['build-all', 'Build all in a row', 'btn btn-pill btn-soft'], ['one', 'Build one', 'btn btn-primary btn-pill btn-accent']]);
   buttonsOf(el)[0].click();
   assert.deepEqual(log, [['press', 'plans', all]]);
   // A button the view does not hold (its id is not one of the view's) presses nothing.
@@ -677,7 +677,7 @@ test('card: the main button stands last in the row, at the right; a click finds 
   assert.deepEqual(log, []);
   // One button alone is the main one.
   paintWidget(doc, el, plans({ buttons: [all] }), handlers);
-  assert.deepEqual(buttonsOf(el).map((b) => [b.dataset.button, b.className]), [['build-all', 'btn btn-primary btn-block']]);
+  assert.deepEqual(buttonsOf(el).map((b) => [b.dataset.button, b.className]), [['build-all', 'btn btn-primary btn-pill btn-accent']]);
   // A hole in the view's list is passed over.
   paintWidget(doc, el, plans({ buttons: [null, all, undefined, one] }), handlers);
   assert.deepEqual(buttonsOf(el).map((b) => b.dataset.button), ['one', 'build-all']);

@@ -318,11 +318,9 @@ test('css: the actions are 40px pills at the card\'s foot (the result\'s row is 
   const after = '.chat-run-file:not([hidden]) ~ .chat-run-acts';
   has(body(after), 'margin-top:8px');
   assert.ok(RULES.findIndex((r) => r.sel === after) > RULES.findIndex((r) => r.sel === '.chat-run-acts'));
-  const act = body('.chat-run-acts > .chat-run-act');
-  for (const d of ['flex:1 1 0', 'height:40px', 'padding:0 14px', 'gap:6px', 'border:0', 'border-radius:var(--r-pill)', 'background:var(--cwg-fill)',
-    'color:var(--ink)', 'font-size:var(--fs-body)', 'font-weight:600']) has(act, d);
-  const main = body('.chat-run-acts > .chat-run-act-main');
-  for (const d of ['flex:1.35 1 0', 'background:var(--cwg-accent)', 'color:var(--cwg-on-accent)']) has(main, d);
+  // The look is the library's pill and tones (.btn-pill with .btn-soft or .btn-accent); the row keeps the flex ratios.
+  assert.equal(body('.chat-run-acts > .chat-run-act'), 'flex:1 1 0;min-width:0;');
+  assert.equal(body('.chat-run-acts > .chat-run-act-main'), 'flex:1.35 1 0;');
   assert.deepEqual(RULES.filter((r) => r.sel.includes('[data-act="answer"]')).map((r) => r.sel), [], 'Answer is a plain accent pill');
   const go = body('.chat-run-act-go');
   for (const d of ['flex:none', 'display:inline-flex', 'color:inherit']) has(go, d);
@@ -330,9 +328,9 @@ test('css: the actions are 40px pills at the card\'s foot (the result\'s row is 
   has(body('.chat-run-act-go > .ic'), 'transform:rotate(90deg)');
   const failedOpen = body('.chat-run-card[data-state="failed"] .chat-run-act-open');
   for (const d of ['background:var(--ink)', 'color:var(--on-ink)']) has(failedOpen, d);
-  // A hover keeps the pill's own fill or steps one grey: no new colour.
-  has(body('.chat-run-acts > .chat-run-act:hover:not(:disabled)'), 'background-color:var(--line-2)');
-  has(body('.chat-run-acts > .chat-run-act-main:hover:not(:disabled)'), 'background-color:var(--cwg-accent)');
+  // A hover keeps the pill's own fill or steps one grey (the tones'): the part has no hover rule for the actions but the failed Open's.
+  assert.deepEqual(RULES.filter((r) => /^\.chat-run-acts > .*:hover/.test(r.sel)).map((r) => r.sel), []);
+  has(body('.chat-run-card[data-state="failed"] .chat-run-act-open:hover:not(:disabled)'), 'background-color:var(--ink)');
   // No row of the result, no words beside the action, and no line that names a folded group's widgets.
   for (const gone of ['chat-run-result', 'chat-run-sum']) noRule(gone);
 });

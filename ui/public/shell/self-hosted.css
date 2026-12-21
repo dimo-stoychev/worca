@@ -200,6 +200,9 @@
   --r-lg:12px;              /* the chat composer shell, the raised chat cards (.rpc-card), the run page's cards (.rov-card, .rov-strip) and every card beside a chat: the widget column's and its run cards (.chat-run-card), the live strip (.chat-live-strip) */
   --r-pill:999px;           /* switch tracks, the run status line (.rl-: track, fills, bubble, cells, round chip) and the chat widget cards' pills (buttons, bars, a folded run, the chip) */
   --r-widget:28px;          /* a chat widget card and a followed run's card (.chat-widget, .chat-run-card): the one large corner */
+  --h-sm:28px;              /* small control height: .btn-sm, .input-sm, .select-sm, segmented buttons, filter chips */
+  --h-md:32px;              /* the default: .btn, fields, tabs */
+  --h-lg:40px;              /* large: .btn-lg, .btn-pill, .filter-chip-pill. The touch floor (min-height:40px) stays a literal */
   --r-card:var(--r-md);
   --r-ctrl:var(--r-sm);
   --scrollbar-w:10px;        /* the width in shell/scrollbars.css; the Chat transcript has its own (--chat-scrollbar-w, chat/chat-shell.css) */
@@ -223,6 +226,7 @@
   --topnav-h:48px;--chat-head-h:52px;
   /* Named color-mix recipes (› Colour): a recipe used twice is a token. Per-element ones (var(--c), currentColor) stay inline. */
   --btn-hover:color-mix(in srgb,var(--ink) 7%,var(--panel));
+  --ink-hover:color-mix(in srgb,var(--on-ink) 8%,var(--ink));
   --quiet-hover:color-mix(in srgb,var(--ink) 7%,light-dark(rgba(0,0,0,0),rgba(237,237,237,.08)));   /* ink 7% in light; about 14% in dark, where 7% is lost on the black page */
   --danger-hover:color-mix(in srgb,var(--ink) 7%,var(--red-bg));
   --danger-solid-hover:color-mix(in srgb,var(--ink) 12%,var(--red-ink-strong));

@@ -12,7 +12,6 @@
 .sn-branch-row .sn-type[hidden]{display:none}
 .sn-branch-row .sn-type .select,.sn-branch-row .input{font-family:var(--mono)}
 .sn-branch-row:has(.sn-type[hidden]){grid-template-columns:1fr}
-.hint.warn{color:var(--amber-ink-strong)}
 #smart-naming-settings-card [aria-disabled="true"]{opacity:.55}
 .sn-types{display:flex;flex-wrap:wrap;gap:6px}
 @media (max-width:480px){.sn-branch-row{grid-template-columns:1fr}}
