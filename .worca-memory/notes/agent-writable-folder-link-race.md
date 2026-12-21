@@ -2,7 +2,7 @@
 name: agent-writable-folder-link-race
 description: Before server code reads, writes or removes a path an agent can swap for a link (memory copies, run cwd), or when testing such a guard
 paths: src/core/regular-file.mjs, src/core/real-folder.mjs, src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/run-manifest.mjs, src/core/fs-atomic.mjs, src/core/workspace-map/graph.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, docker/entrypoint.sh, test/memory-sync.test.mjs, test/folder-run.test.mjs, test/orchestrator-no-project-resume.test.mjs, test/orchestrator-memory.test.mjs
-updated: 2026-12-21T04:29:32.141Z
+updated: 2026-12-21T06:51:02.134Z
 author: Denislav Prinov
 ---
 
@@ -19,16 +19,13 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   saw a `.claude/rules` link).
 - `realDirsBelow` (run-context) answers TRUE for a missing component (ENOENT): a folder flipped between absent and link
   passes about half the time. Pair it with `existsSync`; a missing level is no pass.
-- Re-checking every level right before each read, unlink or write only narrows the race (a background flip of
-  `.claude/rules` still deleted files in 1,728 of 17,867 put-backs).
+- Re-checking every level right before each read, unlink or write only narrows the race (1,728 of 17,867 put-backs lost).
 - **A recursive `rm` by path deletes through a folder swapped DURING the removal.** `fs.promises.rm` and `fs.rmSync`
   (Node 22) are JS rimraf: `lstat`, `rmdir` (ENOTEMPTY), `readdir(path)`, `rimraf(path/child)`, each by path. Swap the
   folder for a link between `rmdir` and `readdir` and the server lists and deletes the link target (a hook on `fs.rmdir`
   emptied a victim holding `worca-cc.db`; a racer process won 18 of 4,596 rounds in 10 s).
-  - "It can reach only `<target>/<name>`" is wrong: it considers only a link already in place.
   - Exposed whenever the parent is group-writable with no sticky bit: `<pipeline.dir>` (2770) and anything a bare `mkdir`
-    makes under the hosted umask 0007 (`ask/<thread>/<kind>`). The set-skills removals (`ask/turn.mjs`,
-    `run-harness.mjs`) had the same shape.
+    makes under the hosted umask 0007 (`ask/<thread>/<kind>`).
   - Remove through a handle (below); pin with a hook on `fs.rmdir`/`rmdirSync` that swaps on the first ENOTEMPTY.
 
 **What holds**
@@ -37,7 +34,7 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   trap 1 has the sticky-bit detail).
 - Act through a handle on Linux: open each level `O_DIRECTORY|O_NOFOLLOW` through the one above, act on
   `/proc/self/fd/<fd>/<name>`. Use `inRealFolder(base, dir, fn)` and `copyTreeEntry` (`src/core/real-folder.mjs`), never a
-  new walk and never `mkdir -p` below the base (it goes through a link above without a word). Off Linux (no agent
+  new walk. Off Linux (no agent
   isolation) the path walk is accepted; say so in the comment.
 - Removals: `removeSubagentFolder` (`plugin-subagents.mjs`) opens each folder `O_NOFOLLOW` through its parent, lists via
   `readdirSync('/proc/self/fd/<fd>')`, unlinks or rmdirs through the handles, only unlinks a link, caps depth and
@@ -53,15 +50,17 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   is the same hole (run.json linked to any JSON file landed merged in the agent-readable run.json).
 - `src/core/regular-file.mjs` has the safe calls: `readRegularText`, `readRegularBytes` (`maxBytes`), `copyRegularFile`. Any
   read of a file by a fixed name in a run, pipeline or chat folder uses them, also for text that goes to a model or a page,
-  and a sync read (`readRegularTextSync`): a pipe there stops the whole server;
-  `test/run-log-tail.test.mjs` scans `src/` and `ui/` for a plain `readFile` on the `*_FILE` names. A copy with
-  `dereference: true` out of an agent folder is the same leak: use `verbatimSymlinks`. Still open (2026-12-21): the
-  engine's own reads of a step's output (`graph/*`, `protocol.mjs`, `orchestrator.mjs`) follow a link.
-- **A search for unsafe writers must also match `writeFileSync`, `appendFileSync`, `mkdirSync`, `openSync` and `rm(`**
-  (review cycle 3): one for `writeFile(` and `mkdir(` missed the `.git/info/exclude` append (a pipe there stops the
-  server) and chat attachments. A fixed file name is no safer than a random one: a link planted at `live-log.ndjson` sent
-  the log into settings.json. `existsSync` calls a dangling link absent. A removal in the checkout (`removeInjectedPaths`)
-  needs the parent's real path recorded in memory at mount time, since a project may itself link `.claude`.
+  and a sync read (`readRegularTextSync`): a pipe there stops the whole server.
+  A copy with `dereference: true` out of an agent folder is the same leak: use `verbatimSymlinks`. A new plain write in
+  `src/` or `ui/` must join the register in `test/planted-links.test.mjs` with the reason it is safe.
+- **git itself waits on a pipe** at `.git/info/exclude` or `.git/index`: a sync git call in a checkout spreads
+  `SYNC_GIT_LIMIT` (`git-available.mjs`), and a copy of git's index uses `copyRegularFile`.
+- **A project may link its own `.claude`**, so "refuse every link" breaks real projects and "follow it" deletes through an
+  agent's. `mountFolder` (`mount-folder.mjs`) follows a link only while it is the one recorded at mount (`mountLinks`).
+- **A search for unsafe writers must also match the Sync forms, `copyFile`, `open(` and `rm(`** (review cycle 3): one for
+  `writeFile(` and `mkdir(` missed the exclude append and chat attachments. Run it in node: `git grep` on macOS has no
+  `\b` and prints nothing, which reads as "clean". A fixed file name is no safer than a random one: a link planted at
+  `live-log.ndjson` sent the log into settings.json. `existsSync` calls a dangling link absent.
 
 **Memory-sync specifics** (`memory-sync.mjs`: `syncBack`, `restoreRulesCopy`)
 - Baseline values are read only in memory-sync.mjs, four forms: a plain hash; `rejected:<mount>:<store>`;
@@ -79,8 +78,8 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
 - macOS cannot traverse `/dev/fd/<n>/<name>` (ENOTDIR): the handle branch never runs locally and a Linux-only row returns
   early (`checkRows` has no `skip`). Prove a row bites by deleting the early return in a scratch copy: it must go red
   under the path walk.
-- Race probe (deterministic rows alone passed while the race was open): a python loop `symlink(victim, p);
-  sleep(0.0005); unlink(p); sleep(0.0005)` while node runs the guard + write in a loop for 15 s, re-seeding the victim.
+- A pipe row must let the reader go (`openSync(fifo, O_RDWR | O_NONBLOCK)` after 3 s) and assert it never waited, or its
+  red run hangs. Race probe: a python loop `symlink(victim, p); sleep(0.0005); unlink(p); sleep(0.0005)` beside the write.
 - A guard in front of a call that writes into the run cwd (`_folderCopyIntact()`, `realDirsBelow(cwd, MEMORY_RULES_REL)`)
   is pinned only when the swapped-in link TARGET holds the folder that call would write into; otherwise the call fails by
   itself and deleting the guard stays green. A canary holding
