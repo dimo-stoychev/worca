@@ -2,7 +2,7 @@
 name: agent-folder-walk-traps
 description: Before server code lists, walks, mirrors or removes an agent-written folder: depth caps, FIFOs under a lock, failed listings, folders moved in
 paths: src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs
-updated: 2026-12-21T02:19:21.836Z
+updated: 2026-12-21T08:31:47.678Z
 author: Denislav Prinov
 ---
 
@@ -73,6 +73,12 @@ and the next run start deleted another person's runs.
 - Rows that run on macOS: `chmod 0770` a folder with contents and `renameSync` it in as the base, inside an agent-made
   base, and inside a mount. Stub `process.geteuid = () => uid + 1` for the owner term; use `process.umask(0o022)` in
   fixtures (a host umask of 002 makes them group-writable).
+
+**6. One check of the root before a loop over an agent-written list is a race** (2026-12-21, critical, probed): `_ownCheckout` once,
+then a `realpath(root)` per `injectedPaths` entry; a swap after the first entry deleted the database. Hold ONE handle.
+
+**7. A time limit on a sync git call is not an answer.** `SYNC_GIT_LIMIT` kills git after 10 s; `projectKey` cached the
+fallback key, `trackedSkillNames` read "nothing tracked". A non-number `err.status` is "unknown": no cache, no write.
 
 Review tip: run each probe against the checkpoint code too. Traps 3 and 4 were new only because direct writes (D1) moved
 ordinary runs from `captureProposals` (listed outside the lock, only proposed deletions) onto `syncBack`.
