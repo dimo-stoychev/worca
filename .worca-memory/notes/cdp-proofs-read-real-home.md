@@ -1,60 +1,77 @@
 ---
 name: cdp-proofs-read-real-home
-description: Debugging a tools/verify-*-cdp.mjs proof or a headless-Chrome walk: host settings leak, reds that are not yours, overlay backgrounds, designs on the Chat home
-paths: tools/verify-*-cdp.mjs, test/verify-*-cdp.test.mjs, ui/public/design/**, ui/public/ask-panel.mjs
-updated: 2026-12-08T08:49:55.555Z
+description: Writing, running or debugging a verify-*-cdp.mjs proof or headless-Chrome walk: host settings leak, known reds, designs, chat-layout, tool panel
+paths: tools/verify-*-cdp.mjs, tools/lib/cdp.mjs, tools/proofs.json, test/cdp-lib.test.mjs, ui/public/design/**, ui/public/ask-panel.mjs, ui/public/tool-panel.mjs, ui/public/terminal/terminal-pane.css
+updated: 2026-12-21T19:04:34.350Z
 author: Denislav Prinov
 ---
 
-**Proofs read the real home.** The CDP proofs (`npm run verify:run-monitor`, `verify:theme`, ...) set only
-`WORCA_HOME` to a temp dir before importing `ui/server.mjs`; `src/core/settings.mjs` reads `settings.json` from
-`$HOME/.worca-cc` and never from `WORCA_HOME` (the leak of the team note [[tests-read-real-home-settings]], but in the
-proofs, which no test helper covers). Seen 2026-12-01 (run page restyle 08, review cycle 3): the host's
-`~/.worca-cc/settings.json` had `nightModeToggle: "on"` ("I'm away now"), so away mode answered the mock run's clarify
-question at once (`Away mode answered clarify clarify-n_clarify-1 -> ...`) and the run went straight to `done`.
-`verify:run-monitor` failed with `FAIL (fatal) the mock run never reached the clarify question`
-(`verify-run-monitor-cdp.mjs:326`), on the final tree and on an older tree that had passed an hour earlier. It looks
-like a regression; it is the host's switch, which can flip at any time.
-- Run every proof from the worktree with a scratch user layer: `env -u ANTHROPIC_BASE_URL -u OPENAI_API_KEY -u
-  FORCE_COLOR GIT_CONFIG_GLOBAL="$HOME/.gitconfig" HOME="$(mktemp -d "$TMPDIR/h.XXXXXX")" CDP_PORT=<free port> npm run
-  verify:run-monitor`. Check first with `node -e "console.log(require(process.env.HOME+'/.worca-cc/settings.json')
-  .nightModeToggle)"`. Pick `CDP_PORT` with `lsof -nP -iTCP:<port> -sTCP:LISTEN`: the defaults (9334-9336) are shared
-  by every run on this Mac.
+## Proofs read the real home
+A proof on `tools/lib/cdp.mjs` sets HOME itself. One marked `legacy` in `tools/proofs.json` may set only `WORCA_HOME`; `settings.mjs` reads `$HOME/.worca-cc/settings.json` (team note [[tests-read-real-home-settings]]).
+The host's `nightModeToggle: "on"` answers mock clarify questions at once (`verify:run-monitor` "never reached the clarify
+question" looks like a regression). Check: `node -e "console.log(require(process.env.HOME+'/.worca-cc/settings.json')
+.nightModeToggle)"`. Run from the worktree with a scratch user layer:
+`env -u ANTHROPIC_BASE_URL -u OPENAI_API_KEY -u FORCE_COLOR GIT_CONFIG_GLOBAL="$HOME/.gitconfig" HOME="$(mktemp -d
+"$TMPDIR/h.XXXXXX")" CDP_PORT=<free> npm run verify:run-monitor` (check ports with `lsof -nP -iTCP:<p> -sTCP:LISTEN`;
+9334-9336 are shared by every run).
 
-**Reds that are not the change's.**
-- `verify:theme` `FAIL one button style` flagged `button.btn.btn-sm.toast-act` "See what to add" (rule `long-label`)
-  in the `project-actions` state (run page restyle 13, 2026-12-01). That state registers a project (`POST
-  /api/projects`, `verify-theme-cdp.mjs:765`); the server's async `readiness-added` frame raises a one-time toast
-  (`readiness-chip.mjs:87`), and the audit catches it only when the frame lands before the sample. Re-run once before
-  you blame the diff (it passed on the re-run, on the chain base and in the reviewer's own run).
-- `verify:chat-layout` is red at `53ff942f8` (2026-12-06, group row review), whatever the diff: `FAIL a chat following
-  one working and one finished run: the finished mock run ended`, even with a scratch HOME and on a `git archive
-  53ff942f8` copy (with `node_modules` linked). Attribute it to the base, not to a change that touches only the Runs
-  list.
-- `verify:design-stage` `FAIL overlay within one frame while scrolling` (`worst 33.5 ms = 2.01 frames`, at scale 1
-  only) is a timing flake: on 2026-12-08 (designs in the chat home, p3t1) the next run of the same tree passed all 25
-  checks, at load ~1.7. Re-run it once before you read it as a stage regression.
+## Reds that are not yours
+- `verify:theme` `one button style` on `button.btn.btn-sm.toast-act` "See what to add" (`long-label`, `project-actions`): a
+  one-time `readiness-added` toast race. Re-run.
+- `verify:chat-layout` red since `53ff942f8` ("the finished mock run ended"), even on the checkpoint: attribute to base.
+- `verify:design-stage` "overlay within one frame" (~33 ms, scale 1): timing flake, re-run.
+- `verify-run-status-rows-cdp` is red on the checkpoint too: compare check names.
+- A proof mounting rows on an overlay uses the pane's real background (`.runs-list-pane` is `--panel`, not `--bg`), and samples
+  slots on every row fill (amber `.is-needs`, selected).
 
-**A proof that mounts rows on an overlay must use the pane's real background.** `verify-group-row-cdp.mjs` painted the
-list on `var(--bg)` while `.runs-list-pane` is `--panel`: any slot that hides a line by painting `--panel` then looks
-wrong in the shots and right in the checks, and it hid the real defect (the slot shows white on tinted rows: `.is-needs`
-amber, selected fills). Sample such slots on every row fill.
+## A proof that is red now and then: two causes in the proof, not the page (2026-12-21)
+- **A click at (0,0) or beside its target.** A page that loads shows a part, hides it for a moment and moves it as data
+  arrives (New run's `#start-more`). A `click()` that measures once then hits the top bar; `verify:schedule-dialog` (17)
+  was red 4 of 8 runs. Waiting only for `getClientRects().length` still missed 2 of 72; waiting until the box is the same
+  in 5 reads 50 ms apart missed 0 of 72. To see it: log every `mousedown` target with a capture listener.
+- **A colour read inside a CSS transition.** `verify:scripts` (9) reads `.ins-select` right after the theme switch and gets
+  the old theme's value (2 of 5 on a Mac in Dark). Wait for the value to settle, not for a frame.
+- Two green runs prove little: run a proof 4 times or more, some beside other proofs, before CI lists it. Most take a free
+  port, so three lanes side by side work; the ones with a fixed CDP port cannot run twice at once.
 
-**Designs in headless Chrome.** The design start page is gone (designs in the chat home, 2026-12-08): `#design`,
-`#chat/new/design` and `#chat/new/design/all` all end on `#chat` with the Design tab in front, and `#design` and
-`/all` also open Your designs (`.chat-feat-designs`, tiles `a.dz-tile`, under `.chat-page > .chat-convo > .chat-home`).
-`.dz-start-in-chat` and `[data-view="design"]` no longer exist. The open state is stored in `localStorage`
-`worca-cc.chat.designsOpen`: clear it before a check that needs the list closed. The older walk (2026-11-26) found:
-- "The heading does not move" needs a layout position: `click()`/`fill()` scroll their target into view and Show
-  fewer calls `scrollIntoView`, so a viewport `getBoundingClientRect().top` jumps (190 -> -162) with no layout change.
-  Measure `rect.top + window.scrollY + sum(ancestor.scrollTop)` (190 px at 1440, 1024, 390 and 290 wide).
-- The composer's model pill is Advanced only (`[data-ask-model-btn]`, `data-min-level="advanced"`): at the default
-  level `click()` waits 30 s. `POST /api/settings {uiLevel:'advanced'}` before the page loads. The gear's popup
-  (`.dz-set-pop`) opens upward and never covers the tiles; the model and project menus (`.ask-pop`) open downward over
-  the kind buttons and tiles.
-- Seeding: set HOME/USERPROFILE/WORCA_HOME (+ `WORCA_TEST_ALLOW_HOME_FALLBACK=1`) in the script's own `process.env`,
-  `import()` `src/core/design/store.mjs` and call `createDesign({kind, title})` before spawning `ui/server.mjs`
-  (`WORCA_FLAGS=design WORCA_MOCK=1`, a free port from `net.createServer().listen(0)`), as
-  `tools/verify-design-stage-cdp.mjs:248-260` does. Launch Chrome with the REAL HOME in its env, or it gets the temp
-  one. For an "as before this branch" comparison, `git -C <worktree> archive <checkpoint> | tar -x -C <scratch>/base`
-  with `node_modules` symlinked serves the checkpoint UI fine (`preflightDeps` passes: same package.json).
+## Designs
+- The design start page is gone: `#design`, `#chat/new/design(/all)` land on `#chat` with the Design tab; `#design` and `/all`
+  open Your designs (`.chat-feat-designs`, `a.dz-tile`, under `.chat-page > .chat-convo > .chat-home`). No `.dz-start-in-chat`
+  or `[data-view="design"]`. Open state in `localStorage` `worca-cc.chat.designsOpen`: clear before a closed-list check.
+- "Heading doesn't move": `click()`/`fill()`/Show fewer scroll, so measure `rect.top + scrollY + Σ ancestor.scrollTop`.
+- The model pill is Advanced only (`[data-ask-model-btn]`): `POST /api/settings {uiLevel:'advanced'}` first, or `click()` waits
+  30 s. `.dz-set-pop` opens upward; `.ask-pop` menus open downward over the kind buttons.
+- Seed: HOME/USERPROFILE/WORCA_HOME (+ `WORCA_TEST_ALLOW_HOME_FALLBACK=1`) in the script's env, `import()`
+  `design/store.mjs` `createDesign({kind,title})` before spawning `ui/server.mjs` (`WORCA_FLAGS=design WORCA_MOCK=1`, free
+  port) as `verify-design-stage-cdp.mjs`; launch Chrome with the REAL HOME. "As before": `git archive <ckpt> | tar -x -C
+  <scratch>/base` with `node_modules` symlinked.
+- Design bundle boards hold no text (`<dc-import name="Main" preset="…">`): copy sits in the bundle's shared template file.
+
+## verify:chat-layout (CI `cdp`, ~1 min per mutant; never edit the mutated file while it runs)
+- The seeding process must `await gitState()` before `validateProposal`. A card without `sourceBranch` shows the picker only
+  if the proof PATCHes its project to `require` before and `current` after (`null` gives current).
+- `TIP()`'s `srcTail` passes while the head is squeezed (measure the head; rects ignore clipping: `featInside`).
+- Scope queries to seed ids and wait each seed's FINAL state (page-wide counts flake); run timing checks twice or under load.
+- **Seed budgets with the DEFAULT setting's state** (picker vs branch name) and fail if absent (`measured.picker`). A
+  `flex-wrap:wrap` line wraps a nowrap ellipsis span whole instead of cutting it: each new line kind gets a one-row check.
+
+## Tool panel (`npm run verify:tool-panel-head`)
+- Chat tool icons need a chat pinned to a project (`store.updateThread(id, { context: { projectKey } })`), else `noProject`.
+  Click `.chat-page:not([data-host="dock"]) .chat-tool-icons .tool-icon[data-tool-kind="<k>"]`, wait for
+  `.term-pane.tool-panel:not([hidden]) .tool-body[data-kind="<k>"] <bar>`; clear `localStorage['worca-cc.tools']` per load.
+- Design: `createDesign({kind:'web'})` before the server, load `#design/<id>` (opens its own chat); its Design icon opens
+  `.dz-stage-head`. Changes is not registered (cannot open). Terminal spawns a real shell (`.term-context` shows cwd).
+- Run page: icons move to the header: `#run-detail .rd-bar-end > .tool-icons .tool-icon[data-tool-kind]` (not `.rd-bar
+  .tool-icons`; a plain descendant query hides it). `.rd-bar` is `display:none` at 1440 until the panel opens (runs area
+  ~756px, `data-layout="slide"`, bar ends y=101): measure only after (check `getClientRects().length`). Icons are disabled
+  until a pipeline id (`BLOCKED.pending`): poll `GET /api/runs?projectDir=` until `live.id !== runId`, load `#running/<runId>`.
+  Mock `wf_default` parks at Clarify, so the page stays live. A closed panel re-reads page context only on open or page move.
+- Heights (first `:root`): `--topnav-h` 48 (`.topnav`, `.brand`, `.tool-head`), `--chat-head-h` 52 (`.chat-head`,
+  `.dz-stage-head`, panel first bars only under `body.view-chat`; elsewhere content-sized, matching `.rd-bar`). Pins:
+  `ui-topnav-shell`, `ui-sidebar-compact`, `ui-terminal-layout`, `ui-chat-widgets-css` (widget column `margin:52px` follows the
+  head height).
+- **The panel is shared by every host: compare bar bottoms with each page's lines** (a global 52px left a 1px step beside the
+  live run page): `POST /api/run {…, mock:true}`, open the icon, compare with visible bottom borders between y=50 and 150.
+  Page-specific heights go under `body.view-<page>` (the pane is a `body` child).
+- A strip button on the tab's centre covers the hairline: keep `background-clip:padding-box` and use `background-color`, never
+  the `background` shorthand (resets the clip).
