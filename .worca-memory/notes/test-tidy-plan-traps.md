@@ -2,7 +2,7 @@
 name: test-tidy-plan-traps
 description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers, turning
 paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
-updated: 2026-12-21T16:24:52.294Z
+updated: 2026-12-21T16:45:13.352Z
 author: Denislav Prinov
 ---
 
@@ -76,3 +76,8 @@ test counts a sibling only then, and the guard refuses a listed file with fewer 
   itself. The real `beforeEach` resets the app before each of the pure tests too (about 28 ms each).
 - "Scan app.js for X" that must stay a scan: walk `ui/public` and count over all files (exactly one dynamic import, at most 7
   native dialogs). It survives a move out of app.js and is not a `sourceText` reader.
+- `app.go(hash)` of the shared boot routes TWICE. A row that counts reads on re-entry sees double: set `app.window.location.hash`.
+- A file that gains `useSharedApp` and has its own JSDOMs must use `useDomRelease(after)`: `afterEach` reds
+  `shared-app-boot-conversions` "boots the app through useSharedApp only", which a scoped run of the file never shows.
+- A reset loop `for (let x; (x = $('.remove')); ) x.click()` FREEZES the file when the remove breaks (node's timeout cannot stop a
+  synchronous loop), so the mutant reads as a hang, not a red. Bound it and assert it ended.
