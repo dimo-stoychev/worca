@@ -1,8 +1,8 @@
 ---
 name: test-tidy-plan-traps
 description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers
-paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs
-updated: 2026-12-21T14:18:26.854Z
+paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
+updated: 2026-12-21T14:39:34.504Z
 author: Denislav Prinov
 ---
 
@@ -30,6 +30,29 @@ load-time state (boot url, `setup` hook, answers to import-time requests, `match
 **`node:util` `parseArgs` is not a drop-in for the CLI's hand parsers.** It refuses a dash-led value (`plugin exec --args`),
 swallows `--`, and its error texts differ from the ones `cli-exec-env`, `cli-container-build` and `cli-resume` pin
 (resume refusals exit 1; `fail` in `src/cli/worca-cc.mjs` exits 2).
+
+**"No file reads it off `window.__np`" cannot be judged by a grep for `__np.name`.** Tests read through a variable
+(`const np = window.__np`, a boot helper's `np`), and CDP proofs and the parity tools read inside page-script strings
+(`'window.__np.getRun'`). A literal scan called 78 of 133 names dead; 46 are. app.js sets `__np` in about 13 places.
+
+**Shared-boot conversion direction.** `useSharedApp` takes `url`, `html`, `setup`, `matchMedia`, `innerWidth` as LOAD
+options: load-time tests go to a sibling `<name>-<what>.test.mjs` and the original leaves `perTestBoot`. The conversions
+test counts a sibling only then, and the guard refuses a listed file with fewer than 2 booting tests.
+
+**Second-cycle finds (same plan, each read right and was wrong).**
+- `migrate()` runs `SCHEMA_V1`..`V11` unguarded: a complete database stamped below 11 throws. A test that lists "each rung"
+  from `db.mjs` text is itself a source-text reader.
+- `test/planted-links.test.mjs` `PLAIN_WRITES` deepEquals exact per-file counts of plain `writeFile` lines: deleting a
+  function that holds one needs its entry edited.
+- Comment text is read by code: `tools/extension-css.mjs` cuts the extension sheet on CSS heading comments,
+  `tools/split-by-feature/feature-map.json` matches headings, about 26 tests slice on comments. A comment pass must
+  `git grep -F` each comment's text in test/ and tools/ first.
+- `tools/split-real-e2e.mjs` and `tools/split-by-feature/equivalence.mjs` drive trees from before the split: they must
+  keep names those trees have (`flagsDemo`), whatever this tree removes.
+- `ui/server.mjs` loads once per process: a proof "switches home" with `db.closeDb()` + `WORCA_HOME`, never a re-import.
+  A new non-theme group in ci.yml's `cdp` matrix also runs the Parity step and its fixed-name upload.
+- A function declared in a body hides a destructured option of the same name (`createDesignChat`'s `restore`).
+- `cmdResume` reads 11 flags by `includes`/`indexOf` and ignores unknown ones: a shared parser must list all of them.
 
 **"Delete the section" in `agents/*.md`:** a `MOCK_ASK_FORM:` line can sit under the heading being deleted
 (`worca-cc-promo-writer.md`); `test/promo-agents.test.mjs` and the mock engine need it.
