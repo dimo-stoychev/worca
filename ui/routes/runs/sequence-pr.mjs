@@ -7,15 +7,9 @@ import { forgeOfPrUrl } from '../../../src/core/forge.mjs';
 import { byActor } from '../../../src/core/identity.mjs';
 import { setWatch } from '../../../src/core/pr-watch.mjs';
 import { NO_WORK } from '../../../src/core/pr-auto-finish.mjs';
-import { sequencePrBody } from '../../../src/core/run-sequence-pr.mjs';
+import { lastReviewSummary, sequencePrBody, sequencePrHead } from '../../../src/core/run-sequence-pr.mjs';
 import { createPrWithDraftRetry } from '../../../src/core/workspace-prs.mjs';
 import { broadcast, createRunPr, kickPrWatch, prTargetFor, prWatchFrame } from '../../server.mjs';
-
-/** A finished run's summary: its last implementation review's, the highest cycle with one (as earlierSliceChanges reads it). */
-function summaryOf(readExtras, pipelineId) {
-  const last = (readExtras(pipelineId)?.reviews || []).filter((v) => v.kind === 'impl' && v.summary).sort((a, b) => a.cycle - b.cycle).at(-1);
-  return last ? last.summary : '';
-}
 
 /**
  * One pull request for a whole sequence: its head is the last done member whose branch is kept, its base the sequence's
@@ -24,19 +18,19 @@ function summaryOf(readExtras, pipelineId) {
  * (chat flow C15, `plans: true`) is never the head and gets no record. `deps` replaces the server's paths (tests).
  * @returns {Promise<{ ok: true, url: string, newDraft: boolean, fellBack: boolean, existed: boolean, head: number } | { ok: false, error: string }>}
  */
-export async function openSequencePr(view, { actor = null, draft = false, onDraftFallback = null } = {}, deps = {}) {
+export async function openSequencePr(view, { actor = null, draft = false, onDraftFallback = null, title = '', description = '', watch = true } = {}, deps = {}) {
   const x = { readState: readPipelineStateById, readPipelineExtras, readPrState, prTargetFor, createRunPr, createPrWithDraftRetry,
     persistPrState, appendAuditById, setWatch, forgeOfPrUrl, broadcast, prWatchFrame, kickPrWatch, ...deps };
   const done = [...(view.members || [])].filter((m) => m.state === 'done' && m.run && !m.plans).sort((a, b) => a.position - b.position);
   const states = new Map(done.map((m) => [m.run, x.readState(m.run)]));
-  const head = [...done].reverse().find((m) => { const b = states.get(m.run)?.branch; return !!(b && b.feature && b.branchKept !== false); });
+  const head = sequencePrHead(done, (run) => states.get(run)?.branch);
   if (!head) return { ok: false, error: NO_WORK };
   const state = states.get(head.run);
   const target = x.prTargetFor(state);
   if (target.error || !target.repoDir || !target.feature) return { ok: false, error: target.error || 'the last run has no branch to ship' };
-  const summaries = Object.fromEntries(done.map((m) => [m.position, summaryOf(x.readPipelineExtras, m.run)]));
-  const out = await x.createPrWithDraftRetry(x.createRunPr, { id: head.run, state, target, base: view.sourceBranch, title: view.title,
-    description: sequencePrBody(view, summaries), draft, actor, preamble: false }, onDraftFallback);
+  const summaries = Object.fromEntries(done.map((m) => [m.position, lastReviewSummary(x.readPipelineExtras, m.run)]));
+  const out = await x.createPrWithDraftRetry(x.createRunPr, { id: head.run, state, target, base: view.sourceBranch, title: title || view.title,
+    description: description || sequencePrBody(view, summaries), draft, actor, preamble: false }, onDraftFallback);
   if (!out.ok) return { ok: false, error: out.error };
   const url = out.pr.url;
   for (const m of done) {
@@ -46,7 +40,7 @@ export async function openSequencePr(view, { actor = null, draft = false, onDraf
     x.persistPrState(m.run, { url, number: out.pr.number ?? null, state: out.pr.state || 'OPEN' });
     x.appendAuditById(m.run, `Shipped with its run sequence as one PR${byActor(actor)}: ${url}`, { actor });
   }
-  if (!out.pr.existed && x.forgeOfPrUrl(url)) {   // a PR a person already opened keeps its own Watch state
+  if (watch && !out.pr.existed && x.forgeOfPrUrl(url)) {   // a PR a person already opened keeps its own Watch state
     const pipelineId = out.pipelineIdForPr || head.run;
     try {
       x.setWatch({ prUrl: url, pipelineId, memberKey: '', pushRemote: out.pushRemote || 'origin', enabled: true, enabledBy: actor });

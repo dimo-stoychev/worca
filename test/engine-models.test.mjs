@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { engineOfModel, catalogHasModel, modelForEngine, CODEX_BUILTIN_MODELS, codexModelLabel } from '../src/core/config.mjs';
 import { CODEX_PRICES } from '../src/core/engines/codex.mjs';
-import { CODEX_EFFORTS, EFFORTS, ALL_EFFORTS, effortsForEngine } from '../src/core/model-env.mjs';
+import { CODEX_EFFORTS, CODEX_DEFAULT_EFFORTS, EFFORTS, ALL_EFFORTS, effortsForEngine, defaultEffortsFor } from '../src/core/model-env.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 const dirs = [];
@@ -30,17 +30,26 @@ const writeSettings = (obj) => {
 };
 
 test('efforts are per engine', () => {
-  assert.deepEqual(CODEX_EFFORTS, ['minimal', 'low', 'medium', 'high']);
+  assert.deepEqual(CODEX_EFFORTS, ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   assert.deepEqual(effortsForEngine('codex'), CODEX_EFFORTS);
+  assert.deepEqual(CODEX_DEFAULT_EFFORTS, ['minimal', 'low', 'medium', 'high'], 'what an entry with no efforts takes on Codex');
+  assert.deepEqual(defaultEffortsFor('codex'), CODEX_DEFAULT_EFFORTS);
+  assert.deepEqual(defaultEffortsFor('claude'), EFFORTS, 'every other engine: its whole list');
+  assert.deepEqual(defaultEffortsFor('copilot'), effortsForEngine('copilot'));
   assert.deepEqual(effortsForEngine('claude'), EFFORTS);
   assert.deepEqual(effortsForEngine(undefined), EFFORTS, 'no engine = Claude');
   assert.deepEqual(effortsForEngine('copilot'), ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-  assert.deepEqual(ALL_EFFORTS, ['medium', 'high', 'xhigh', 'max', 'minimal', 'low', 'none']);
+  assert.deepEqual(ALL_EFFORTS, ['medium', 'high', 'xhigh', 'max', 'minimal', 'low', 'ultra', 'none']);
 });
 
-test('the Codex built-ins are the CODEX_PRICES rows, in that order, with Codex efforts', () => {
+test('the Codex built-ins are the CODEX_PRICES rows, in that order, each with its own efforts; an unknown one with the four defaults', () => {
   assert.deepEqual(CODEX_BUILTIN_MODELS.map((m) => m.id), Object.keys(CODEX_PRICES));
-  assert.ok(CODEX_BUILTIN_MODELS.every((m) => JSON.stringify(m.efforts) === JSON.stringify(CODEX_EFFORTS)));
+  const efforts = (id) => [...CODEX_BUILTIN_MODELS.find((m) => m.id === id).efforts];
+  assert.deepEqual(efforts('gpt-6.2-sol'), ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'as codex-cli 0.177.1 listed it');
+  assert.deepEqual(efforts('gpt-6-luna'), ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.deepEqual(efforts('gpt-5.5'), CODEX_DEFAULT_EFFORTS, 'no list known: the four Codex had before');
+  assert.deepEqual(efforts('gpt-5.3-codex-spark'), ['minimal', 'low', 'medium', 'high']);
+  assert.ok(CODEX_BUILTIN_MODELS.every((m) => m.efforts.every((e) => CODEX_EFFORTS.includes(e))));
   assert.equal(codexModelLabel('gpt-5.6-sol'), 'GPT-5.6 Sol');
   assert.equal(codexModelLabel('gpt-5.5'), 'GPT-5.5');
   assert.equal(codexModelLabel('gpt-5.3-codex-spark'), 'GPT-5.3 Codex Spark');

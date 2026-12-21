@@ -30,7 +30,7 @@ export const ENGINES = Object.freeze({
   codex: Object.freeze({ label: 'OpenAI Codex', models: true, cost: true, subagents: true, helpers: true, beta: true, signin: false, chat: Object.freeze({ images: true, pdfs: false }), sandbox: true }),
   copilot: Object.freeze({ label: 'GitHub Copilot', models: true, cost: false, subagents: true, helpers: true, beta: true, signin: false, chat: Object.freeze({ images: true, pdfs: true }), sandbox: true }),
   cursor: Object.freeze({ label: 'Cursor', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: false, pdfs: false, verified: false }), sandbox: true }),
-  gemini: Object.freeze({ label: 'Gemini CLI', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
+  gemini: Object.freeze({ label: 'Antigravity (AGY)', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: false, sandbox: false }),
   goose: Object.freeze({ label: 'Goose', models: true, cost: true, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: false }), sandbox: false }),
   opencode: Object.freeze({ label: 'OpenCode', models: true, cost: true, subagents: true, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
   qwen: Object.freeze({ label: 'Qwen Code', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
@@ -61,6 +61,12 @@ export function chatAttachRefusal({ engine, kind, pdf = false }) {
   if (pdf && !c.pdfs) return `${withArticle(label)} chat cannot view PDFs (${chatEnginesTaking('pdfs')} chats can)`;
   if (!pdf && kind === 'image' && !c.images) return `${withArticle(label)} chat cannot view images (${chatEnginesTaking('images')} chats can)`;
   return null;
+}
+
+/** The notice for an image sent to a model stored without vision: the same wording as the engine-switch confirm. */
+export function modelImageNotice({ label, names }) {
+  if (!Array.isArray(names) || !names.length) return null;
+  return `${label} cannot view ${names.join(', ')}: it gets only the name${names.length > 1 ? 's' : ''}.`;
 }
 
 /** The chat engines that take every `what` ('images', 'pdfs'), as words: 'Claude, Copilot, Gemini CLI, OpenCode or Qwen Code'. */

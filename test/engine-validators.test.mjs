@@ -28,12 +28,15 @@ test('setStep and setNodeModel validate a pick against its own engine\'s efforts
   const p = await freshProject();
   await setStep(p, 'planner', { model: 'gpt-5.5', effort: 'low' });
   assert.deepEqual((await readConfig(p)).steps.planner, { model: 'gpt-5.5', effort: 'low' });
-  await assert.rejects(() => setStep(p, 'planner', { model: 'gpt-5.5', effort: 'max' }), /model "gpt-5.5" does not support effort "max"/);
+  await assert.rejects(() => setStep(p, 'planner', { model: 'gpt-5.5', effort: 'none' }), /model "gpt-5.5" does not support effort "none"/);
   await assert.rejects(() => setStep(p, 'planner', { model: 'claude-opus-5-5', effort: 'minimal' }), /model "claude-opus-5-5" does not support effort "minimal"/);
   await assert.rejects(() => setStep(p, 'planner', { model: 'gpt-5.5', effort: 'turbo' }), /unknown effort "turbo"/);
-  await setNodeModel(p, 'wf_x', 'n1', { model: 'gpt-5.6-sol', effort: 'minimal' });
-  assert.deepEqual((await resolveRunConfig(p, 'wf_x')).nodes.n1, { model: 'gpt-5.6-sol', effort: 'minimal' });
-  await assert.rejects(() => setNodeModel(p, 'wf_x', 'n1', { model: 'gpt-5.6-sol', effort: 'xhigh' }), /does not support effort "xhigh"/);
+  await setNodeModel(p, 'wf_x', 'n1', { model: 'gpt-5.5', effort: 'minimal' });
+  assert.deepEqual((await resolveRunConfig(p, 'wf_x')).nodes.n1, { model: 'gpt-5.5', effort: 'minimal' });
+  await assert.rejects(() => setNodeModel(p, 'wf_x', 'n1', { model: 'gpt-5.6-sol', effort: 'minimal' }), /model "gpt-5.6-sol" does not support effort "minimal"/, 'its own list starts at low');
+  await setNodeModel(p, 'wf_x', 'n1', { model: 'gpt-5.6-sol', effort: 'ultra' });
+  assert.deepEqual((await resolveRunConfig(p, 'wf_x')).nodes.n1, { model: 'gpt-5.6-sol', effort: 'ultra' });
+  await assert.rejects(() => setNodeModel(p, 'wf_x', 'n1', { model: 'gpt-5.6-sol', effort: 'none' }), /does not support effort "none"/);
 });
 
 test('workflow node defaults: a Codex effort survives with its Codex model', () => {
@@ -154,7 +157,7 @@ test('a stored pick whose model left the catalog survives a write that sends it 
     await write(pinned, { model: 'gone-9', engine: '' });
     assert.deepEqual(await read(pinned), { model: 'gone-9', fanOut: true, askQuestions: true }, `${name}: pinned, harness cleared`);
     // (e) a model the catalog holds is still checked
-    await assert.rejects(() => write(soft, { model: 'gpt-5.5', effort: 'max' }), /model "gpt-5.5" does not support effort "max"/, name);
+    await assert.rejects(() => write(soft, { model: 'gpt-5.5', effort: 'none' }), /model "gpt-5.5" does not support effort "none"/, name);
   }
   await assert.rejects(() => setNodeModel(p, 'wf_x', 'soft', { model: 'gone-9', roles: { qa: { model: 'gone-9' } } }), /unknown model "gone-9"/,
     'a role pick is checked as before');

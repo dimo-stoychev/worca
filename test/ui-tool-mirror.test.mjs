@@ -102,3 +102,10 @@ test('in the real app: an ask-tool-tabs frame for the chat on screen pulls the a
   assert.equal(last.q, `scope=chat&threadId=${TID}`);
   assert.deepEqual([last.tabs.map((t) => t.id), last.seen], [['tab_as1'], ['tab_as1']]);
 });
+
+test('mirrorTab: a terminal tab with a member sends target {member}; without, none', async () => {
+  const { mirrorTab } = await import('../ui/public/tool-mirror.mjs');
+  assert.deepEqual(mirrorTab({ id: 'tab_a', kind: 'terminal', state: { member: 'api-2', sessionId: 't-1' }, at: 5 }), { id: 'tab_a', kind: 'terminal', target: { member: 'api-2' }, at: 5 });
+  assert.deepEqual(mirrorTab({ id: 'tab_b', kind: 'terminal', state: {}, at: 5 }), { id: 'tab_b', kind: 'terminal', at: 5 });
+  assert.deepEqual(mirrorTab({ id: 'tab_c', kind: 'browser', state: { member: 'api-2' }, at: 5 }), { id: 'tab_c', kind: 'browser', at: 5 });
+});

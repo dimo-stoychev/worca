@@ -958,7 +958,7 @@ try {
   // The feature row (D10): wide, a tab with fewer than five cards shows them in the middle (equal free space left and
   // right) and the Design tab's five fill the row; the foot's button (More actions, or Your designs on Design) sits on
   // the block's centre on every tab. Your designs stays closed here (the stored open state is cleared first).
-  const HOME_SIZES = [[1440, 900], [1440, 1970], [600, 900], [600, 1970], [390, 900]];
+  const HOME_SIZES = [[1440, 900], [1440, 1970], [600, 900], [600, 1970], [390, 900], [1440, 900, 'light']];
   const HOME_SCOPE = '.chat-page > .chat-convo > .chat-home';
   // Classic 15px bars on the home (Chrome ignores ::-webkit-scrollbar while scrollbar-color applies, and style.css sets
   // it on html, which inherits), then the scroller is rebuilt once so the bar takes.
@@ -991,10 +991,13 @@ try {
     if (!feat) return null;
     const R = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, cx: r.left + r.width / 2 }; };
     const shown = (sel) => [...feat.querySelectorAll(sel)].filter((e) => e.getClientRects().length && e.getBoundingClientRect().width > 0).map(R);
-    const foot = [...feat.querySelectorAll('.chat-feat-foot > :is(.chat-feat-more,.chat-feat-designs-btn)')].find((e) => !e.hidden);
+    const foot = feat.querySelector('.chat-feat-foot:not([hidden]) > .chat-feat-designs-btn:not([hidden])');
+    const more = feat.querySelector('.chat-feat-more:not([hidden])'), tl = feat.querySelector('.chat-feat-tabs');
     const region = feat.querySelector('.chat-feat-designs');
     return { block: R(feat), narrow: feat.clientWidth <= 600, cards: shown('.chat-feat-panel > .chat-feat-card'),
-      foot: R(foot), footKind: foot ? foot.className : null, btn: R(feat.querySelector('.chat-feat-designs-btn:not([hidden])')),
+      foot: R(foot), footKind: foot ? foot.className : null, footHidden: feat.querySelector('.chat-feat-foot')?.hidden ?? null,
+      head: R(feat.querySelector('.chat-feat-head')), more: R(more), tablist: R(tl), tablistScroll: tl ? tl.scrollWidth : 0, panel: R(feat.querySelector('.chat-feat-panel')),
+      btn: R(feat.querySelector('.chat-feat-designs-btn:not([hidden])')),
       expanded: feat.querySelector('.chat-feat-designs-btn')?.getAttribute('aria-expanded') ?? null,
       region: !!region && !region.hidden, tiles: shown('.chat-feat-designs a.dz-tile'),
       find: R([...feat.querySelectorAll('.chat-feat-find .dz-find')].find((e) => !e.hidden && e.getBoundingClientRect().width > 0)) };
@@ -1021,13 +1024,15 @@ try {
     return shown;
   };
   const READY_HOME = `${HOME_SCOPE} .chat-feat-tab[data-tab="build"]`;
-  for (const [w, h] of HOME_SIZES) {
-    const tag = `home ${w}x${h}`;
+  for (const [w, h, theme = 'dark'] of HOME_SIZES) {
+    const tag = theme === 'dark' ? `home ${w}x${h}` : `home ${w}x${h} ${theme}`;
+    const sfx = theme === 'dark' ? '' : `-${theme}`;
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
     await ev(`localStorage.removeItem('worca-cc.chat.designsOpen'); 1`);   // Your designs closed: the stack is measured bare
     const shown = await homeLoad('chat/new', READY_HOME, HOME_SCOPE);
+    if (shown && theme !== 'dark') await ev(`document.documentElement.setAttribute('data-theme',${JSON.stringify(theme)}); 1`);
     check(`${tag}: the home shows its heading, composer and tabs`, shown);
-    if (!shown) { await shot(`${LABEL}-home-${w}x${h}.png`); continue; }
+    if (!shown) { await shot(`${LABEL}-home-${w}x${h}${sfx}.png`); continue; }
     const tabClick = async (t) => {
       const ok = await ev(`(() => { const b = document.querySelector(${JSON.stringify(`${HOME_SCOPE} .chat-feat-tab[data-tab="${t}"]`)}); if (!b) return false; b.click(); return true; })()`);
       await settle(`${tag} ${t}`); await sleep(200); await settle(`${tag} ${t}`);
@@ -1038,26 +1043,17 @@ try {
     bandChecks(`${tag}`, m);
     check(`${tag}: the stack starts at the top: no centring`, m.justify === 'normal' || m.justify === 'flex-start', `justify-content: ${m.justify}`);
     check(`${tag}: the home keeps a stable gutter on both edges`, m.gutter === 'stable both-edges', `scrollbar-gutter: ${m.gutter}`);
-    await shot(`${LABEL}-home-${w}x${h}.png`);
+    await shot(`${LABEL}-home-${w}x${h}${sfx}.png`);
     const reads = [];
     const missing = [];
-    const offCentre = [];
+    const feats = [];
     for (const t of ['build', 'review', 'design', 'automate', 'build']) {
       if (!(await tabClick(t))) { missing.push(t); continue; }
       const x = await ev(HOME_MEASURE(HOME_SCOPE));
       reads.push({ tab: t, title: [r1(x.title.t), r1(x.title.l)], composer: [r1(x.composer.t), r1(x.composer.l)], tabs: x.tabs ? [r1(x.tabs.t), r1(x.tabs.l)] : null, overflow: x.overflow, raw: x });
-      if (t === 'review' && reads.length === 2) await shot(`${LABEL}-home-${w}x${h}-review.png`);
+      if (t === 'review' && reads.length === 2) await shot(`${LABEL}-home-${w}x${h}${sfx}-review.png`);
       const f = await ev(FEAT_MEASURE(HOME_SCOPE));
-      const wantFoot = t === 'design' ? 'chat-feat-designs-btn' : 'chat-feat-more';
-      if (!f || !f.foot || !String(f.footKind).includes(wantFoot) || !near(f.foot.cx, f.block.cx, 1)) {
-        offCentre.push({ tab: t, foot: f && f.footKind, cx: f && f.foot ? r1(f.foot.cx) : null, block: f ? r1(f.block.cx) : null });
-      }
-      if (t === 'review' && f && !f.narrow) {
-        const row = firstRow(f.cards);
-        const left = row.length ? row[0].l - f.block.l : NaN, right = row.length ? f.block.r - row[row.length - 1].r : NaN;
-        check(`${tag}: on Review the cards sit in the middle (equal free space left and right)`, row.length > 0 && row.length < 5 && near(left, right, 1),
-          `${row.length} cards in the row; free space left ${r1(left)}px, right ${r1(right)}px`);
-      }
+      if (f) feats.push({ tab: t, f });
       if (t === 'design' && f && !f.narrow) {
         const row = firstRow(f.cards);
         check(`${tag}: on Design five cards fill the row`,
@@ -1065,8 +1061,39 @@ try {
           `${f.cards.length} cards, ${row.length} in the first row; ${row.length ? `${r1(row[0].l)}..${r1(row[row.length - 1].r)}` : '-'} in the block ${r1(f.block.l)}..${r1(f.block.r)}`);
       }
     }
-    check(`${tag}: the foot's button is on the block's centre on every tab (More actions; Your designs on Design)`,
-      !missing.length && !offCentre.length, JSON.stringify({ missing, offCentre }));
+    const byTab = (t) => feats.find((x) => x.tab === t)?.f;
+    const rows = feats.slice(0, 4);
+    check(`${tag}: ⋯ sits at the tab row's right end on Build, Review and Automate, hidden on Design`,
+      !missing.length && ['build', 'review', 'automate'].every((t) => { const f = byTab(t);
+        return !!f && !!f.more && !!f.head && near(f.more.r, f.block.r, 1) && near((f.more.t + f.more.b) / 2, (f.head.t + f.head.b) / 2, 1); }) && !!byTab('design') && !byTab('design').more,
+      JSON.stringify(feats.map(({ tab, f }) => ({ tab, more: f.more && [r1(f.more.l), r1(f.more.r), r1(f.more.t)], head: f.head && [r1(f.head.t), r1(f.head.b)], block: [r1(f.block.l), r1(f.block.r)] }))));
+    check(`${tag}: no foot row on Build, Review and Automate; Your designs on the block's centre on Design`,
+      !missing.length && ['build', 'review', 'automate'].every((t) => byTab(t) && byTab(t).footHidden === true && !byTab(t).foot)
+        && !!byTab('design') && !!byTab('design').foot && near(byTab('design').foot.cx, byTab('design').block.cx, 1),
+      JSON.stringify(feats.map(({ tab, f }) => ({ tab, footHidden: f.footHidden, foot: f.foot && r1(f.foot.cx), block: r1(f.block.cx) }))));
+    if (feats.length && !feats[0].f.narrow) {
+      check(`${tag}: wide: the first card starts at the block's left edge on every tab`,
+        rows.length === 4 && rows.every(({ f }) => { const row = firstRow(f.cards); return row.length > 0 && near(row[0].l, f.block.l, 1); }),
+        JSON.stringify(rows.map(({ tab, f }) => ({ tab, first: f.cards[0] && r1(f.cards[0].l), block: r1(f.block.l) }))));
+      check(`${tag}: wide: the card row has the same height on every tab`,
+        rows.length === 4 && rows.every(({ f }) => near(f.panel.b - f.panel.t, rows[0].f.panel.b - rows[0].f.panel.t, 0.5)),
+        JSON.stringify(rows.map(({ tab, f }) => ({ tab, h: r1(f.panel.b - f.panel.t) }))));
+      const bh = (x) => x.f.block.b - x.f.block.t;
+      const design = rows.find((x) => x.tab === 'design');
+      check(`${tag}: wide: Build, Review and Automate give the block the same height; Design is taller by its foot only`,
+        rows.length === 4 && ['review', 'automate'].every((t) => near(bh(rows.find((x) => x.tab === t)), bh(rows[0]), 0.5))
+          && !!design && !!design.f.foot && near(bh(design) - (design.f.foot.b - design.f.foot.t) - 14, bh(rows[0]), 1),
+        JSON.stringify(rows.map((x) => ({ tab: x.tab, h: r1(bh(x)) }))));
+    }
+    if (feats.length && feats[0].f.narrow) {
+      const mv = await ev(`(() => { const t = document.querySelector(${JSON.stringify(`${HOME_SCOPE} .chat-feat-tabs`)}); t.scrollLeft = t.scrollWidth;
+        const m = document.querySelector(${JSON.stringify(`${HOME_SCOPE} .chat-feat-more`)}).getBoundingClientRect(); const tr = t.getBoundingClientRect();
+        return { ml: m.left, mr: m.right, tr: tr.right }; })()`);
+      const f0 = byTab('build');
+      check(`${tag}: narrow: ⋯ stays at the right and covers no tab`,
+        !!f0 && !!f0.more && f0.tablist.r <= f0.more.l + 0.5 && near(mv.ml, f0.more.l, 0.5) && near(mv.mr, f0.block.r, 1),
+        JSON.stringify({ tablistR: f0 && f0.tablist && r1(f0.tablist.r), more: f0 && f0.more && [r1(f0.more.l), r1(f0.more.r)], scrolled: mv }));
+    }
     const first = reads[0]?.raw;
     const same = (a, b) => !!a && !!b && near(a.t, b.t, 0.5) && near(a.l, b.l, 0.5);
     check(`${tag}: heading, composer and tabs stay put across the tabs`,
@@ -1105,7 +1132,6 @@ try {
       return ok;
     };
     await press(`${HOME_SCOPE} .chat-feat-tab[data-tab="build"]`);
-    const onBuild = await ev(FEAT_MEASURE(HOME_SCOPE));
     const tab = await press(`${HOME_SCOPE} .chat-feat-tab[data-tab="design"]`);
     const opened = tab && await press(`${HOME_SCOPE} .chat-feat-designs-btn`);
     const listed = opened && await until(`document.querySelectorAll(${JSON.stringify(`${HOME_SCOPE} .chat-feat-designs a.dz-tile`)}).length >= 10`, 10000);
@@ -1120,9 +1146,9 @@ try {
       check(`${tag}: five tiles a row, their left edges on the cards' left edges`,
         row.length === 5 && cards.length === 5 && row.every((t, i) => near(t.l, cards[i].l, 1)),
         `tiles ${row.map((t) => r1(t.l)).join(',')}; cards ${cards.map((c) => r1(c.l)).join(',')}`);
-      check(`${tag}: the button's centre is the block's, as More actions' is on Build`,
-        !!f.btn && near(f.btn.cx, f.block.cx, 1) && !!onBuild && !!onBuild.foot && String(onBuild.footKind).includes('chat-feat-more') && near(onBuild.foot.cx, onBuild.block.cx, 1),
-        `button ${f.btn ? r1(f.btn.cx) : '-'}, More actions ${onBuild && onBuild.foot ? r1(onBuild.foot.cx) : '-'}, block ${r1(f.block.cx)}`);
+      check(`${tag}: the button's centre is the block's`,
+        !!f.btn && near(f.btn.cx, f.block.cx, 1),
+        `button ${f.btn ? r1(f.btn.cx) : '-'}, block ${r1(f.block.cx)}`);
       check(`${tag}: the search's right edge is the block's`, !!f.find && near(f.find.r, f.block.r, 1),
         `search ${f.find ? `${r1(f.find.l)}..${r1(f.find.r)}` : '-'}, block ${r1(f.block.l)}..${r1(f.block.r)}`);
     } else if (f) {

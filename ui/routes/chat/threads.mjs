@@ -62,7 +62,7 @@ app.post('/api/ask/threads/:id/terminal', async (req, res) => {
   if (!requireTerminal(req, res) || !rejectRawTerminalFields(req, res)) return;
   const id = askIdParam(res, req.params.id, 'thread'); if (!id) return;
   try {
-    const f = await chatToolFolder(id, req);
+    const f = await chatToolFolder(id, req, { member: typeof req.body?.member === 'string' && req.body.member ? req.body.member : null });
     if (f.gone) return res.status(404).json({ error: 'thread not found', code: 'SCOPE_GONE' });
     if (f.error) return res.status(409).json({ error: f.error, code: f.code });
     const branch = await currentBranch(f.dir);

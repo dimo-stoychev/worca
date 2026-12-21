@@ -32,6 +32,25 @@ test('a 3-run chain opens on 3 stacked, Create 3 PRs, with no suggestion; One re
   assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create PR');
 });
 
+test('a suggested mode picks the radio; the disabling rule beats a suggestion of One', () => {
+  const m1 = modalOf();
+  paintGroupShip(m1, { ...CHAIN3, suggested: 'one' }, { setLabel: setLabel(m1) });
+  assert.equal(m1.querySelector('.shipit-prs input[value="one"]').checked, true);
+  assert.equal(m1.querySelector('.shipit-title').textContent, 'Create PR');
+  assert.equal(m1.querySelector('.shipit-slice-note').textContent, '');
+  assert.equal(m1.querySelector('.shipit-desc').hidden, false);
+  const m2 = modalOf();
+  paintGroupShip(m2, { ...CHAIN3, suggested: 'stacked' }, { setLabel: setLabel(m2) });
+  assert.equal(m2.querySelector('.shipit-prs-stacked-label').textContent, '3 stacked');
+  assert.equal(m2.querySelector('.shipit-prs input[value="stacked"]').checked, true);
+  const owned = { ...CHAIN3, suggested: 'one', members: CHAIN3.members.map((m) => ({ ...m, pr: m.position === 1 ? { url: 'u1', state: 'OPEN' } : null })) };
+  const m3 = modalOf();
+  paintGroupShip(m3, owned, { setLabel: setLabel(m3) });
+  assert.equal(m3.querySelector('.shipit-prs input[value="one"]').disabled, true);
+  assert.equal(m3.querySelector('.shipit-prs-stacked-label').textContent, '2 stacked');
+  assert.equal(m3.querySelector('.shipit-prs input[value="stacked"]').checked, true);
+});
+
 test('a member with a PR: One disabled with its reason, N counts the rest; a draft PR counts as a PR', () => {
   const chain = { kind: 'chain', members: [{ position: 1, pr: { url: 'u1', state: 'OPEN' } }, { position: 2, pr: null }, { position: 3, pr: null }] };
   assert.deepEqual(groupShipChoice(chain), { n: 2, oneOff: 'A run already has a PR', mode: 'stacked' });

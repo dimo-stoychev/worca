@@ -142,3 +142,9 @@ test('Chat P3: snapshotFromState carries the chat card extras (results, artifact
   assert.equal(projectLabel(IDENT, snap), 'proj');
   assert.equal(projectLabel({ ...IDENT, label: '' }, snap), 'proj', 'the project folder name');
 });
+
+test('snapshotFromState: a REST state keeps the reviewer stop on snap.run', () => {
+  const reviewStop = { reason: 'the plan said stop', nodeId: 'n_check' };
+  assert.deepEqual(snapshotFromState(STATE({ status: 'stopped', reviewStop }), { now: 0 }).run.reviewStop, reviewStop);
+  assert.equal(snapshotFromState(STATE(), { now: 0 }).run.reviewStop, null);
+});

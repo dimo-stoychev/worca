@@ -94,9 +94,11 @@ export function whoInterviews(doc, { models = [], harnesses = [], choice, defaul
   const entryOf = (id) => models.find((m) => m && m.id === id);
   function fillModel(engine, pick) {
     model.replaceChildren();
-    // B4: a harness that runs only some models (Claude not signed in, models with their own sign-in) offers only those
+    // B4: a harness that runs only some models (Claude not signed in, models with their own sign-in) offers only those.
+    // A hidden row (a hidden built-in, one Codex's models_cache.json hides) is offered only when it is the pick, as in
+    // every other model picker.
     const only = of(engine) && Array.isArray(of(engine).onlyModels) ? of(engine).onlyModels : null;
-    appendModelGroups(model, models.filter((m) => runsOn(m, engine) && (!only || only.includes(m.id))), { engine });
+    appendModelGroups(model, models.filter((m) => runsOn(m, engine) && (!only || only.includes(m.id)) && (!m.hidden || m.id === pick)), { engine });
     const ids = [...model.options].map((o) => o.value);
     model.value = pick && ids.includes(pick) ? pick : (ids[0] || '');
   }

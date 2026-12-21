@@ -53,7 +53,15 @@ export const OPENCODE_CLI = Object.freeze({
   allowNode: true,
 });
 
-export const GEMINI_CLI = Object.freeze({ id: 'gemini', label: 'Gemini CLI', envVar: 'WORCA_GEMINI_BIN', candidates: Object.freeze([]), allowNode: true });
+export const GEMINI_CLI = Object.freeze({ id: 'gemini', label: 'Antigravity (AGY)', envVar: 'WORCA_AGY_BIN', candidates: Object.freeze([]), allowNode: true });
+/** The `agy` the `gemini` engine runs, read at call time: WORCA_AGY_BIN, else WORCA_GEMINI_BIN (the variable the
+ *  engine slot had while it ran Gemini CLI), else `agy` on PATH. */
+export const agyBinOf = (env = process.env) => env?.WORCA_AGY_BIN || env?.WORCA_GEMINI_BIN || 'agy';
+/** Whether `bin` names the retired Gemini CLI (`gemini`, `gemini.cmd`, `gemini.exe`, `gemini.js`): a WORCA_GEMINI_BIN
+ *  set before the engine moved to Antigravity. Gemini CLI reads a bare word as a prompt, so worca never runs it with
+ *  agy's subcommands (`login --status`, `models`, `usage --json`). */
+export const isRetiredGeminiBin = (bin) => /^gemini(?:\.(?:cmd|exe|js|mjs))?$/i.test(String(bin || '').split(/[\\/]/).pop());
+export const RETIRED_GEMINI_HINT = 'it names Gemini CLI, which the gemini engine no longer runs: install Antigravity CLI (`agy`) and point WORCA_AGY_BIN at it, or unset WORCA_GEMINI_BIN';
 export const QWEN_CLI = Object.freeze({ id: 'qwen', label: 'Qwen Code', envVar: 'WORCA_QWEN_BIN', candidates: Object.freeze([]), allowNode: true });
 export const GOOSE_CLI = Object.freeze({ id: 'goose', label: 'Goose CLI', envVar: 'WORCA_GOOSE_BIN', candidates: Object.freeze([]), allowNode: true });
 export const CURSOR_CLI = Object.freeze({ id: 'cursor', label: 'Cursor CLI', envVar: 'WORCA_CURSOR_BIN', candidates: Object.freeze([]), allowNode: true });

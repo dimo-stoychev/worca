@@ -124,7 +124,7 @@ test('the engine gate no longer names the shell or the tools: only what worca ca
   const adapterOf = () => ({ capabilities: { allowedTools: false }, unenforcedRules: () => [], partialRules: () => [] });
   const r = designEngineGate({ engine: 'gemini', adapterOf, broker: () => null });
   assert.deepEqual([r.ok, r.overridable], [false, true]);
-  assert.match(r.reasons[0], /^Gemini CLI cannot be held to worca's guardrails/);
+  assert.match(r.reasons[0], /^Antigravity \(AGY\) cannot be held to worca's guardrails/);
   assert.doesNotMatch(r.reasons.join(' '), /shell|web tools|tools Design allows/);
   const codex = designEngineGate({ engine: 'codex', adapterOf, broker: () => null });
   assert.match(codex.reasons[0], /^OpenAI Codex runs in its own sandbox/);

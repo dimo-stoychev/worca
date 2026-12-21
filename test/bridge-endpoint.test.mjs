@@ -91,7 +91,7 @@ test('LM Studio: types, loaded state and the two windows; vLLM and a bare list f
   assert.deepEqual(lms.models.map((m) => [m.id, m.servedContext, m.trainedContext, m.vision, m.loaded, m.kind]), [
     ['qwen3-coder-30b', 32768, 262144, false, true, 'llm'],
     ['gemma-3-27b', null, 131072, true, false, 'llm'],
-    ['nomic-embed', null, 2048, false, false, 'embedding'],
+    ['nomic-embed', null, 2048, null, false, 'embedding'],
   ]);
   assert.match(lms.warnings.join('\n'), /only while it is loaded/);
   assert.match(lms.warnings.join('\n'), /serves less than 65536/);
@@ -128,7 +128,7 @@ test('the catalog entry: served window only, own base URL only when it differs, 
   const e = catalogEntryForEndpointModel(m, { server: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', providerBaseUrl: 'https://api.openai.com/v1' });
   assert.deepEqual(e, {
     id: 'ollama-qwen3-coder-30b', label: 'qwen3-coder:30b (Ollama)', efforts: ['medium'],
-    upstream: { provider: 'openai', api: 'openai-chat', model: 'qwen3-coder:30b', baseUrl: 'http://127.0.0.1:11434/v1', capabilities: { toolCalls: true, maxPromptTokens: 65536 } },
+    upstream: { provider: 'openai', api: 'openai-chat', model: 'qwen3-coder:30b', baseUrl: 'http://127.0.0.1:11434/v1', capabilities: { toolCalls: true, vision: false, maxPromptTokens: 65536 } },
     cost: { free: true },
   });
   // The trained window is never pinned: the CLI would compact against a window the server never had.
@@ -158,4 +158,28 @@ test('ids become catalog ids, and the root of a base URL drops only a trailing /
   assert.equal(endpointRoot('http://gw.example.com/openai/v1'), 'http://gw.example.com/openai');
   assert.equal(endpointRoot('http://gw.example.com'), 'http://gw.example.com');
   assert.equal(MIN_PIPELINE_WINDOW, 65536);
+});
+
+test('vision is null when the server does not report it, false or true when it does', async () => {
+  const { modalities, ...noModal } = LLAMA_PROPS;
+  const viaModels = await listEndpointModels('http://x/v1', { fetch: stub({ '/props': noModal, '/v1/models': LLAMA_MODELS }) });
+  assert.equal(viaModels.models[0].vision, null, 'llama.cpp /v1/models path, no modalities');
+  const viaProps = await listEndpointModels('http://x/v1', { fetch: stub({ '/props': noModal, '/v1/models': { data: [] } }) });
+  assert.equal(viaProps.models[0].vision, null, 'llama.cpp /props-only fallback, no modalities');
+  const withVision = await listEndpointModels('http://x/v1', { fetch: stub({ '/props': { ...LLAMA_PROPS, modalities: { vision: true } }, '/v1/models': { data: [] } }) });
+  assert.equal(withVision.models[0].vision, true);
+  assert.equal((await listEndpointModels('http://x/v1', { fetch: stub({ '/props': LLAMA_PROPS, '/v1/models': LLAMA_MODELS }) })).models[0].vision, false);
+
+  const ollama = await listEndpointModels('http://127.0.0.1:11434/v1', { fetch: stub({ '/api/tags': { models: [
+    { name: 'old:1b', details: {} },
+    { name: 'text:1b', capabilities: ['completion'], details: {} },
+    { name: 'see:1b', capabilities: ['completion', 'vision'], details: {} },
+  ] } }) });
+  const ov = Object.fromEntries(ollama.models.map((m) => [m.id, m.vision]));
+  assert.deepEqual(ov, { 'old:1b': null, 'text:1b': false, 'see:1b': true });
+
+  const lms = await listEndpointModels('http://127.0.0.1:1234/v1', { fetch: stub({ '/api/v0/models': { data: [
+    { id: 'a', type: 'llm' }, { id: 'b', type: 'vlm' }, { id: 'c', type: 'llm' , state: 'loaded' }, { id: 'd', type: 'other' },
+  ] } }) });
+  assert.deepEqual(Object.fromEntries(lms.models.map((m) => [m.id, m.vision])), { a: false, b: true, c: false, d: null });
 });

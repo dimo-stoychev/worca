@@ -522,6 +522,27 @@ test('isSecretHeaderName: credential-named headers, not names that merely hold "
   ]) assert.equal(isSecretHeaderName(h), false, h);
 });
 
+// Review of PR 1933, finding 5's shape in a third writer: a manifest with no `efforts` installs as the harness's default
+// list (Codex: four), so the export leaves out only that list; all seven, chosen, travel by name.
+test('POST /api/models/export-plugin: a Codex model keeps its efforts across export and install', async () => {
+  const { normalizeManifest } = await import('../src/core/plugin-manifest.mjs');
+  const SEVEN = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+  const upstream = { provider: 'openai', api: 'openai-responses', model: 'gpt-x' };
+  for (const body of [{ id: 'cx-seven', engine: 'codex', upstream, efforts: SEVEN }, { id: 'cx-default', engine: 'codex', upstream }]) {
+    const added = await post('/api/models', body);
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+  }
+  const dest = join(proj, 'export', 'codex-efforts');
+  const r = await post('/api/models/export-plugin', { name: 'codex-efforts', dest, models: [{ id: 'cx-seven' }, { id: 'cx-default' }] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const manifest = JSON.parse(readFileSync(join(dest, 'worca-cc-plugin.json'), 'utf8'));
+  const byId = Object.fromEntries(manifest.models.map((m) => [m.id, m]));
+  assert.deepEqual(byId['cx-seven'].efforts, SEVEN, 'all seven, chosen, are written by name');
+  assert.equal('efforts' in byId['cx-default'], false, 'the default four are left out: a manifest with none installs as them');
+  const installed = Object.fromEntries(normalizeManifest(manifest).manifest.models.map((m) => [m.id, m.efforts]));
+  assert.deepEqual(installed, { 'cx-seven': SEVEN, 'cx-default': ['minimal', 'low', 'medium', 'high'] });
+});
+
 test('POST /api/models/export-plugin keeps harness and connection and leaves secrets out', async () => {
   const { normalizeManifest } = await import('../src/core/plugin-manifest.mjs');
   for (const body of [

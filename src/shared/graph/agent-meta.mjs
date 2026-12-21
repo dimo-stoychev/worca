@@ -5,6 +5,7 @@
 // claude-runner.mjs, so the mock-role vocabulary is INJECTED.
 import { PORT_TYPES, MAX_PORTS_PER_SIDE, PORT_ID_RE } from './constants.mjs';
 import { normalizeAskBlock } from '../forms/form-def.mjs';
+import { isIconImageUrl } from './agent-icon.mjs';
 
 const AGENT_KEY_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 // PORT_ID_RE is P1's, NOT a local copy: spec §3 puts it in constants.mjs
@@ -224,6 +225,11 @@ export function normalizeAgentMeta(raw, opts = {}) {
   if (PROGRESS_STAGE_SET.has(raw.progressStage)) meta.progressStage = raw.progressStage;
   const humanEffort = readHumanEffort(raw.humanEffort, (m) => warn(`[agent-meta] "${key || '<unkeyed>'}": ${m}`));
   if (humanEffort) meta.humanEffort = humanEffort;
+  // An uploaded image icon (data URL). A bad one is a WARNING, never an error: the sidecar still loads, just without it.
+  if (raw.iconImage !== undefined) {
+    if (isIconImageUrl(raw.iconImage)) meta.iconImage = raw.iconImage;
+    else warn(`[agent-meta] "${key || '<unkeyed>'}": iconImage must be a png or svg base64 data URL within the size cap; ignored`);
+  }
   if (mockRole) meta.mockRole = mockRole;
   if (raw.wantsRequest) meta.wantsRequest = true;
   // P3 (U13): the agent expects a code repository in its cwd — a non-blocking hint for runs without a project.

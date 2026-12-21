@@ -82,6 +82,9 @@ export function upstreamCode(text) {
   } catch { return ''; }
 }
 
+/** OpenRouter's answer to an image when no endpoint of the model takes one. */
+const NO_IMAGE_INPUT_RE = /no endpoints found that support image input/i;
+
 /** An upstream saying it serves this model through the other OpenAI protocol (Copilot: unsupported_api_for_model). */
 const UNSUPPORTED_API_RE = /not accessible via the \/(chat\/completions|responses) endpoint|does not support (the )?Responses API/i;
 
@@ -166,6 +169,11 @@ export function mapUpstreamError(status, text, { provider = 'upstream', retryAft
   }
   if (status === 413 || (status === 400 && isContextOverflow(upstreamCode(text), msg))) {
     return anthropicError(400, 'invalid_request_error', PROMPT_TOO_LONG);
+  }
+  // OpenRouter answers an image sent to a text-only model with a 404: say what is wrong and what to do,
+  // in words no worca error class matches (the line stays visible and is not retried).
+  if (status === 404 && NO_IMAGE_INPUT_RE.test(msg)) {
+    return anthropicError(400, 'invalid_request_error', `${who}: this model takes no images; import the model again (Models › Providers › Import models) or save it with Vision off in the model editor`);
   }
   if (status >= 400 && status < 500 && (upstreamCode(text) === 'unsupported_api_for_model' || UNSUPPORTED_API_RE.test(msg))) {
     return anthropicError(400, 'invalid_request_error', `${who}: ${(msg || 'the model is not served through this API').replace(/\.\s*$/, '')}; ${unsupportedApiFix(who)}`);

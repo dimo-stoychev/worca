@@ -850,3 +850,12 @@ test('the run\'s name and the file\'s name carry their whole text as a title, wr
   assert.deepEqual(mo.takeRecords().filter((r) => r.target === name && r.attributeName === 'title'), []);
   assert.equal(name.getAttribute('title'), 'Plan: tracker runs');
 });
+
+test('the reviewer\'s stop: the wait text carries the whole reason as its tooltip; the next wait clears it', () => {
+  const m = mount();
+  const long = 'z'.repeat(1200);
+  const el = paint(m, card({ state: 'stopped', wait: { kind: 'failed', title: 'Stopped by the reviewer', text: long.slice(0, 199) + '…', tip: long, act: { id: 'open', label: 'Open' } } }));
+  assert.equal(q(el, '.chat-run-wait-text').title, long);
+  paint(m, card({ state: 'stopped', wait: { kind: 'failed', title: 'Stopped', text: 'x', act: { id: 'open', label: 'Open' } } }), {}, el);
+  assert.equal(q(el, '.chat-run-wait-text').hasAttribute('title'), false);
+});

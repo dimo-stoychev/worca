@@ -672,3 +672,38 @@ test('workflow row ⋯: Versions… when versionsEnabled says so (it opens that 
   click(off.host.querySelector('.wfl-wf[data-id="wf_mine"] .wfl-more'));
   assert.deepEqual([...off.doc.querySelectorAll('.wfv-menu-item')].map((b) => b.textContent), ['Use as template', 'Export…', 'Pin to Chat home', 'Delete…']);
 });
+
+test('agent pill icons: no icon shows the placeholder, an image icon is a bare <img>, a bad image URL is the placeholder with no <img>; scripts keep their glyph', async () => {
+  const { USER_AGENT_ICON, SCRIPT_GLYPH } = await import('../ui/public/graph/view.mjs');
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const s = await boot({ agents: [
+    { key: 'bare', displayName: 'Bare', origin: 'user', domain: 'general', color: 'green', icon: '', inputs: [], outputs: [] },
+    { key: 'pic', displayName: 'Pic', origin: 'user', domain: 'general', color: 'green', icon: '', iconImage: png, inputs: [], outputs: [] },
+    { key: 'evil', displayName: 'Evil', origin: 'user', domain: 'general', color: 'green', icon: '', iconImage: 'javascript:alert(1)', inputs: [], outputs: [] },
+    { key: 'html', displayName: 'Html', origin: 'user', domain: 'general', color: 'green', icon: '', iconImage: 'data:text/html;base64,PHA+', inputs: [], outputs: [] },
+  ] });
+  const tileOf = (key) => s.host.querySelector(`[data-item="agent:${key}"] .wfl-ic`);
+  assert.equal(tileOf('bare').querySelector('svg').innerHTML, USER_AGENT_ICON);
+  assert.equal(tileOf('bare').querySelector('img'), null);
+  const img = tileOf('pic').querySelector('img');
+  assert.equal(img.getAttribute('src'), png);
+  assert.ok(tileOf('pic').classList.contains('is-img'));
+  assert.equal(tileOf('pic').querySelector('svg'), null);
+  for (const a of ['fill', 'stroke', 'color', 'filter', 'style']) assert.equal(img.hasAttribute(a), false, `no ${a} on the image`);
+  for (const key of ['evil', 'html']) {
+    assert.equal(tileOf(key).querySelector('img'), null, `${key}: no <img>`);
+    assert.equal(tileOf(key).querySelector('svg').innerHTML, USER_AGENT_ICON, `${key}: the placeholder`);
+  }
+  const t = await boot({}, {}, { tab: 'scripts' });
+  assert.equal(t.host.querySelector('[data-item="script:gitDiff"] .wfl-ic svg').innerHTML, SCRIPT_GLYPH);
+});
+
+test('the .is-img tile variant fills the tile, contains the image and leaves it untinted', async () => {
+  const css = readStyleCss();
+  for (const sel of ['.wfl-ic.is-img', '.gv-world .nlabel .ltile.is-img']) {
+    const i = css.indexOf(`\n${sel}{`);
+    assert.ok(i >= 0, `${sel} has a rule`);
+    assert.doesNotMatch(css.slice(i, css.indexOf('}', i)), /filter|mask|color:/);
+  }
+  assert.match(css, /\.is-img img\{[^}]*object-fit:contain/);
+});

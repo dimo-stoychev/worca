@@ -160,7 +160,7 @@ class AskTurn extends EventEmitter {
     reader = null,
     web = null,
     mcp = null,
-    engine = 'claude', images = [], mcpCodexNote = false,
+    engine = 'claude', images = [], mcpCodexNote = false, imageNote = null,
     skills = null,
     agentMode = true,
     composer = null,
@@ -184,6 +184,7 @@ class AskTurn extends EventEmitter {
     this.chat = this.lockedDown ? chatDescriptor(this.engine) : null;
     this.images = Array.isArray(images) ? images.filter((p) => typeof p === 'string' && p) : [];   // D16: this turn's images (-i)
     this.mcpCodexNote = this.lockedDown && mcpCodexNote === true;
+    this.imageNote = typeof imageNote === 'string' && imageNote ? imageNote : null;   // a model stored without vision gets only the image's name
     this._cap = null;                 // Task 10: the watchdog's verdict ('max_turns' | 'max_budget' | 'shell')
     this._toolCalls = 0;
     this._spentUsd = 0;
@@ -1623,6 +1624,7 @@ class AskTurn extends EventEmitter {
     this._makeReducer();
     // §4.6: a Codex chat names the registry servers it does not get, once per chat (the server decides "once").
     if (this.mcpCodexNote) this.reducer.addBlock({ kind: 'notice', text: CODEX_MCP_NOTE, mcpCodex: true });
+    if (this.imageNote) this.reducer.addBlock({ kind: 'notice', text: this.imageNote });
     this._frame({
       type: 'ask-start', userMessageId: this.userMessageId,
       model: this.model, effort: this.effort, startedAt: new Date(d.now()).toISOString(),
@@ -1740,6 +1742,7 @@ class AskTurn extends EventEmitter {
         // visible while the retry streams (R-A persistence below). If the retry
         // then fails, the notice stays above the ask-error — acceptable, and
         // recorded in the Clarifications Q&A.
+        if (this.imageNote) this.reducer.addBlock({ kind: 'notice', text: this.imageNote });
         for (const text of this._skillsNotices) this.reducer.addBlock({ kind: 'notice', text });
         this.reducer.addBlock({ kind: 'notice', text: 'Context restored from history' });
         this._persistBlocks();
@@ -1843,6 +1846,7 @@ class AskTurn extends EventEmitter {
           if (this._promptWithoutSkills !== null) this.systemPrompt = this._promptWithoutSkills;   // no skills, no section
           this._skillsNotices = [SKILLS_REFUSED_NOTICE];   // no skill of this turn loads: a partial-copy notice would say less
           this._makeReducer();   // the refused spawn's events (a result, its errors, its cost) never reach the re-run
+          if (this.imageNote) this.reducer.addBlock({ kind: 'notice', text: this.imageNote });
           for (const text of this._skillsNotices) this.reducer.addBlock({ kind: 'notice', text });
           this._persistBlocks();
           attempt -= 1;   // the loop's += 1 repeats this attempt

@@ -87,6 +87,11 @@ export function zonedToUtc({ y, m, d, hh, mm }, tz) {
 }
 
 function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+/** True when y-m-d is a calendar date that exists (month 1-12, day within the month; leap years included). */
+export function isRealDate(y, m, d) {
+  return Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d) && m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
+}
+const notRealDate = (label, y, m, d) => `${label}: "${y}-${pad(m)}-${pad(d)}" is not a valid date`;
 function dowIndex(y, m, d) { return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; } // Monday = 0
 function weekdayKey(y, m, d) { return WEEKDAYS[dowIndex(y, m, d)]; }
 function civilDayNumber(y, m, d) { return Math.floor(Date.UTC(y, m - 1, d) / 86400000); }
@@ -196,14 +201,18 @@ export function normalizeRule(input, { todayLocal = null } = {}) {
   }
   const tooClose = spacingError(out);
   if (tooClose) return { ok: false, error: tooClose };
-  const anchor = parseDate(r.anchor) ? r.anchor : todayLocal;
+  const gv = parseDate(r.anchor);
+  if (gv && !isRealDate(gv.y, gv.m, gv.d)) return { ok: false, error: notRealDate('rule.anchor', gv.y, gv.m, gv.d) };
+  const anchor = gv ? r.anchor : todayLocal;
   if (!parseDate(anchor)) return { ok: false, error: 'rule.anchor must be YYYY-MM-DD' };
   out.anchor = anchor;
   const end = r.end && typeof r.end === 'object' ? r.end : { type: 'never' };
   const et = String(end.type || 'never');
   if (et === 'never') out.end = { type: 'never' };
   else if (et === 'until') {
-    if (!parseDate(end.until)) return { ok: false, error: 'rule.end.until must be YYYY-MM-DD' };
+    const u = parseDate(end.until);
+    if (!u) return { ok: false, error: 'rule.end.until must be YYYY-MM-DD' };
+    if (!isRealDate(u.y, u.m, u.d)) return { ok: false, error: notRealDate('rule.end.until', u.y, u.m, u.d) };
     out.end = { type: 'until', until: end.until };
   } else if (et === 'count') {
     const c = Number(end.count);
@@ -284,6 +293,21 @@ export function countOccurrences(rule, afterMs, untilMs) {
     count++; last = t;
   }
   return { count, last };
+}
+
+/**
+ * Every slot in (afterMs, untilMs), ascending, at most `max`, in ONE pass over the days (nextOccurrence per step
+ * rescans each day's slots from midnight: quadratic for a sub-daily rule). Ignores end.count, as nextOccurrence's
+ * steps after the first do.
+ */
+export function occurrencesBetween(rule, afterMs, untilMs, max = Infinity) {
+  const out = [];
+  if (!(untilMs > afterMs)) return out;
+  for (const t of instantsAfter(rule, afterMs)) {
+    if (t >= untilMs || out.length >= max) break;
+    out.push(t);
+  }
+  return out;
 }
 
 /** The next `n` occurrences after `afterMs` (for the editor preview). */
@@ -531,6 +555,8 @@ export function parseAt(text, { nowMs, tz }) {
     return { ok: true, ms: nowMs + n * (u === 's' ? 1000 : u === 'm' ? 60000 : u === 'h' ? 3600000 : 86400000) };
   }
   if (/\d{4}-\d{2}-\d{2}T/.test(s) && /([zZ]|[+-]\d{2}:?\d{2})$/.test(s)) {
+    const lead = /^(\d{4})-(\d{2})-(\d{2})T/.exec(s);
+    if (lead && !isRealDate(+lead[1], +lead[2], +lead[3])) return { ok: false, error: notRealDate('--at', lead[1], +lead[2], +lead[3]) };
     const ms = Date.parse(s);
     return Number.isFinite(ms) ? { ok: true, ms } : { ok: false, error: `--at: cannot read "${s}"` };
   }
@@ -550,6 +576,7 @@ export function parseAt(text, { nowMs, tz }) {
   }
   r = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{1,2}):(\d{2})(?::\d{2})?$/.exec(s);
   if (r) {
+    if (!isRealDate(+r[1], +r[2], +r[3])) return { ok: false, error: notRealDate('--at', r[1], +r[2], +r[3]) };
     if (+r[4] > 23 || +r[5] > 59) return { ok: false, error: `--at: "${s}" is not a valid time` };
     return { ok: true, ms: zonedToUtc({ y: +r[1], m: +r[2], d: +r[3], hh: +r[4], mm: +r[5] }, tz) };
   }
@@ -566,7 +593,8 @@ export function parseScheduledFor(value) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?([zZ]|[+-]\d{2}:?\d{2})$/.test(s)) {
     return { ok: false, error: 'scheduledFor must be ISO 8601 with a UTC offset or Z, e.g. 2026-09-19T02:00:00+02:00' };
   }
-  const ms = Date.parse(s);
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  const ms = isRealDate(+ymd[1], +ymd[2], +ymd[3]) ? Date.parse(s) : NaN;
   if (!Number.isFinite(ms)) return { ok: false, error: 'scheduledFor is not a valid date' };
   return { ok: true, ms };
 }

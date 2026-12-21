@@ -60,8 +60,8 @@ export const ICONS = Object.freeze({
   folder: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.2H19.5A1.5 1.5 0 0 1 21 9.7v8.3A1.5 1.5 0 0 1 19.5 19.5h-15A1.5 1.5 0 0 1 3 18z"></path>',
   // The tool panel (issue 1064): a file (Files rows), a globe (slice 2's Browser slot), maximize and restore.
   file: '<path d="M6 3.5h8l4 4v13H6z"></path><path d="M14 3.5v4h4"></path>',
-  // Design (the Chat home's Design tab and the tool panel's Design tab): a frame's corners and a pointer.
-  design: '<path d="M9 3.5H6A2.5 2.5 0 0 0 3.5 6v3M15 3.5h3A2.5 2.5 0 0 1 20.5 6v3M3.5 15v3A2.5 2.5 0 0 0 6 20.5h3"></path><path d="M12 12l2.7 8.2 1.7-3.6 3.6-1.7z"></path>',
+  // Design (the Chat home's Design tab and the tool panel's Design tab): a pencil.
+  design: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path>',
   globe: '<circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"></path>',
   maximize: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"></path>',
   restore: '<path d="M4 14h6v6M20 10h-6V4M10 14l-7 7M14 10l7-7"></path>',
@@ -124,6 +124,8 @@ export const ICONS = Object.freeze({
   // The run page's row that needs you and its Result verdict (run-overview.mjs): the canvas's triangle, unlike `alert`.
   warning: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path>',
   // The run pages' Memory tab, for its row under More (app.js HD_TAB_ICONS.memory wears the same nine paths).
+  // Effort: a speedometer, how hard a model thinks. Every effort pill and track in the setup guide leads with it.
+  gauge: '<path d="M12 14l4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path>',
   brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"></path><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"></path><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"></path><path d="M3.477 10.896a4 4 0 0 1 .585-.396"></path><path d="M19.938 10.5a4 4 0 0 1 .585.396"></path><path d="M6 18a4 4 0 0 1-1.967-.516"></path><path d="M19.967 17.484A4 4 0 0 1 18 18"></path>',
   // The Chat home's feature cards (chat/home-features.mjs): Fix an issue, Research, Review a document.
   target: '<circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1"></circle>',

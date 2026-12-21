@@ -214,7 +214,7 @@ test('a long prompt is staged: the system prompt file exists at its mirrored pat
 test('a remote runClaude on an engine the sandbox does not run is refused, with and without mock', async () => {
   const execEnv = { remote: true, sandboxId: 'x', title: 'E2B' };
   // An object, not a bare RegExp: assert.rejects tests a RegExp against String(err) ("Error: …"), where ^ never matches.
-  const gate = { message: /^E2B execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Gemini CLI runs locally only for now\. Pick Local, or switch the engine\.$/ };
+  const gate = { message: /^E2B execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Antigravity \(AGY\) runs locally only for now\. Pick Local, or switch the engine\.$/ };
   await assert.rejects(runClaude({ engine: 'gemini', execEnv }), gate);
   await assert.rejects(runClaude({ engine: 'gemini', execEnv, mock: true }), gate);
 });

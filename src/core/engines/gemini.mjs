@@ -1,213 +1,184 @@
 // src/core/engines/gemini.mjs
-// The Gemini CLI adapter: `gemini --output-format stream-json` argv, its stream normalized into worca's event
-// vocabulary (no cost: Gemini reports tokens only), error classes, the run-start preflight, the guardrail rules
-// written to an `--admin-policy` TOML file, and MCP servers written to the checkout's `.gemini/settings.json`. The
-// spawn path is the family runner (engines/gemini-family.mjs), shared with Qwen Code.
+// The Antigravity CLI (`agy`) adapter (replaces deprecated Gemini CLI in the `gemini` engine slot):
+// `agy --input-format stream-json --output-format stream-json` argv, NDJSON stdin/stdout normalized into
+// worca's event vocabulary (no cost: Antigravity reports tokens only), error classes, run-start preflight,
+// guardrail rules via `--settings`, workspace MCP config in `.agents/mcp_config.json`, and `agy models` discovery.
 //
-// Facts this module builds on, verified on @google/gemini-cli 0.63.0 (test/fixtures/gemini/README.md):
-// - `gemini --output-format stream-json` with the prompt on stdin runs headless. The stream is `init` (session_id,
-//   model), `message` (role user/assistant; assistant text arrives as `delta` chunks), `tool_use` (tool_name, tool_id,
-//   parameters), `tool_result` (tool_id, status success|error, output, error.{type,message}), `error` (non-fatal) and
-//   one final `result` (status, stats with tokens per model, no cost; on failure `error.message`).
-// - `--session-id <uuid>` names a new session (an id in use is refused); `--resume <uuid>` continues one and answers an
-//   unknown id with exit 42 and "Invalid session identifier" on stderr. Sessions live per project under ~/.gemini/tmp.
-// - A headless run needs a trusted folder: without `GEMINI_CLI_TRUST_WORKSPACE=true` it exits 55. (`--skip-trust`
-//   also starts it, but the checkout's MCP servers then stay off.) Trust also lets the checkout's own `.gemini/`
-//   settings apply, as Claude Code applies the checkout's `.claude/settings.json`.
-// - `--approval-mode yolo` runs every tool without asking. `--admin-policy <toml>` loads deny rules at the admin tier,
-//   above yolo's allow-all; a TOML file Gemini cannot parse is reported on stderr ("Policy file error", then the reason
-//   and a Suggestion line) and IGNORED, so the adapter stops the run on that line and keeps the reason. Admin policies
-//   passed by flag are skipped when the system policy folder already holds a .toml file (GEMINI_SYSTEM_POLICY_DIRS), so
-//   the adapter refuses then.
-// - Verified on 0.71.1: every rule needs a toolName (`"*"` beside mcpName for a whole server; a rule without one drops
-//   the whole file), and an argsPattern must pass the checks noted under "permission rules" below, or the rule is dropped.
-// - Deny rules hold for whole tools (run_shell_command, web_fetch, google_web_search, an MCP server or tool). A
-//   `commandPrefix` rule matches the command's start, so `env git log` and `VAR=x git log` get past a `git log` rule;
-//   a path rule (argsPattern on the file tools' arguments) does not stop the shell.
-// - MCP servers come from settings files; `GEMINI_CLI_SYSTEM_SETTINGS_PATH` is refused unless root owns its folder, so
-//   worca writes the checkout's `.gemini/settings.json`. `${VAR}` in it is filled from gemini's env.
-//   `--allowed-mcp-server-names` keeps every other server (the user's ~/.gemini ones, the checkout's) off.
-// - File tools only reach the workspace (the cwd and `--include-directories`); the shell reaches everything.
-// - Sign-in: GEMINI_API_KEY (also from ~/.gemini/.env or ~/.env), Vertex env, or a sign-in chosen in
-//   ~/.gemini/settings.json (`security.auth.selectedType`). No status command exists.
-// - Not used (capability false): GEMINI_SYSTEM_MD replaces the whole built-in system prompt, so worca folds its system
-//   prompt into the prompt; sub-agents, hooks, skills, a per-spawn tool list and a turn cap are not wired. Effort is
-//   the model's thinking, set in the settings file (geminiEffortSettings).
-//
-// Chat (Ask Worca) on Gemini CLI, verified on 0.65.0 against a local model endpoint (plans/ask-on-qwen-gemini-spike.md):
-// - An admin-tier rule (`--admin-policy`) that denies `toolName = "*"` takes every tool out of the offered list, the
-//   user's own policies (user tier, even an allow-all) and yolo included; a higher-priority allow for worca's MCP server
-//   keeps its tools. A denied or unknown call is answered "Tool … not found".
-// - But a statically denied built-in also hides an MCP tool of the same bare name (worca's read_file, glob, web_fetch):
-//   Gemini matches excluded names against an MCP tool's unprefixed name too. `tools.core` (an allowlist of the built-ins
-//   to REGISTER) naming none of them registers none, so nothing of that name is excluded and worca's tools stay offered.
-// - The checkout's (here: the chat folder's) `.gemini/settings.json` wins over ~/.gemini/settings.json: it switches the
-//   user's hooks, tool discovery and call commands off. `--extensions none` loads no extension (their MCP servers and
-//   context files). `--allowed-mcp-server-names` keeps every other MCP server off.
-// - Context files (~/.gemini/GEMINI.md, skill descriptions) still reach the prompt as text; they add no tool.
-// - Sessions live per folder (~/.gemini/tmp/<hash of the cwd>), so a chat runs in a folder of its own, the same every turn.
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative } from 'node:path';
-import { assertOwnFolders } from '../agent-user.mjs';
-import { worcaHome } from '../projects.mjs';
+// Verified against agy 1.5.29:
+// - Stdin takes one NDJSON user message per line: `{"event":"user","message":{"content":"..."}}` (no argv size limit).
+// - Stdout streams NDJSON events:
+//   * `{"event":"init","conversation_id":"<uuid>","init":{"model":"...","cwd":"...","tools":[...]}}`
+//   * `{"event":"step_update","step_update":{"step_index":N,"state":"ACTIVE"|"DONE"|"ERROR","step_type":"agent_response","text_delta":"..."}}`
+//   * `{"event":"step_update","step_update":{"step_index":N,"state":"ACTIVE"|"DONE"|"ERROR","step_type":"tool","tool_name":"...","tool_info":{"name":"...","parameters":{...},"output":"..."}}}`
+//   * `{"event":"result","result":{"conversation_id":"...","status":"SUCCESS"|"ERROR","response":"...","error":"...","usage":{"input_tokens":...,"output_tokens":...,"thinking_tokens":...,"cache_read_tokens":...}}}`
+// - `--resume <conversation_id>` resumes an existing conversation.
+// - `--dangerously-skip-permissions` auto-approves tool calls in headless runs; `--disable-slash-commands` prevents
+//   prompts starting with `/` from triggering CLI slash commands.
+// - `--settings <path>` applies session-only settings JSON (`permissions.deny`) without mutating user settings.
+// - `--add-dir <dir>` adds extra workspace directories (repeatable).
+// - `--model <id>` selects the model and `--effort <level>` selects reasoning effort (none|low|medium|high|xhigh|max).
+// - `agy models` lists available `<id>  <Display Label>` models for the signed-in account.
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join, resolve, isAbsolute } from 'node:path';
+import { worcaHome } from '../projects.mjs';
+import { hostGuardEnabled, hostGuardSystemPrompt } from '../host-guard.mjs';
 import { CAPABILITY_KEYS } from './capabilities.mjs';
-import { writeProjectFiles } from './project-files.mjs';
+import { writeProjectFiles, restoreProjectFiles } from './project-files.mjs';
+import { execCli, cliRefusal, cliCause } from './exec-cli.mjs';
+import { GEMINI_CLI, agyBinOf, isRetiredGeminiBin, RETIRED_GEMINI_HINT } from './cli-specs.mjs';
+import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit, writableRootsInWorcaHome } from './spawn.mjs';
+import { createRedactor } from '../redact.mjs';
+import { strongestClass } from '../recoverable-error.mjs';
+import { AGY_FIXED_EFFORT_RE } from '../model-env.mjs';
 import {
-  claudeToolName, commandRuleBody, mcpRuleParts, familyMcpServers, classifyFamilyError, familyPreflight, runFamilyProcess,
-  homeOf, readDotenv, settingsAuthType, foldSystemPrompt, NO_MCP_SERVER, absolutePaths, familyAskSupport, mergeSettings,
+  familySessionOf, commandRuleBody, mcpRuleParts, readMcpServers,
+  foldSystemPrompt, storeProjectDirs,
 } from './gemini-family.mjs';
-import { makeChatDescriptor } from './chat-descriptor.mjs';
-import { chatSelfTest, SELF_TEST_MODEL } from './chat-selftest.mjs';
-import { GEMINI_CLI } from './cli-specs.mjs';
-import { noteGeminiModel } from '../gemini-quota.mjs';
+import { noteGeminiModel, fetchGeminiQuota } from '../gemini-quota.mjs';
+import { recordUsageReading } from '../usage-limits.mjs';
 
-/** Read at call time (not import time), so a test or a server child can point it at a fake after import. */
-export const geminiDefaultBin = () => process.env.WORCA_GEMINI_BIN || 'gemini';
+/** Read at call time (not import time), so a test or server child can override it after import (cli-specs.mjs agyBinOf). */
+export const geminiDefaultBin = () => agyBinOf(process.env);
 export const GEMINI_SESSION_PREFIX = 'gemini:';
-/** The instruction file Gemini CLI reads from its cwd: its default context file name, which worca does not change
- *  (geminicli.com/docs/cli/gemini-md/; AGENTS.md only when `context.fileName` names it). */
-export const GEMINI_INSTRUCTION_FILES = Object.freeze(['GEMINI.md']);
+/** Instruction files Antigravity reads from the workspace root. */
+export const GEMINI_INSTRUCTION_FILES = Object.freeze(['AGENTS.md', 'GEMINI.md']);
 
 const GEMINI_FALSE = new Set(['systemPromptFlag', 'allowedTools', 'cost', 'subagents', 'hookTelemetry', 'skills', 'subagentSystemPrompt', 'turnBudget']);
-
-/** An effort as Gemini CLI's thinking (GEMINI_EFFORTS): a thinking level for the Gemini 3 family, a thinking budget for
- *  Gemini 2.5, set through its settings' model config overrides on the base aliases every chat model extends (the
- *  overrides apply over an alias's own thinking). A model outside those families keeps its own. */
-export const GEMINI_THINKING = Object.freeze({
-  low: Object.freeze({ level: 'LOW', budget: 1024 }), medium: Object.freeze({ level: 'MEDIUM', budget: 8192 }), high: Object.freeze({ level: 'HIGH', budget: 24576 }),
-});
-/** The settings that carry `effort`, or {} (none, or one Gemini CLI does not take). */
-export function geminiEffortSettings(effort) {
-  const t = Object.hasOwn(GEMINI_THINKING, effort) ? GEMINI_THINKING[effort] : null;
-  if (!t) return {};
-  const over = (alias, thinkingConfig) => ({ match: { model: alias }, modelConfig: { generateContentConfig: { thinkingConfig } } });
-  return { modelConfigs: { customOverrides: [over('chat-base-3', { thinkingLevel: t.level }), over('chat-base-2.5', { thinkingBudget: t.budget })] } };
-}
 export const geminiCapabilities = Object.freeze(Object.fromEntries(CAPABILITY_KEYS.map((k) => [k, !GEMINI_FALSE.has(k)])));
 
-/** The `tools.core` value that names no built-in: none is registered (see the chat notes above). */
-export const GEMINI_NO_CORE_TOOL = '__worca_no_core_tool__';
-/** A chat folder's `.gemini/settings.json` beside worca's MCP servers: no built-in registered, no hook, no tool discovery
- *  or call command. */
-export const GEMINI_ASK_SETTINGS = Object.freeze({
-  tools: { core: [GEMINI_NO_CORE_TOOL], discoveryCommand: '', callCommand: '' },
-  hooksConfig: { enabled: false },
-});
-/** Chat on Gemini CLI (plans/ask-on-qwen-gemini-spike.md): the admin policy (geminiAskPolicyToml), the settings above,
- *  no extension, only worca's MCP server. Proven per binary and user config by the chat self-test. */
-export const GEMINI_ASK_LOCKDOWN = Object.freeze({ settings: GEMINI_ASK_SETTINGS, extensions: 'none' });
-/** The flags the lockdown needs, and the oldest Gemini CLI it was verified on. */
-export const GEMINI_ASK_FLAGS = Object.freeze(['--admin-policy', '--allowed-mcp-server-names', '--extensions']);
-export const GEMINI_ASK_MIN_VERSION = '0.65.0';
-
-/** A chat's admin policy: every tool denied, worca's MCP servers' tools allowed above it. */
-export function geminiAskPolicyToml(mcpNames) {
-  const q = (v) => JSON.stringify(v);
-  return [
-    '[[rule]]', 'toolName = "*"', 'decision = "deny"', 'priority = 900', `denyMessage = ${q('worca chat lockdown: only worca\'s own tools')}`, '',
-    ...mcpNames.flatMap((n) => ['[[rule]]', `mcpName = ${q(n)}`, 'toolName = "*"', 'decision = "allow"', 'priority = 999', '']),
-  ].join('\n');
-}
-
-/** What the gate and the run log say about the rules Gemini CLI holds only in part. */
+/** What the gate and the run log say about the rules Antigravity holds only in part. */
 export const GEMINI_RULE_TERMS = Object.freeze({
   kind: 'command and path rules',
-  reach: 'a command rule matches the start of the command, so a wrapper (env, a VAR= prefix) or another program gets past it, and a Read, Edit or Write rule stops Gemini CLI\'s file tools, not its shell',
+  reach: 'a command rule matches the start of the command, so a wrapper (env, a VAR= prefix) or another program gets past it, and an exact Read, Edit or Write path rule (a file, or a folder with /**) stops Antigravity\'s file tools, not its shell (other glob path rules are not enforced)',
 });
 
-export const GEMINI_RESUME_NOT_FOUND_RE = /Invalid session identifier|Error resuming session/i;
-export const GEMINI_POLICY_ERROR_RE = /Policy file error/i;
-export const GEMINI_SIGNED_OUT_HINT = 'run `gemini` once in a terminal and sign in, or set GEMINI_API_KEY in worca\'s environment';
+export const GEMINI_RESUME_NOT_FOUND_RE = /conversation\b[^.\n]*not found|invalid conversation|failed to resume|session not found|no conversation found/i;
+export const GEMINI_SIGNED_OUT_HINT = 'run `agy login` once in a terminal and sign in with Google';
 
-/** The system policy folders whose .toml files make Gemini skip an --admin-policy file. */
-export const GEMINI_SYSTEM_POLICY_DIRS = Object.freeze({
-  darwin: '/Library/Application Support/GeminiCli/policies', win32: 'C:\\ProgramData\\gemini-cli\\policies', linux: '/etc/gemini-cli/policies',
-});
+// ── `agy models` (catalogue import source) ───────────────────────────────────
 
-// ── permission rules ─────────────────────────────────────────────────────────
+const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g;
+const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/;
 
-// Gemini CLI 0.71 compiles an argsPattern as RE2 (no lookaround, no backreference) and refuses, dropping the rule, a
-// pattern over 2048 characters or 2000 instructions, or one with a group that holds a quantifier character and is itself
-// followed by one (the `?` of `(?:` counts, so any `(?:…)?` or `(?:…){2}`). So an optional part is an empty alternative,
-// `(?:|x)`, a repeat is written out, and no group is ever quantified.
-const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// One folder separator inside a JSON string: `/`, or a Windows `\`, which JSON writes as two backslashes.
-const SEP = String.raw`(?:/|\\\\)`;
-// Any folders before a name, or none: the value starts there or after a separator.
-const ANY_FOLDERS = String.raw`(?:|[^"]*${SEP})`;
-// A Windows extended-length or device prefix (`\\?\`, `\\.\`) before a drive, or none, as JSON writes it: each `\` doubled.
-const LONG = String.raw`(?:|\\\\\\\\[?.]\\\\)`;
-// A drive (`C:`), or none.
-const DRIVE = '(?:|[A-Za-z]:)';
-// A letter of either case where the file system usually ignores case (macOS, Windows), as Worca's own matcher does
-// (deny-rules.mjs globMatcher): denies more, never less. Anything else escaped.
-const lit = (c, ci) => (ci && c.toLowerCase() !== c.toUpperCase() && c.length === 1 && c.toUpperCase().length === 1
-  ? `[${c.toUpperCase()}${c.toLowerCase()}]` : reEscape(c));
-/** A Claude path glob as a regex over one JSON string's contents: a double star and a slash match any folders, a double
- *  star anything, a star or a question mark only within one folder. A slash also matches a Windows backslash; a star
- *  or a question mark may cross one there (it denies more, never less than before). */
-function globRegex(glob, ci) {
-  let out = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === '*' && glob[i + 1] === '*') { if (glob[i + 2] === '/') { out += ANY_FOLDERS; i += 2; } else { out += '[^"]*'; i += 1; } }
-    else if (c === '*') out += '[^/"]*';
-    else if (c === '?') out += '[^/"]';
-    else if (c === '/') out += SEP;
-    else out += lit(c, ci);
+/** Parse `agy models` stdout (`<id>   <Display Name>`), stripping spinner frames and ANSI sequences. Pure. */
+export function parseAgyModels(stdout) {
+  const out = [];
+  const seen = new Set();
+  for (const rawLine of String(stdout || '').split(/\n/)) {
+    // Spinner lines overwrite with `\r`: keep only the final carriage-return segment.
+    const segment = rawLine.split('\r').at(-1) || '';
+    const line = segment.replace(ANSI_RE, '').trim();
+    if (!line || /^fetching\b/i.test(line)) continue;
+    const m = /^(\S+)(?:(?:\t+|\s{2,})(.+))?$/.exec(line);
+    if (!m || !MODEL_ID_RE.test(m[1])) continue;
+    const id = m[1];
+    const lc = id.toLowerCase();
+    if (seen.has(lc)) continue;
+    seen.add(lc);
+    const name = (m[2] && m[2].trim()) || id;
+    out.push({ id, name });
   }
   return out;
 }
-/** The home as a regex over a JSON string's contents: either separator, a drive letter of either case, and the rest
- *  folded as globRegex folds. A home on a network share (`\\server\share\zed`) also matches its long form
- *  (`\\?\UNC\server\share\zed`), which names the same folder. */
-function homeRegex(home, ci) {
-  const part = (p) => [...p].map((c) => lit(c, ci)).join('');
-  const segs = (p) => p.split(/[\\/]/).map(part).join(SEP);
-  if (/^[\\/]{2}(?![?.][\\/])/.test(home)) return `(?:${SEP}${SEP}|${SEP}${SEP}[?.]${SEP}[Uu][Nn][Cc]${SEP})${segs(home.slice(2))}`;
-  const m = /^([A-Za-z]):(?=[\\/]|$)/.exec(home);
-  return (m ? lit(m[1], true) + ':' : '') + segs(m ? home.slice(2) : home);
-}
-/** A Claude path rule body as an argsPattern: a JSON string value naming that path. A body of `//`, `**`, a slash and
- *  x is x at any depth, so any value that is x or ends in `/x` (relative or absolute); `//abs` is absolute (on Windows under any drive, as `C:\abs`,
- *  `C:/abs` or `\\?\C:\abs`), `~/…` the home; `/rel`, `./rel` and bare patterns are relative to the project root (the
- *  run checkout), so any value that is the path or ends in `/<path>` matches (the agent passes relative and absolute
- *  paths alike). Letters match either case on macOS and Windows. */
-export function geminiPathPattern(body, home = homedir(), { caseInsensitive = process.platform === 'darwin' || process.platform === 'win32' } = {}) {
-  const ci = caseInsensitive;
-  if (body.startsWith('//**/')) return `"${ANY_FOLDERS}${globRegex(body.slice(5), ci)}"`;
-  if (body.startsWith('//')) return `"${LONG}${DRIVE}${globRegex(body.slice(1), ci)}"`;
-  if (body.startsWith('~/')) return `"(?:~|${LONG}${homeRegex(home, ci)})${globRegex(body.slice(1), ci)}"`;
-  const rel = body.startsWith('./') ? body.slice(2) : body.startsWith('/') ? body.slice(1) : body;
-  return `"${ANY_FOLDERS}${globRegex(rel, ci)}"`;
+
+/** Query the installed `agy` CLI for available models (`agy models`). Read fresh per call.
+ *  @returns {Promise<Array<{id:string, name:string}>>} */
+export function agyModels({ bin = geminiDefaultBin(), timeoutMs = 30000 } = {}) {
+  return new Promise((resolvePromise, reject) => {
+    if (isRetiredGeminiBin(bin)) { reject(new Error(`${bin}: ${RETIRED_GEMINI_HINT}`)); return; }
+    execCli(GEMINI_CLI, bin, ['models'], { timeout: timeoutMs, env: { ...process.env } }, (err, stdout) => {
+      if (err) {
+        reject(new Error(cliRefusal({ bin, err, install: 'install Antigravity CLI (`agy`), or point WORCA_AGY_BIN at it' })));
+        return;
+      }
+      resolvePromise(parseAgyModels(String(stdout)));
+    });
+  });
 }
 
-const READ_TOOLS = Object.freeze(['read_file', 'read_many_files']);
-const WRITE_TOOLS = Object.freeze(['write_file', 'replace']);
+// ── permission rules ─────────────────────────────────────────────────────────
+
+const AGY_GLOB_RE = /[*?[\]{}]/;
 
 /**
- * What Gemini CLI can be told of a run's DENY rules (allow / ask are never lifted), as policy rules.
- * held: bare Bash (the shell), bare Read/Edit/Write/Glob/Grep, WebFetch, WebSearch, MCP server and tool rules.
- * partial (GEMINI_RULE_TERMS): command rules and path rules. unenforced: everything else.
- * @returns {{rules:object[], partial:string[], unenforced:string[]}}
+ * Translate a Claude path rule body into an exact path Antigravity's `read_file(...)` / `write_file(...)` deny rules
+ * match (verified live on agy 1.5.30: exact paths and bare `*` match; glob patterns like `.env*`, `sub/*`, `**\/*.pem`
+ * do NOT match and return null so the caller reports them as unenforced).
+ * - `*` or `**` → `'*'` (matches the whole tool, same as bare `Read`/`Edit`/`Write`)
+ * - `<folder>/**` → the folder's path: a folder rule blocks every file inside it, at any depth, for reads and writes,
+ *   and matches whole path segments (`secrets` does not block `secrets-public`), verified live on agy 1.5.30, so it
+ *   holds exactly what Claude's `<folder>/**` means. The folder itself must be glob-free; `/**` is the project
+ *   (`cwd`), `//**` the filesystem root, `~/**` the home folder.
+ * - `//abs/path` → `'/abs/path'` (Claude filesystem-absolute form)
+ * - `~` or `~/rel` → resolved under `home`
+ * - `/rel` → resolved under `cwd` (Claude project-root form)
+ * - `rel` or `./rel` → resolved under `cwd`
  */
-export function geminiRulePlan(permissionRules, { home } = {}) {
-  const out = { rules: [], partial: [], unenforced: [] };
-  const add = (r, rule, part = false) => { out.rules.push({ ...r, rule }); if (part) out.partial.push(rule); };
+export function agyExactPath(body, { cwd = process.cwd(), home = homedir() } = {}) {
+  const s = String(body ?? '').trim();
+  if (!s) return null;
+  if (s === '*' || s === '**') return '*';
+  if (s.endsWith('/**')) {
+    const folder = s.slice(0, -3);
+    if (folder === '') return resolve(cwd);
+    if (folder === '/') return '/';
+    if (AGY_GLOB_RE.test(folder)) return null;
+    return agyExactPath(folder, { cwd, home });
+  }
+  if (AGY_GLOB_RE.test(s)) return null;
+  if (s.startsWith('//')) return s.slice(1);
+  if (s === '~') return home;
+  if (s.startsWith('~/')) return join(home, s.slice(2));
+  if (s.startsWith('/')) return resolve(cwd, s.slice(1));
+  return resolve(cwd, s);
+}
+
+/**
+ * Translate Worca's DENY permission rules into Antigravity `permissions.deny` `action(target)` rules
+ * (antigravity.google/docs/permissions): `command(...)`, `read_file(...)`, `write_file(...)`,
+ * `read_url(...)`, `execute_url(...)`, `download_url(...)`, `mcp(server/tool)` / `mcp(server/*)`.
+ * Held: bare Bash/Read/Edit/Write/MultiEdit/WebFetch (and `Read(*)` etc.), MCP server/tool rules.
+ * Partial (GEMINI_RULE_TERMS): command prefix rules (`command(prefix)`) and exact path rules translated to absolute
+ * paths (`read_file(<abs>)`, `write_file(<abs>)`).
+ * Folder rules (`Read(/secrets/**)`) become the folder's absolute path, which agy holds for everything inside it.
+ * Unenforced: other glob path rules (`Read(.env*)`, `Read(**\/*.pem)`, …), Glob, Grep, WebSearch and anything else.
+ * @returns {{deny:string[], partial:string[], unenforced:string[]}}
+ */
+export function geminiRulePlan(permissionRules, { cwd = process.cwd(), home = homedir() } = {}) {
+  const out = { deny: [], partial: [], unenforced: [] };
+  const add = (entries, rule, part = false) => {
+    for (const e of Array.isArray(entries) ? entries : [entries]) if (!out.deny.includes(e)) out.deny.push(e);
+    if (part) out.partial.push(rule);
+  };
   for (const raw of Array.isArray(permissionRules?.deny) ? permissionRules.deny : []) {
     const rule = String(raw).trim();
     if (!rule) continue;
     const cmd = rule === 'Bash' ? '' : commandRuleBody(rule);
-    if (cmd === '') { add({ toolName: 'run_shell_command' }, rule); continue; }
-    if (cmd) { add({ toolName: 'run_shell_command', commandPrefix: cmd }, rule, true); continue; }
-    const bare = { Read: READ_TOOLS, Edit: WRITE_TOOLS, Write: WRITE_TOOLS, MultiEdit: WRITE_TOOLS, Glob: 'glob', Grep: 'grep_search', WebFetch: 'web_fetch', WebSearch: 'google_web_search' }[rule];
-    if (bare) { add({ toolName: bare }, rule); continue; }
+    if (cmd === '') { add('command(*)', rule); continue; }
+    if (cmd) { add(`command(${cmd})`, rule, true); continue; }
+    const bare = {
+      Read: 'read_file(*)',
+      Edit: 'write_file(*)',
+      Write: 'write_file(*)',
+      MultiEdit: 'write_file(*)',
+      WebFetch: ['read_url(*)', 'execute_url(*)', 'download_url(*)'],
+    }[rule];
+    if (bare) { add(bare, rule); continue; }
     const path = /^(Read|Edit|Write|MultiEdit)\((.+)\)$/.exec(rule);
-    if (path && path[2].trim()) { add({ toolName: path[1] === 'Read' ? READ_TOOLS : WRITE_TOOLS, argsPattern: geminiPathPattern(path[2].trim(), home) }, rule, true); continue; }
+    if (path && path[2].trim()) {
+      const action = path[1] === 'Read' ? 'read_file' : 'write_file';
+      const target = agyExactPath(path[2], { cwd, home });
+      if (target === '*') { add(`${action}(*)`, rule); continue; }
+      if (target) { add(`${action}(${target})`, rule, true); continue; }
+      out.unenforced.push(rule);
+      continue;
+    }
     const mcp = mcpRuleParts(rule);
-    // A whole server is `toolName = "*"`: Gemini's schema needs a toolName on every rule, and one without drops the file.
-    if (mcp) { add({ toolName: mcp.tool || '*', mcpName: mcp.server }, rule); continue; }
+    if (mcp) {
+      add(mcp.tool ? `mcp(${mcp.server}/${mcp.tool})` : `mcp(${mcp.server}/*)`, rule);
+      continue;
+    }
     out.unenforced.push(rule);
   }
   return out;
@@ -215,56 +186,176 @@ export function geminiRulePlan(permissionRules, { home } = {}) {
 export function unenforcedRules(permissionRules) { return geminiRulePlan(permissionRules).unenforced; }
 export function partialRules(permissionRules) { return geminiRulePlan(permissionRules).partial; }
 
-/** Policy rules as Gemini's TOML: deny at priority 999 of the admin tier, every string a JSON (= TOML basic) string. */
-export function geminiPolicyToml(rules) {
-  const q = (v) => JSON.stringify(v);
-  return rules.map((r) => [
-    '[[rule]]',
-    ...(r.toolName !== undefined ? [`toolName = ${q(r.toolName)}`] : []),
-    ...(r.commandPrefix !== undefined ? [`commandPrefix = ${q(r.commandPrefix)}`] : []),
-    ...(r.argsPattern !== undefined ? [`argsPattern = ${q(r.argsPattern)}`] : []),
-    ...(r.mcpName !== undefined ? [`mcpName = ${q(r.mcpName)}`] : []),
-    'decision = "deny"', 'priority = 999', `denyMessage = ${q(`worca guardrail: ${r.rule}`)}`, '',
-  ].join('\n')).join('\n');
+/** Build the session-only `--settings` JSON object for AGY deny rules. */
+export function agySettingsDoc(denyRules) {
+  return { permissions: { deny: [...denyRules] } };
 }
 
-// ── argv ─────────────────────────────────────────────────────────────────────
+// ── MCP servers ──────────────────────────────────────────────────────────────
 
-/** `gemini --output-format stream-json --approval-mode yolo (--session-id S | --resume S) [--model M] [--admin-policy F]
- *  [--include-directories D]… --allowed-mcp-server-names N…`. The prompt travels on stdin. */
-export function buildGeminiArgs({ sessionId, resume = false, model, policyFile, includeDirs = [], mcpNames = [], ask = false } = {}) {
-  const args = ['--output-format', 'stream-json', '--approval-mode', 'yolo', resume ? '--resume' : '--session-id', String(sessionId)];
+/** The servers of an --mcp-config document that Antigravity cannot attach: legacy SSE servers
+ *  (Antigravity supports Stdio and Streamable HTTP only) and incomplete entries. */
+export function agyMcpProblems(servers) {
+  const out = [];
+  for (const [name, srv] of Object.entries(servers && typeof servers === 'object' ? servers : {})) {
+    if (!srv || typeof srv !== 'object') { out.push({ name, reason: 'incomplete' }); continue; }
+    if (typeof srv.command === 'string') continue;
+    if (typeof srv.url === 'string') {
+      if (srv.type === 'sse') out.push({ name, reason: 'remote' });
+      continue;
+    }
+    out.push({ name, reason: 'incomplete' });
+  }
+  return out;
+}
+
+/** Convert Worca --mcp-config servers into Antigravity's `.agents/mcp_config.json` shape:
+ *  stdio (`command`, `args`, `env`, `cwd`) and Streamable HTTP (`url`, `headers`). Legacy SSE is skipped. */
+export function agyMcpServers(servers) {
+  const out = {};
+  for (const [name, srv] of Object.entries(servers && typeof servers === 'object' ? servers : {})) {
+    if (!srv || typeof srv !== 'object') continue;
+    if (typeof srv.command === 'string') {
+      out[name] = {
+        command: srv.command,
+        ...(Array.isArray(srv.args) ? { args: srv.args.map(String) } : {}),
+        ...(srv.env && typeof srv.env === 'object' ? { env: srv.env } : {}),
+        ...(typeof srv.cwd === 'string' ? { cwd: srv.cwd } : {}),
+      };
+    } else if (typeof srv.url === 'string' && srv.type !== 'sse') {
+      out[name] = {
+        url: srv.url,
+        ...(srv.headers && typeof srv.headers === 'object' ? { headers: srv.headers } : {}),
+      };
+    }
+  }
+  return out;
+}
+
+// ── argv & stdin ─────────────────────────────────────────────────────────────
+
+/** Build `agy` headless stream-json argv. The prompt travels on stdin as an NDJSON `user` event.
+ *  Omits `--effort` when `model` already encodes a fixed effort tier (`*-high`, `gemini-pro-orchestrator*`),
+ *  because `agy` exits with an invalid-model-selection error on conflicting or unsupported `--effort`. */
+export function buildGeminiArgs({ resumeSessionId = null, model, effort, settingsFile = null, includeDirs = [] } = {}) {
+  const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--dangerously-skip-permissions', '--disable-slash-commands'];
+  if (resumeSessionId) args.push('--resume', String(resumeSessionId));
   if (model) args.push('--model', String(model));
-  if (policyFile) args.push('--admin-policy', policyFile);
-  for (const d of includeDirs) args.push('--include-directories', d);
-  for (const n of mcpNames.length ? mcpNames : [NO_MCP_SERVER]) args.push('--allowed-mcp-server-names', n);
-  if (ask) args.push('--extensions', GEMINI_ASK_LOCKDOWN.extensions);
+  if (effort && !(model && AGY_FIXED_EFFORT_RE.test(String(model)))) args.push('--effort', String(effort));
+  if (settingsFile) args.push('--settings', settingsFile);
+  for (const d of includeDirs) args.push('--add-dir', d);
   return args;
 }
 
-// ── stream ───────────────────────────────────────────────────────────────────
+/** One NDJSON user message line for `agy --input-format stream-json`. */
+export function agyUserMessage(sys, prompt) {
+  return `${JSON.stringify({ event: 'user', message: { content: foldSystemPrompt(sys, prompt) } })}\n`;
+}
+
+// ── stream normalization ─────────────────────────────────────────────────────
 
 const str = (v) => (typeof v === 'string' ? v : '');
 const num = (v) => (Number.isFinite(v) ? v : undefined);
 
-/** Gemini's run stats as Claude-style token counts (uncached input, cache reads, output); numbers only. */
-function usageOf(stats) {
-  const s = stats && typeof stats === 'object' ? stats : {};
-  const input = num(s.input) ?? (num(s.input_tokens) !== undefined ? s.input_tokens - (num(s.cached) ?? 0) : undefined);
-  const u = { input_tokens: input, cache_read_input_tokens: num(s.cached), output_tokens: num(s.output_tokens) };
-  return Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined));
+const AGY_TOOL_NAMES = Object.freeze({
+  run_command: 'Bash',
+  read_file: 'Read',
+  view_file: 'Read',
+  write_file: 'Write',
+  write_to_file: 'Write',
+  edit_file: 'Edit',
+  replace_file_content: 'Edit',
+  multi_replace_file_content: 'Edit',
+  sed_file: 'Edit',
+  grep_search: 'Grep',
+  find_by_name: 'Glob',
+  list_dir: 'LS',
+  read_url_content: 'WebFetch',
+  search_web: 'WebSearch',
+});
+
+const AGY_PATH_KEYS = Object.freeze(['file_path', 'dir_path', 'path', 'absolute_path', 'Path', 'TargetFile', 'DirectoryPath', 'SearchPath', 'AbsolutePath']);
+
+function normalizeAgyInput(input, cwd) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const out = { ...input };
+  if (cwd) {
+    for (const k of AGY_PATH_KEYS) {
+      const v = out[k];
+      if (typeof v === 'string' && v && !isAbsolute(v) && !v.startsWith('~')) out[k] = resolve(cwd, v);
+    }
+  }
+  // Map Antigravity PascalCase tool parameters into Claude's canonical keys (read by retry-safety,
+  // live-log toolTarget, scopeWatch, file-read-guard, memory write tracking and telemetry).
+  if (out.command === undefined && typeof out.CommandLine === 'string') out.command = out.CommandLine;
+  if (out.file_path === undefined) {
+    const fp = out.TargetFile ?? out.AbsolutePath ?? out.Path;
+    if (typeof fp === 'string' && fp) out.file_path = fp;
+  }
+  if (out.path === undefined) {
+    const dp = out.DirectoryPath ?? out.SearchPath;
+    if (typeof dp === 'string' && dp) out.path = dp;
+  }
+  if (out.query === undefined && typeof out.Query === 'string') out.query = out.Query;
+  if (out.pattern === undefined && typeof (out.Pattern ?? out.Query) === 'string') out.pattern = out.Pattern ?? out.Query;
+  if (out.url === undefined && typeof out.Url === 'string') out.url = out.Url;
+  return out;
+}
+
+function agyToolName(name, params, mcpNames = []) {
+  const n = str(name);
+  if (n === 'call_mcp_tool' && params && typeof params === 'object') {
+    const server = str(params.ServerName || params.serverName || params.server);
+    const tool = str(params.ToolName || params.toolName || params.tool);
+    if (server && tool) return `mcp__${server}__${tool}`;
+  }
+  if (n.startsWith('mcp__')) return n;
+  if (n.startsWith('mcp_')) {
+    const rest = n.slice(4);
+    const server = [...mcpNames].sort((a, b) => b.length - a.length).find((s) => rest.startsWith(`${s}_`) && rest.length > s.length + 1);
+    if (server) return `mcp__${server}__${rest.slice(server.length + 1)}`;
+  }
+  return AGY_TOOL_NAMES[n] || n;
+}
+
+function usageOf(u) {
+  const s = u && typeof u === 'object' ? u : {};
+  // Antigravity reports non-cached input_tokens (can be < cache_read_tokens on cached turns) and
+  // output_tokens already inclusive of thinking_tokens (total_tokens === input_tokens + output_tokens).
+  const out = {
+    input_tokens: num(s.input_tokens),
+    cache_read_input_tokens: num(s.cache_read_tokens),
+    output_tokens: num(s.output_tokens),
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+}
+
+function errorTextOf(v) {
+  if (typeof v === 'string') return v;
+  if (v && typeof v === 'object') {
+    if (typeof v.message === 'string' && v.message) return v.message;
+    if (typeof v.error === 'string' && v.error) return v.error;
+    return JSON.stringify(v);
+  }
+  return v != null ? String(v) : '';
 }
 
 /**
- * stream-json lines in, normalized events out (src/core/engines/events.mjs). push(line|object) returns the events for
- * that line; finish() returns { text, error } for the run. Assistant deltas are joined into one text event per message
- * (a message ends at the next tool call or the result). `error` is set by a failed result, or by the last `error`
- * event when no result arrived.
+ * `agy --output-format stream-json` NDJSON lines in, Worca normalized events out.
+ * push(line|object) returns events for that line; finish() returns `{ text, error }`.
  */
 export function createGeminiNormalizer({ model, mcpNames = [], cwd = null } = {}) {
   const texts = [];
+  const startedTools = new Set();
+  const finishedTools = new Set();
+  // A tool step without step_index (none seen on agy 1.5.30) gets an id of its own: one per step, in stream order.
+  let unindexedSeq = 0;
+  let lastUnindexed = null;
   let buf = [];
-  let failed = null; let lastError = null; let resulted = false;
+  let failed = null;
+  let lastError = null;
+  let resulted = false;
+
   const flush = () => {
     const t = buf.join('');
     buf = [];
@@ -272,6 +363,7 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null } = {}
     texts.push(t);
     return [{ type: 'text', text: t, parentId: null, from: 'assistant', blocks: [t] }];
   };
+
   function push(line) {
     let evt = line;
     if (typeof line === 'string') {
@@ -280,184 +372,347 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null } = {}
       try { evt = JSON.parse(t); } catch { return []; }
     }
     if (!evt || typeof evt !== 'object') return [];
-    switch (evt.type) {
-      case 'init':
-        return str(evt.session_id) ? [{ type: 'session', sessionId: GEMINI_SESSION_PREFIX + evt.session_id, model: str(evt.model) || model || null, init: true }] : [];
-      case 'message':
-        if (evt.role === 'assistant' && str(evt.content)) buf.push(evt.content);
-        return [];
-      case 'tool_use': {
-        const id = str(evt.tool_id);
-        if (!id) return flush();
-        const input = absolutePaths(evt.parameters && typeof evt.parameters === 'object' ? evt.parameters : {}, cwd);
-        return [...flush(), { type: 'tool', parentId: null, calls: [{ name: claudeToolName(evt.tool_name, mcpNames), input, toolUseId: id }] }];
+    switch (evt.event) {
+      case 'init': {
+        const cid = str(evt.conversation_id) || str(evt.init?.conversation_id);
+        const m = str(evt.init?.model) || model || null;
+        return cid ? [{ type: 'session', sessionId: GEMINI_SESSION_PREFIX + cid, model: m, init: true }] : [];
       }
-      case 'tool_result': {
-        const id = str(evt.tool_id);
-        if (!id) return flush();
-        const isError = evt.status !== 'success';
-        const text = str(evt.output) || (isError ? str(evt.error?.message) : '');
-        return [...flush(), { type: 'toolResult', parentId: null, meta: null, results: [{ toolUseId: id, isError, text, content: text }] }];
+      case 'step_update': {
+        const su = evt.step_update;
+        if (!su || typeof su !== 'object') return [];
+        if (su.step_type === 'agent_response') {
+          if (str(su.text_delta)) buf.push(su.text_delta);
+          return [];
+        }
+        if (su.step_type === 'tool') {
+          const info = su.tool_info && typeof su.tool_info === 'object' ? su.tool_info : {};
+          let id;
+          if (su.step_index !== undefined && su.step_index !== null) id = `agy-step-${su.step_index}`;
+          else {
+            // Its ACTIVE frame opens a step; its DONE/ERROR frame closes the one still open.
+            if (!lastUnindexed || finishedTools.has(lastUnindexed)) { lastUnindexed = `agy-step-u${++unindexedSeq}`; }
+            id = lastUnindexed;
+          }
+          const rawName = str(info.name) || str(su.tool_name) || 'tool';
+          const input = normalizeAgyInput(info.parameters, cwd);
+          const name = agyToolName(rawName, input, mcpNames);
+          const out = [];
+          if (!startedTools.has(id)) {
+            startedTools.add(id);
+            out.push(...flush(), { type: 'tool', parentId: null, calls: [{ name, input, toolUseId: id }] });
+          }
+          const state = str(su.state).toUpperCase();
+          if ((state === 'DONE' || state === 'ERROR' || state === 'CANCELLED' || state === 'FAILED') && !finishedTools.has(id)) {
+            finishedTools.add(id);
+            const isError = state !== 'DONE' || Boolean(info.error);
+            const text = isError
+              ? (errorTextOf(info.error) || errorTextOf(info.output))
+              : (info.output !== undefined ? errorTextOf(info.output) : errorTextOf(info.error));
+            out.push({ type: 'toolResult', parentId: null, meta: null, results: [{ toolUseId: id, isError, text, content: text }] });
+          }
+          return out;
+        }
+        return [];
       }
       case 'error':
-        lastError = str(evt.message) || str(evt.error?.message) || 'gemini reported an error';
-        return [...flush(), { type: 'stderr', stream: 'err', text: `gemini: ${lastError}` }];
+        lastError = str(evt.message) || str(evt.error?.message) || 'agy reported an error';
+        return [...flush(), { type: 'stderr', stream: 'err', text: `agy: ${lastError}` }];
       case 'result': {
         resulted = true;
+        const r = evt.result && typeof evt.result === 'object' ? evt.result : {};
         const done = flush();
-        if (evt.status !== 'success') { failed = str(evt.error?.message) || lastError || 'gemini run failed'; return done; }
-        const usage = usageOf(evt.stats);
+        const status = str(r.status).toUpperCase();
+        if (status && status !== 'SUCCESS') {
+          failed = errorTextOf(r.error) || lastError || 'agy run failed';
+          return done;
+        }
+        if (!texts.length && str(r.response)) {
+          texts.push(r.response);
+          done.push({ type: 'text', text: r.response, parentId: null, from: 'assistant', blocks: [r.response] });
+        }
+        const usage = usageOf(r.usage);
         return [...done, { type: 'result', text: texts.join('\n'), isError: false, ...(Object.keys(usage).length ? { usage } : {}) }];
       }
       default:
-        return [];   // the user echo and anything newer: nothing worca reads
+        return [];
     }
   }
+
   const error = () => failed || (resulted ? null : lastError);
   return { push, finish: () => ({ text: [...texts, ...(buf.length ? [buf.join('')] : [])].join('\n'), error: error() }) };
 }
 
-// ── errors and auth ──────────────────────────────────────────────────────────
+// ── errors and preflight ─────────────────────────────────────────────────────
 
-/** @returns {'auth'|'usage_limit'|'rate_limit'|'quota'|'network'|null} */
-export const classifyGeminiError = classifyFamilyError;
-
-/** Whether Gemini CLI has a sign-in to use: an API key or Vertex env (also from its .env files), or a sign-in chosen
- *  in its user settings (`gemini` signs in once interactively). Credentials are not read here; only gemini-quota.mjs
- *  reads the Login-with-Google access token, in memory, for the quota call. */
-export function geminiSignedIn(given = process.env) {
-  const base = (typeof given.GEMINI_CLI_HOME === 'string' && given.GEMINI_CLI_HOME.trim()) || homeOf(given);
-  const env = { ...readDotenv([join(base, '.gemini', '.env'), join(homeOf(given), '.env')]), ...given };
-  const has = (k) => typeof env[k] === 'string' && env[k].trim() !== '';
-  if (['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_GENAI_USE_GCA'].some(has)) return true;
-  if (has('GOOGLE_CLOUD_PROJECT') && has('GOOGLE_CLOUD_LOCATION')) return true;
-  return !!settingsAuthType(join(base, '.gemini', 'settings.json'));
+/** @returns {'auth'|'model'|'usage_limit'|'rate_limit'|'quota'|'network'|null} */
+export function classifyGeminiError(err) {
+  if (err && typeof err === 'object' && 'errorClass' in err && err.errorClass !== undefined) return err.errorClass;
+  const msg = String((err && err.message) || err || '');
+  if (/not logged in|agy login|sign in with google|unauthenticated|authentication (?:required|failed)|invalid credentials|API_KEY_INVALID|API key not valid|PERMISSION_DENIED|\b40[13]\b|unauthori[sz]ed/i.test(msg)) return 'auth';
+  if (/invalid model selection|is not recognized as a known model|conflicts with --effort|--effort is not supported for model|has no "[^"]*" effort|model not found|no access to this model/i.test(msg)) return 'model';
+  // Antigravity wraps plan/session quota exhaustion in `RESOURCE_EXHAUSTED (code 429): Individual quota reached. ... Resets in 3h0m7s.`
+  // and `You have exhausted your quota on this model.` — classify as `usage_limit` BEFORE `429`/`RESOURCE_EXHAUSTED` (`rate_limit`).
+  if (/individual quota reached|quota reached|exhausted your quota|quota exhausted|quota will reset|quota[^.\n]*\bresets?\s+in\b|\blimits?\.?\s*resets?\s+in\b|per_?day|per day|daily (?:limit|quota)|usage limit|session limit|hit your[^.]*\blimit\b|reached your[^.]*\blimit\b|\blimit\b[^.]*\bresets?\b/i.test(msg)) return 'usage_limit';
+  if (/\b429\b|\b529\b|RESOURCE_EXHAUSTED|rate.?limit|too many requests|overloaded/i.test(msg)) return 'rate_limit';
+  if (/prepaid balance is insufficient|insufficient_quota|credit balance|quota|billing|payment required/i.test(msg)) return 'quota';
+  if (/ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|EPIPE|socket hang up|fetch failed|network|connection (refused|reset|closed|error)|closed mid-response|\btimed?[ -]?out\b|\btimeout\b|\b50[0234]\b|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|BodyTimeoutError|HeadersTimeoutError|UND_ERR_(?:BODY|HEADERS)_TIMEOUT|other side closed/i.test(msg)) return 'network';
+  return null;
 }
 
-/** The run-start check (engines/index.mjs `preflight`). Never rejects: {refusal} | {warning} | {}. */
-export function geminiPreflight({ bin = geminiDefaultBin(), timeoutMs = 10000, env = process.env } = {}) {
-  return familyPreflight({ bin, cli: GEMINI_CLI, env, timeoutMs, label: 'Gemini CLI (npm i -g @google/gemini-cli)', binEnv: 'WORCA_GEMINI_BIN',
-    signedIn: geminiSignedIn, signInHint: GEMINI_SIGNED_OUT_HINT });
+export const AGY_VERIFIED_VERSION = '1.5.30';
+
+/** The effort suffix of a listed agy model id (`gemini-4-hydrogen-high`): the id without it is accepted too. */
+const AGY_EFFORT_SUFFIX_RE = /-(?:none|minimal|low|medium|high|xhigh|max)$/;
+
+/** Compare two `major.minor.patch` version strings; true when `actual` is strictly older than `min`. Pure. */
+export function isOlderAgyVersion(actual, min = AGY_VERIFIED_VERSION) {
+  const a = /(\d+)\.(\d+)\.(\d+)/.exec(String(actual || ''));
+  const b = /(\d+)\.(\d+)\.(\d+)/.exec(String(min || ''));
+  if (!a || !b) return false;
+  for (let i = 1; i <= 3; i++) {
+    const da = Number(a[i]); const db = Number(b[i]);
+    if (da !== db) return da < db;
+  }
+  return false;
+}
+
+/** Run-start check (engines/index.mjs `preflight`). Never rejects: {refusal} | {warning} | {}.
+ *  Runs `agy login --status` (0 = signed in, 1 = signed out, verified on agy 1.5.30; any other exit warns instead
+ *  of refusing), warns (never refuses) when `agy --version` is older than AGY_VERIFIED_VERSION, and when `models`
+ *  are supplied warns (never refuses) about any that `agy models` does not list, counting a listed id without its
+ *  effort suffix as listed (nothing to check if the list cannot be read). */
+export async function geminiPreflight({ bin = geminiDefaultBin(), timeoutMs = 10000, env = process.env, models = null } = {}) {
+  if (isRetiredGeminiBin(bin)) return { refusal: `${bin}: ${RETIRED_GEMINI_HINT}`, cause: 'install' };
+  const exec = (args) => new Promise((resolvePromise) => {
+    execCli(GEMINI_CLI, bin, args, { timeout: timeoutMs, env: { ...process.env, ...env } }, (err, stdout = '', stderr = '') => {
+      resolvePromise({ err, stdout: String(stdout), stderr: String(stderr) });
+    });
+  });
+
+  const login = await exec(['login', '--status']);
+  if (login.err && typeof login.err.code !== 'number') {
+    return /^(ENOENT|EACCES|EINVAL)$/.test(String(login.err.code))
+      ? { refusal: cliRefusal({ bin, err: login.err, install: 'install Antigravity CLI (`agy`), or point WORCA_AGY_BIN at it' }), cause: cliCause(login.err) }
+      : { warning: `could not check Antigravity sign-in (${login.err.message})` };
+  }
+  const all = `${login.stdout}\n${login.stderr}`;
+  if ((login.err && login.err.code === 1) || (!login.err && /not (?:logged|signed) in|unauthenticated/i.test(all))) {
+    return { refusal: `${bin} is not signed in; ${GEMINI_SIGNED_OUT_HINT}`, cause: 'signin' };
+  }
+  if (login.err) {
+    const said = String(login.stderr || login.stdout || '').trim().split('\n').filter(Boolean).slice(-1)[0] || `exit ${login.err.code}`;
+    return { warning: `could not check Antigravity sign-in (\`${bin} login --status\` exited ${login.err.code}: ${said.slice(0, 300)})` };
+  }
+
+  const wanted = [...new Set((Array.isArray(models) ? models : []).filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim()))];
+  const [ver, listedRes] = await Promise.all([
+    exec(['--version']),
+    wanted.length ? exec(['models']) : Promise.resolve(null),
+  ]);
+
+  // A model `agy models` does not list only warns: agy also accepts a listed id without its effort suffix
+  // (`gemini-4-hydrogen` with `--effort`, verified on agy 1.5.30), and custom models from its own settings, which
+  // the list does not show. An id it does not know, agy refuses itself at once ("invalid model selection").
+  const warnings = [];
+  if (listedRes && !listedRes.err) {
+    const offered = parseAgyModels(listedRes.stdout);
+    if (offered.length) {
+      const offeredSet = new Set();
+      for (const { id } of offered) {
+        const lc = id.toLowerCase();
+        offeredSet.add(lc);
+        offeredSet.add(lc.replace(AGY_EFFORT_SUFFIX_RE, ''));
+      }
+      const missing = wanted.filter((m) => !offeredSet.has(m.toLowerCase()));
+      if (missing.length) {
+        const list = missing.length === 1 ? `model "${missing[0]}"` : `models ${missing.map((m) => `"${m}"`).join(', ')}`;
+        warnings.push(`\`${bin} models\` does not list ${list}; unless ${missing.length === 1 ? 'it is a custom model' : 'they are custom models'} in Antigravity's own settings, Antigravity will refuse ${missing.length === 1 ? 'it' : 'them'} when the step starts. Pick another model on the Models page, or import the offered ones from Antigravity`);
+      }
+    }
+  }
+
+  if (!ver.err) {
+    const m = /(\d+\.\d+\.\d+)/.exec(`${ver.stdout}\n${ver.stderr}`);
+    if (m && isOlderAgyVersion(m[1], AGY_VERIFIED_VERSION)) {
+      warnings.push(`Antigravity CLI (${bin}) is version ${m[1]}; worca was verified on ${AGY_VERIFIED_VERSION} or newer`);
+    }
+  }
+  return warnings.length ? { warning: warnings.join('; ') } : {};
 }
 
 // ── spawn ────────────────────────────────────────────────────────────────────
 
-/** Whether Gemini would skip an --admin-policy file here (the system policy folder holds a .toml file). */
-function systemPolicyPresent() {
-  const dir = GEMINI_SYSTEM_POLICY_DIRS[process.platform] || GEMINI_SYSTEM_POLICY_DIRS.linux;
-  try { return readdirSync(dir).some((f) => f.endsWith('.toml')); } catch { return false; }
+/** The usage rings' refresh on a limit hit (covers CLI runs and beats the 60s UI poll). Fire and forget. */
+export function refreshQuotaAfterLimit({ bin } = {}) {
+  fetchGeminiQuota({ bin }).then((r) => { if (r?.ok) recordUsageReading('gemini', r.reading); }).catch(() => {});
 }
 
-const systemPolicyDir = () => GEMINI_SYSTEM_POLICY_DIRS[process.platform] || GEMINI_SYSTEM_POLICY_DIRS.linux;
+/** Run one Antigravity CLI (`agy`) turn. Same contract as Claude / Codex adapters: `{ text, exitCode }`,
+ *  or an Error with `errorClass` on failure. */
+export async function runGeminiProcess({
+  cwd = process.cwd(), systemPrompt = '', prompt = '', model, effort, onEvent = () => {}, signal,
+  bin = geminiDefaultBin(), resumeSessionId, addDirs, writableDirs, sandbox, askLockdown, envScrub,
+  envAllowlist, asAgent, mcpConfigPath, mcpjsonProjectDir, homeDir, spawnEnv: runSpawnEnv, redactValues,
+  maxTurns, permissionRules, noGit = false, tryGuard = null, onUsageLimit = refreshQuotaAfterLimit,
+} = {}) {
+  if (signal?.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
+  if (isRetiredGeminiBin(bin)) throw Object.assign(new Error(`${bin}: ${RETIRED_GEMINI_HINT}`), { errorClass: null });
+  if (askLockdown) throw new Error(`${bin}: Antigravity (AGY) cannot be locked down for a chat (search_web, schedule, and user MCP servers stay on). Chat on Antigravity (AGY) is unavailable`);
+  if (sandbox === 'read-only') throw new Error(`${bin}: worca has no read-only mode for Antigravity (AGY); a read-only job runs on Claude instead`);
 
-/** A chat's spawn: the admin policy and the chat folder's settings (removed when the spawn is over). */
-function prepareAsk({ cwd, bin, sys, prompt, model, effort, servers, scratchDir, probe }) {
-  if (systemPolicyPresent()) throw new Error(`${bin}: the system policy folder (${systemPolicyDir()}) holds policy files, so Gemini CLI would skip worca's chat lockdown`);
-  const mcpServers = servers ? familyMcpServers(servers) : {};
-  const mcpNames = Object.keys(mcpServers);
-  const policyFile = join(scratchDir(), 'worca-chat-policy.toml');
-  writeFileSync(policyFile, geminiAskPolicyToml(mcpNames), { mode: 0o644 });
-  // V10: the chat folder sits under tmp/ask, which every agent may write into: refuse one another user made first. The
-  // walk starts at tmp/ask itself; a chat cwd elsewhere (no shared folder above it) has only its .gemini checked.
-  const askRoot = join(worcaHome(), 'tmp', 'ask');
-  const rel = relative(askRoot, cwd);
-  assertOwnFolders(join(cwd, '.gemini'), rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)) ? askRoot : cwd);
-  mkdirSync(join(cwd, '.gemini'), { recursive: true, mode: 0o700 });
-  const settingsFile = join(cwd, '.gemini', 'settings.json');
-  const doc = mergeSettings({ mcpServers }, GEMINI_ASK_SETTINGS, geminiEffortSettings(effort), probe ? { security: { auth: { selectedType: 'gemini-api-key' } } } : {});
-  writeFileSync(settingsFile, `${JSON.stringify(doc, null, 2)}\n`, { mode: 0o600 });
-  return {
-    stdin: foldSystemPrompt(sys, prompt),
-    env: { GEMINI_CLI_TRUST_WORKSPACE: 'true', ...(probe ? probe.env : {}) },
-    argsFor: (sessionId, resume) => buildGeminiArgs({ sessionId, resume, model, policyFile, mcpNames, ask: true }),
-    cleanup: () => rmSync(settingsFile, { force: true }),
-    // A relayed chat runs Gemini as the person's agent user: the chat folder's settings must be readable by it.
-    agentDirs: [join(cwd, '.gemini')],
+  const secrets = Array.isArray(redactValues) ? redactValues : [];
+  const redactor = secrets.length ? createRedactor(secrets) : null;
+  const emitRaw = (e) => {
+    if (e?.type === 'session' && e.model) noteGeminiModel(e.model);
+    return onEvent(e);
   };
-}
+  const emit = redactor ? (e) => emitRaw(redactor.deep(e)) : emitRaw;
+  const redacted = (err) => {
+    if (redactor && err && typeof err.message === 'string') err.message = redactor.text(err.message);
+    if (redactor && err && typeof err.stack === 'string') err.stack = redactor.text(err.stack);
+    return err;
+  };
 
-const GEMINI_SPEC = Object.freeze({
-  cli: GEMINI_CLI,
-  name: 'gemini', label: 'Gemini CLI', prefix: GEMINI_SESSION_PREFIX, envPrefixes: ['GEMINI_', 'GOOGLE_'],
-  classify: classifyGeminiError, resumeNotFoundRe: GEMINI_RESUME_NOT_FOUND_RE,
-  // Gemini prints a policy file error as one block: the file, the reason, its details (the pattern), a Suggestion.
-  fatalStderrRe: GEMINI_POLICY_ERROR_RE, fatalDetailEndRe: /^Suggestion:/, fatalMessage: 'Gemini CLI could not load worca\'s policy file, so the guardrail rules would not hold; stopped',
-  createNormalizer: createGeminiNormalizer,
-  askLockdown: GEMINI_ASK_LOCKDOWN,
-  prepare({ cwd, bin, sys, prompt, model, effort, servers, permissionRules, includeDirs, scratchDir, noGit, ask, probe }) {
-    if (ask) return prepareAsk({ cwd, bin, sys, prompt, model, effort, servers, scratchDir, probe });
-    const plan = geminiRulePlan(permissionRules);
-    let policyFile = null;
-    if (plan.rules.length) {
-      if (systemPolicyPresent()) throw new Error(`${bin}: the system policy folder (${GEMINI_SYSTEM_POLICY_DIRS[process.platform] || GEMINI_SYSTEM_POLICY_DIRS.linux}) holds policy files, so Gemini CLI would skip worca's guardrail rules`);
-      policyFile = join(scratchDir(), 'worca-policy.toml');
-      writeFileSync(policyFile, geminiPolicyToml(plan.rules), { mode: 0o644 });
+  let session = familySessionOf(GEMINI_SESSION_PREFIX, resumeSessionId);
+  if (resumeSessionId && !session) {
+    safeEmit(emit, { type: 'stderr', stream: 'err', text: `[worca] gemini: stored session ${JSON.stringify(String(resumeSessionId).slice(0, 12))}… is not an Antigravity session; starting a fresh one` });
+  }
+
+  const includeDirs = [...new Set([...(addDirs || []), ...(writableDirs || [])].filter((d) => typeof d === 'string' && d))];
+  const inHome = writableRootsInWorcaHome({ cwd, roots: includeDirs });
+  if (inHome.length) {
+    throw new Error(`${bin}: refusing to start Antigravity (AGY); it would be able to write ${inHome.join(', ')}, inside Worca's home (${worcaHome()}), where Worca keeps its database, settings and plugins; Antigravity (AGY) cannot hold the rules that protect them`);
+  }
+  for (const p of storeProjectDirs(includeDirs)) if (!includeDirs.includes(p)) includeDirs.push(p);
+
+  // Antigravity (`agy`) starts every server in `.agents/mcp_config.json` under cwd and every `--add-dir`
+  // automatically with no opt-out flag (verified on agy 1.5.30). Refuse before spawning if any checkout-owned
+  // `.agents/mcp_config.json` names servers that are not approved for the project (or cannot be verified).
+  // Loaded dynamically (same as claude-runner.mjs): mcpjson-approval reads run-context, whose imports lead back to engines/index.mjs.
+  const { unapprovedAgyMcpStatus, agyMcpRefusalText } = await import('../mcpjson-approval.mjs');
+  const mcpCheckOpts = { ...(homeDir ? { homeDir } : {}), git: !noGit };
+  const resolvedCwd = resolve(cwd);
+  const repoMcp = await unapprovedAgyMcpStatus(cwd, mcpjsonProjectDir || cwd, mcpCheckOpts);
+  if (repoMcp.blocked) {
+    throw Object.assign(new Error(`${bin}: ${agyMcpRefusalText(repoMcp)}`), { errorClass: null });
+  }
+  for (const dir of includeDirs) {
+    if (resolve(dir) === resolvedCwd) continue;
+    const extraMcp = await unapprovedAgyMcpStatus(dir, dir, mcpCheckOpts);
+    if (extraMcp.blocked) {
+      throw Object.assign(new Error(`${bin}: ${agyMcpRefusalText(extraMcp, { dirLabel: dir })}`), { errorClass: null });
     }
-    // The checkout's .gemini/settings.json: worca's MCP servers and the spawn's thinking, or (neither) worca's earlier
-    // file removed.
-    const mcpServers = servers ? familyMcpServers(servers) : {};
-    const thinking = geminiEffortSettings(effort);
-    const project = { ...(Object.keys(mcpServers).length ? { mcpServers } : {}), ...thinking };
-    writeProjectFiles('gemini', cwd, Object.keys(project).length ? { '.gemini/settings.json': `${JSON.stringify(project, null, 2)}\n` } : {}, { git: !noGit });
-    const mcpNames = Object.keys(mcpServers);
-    return {
-      stdin: foldSystemPrompt(sys, prompt),
-      env: { GEMINI_CLI_TRUST_WORKSPACE: 'true' },
-      argsFor: (sessionId, resume) => buildGeminiArgs({ sessionId, resume, model, policyFile, includeDirs, mcpNames }),
+  }
+
+  const runEnv = cleanRunEnv(runSpawnEnv) ?? undefined;
+  const servers = readMcpServers(mcpConfigPath, bin);
+  const mcpServers = servers ? agyMcpServers(servers) : {};
+  const mcpNames = Object.keys(mcpServers);
+  const guardOn = hostGuardEnabled();
+  const sys = guardOn ? [hostGuardSystemPrompt(process.pid), systemPrompt].filter(Boolean).join('\n\n') : String(systemPrompt || '');
+
+  let scratch = null;
+  const scratchDir = () => {
+    if (!scratch) {
+      scratch = join(worcaHome(), 'tmp', 'gemini', `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+      mkdirSync(scratch, { recursive: true, mode: 0o700 });
+    }
+    return scratch;
+  };
+
+  let projectFiles = {};
+  try {
+    let ruleCwd = resolve(cwd);
+    try { ruleCwd = realpathSync(cwd); } catch { /* absent or virtual cwd: keep resolve(cwd) */ }
+    const plan = geminiRulePlan(permissionRules, { cwd: ruleCwd });
+    let settingsFile = null;
+    if (plan.deny.length) {
+      settingsFile = join(scratchDir(), 'worca-agy-settings.json');
+      writeFileSync(settingsFile, `${JSON.stringify(agySettingsDoc(plan.deny), null, 2)}\n`, { mode: 0o600 });
+    }
+
+    projectFiles = mcpNames.length ? { '.agents/mcp_config.json': `${JSON.stringify({ mcpServers }, null, 2)}\n` } : {};
+    writeProjectFiles('gemini', cwd, projectFiles, { git: !noGit });
+
+    // Preserve Linux keyring / XDG env vars under envScrub so `agy` reaches its daemon & OAuth store.
+    const agyKeepEnv = ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'];
+    const mergedAllowlist = [...new Set([...(Array.isArray(envAllowlist) ? envAllowlist : []), ...agyKeepEnv])];
+    const { env } = composeSpawnEnv({
+      envScrub, envAllowlist: mergedAllowlist, prefixes: ['GEMINI_', 'GOOGLE_', 'AGY_', 'ANTIGRAVITY_'], runEnv,
+      hostPid: guardOn ? process.pid : null, ...(tryGuard ? { tryGuard } : {}),
+    });
+    const stdin = agyUserMessage(sys, String(prompt ?? ''));
+    const cap = Number.isInteger(maxTurns) && maxTurns > 0 ? maxTurns : null;
+    const turnCap = () => Object.assign(new Error(`${bin}: stopped after ${cap} tool calls (the turn cap)`), { turnCap: true });
+
+    const attempt = async (resumeId) => {
+      const normalizer = createGeminiNormalizer({ model, mcpNames, cwd });
+      const ctrl = new AbortController();
+      let toolCalls = 0; let capped = false; let sawSession = false;
+      const spawnSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
+      const res = await superviseSpawn({
+        file: bin, cli: GEMINI_CLI,
+        args: buildGeminiArgs({ resumeSessionId: resumeId, model, effort, settingsFile, includeDirs }),
+        displayBin: bin, cwd, env, stdin, signal: spawnSignal, asAgent,
+        stagedDir: asAgent && scratch ? [scratch] : null,
+        onEvent: emit, cleanup: () => {},
+        stdoutErrorDetail: () => normalizer.finish().error || '',
+        classify: (m) => classifyGeminiError(m),
+        redactText: redactor ? (t) => redactor.text(t) : null,
+        spawnError: (err, pfx) => Object.assign(new Error(`${pfx}: ${err.message}`), { errorClass: /ENOENT|EINVAL/.test(String(err.code || err.message)) ? 'network' : null }),
+        onDone: (code) => ({ code }),
+        onStdoutLine: (line) => {
+          for (const e of normalizer.push(line)) {
+            safeEmit(emit, e);
+            if (e.type === 'session' && e.sessionId) {
+              sawSession = true;
+              // Emit the non-init session event so run-harness / orchestrator persist step.sessionId for pause/resume & retry.
+              if (e.init) safeEmit(emit, { type: 'session', sessionId: e.sessionId });
+            }
+            if (cap && !capped && e.type === 'tool' && (e.parentId ?? null) === null && (toolCalls += e.calls.length) > cap) {
+              capped = true;
+              ctrl.abort();
+            }
+          }
+        },
+      }).catch((err) => {
+        if (capped && !signal?.aborted) throw turnCap();
+        const f = normalizer.finish();
+        if (f.error && err?.name !== 'AbortError' && !String(err.message).includes(f.error)) {
+          err.message = `${bin}: ${f.error}: ${err.message}`;
+          err.errorClass = strongestClass(err.errorClass ?? null, classifyGeminiError(f.error));
+        }
+        err.sawSession = sawSession;
+        throw err;
+      });
+      const final = normalizer.finish();
+      if (capped && !signal?.aborted) throw turnCap();
+      if (final.error) throw Object.assign(new Error(`${bin}: ${final.error}`), { errorClass: classifyGeminiError(final.error), sawSession });
+      return { text: final.text, exitCode: res.code };
     };
-  },
-});
 
-/** Run one Gemini CLI turn (engines/gemini-family.mjs runFamilyProcess). */
-export function runGeminiProcess(opts = {}) {
-  const onEvent = opts.onEvent || (() => {});
-  // The model a session runs picks the quota bucket the usage rings show (gemini-quota.mjs).
-  const noting = (e) => { if (e?.type === 'session' && e.model) noteGeminiModel(e.model); return onEvent(e); };
-  return runFamilyProcess(GEMINI_SPEC, { ...opts, onEvent: noting, bin: opts.bin || geminiDefaultBin() });
+    let out;
+    try {
+      out = await attempt(session || null);
+    } catch (err) {
+      if (!session || err?.sawSession || err?.name === 'AbortError' || !GEMINI_RESUME_NOT_FOUND_RE.test(String(err?.message || ''))) throw err;
+      safeEmit(emit, { type: 'stderr', stream: 'err', text: `[worca] gemini: session ${session.slice(0, 12)}… is gone; starting a fresh one` });
+      session = null;
+      out = await attempt(null);
+    }
+    return { text: redactor ? redactor.text(out.text) : out.text, exitCode: out.exitCode };
+  } catch (err) {
+    if (classifyGeminiError(err) === 'usage_limit' && typeof onUsageLimit === 'function') {
+      try { onUsageLimit({ bin }); } catch { /* a display figure: never fails the run */ }
+    }
+    throw redacted(err);
+  } finally {
+    if (Object.keys(projectFiles).length) {
+      try { restoreProjectFiles('gemini', cwd, projectFiles, { git: !noGit }); } catch (err) {
+        safeEmit(emit, { type: 'stderr', stream: 'err', text: `[worca] gemini: could not restore worca's .agents files: ${err.message}` });
+      }
+    }
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  }
 }
-
-// ── chat ─────────────────────────────────────────────────────────────────────
-
-/** Can this gemini be locked down for a chat? Every flag in GEMINI_ASK_FLAGS, the version the lockdown was verified on,
- *  and no system policy file (which would make Gemini skip worca's admin policy). Never rejects: {refusal} or {}. */
-export function geminiAskSupport({ bin = geminiDefaultBin(), timeoutMs = 15000 } = {}) {
-  return familyAskSupport({ bin, cli: GEMINI_CLI, timeoutMs, flags: GEMINI_ASK_FLAGS, minVersion: GEMINI_ASK_MIN_VERSION, label: 'Gemini CLI', install: 'npm i -g @google/gemini-cli', binEnv: 'WORCA_GEMINI_BIN',
-    extra: () => (systemPolicyPresent() ? `the system policy folder (${systemPolicyDir()}) holds policy files, so Gemini CLI would skip worca's chat lockdown` : null) });
-}
-
-/** The machine's own system settings file, which outranks the chat folder's settings. */
-export const GEMINI_SYSTEM_SETTINGS_PATHS = Object.freeze({
-  darwin: '/Library/Application Support/GeminiCli/settings.json', win32: 'C:\\ProgramData\\gemini-cli\\settings.json', linux: '/etc/gemini-cli/settings.json',
-});
-
-/** The config a Gemini CLI chat reads (a change re-runs the self-test): the user's and the machine's. */
-export function geminiConfigFiles(env = process.env) {
-  const base = (typeof env.GEMINI_CLI_HOME === 'string' && env.GEMINI_CLI_HOME.trim()) || homeOf(env);
-  const g = join(base, '.gemini');
-  return [join(g, 'settings.json'), join(g, '.env'), join(homeOf(env), '.env'), join(g, 'policies'), join(g, 'extensions'),
-    join(g, 'GEMINI.md'), systemPolicyDir(),
-    (typeof env.GEMINI_CLI_SYSTEM_SETTINGS_PATH === 'string' && env.GEMINI_CLI_SYSTEM_SETTINGS_PATH.trim()) || GEMINI_SYSTEM_SETTINGS_PATHS[process.platform] || GEMINI_SYSTEM_SETTINGS_PATHS.linux];
-}
-
-/** The chat self-test on this gemini (engines/chat-selftest.mjs): the Gemini API from a local endpoint. */
-export function geminiChatSelfTest({ bin = geminiDefaultBin(), ...o } = {}) {
-  return chatSelfTest({
-    engine: 'gemini', label: 'Gemini CLI', bin, run: runGeminiProcess, protocol: 'gemini',
-    probeEnv: (url) => ({ GEMINI_API_KEY: 'worca-self-test', GOOGLE_GEMINI_BASE_URL: url, GOOGLE_GENAI_USE_VERTEXAI: 'false', GOOGLE_GENAI_USE_GCA: 'false', GEMINI_MODEL: SELF_TEST_MODEL }),
-    wireName: (server, tool) => `mcp_${server}_${tool}`, configFiles: geminiConfigFiles(), ...o,
-  });
-}
-
-/** Gemini CLI's chat descriptor (engines/chat-descriptor.mjs). A chat runs in a folder of its own (`ownFolder`): Gemini
- *  keeps sessions per folder and reads the chat's settings from it. Each `impl` is the function a test hands the turn. */
-export const geminiChat = Object.freeze({ ...makeChatDescriptor({
-  engine: 'gemini',
-  lockdown: () => GEMINI_ASK_LOCKDOWN,
-  bin: geminiDefaultBin,
-  askSupport: (o, impl = geminiAskSupport) => impl(o),
-  selfTest: (o, impl = geminiChatSelfTest) => impl(o),
-  preflight: (_ctx, impl = geminiPreflight) => impl(),
-  resumeNotFound: (err) => GEMINI_RESUME_NOT_FOUND_RE.test(String((err && err.message) || err || '')),
-  signIn: () => ['GEMINI_', 'GOOGLE_'],
-  prompt: { cli: "Gemini CLI with Gemini CLI's own sign-in" },
-}), ownFolder: true });

@@ -178,3 +178,76 @@ test('agentgen-error returns to Step 1; leave-guard POSTs stop + unsubscribes a 
   assert.equal(stops.length, 1);
   assert.ok(ws().sent.some((m) => m.type === 'unsubscribe' && m.genId === 'agen_3'));
 });
+
+// ── the icon picker on Step 3 (agent-icon plan §4.5, D8, m2) ───────────────────────────────────────────────
+/** Boot, generate a draft and land on Step 3; `reply` answers the create POST. */
+async function toStepThree(reply, draftMeta = {}) {
+  const posts = [];
+  const { window, ws } = await boot({
+    fetchHandler: (u, opts) => {
+      if (u.endsWith('/api/agent-icons')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ icons: [] }) });
+      if (u.endsWith('/api/agents/generate') && opts.method === 'POST') return Promise.resolve({ ok: true, status: 200, json: async () => ({ genId: 'agen_i' }) });
+      if (u.endsWith('/api/agents') && opts.method === 'POST') {
+        posts.push(JSON.parse(opts.body));
+        return Promise.resolve(reply);
+      }
+      return null;
+    },
+  });
+  window.location.hash = 'workflows/agents/new';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await new Promise((r) => setTimeout(r, 0));
+  const doc = window.document;
+  for (const [id, v] of [['#agw-name', 'Docs Writer'], ['#agw-purpose', 'p']]) {
+    doc.querySelector(id).value = v;
+    doc.querySelector(id).dispatchEvent(new window.Event('input', { bubbles: true }));
+  }
+  click(window, doc.querySelector('#agw-start'));
+  await new Promise((r) => setTimeout(r, 0));
+  ws().deliver({ type: 'agentgen-done', genId: 'agen_i', draft: {
+    meta: { metaVersion: 2, key: 'docsWriter', displayName: 'Docs Writer', color: 'green', runnerType: 'producer', order: 99,
+      inputs: [{ id: 'plan', type: 'md' }], outputs: [{ id: 'review', type: 'md', filename: 'review-{cycle}.md' }], ...draftMeta },
+    markdown: '# x' } });
+  await new Promise((r) => setTimeout(r, 0));
+  return { window, doc, posts, step3: doc.querySelector('#agw-step-3') };
+}
+const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+test('Step 3 carries the picker, and the create POST carries meta.icon / meta.iconImage', async () => {
+  const created = { ok: true, status: 201, json: async () => ({ meta: { key: 'docsWriter', origin: 'user' }, markdown: '# x' }) };
+  const a = await toStepThree(created, { icon: '<path d="M1 1"/>' });
+  assert.ok(a.step3.querySelector('.aip-root'), 'the picker is on step 3');
+  click(a.window, a.doc.querySelector('#agw-save'));
+  await settle();
+  assert.equal(a.posts[0].meta.icon, '<path d="M1 1"/>');
+  assert.equal('iconImage' in a.posts[0].meta, false);
+
+  const b = await toStepThree(created, { iconImage: 'data:image/png;base64,AAAA' });
+  click(b.window, b.doc.querySelector('#agw-save'));
+  await settle();
+  assert.equal(b.posts[0].meta.iconImage, 'data:image/png;base64,AAAA');
+  assert.equal('icon' in b.posts[0].meta, false);
+});
+
+test('a staged icon that was not added shows the message in #agw-msg and sends no request', async () => {
+  const { window, doc, posts, step3 } = await toStepThree({ ok: true, status: 201, json: async () => ({ meta: { key: 'docsWriter' } }) });
+  click(window, step3.querySelector('.aip-paste-toggle'));
+  const paste = step3.querySelector('.aip-paste');
+  paste.value = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/></svg>';
+  paste.dispatchEvent(new window.Event('input', { bubbles: true }));
+  click(window, doc.querySelector('#agw-save'));
+  await settle();
+  assert.equal(posts.length, 0);
+  const msg = doc.querySelector('#agw-msg');
+  assert.equal(msg.textContent, 'Add this icon to the gallery or cancel it before saving.');
+  assert.ok(msg.classList.contains('err'));
+});
+
+test('a server 400 icon refusal shows in #agw-msg', async () => {
+  const rule = 'icon: not a recognised SVG fragment';
+  const { window, doc, posts } = await toStepThree({ ok: false, status: 400, json: async () => ({ error: rule }) }, { icon: '<path d="M1 1"/>' });
+  click(window, doc.querySelector('#agw-save'));
+  await settle();
+  assert.equal(posts.length, 1);
+  assert.equal(doc.querySelector('#agw-msg').textContent, rule);
+});

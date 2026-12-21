@@ -192,6 +192,7 @@ test('run(): a throw AFTER createPipeline pauses on the pre-engine point with re
 test('resume(): the shell consumes the _engineRehydrate bag and never reads rp.bus', async () => {
   const dir = await makeRepo();
   const p = await createPipeline(dir, { promptText: 'demo', sourceType: 'prompt' });
+  getDb().prepare("UPDATE pipelines SET status = 'paused' WHERE id = ?").run(p.id); // a parked run, as resume() requires
   const rp = {
     version: 99, kind: 'stub-boundary', stepIndex: 0, pipelineDir: p.dir,
     stepModels: null, workflowId: 'wf_stub', guardrailsId: 'permissive', toolInstruction: '',

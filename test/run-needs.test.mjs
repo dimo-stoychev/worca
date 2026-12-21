@@ -134,6 +134,22 @@ test('case 7 failed: Implementation failed. Finished at 14:19. with Open logs', 
   assert.deepEqual(acts(n), [['open-logs', 'chev', 'Open logs', '', 'advanced', false, '']]);
 });
 
+test('case 8b stopped by the reviewer: the reason, one full stop, then the time', async () => {
+  const { runNeed } = await load();
+  const at = (reviewStop) => runNeed({ status: 'stopped', end: { step: '', by: '', at: '14:03', reviewStop } }).text;
+  assert.equal(at('the base check failed'), 'Stopped by the reviewer: the base check failed. Finished at 14:03.');
+  assert.equal(at('the base check failed.'), 'Stopped by the reviewer: the base check failed. Finished at 14:03.');
+  assert.equal(at(''), 'Stopped. Finished at 14:03.');
+});
+
+test('case 8c a long reviewer reason: 500 characters in the text, the whole sentence in the title, no "…."', async () => {
+  const { runNeed } = await load();
+  const n = runNeed({ status: 'stopped', end: { step: '', by: '', at: '14:03', reviewStop: 'y'.repeat(1200) } });
+  assert.equal(n.text, `Stopped by the reviewer: ${'y'.repeat(499)}… Finished at 14:03.`);
+  assert.equal(n.title, `Stopped by the reviewer: ${'y'.repeat(1200)}. Finished at 14:03.`);
+  assert.equal(runNeed({ status: 'stopped', end: { step: '', by: 'ana', at: '14:03' } }).title, '');
+});
+
 test('case 8 stopped: Stopped by ana. Finished at 14:19.', async () => {
   const { runNeed } = await load();
   const n = runNeed({ status: 'stopped', end: { step: 'Plan', by: 'ana', at: '14:19' } });
@@ -603,4 +619,10 @@ test('the function is pure (I15): the same input twice gives deep-equal, fresh o
   for (const o of inA) assert.ok(!inInput.has(o), `taken from the input: ${JSON.stringify(o)}`);
   assert.equal(find(a, 'scope').details.scope, frozen.scope);
   assert.ok(find(a, 'conflicts').actions[0].menu.length && find(a, 'warnings').details.items.length, 'the input reaches the menu and the list');
+});
+
+test('a watch stopped on an unfetched base says which ref is missing', async () => {
+  const { runNeeds } = await load();
+  const [n] = runNeeds({ status: 'done', pr: OPEN, watch: WATCH({ status: 'needs-person', reason: 'base-not-fetched:upstream/dev', fixRuns: 0 }) });
+  assert.match(JSON.stringify(n), /Watch stopped\. The pull request's base commit is not in upstream\/dev: fetch dev from its repository\./);
 });

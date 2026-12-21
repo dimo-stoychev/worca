@@ -5,8 +5,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { rm } from 'node:fs/promises';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { withGw } from './helpers/with-env.mjs';
 import { addProject } from '../src/core/projects.mjs';
@@ -149,4 +151,30 @@ test('GET /api/policy/notes: mcpOptOut is validated like the run body (no policy
   const ok = await q(`${billing.id}|manual:pg`);
   assert.equal(ok.status, 200);
   assert.deepEqual((await ok.json()).notes, []);
+});
+
+test('POST /api/mcp/preview: on engine=gemini surfaces user ~/.gemini/config/mcp_config.json server names only, omitted on claude', async () => {
+  const fakeHome = tmpDir('mcp-api-agy-home-');
+  tempDirs.push(fakeHome);
+  await mkdir(join(fakeHome, '.gemini', 'config'), { recursive: true });
+  await writeFile(join(fakeHome, '.gemini', 'config', 'mcp_config.json'), JSON.stringify({
+    mcpServers: {
+      myPersonal: { command: '/usr/bin/node', args: ['s.js'], env: { SECRET_KEY: 'super-secret-token' } },
+    },
+  }));
+  const prevHome = process.env.HOME;
+  process.env.HOME = fakeHome;
+  try {
+    const claudeBody = await (await post('/api/mcp/preview', { target: { projectKey: key }, engine: 'claude' })).json();
+    assert.equal(claudeBody.engineUserMcp, undefined);
+    const agyBody = await (await post('/api/mcp/preview', { target: { projectKey: key }, engine: 'gemini' })).json();
+    assert.deepEqual(agyBody.engineUserMcp, {
+      engine: 'gemini',
+      source: '~/.gemini/config/mcp_config.json',
+      servers: ['myPersonal'],
+    });
+    assert.equal(JSON.stringify(agyBody).includes('super-secret-token'), false, 'no secret values leak into preview');
+  } finally {
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+  }
 });

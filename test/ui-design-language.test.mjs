@@ -64,20 +64,24 @@ const lgPart = (s) => /(?:\.ask-composer-box|\.rov-card|\.rov-strip|\.chat-live-
 // marks, the file row and the chip as pills: a part passes when the selector STARTS with a class of the widget column's
 // own (`.chat-widget…`, `.chat-widgets-chip…`, `.chat-run-…`, `.chat-piece-…`), so `.card .chat-widget-seg` does not.
 const wgPart = (s) => /^\.(?:chat-widget|chat-widgets-chip|chat-run-|chat-piece-)/.test(s.trim());
+// The Schedules page (docs/design-system.md › Schedules page, schedules page plan 2026-12-12) draws the boards' pills and
+// 12-20 px corners: a part passes when the selector STARTS with the page's own `.sx-` class, so `.card .sx-row` does not.
+const sxPart = (s) => /^\.sx-/.test(s.trim());
 // --r-widget, the one large corner: a widget card and a followed run's card, by exact selector.
 const WIDGET_CORNER = ['.chat-widget', '.chat-run-card'];
 test('--r-pill only on the switch track, the run status line (.rl-) and the chat widget cards\' pills; --r-lg only on the chat composer shell, the raised chat card and the run page\'s cards; --r-widget only on the cards beside a chat', () => {
   const uses = (tok) => ALL.filter((r) => decls(r.body, 'border-radius').some(([, v]) => v.includes(`var(--r-${tok})`)));
-  assert.deepEqual(uses('pill').filter((r) => !splitTop(r.sel).every((s) => /^\.switch$/.test(s) || rlPart(s) || wgPart(s))).map((r) => where(r, 'pill')), []);
+  assert.deepEqual(uses('pill').filter((r) => !splitTop(r.sel).every((s) => /^\.switch$/.test(s) || rlPart(s) || wgPart(s) || sxPart(s))).map((r) => where(r, 'pill')), []);
   assert.deepEqual(['.chat-widget-seg', '.chat-widget-btns > .btn', '.chat-widgets-chip', '.chat-run-file', '.chat-piece-bar > span',
     '.card .chat-widget-seg', '.btn', '.chat-home-preset', '.chat-live-row'].map(wgPart), [true, true, true, true, true, false, false, false, false]);
+  assert.deepEqual(['.sx-row', '.sx-pill', ' .sx-chip', '.card .sx-row', '.btn'].map(sxPart), [true, true, true, false, false]);
   assert.deepEqual(uses('widget').map((r) => r.sel).filter((sel) => !WIDGET_CORNER.includes(sel)), [], '--r-widget on the cards beside a chat only');
   for (const sel of WIDGET_CORNER) assert.ok(uses('widget').some((r) => r.sel === sel), `${sel} has the large corner`);
   assert.deepEqual(['.rl-track', '.rl[data-tone="x"] .rl-ink', '.rl-cell.is-now', '.rl .bar', '.rl-x .bar', '.btn:not(.rl-x)',
     '.card:has(.rl-pill)', '.chip:is(.rl-a, .x)', '.mk-tile[data-x=".rl-a"]'].map(rlPart), [true, true, true, false, false, false, false,
     false, false]);
   // Raised chat cards (design-system › Raised chat cards): the run proposal's shell, exactly `.rpc-card`.
-  assert.deepEqual(uses('lg').filter((r) => !splitTop(r.sel).every((s) => s === '.rpc-card' || lgPart(s))).map((r) => where(r, 'lg')), []);
+  assert.deepEqual(uses('lg').filter((r) => !splitTop(r.sel).every((s) => s === '.rpc-card' || lgPart(s) || sxPart(s))).map((r) => where(r, 'lg')), []);
   assert.deepEqual(['.rov .rov-card', '.rov-card.rov-extra', '.rov-card:hover', ':is(.rov-card, .rov-strip)'].map((s) => splitTop(s).every(lgPart)),
     [true, false, false, false]);
   for (const end of ['.rov-card', '.rov-strip', '.chat-live-strip']) {
@@ -235,7 +239,7 @@ test('no coloured left-border accent cards (D16)', () => {
   assert.deepEqual(bad, []);
 });
 
-const KIND_CHIPS = ['.badge', '.flag-chip', '.issue-sev', '.artifact-kind', '.tp-kind', '.sk-kind', '.team-chip .kind',
+const KIND_CHIPS = ['.badge', '.flag-chip', '.issue-sev', '.tp-kind', '.sk-kind', '.team-chip .kind',
   '.hd-ov-file-kind', '.ask-mcard-kind', '.wf-log-live', '.kind-chip', '.tag-chip', '.ps-pill', '.ask-cmd-pill', '.tp-tab-badge'];
 test('kind and state chips are one 11px sans chip with 4px corners (D13)', () => {
   const group = ALL.find((r) => r.sel.startsWith(':is(.badge,'));

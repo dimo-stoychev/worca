@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkConflictMerge } from '../src/core/git-info.mjs';
+import { checkConflictMerge, refHoldsCommit } from '../src/core/git-info.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 const dir = tmpDir('conflict-merge-');
@@ -33,4 +33,23 @@ test('checkConflictMerge: the base must be merged, and no added line may be a co
   const good = commit('a.txt', 'feat and main  \n', 'resolve');
   assert.deepEqual(await checkConflictMerge(dir, { baseSha: base, from: head, to: good }), { ok: true, merged: true, markers: [] });
   assert.equal((await checkConflictMerge(dir, { baseSha: 'nope', from: head, to: good })).ok, false);
+});
+
+test('refHoldsCommit: contained or not; a missing ref or commit is not contained; no repository is an error', async () => {
+  git('checkout', '-qB', 'rh', 'main');
+  const older = git('rev-parse', 'HEAD');
+  const tip = commit('rh.txt', '1\n', 'rh tip');
+  git('update-ref', 'refs/remotes/up/dev', tip);
+  const aside = git('commit-tree', '-m', 'aside', `${older}^{tree}`, '-p', older);
+  const ref = 'refs/remotes/up/dev';
+  const holds = async (sha, r = ref) => refHoldsCommit(dir, { ref: r, sha });
+  assert.deepEqual(await holds(tip), { ok: true, holds: true }, 'equal');
+  assert.deepEqual(await holds(older), { ok: true, holds: true }, 'ancestor');
+  assert.deepEqual(await holds(aside), { ok: true, holds: false }, 'not contained');
+  assert.deepEqual(await holds('a'.repeat(40)), { ok: true, holds: false }, 'never fetched');
+  git('branch', 'up/gone', tip);
+  assert.deepEqual(await holds(tip, 'refs/remotes/up/gone'), { ok: true, holds: false }, 'a local branch of the same name never answers');
+  const bare = tmpDir('conflict-merge-none-');
+  try { assert.equal((await refHoldsCommit(bare, { ref, sha: tip })).ok, false); }
+  finally { rmSync(bare, { recursive: true, force: true }); }
 });

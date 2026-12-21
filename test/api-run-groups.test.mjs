@@ -127,3 +127,26 @@ test('API: Add to group answers 409 for a run sequence and writes nothing (Δ8)'
   assert.equal(g.kind, 'sequence');
   assert.deepEqual(g.members.map((m) => m.title), ['Roles', 'Invites']);
 });
+
+test('API: GET /api/run-groups carries a sequence\'s pr.opensItself and its members\' canPr', async () => {
+  const s = await sequenceOfTwo();
+  const g = (await get('/api/run-groups')).body.groups.find((x) => x.id === s.id);
+  assert.equal(typeof g.pr.opensItself, 'boolean');
+  assert.deepEqual(g.members.map((m) => m.canPr), [false, false]);
+});
+
+test('API: GET /api/run-groups carries pr.notOpened for a one-PR sequence whose attempt failed', async () => {
+  const { createRunSequence, newSequenceId } = await import('../src/core/run-sequences.mjs');
+  const { markTicketFired } = await import('../src/core/scheduler.mjs');
+  const s = createRunSequence({ id: newSequenceId(), title: 'Failed PR', projectKey: 'k', projectDir: PROJECT, sourceBranch: 'main', pr: { open: 'draft', mode: 'one' },
+    members: ['Roles', 'Invites'].map((title, i) => ({ title, request: { projectDir: PROJECT, title, prompt: title }, dependsOn: i ? [1] : [] })) });
+  const out = JSON.stringify({ open: 'draft', source: { open: 'sequence' }, scope: 'project', outcome: { status: 'failed', final: true, reason: 'the host refused the push', at: 'x' } });
+  for (const [i, m] of s.members.entries()) {
+    const id = (await seedPipeline(PROJECT, { status: 'done', title: m.title })).id;
+    getDb().prepare('UPDATE pipelines SET pr_auto = ? WHERE id = ?').run(out, id);
+    markTicketFired(m.ticketId, { pipelineId: id, now: Date.now() + i });
+  }
+  getDb().prepare('UPDATE run_sequences SET ended_at = ? WHERE id = ?').run(new Date().toISOString(), s.id);
+  const g = (await get('/api/run-groups')).body.groups.find((x) => x.id === s.id);
+  assert.equal(g.pr.notOpened, 'the host refused the push');
+});

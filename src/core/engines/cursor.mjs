@@ -19,6 +19,8 @@
 // - unverified: the stream is `system`/`init` (with `session_id`, `model`), `user`, `assistant` (message.content text
 //   blocks, one per message between tool calls), `tool_call` `started`/`completed` pairs keyed by `call_id` whose
 //   `tool_call` holds one `<kind>ToolCall` key (or `function`), and one final `result` (`is_error`, `result` text).
+// - unverified: the model's reasoning streams as `thinking` lines, `delta` ones carrying the next piece in `text`, then
+//   one `completed`; worca joins the pieces into one Thinking row.
 // - unverified: no usage cost is reported (`cost` is false: cost shows as unknown, never $0.00); a `usage` object on
 //   `result` is passed on as tokens when present.
 // - unverified: permissions come from `<cwd>/.cursor/cli.json` `permissions.{allow,deny}` with `Shell(cmd)` (matched
@@ -237,6 +239,13 @@ export function createCursorNormalizer({ model } = {}) {
   const texts = [];
   const started = new Set();
   let sessionId = null; let failed = null; let lastError = null; let resulted = false;
+  let thought = '';   // the reasoning streamed since its last `completed`
+
+  // The reasoning so far as one event (any other line, or its `completed`, ends it).
+  const flushThought = () => {
+    const t = thought; thought = '';
+    return t.trim() ? [{ type: 'thinking', text: t, parentId: null }] : [];
+  };
 
   function toolCall(evt) {
     const id = str(evt.call_id);
@@ -261,6 +270,14 @@ export function createCursorNormalizer({ model } = {}) {
       try { evt = JSON.parse(t); } catch { return []; }
     }
     if (!evt || typeof evt !== 'object') return [];
+    if (evt.type === 'thinking') {
+      if (evt.subtype === 'delta') { thought += str(evt.text); return []; }
+      return evt.subtype === 'completed' ? flushThought() : [];
+    }
+    return [...flushThought(), ...eventsOf(evt)];
+  }
+
+  function eventsOf(evt) {
     switch (evt.type) {
       case 'system':
         if (evt.subtype !== 'init' || !str(evt.session_id)) return [];
@@ -288,7 +305,7 @@ export function createCursorNormalizer({ model } = {}) {
         return [{ type: 'result', text: str(evt.result) || texts.join('\n'), isError: false, ...(Object.keys(usage).length ? { usage } : {}) }];
       }
       default:
-        return [];   // user echo, thinking, partial deltas: nothing worca reads
+        return [];   // user echo, partial deltas: nothing worca reads
     }
   }
   const error = () => failed || (resulted ? null : lastError);

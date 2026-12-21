@@ -5,6 +5,8 @@ export const EVENT_TYPES = Object.freeze(new Set([
   'session', 'text', 'usage', 'tool', 'toolInput', 'toolResult', 'subagent', 'result', 'retry', 'hook', 'stderr', 'log', 'compact', 'background', 'scope', 'limit',
   // A remote spawn's model calls that no `result` covered, as worca's relay measured them: { messages, byModel }.
   'relayCost',
+  // The model's reasoning, one per block: { text, parentId, messageId?, redacted? } (redacted: text is '' and the content is withheld).
+  'thinking',
 ]));
 
 /** Already normalized? `hook` is the one type that carries `raw`; for every other

@@ -5,12 +5,13 @@
 // WORCA_CODEX_LIVE_BIN names one (it serves the Responses API from test/helpers/fake-openai-responses.mjs).
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, realpathSync } from 'node:fs';
+import { rmSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { addGlobalModel, updateProvider, setUtilityModels } from '../src/core/settings.mjs';
 import { codexEndpointSpawn, findCodexEndpointEntry, CODEX_PROVIDER_KEY_ENV } from '../src/core/engines/codex-endpoint.mjs';
-import { runCodexProcess, codexModelPriced, codexInvestigatorRole } from '../src/core/engines/codex.mjs';
+import { runCodexProcess, codexModelPriced, codexInvestigatorRole, codexEffortFor } from '../src/core/engines/codex.mjs';
+import { _resetCodexCatalogCacheForTests } from '../src/core/codex-catalog.mjs';
 import { testModel, CODEX_ENDPOINT_NETWORK_HINT } from '../src/core/model-test.mjs';
 import { fakeCodex } from './helpers/fake-codex.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
@@ -164,4 +165,71 @@ test('an E2B codex run whose every model is on its own endpoint is asked for no 
   } finally {
     for (const k of keys) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
   }
+});
+
+// Findings 5-7 (PR #1933): the effort a codex spawn sends is one its model takes (codexEffortFor), on every spawn.
+const ASTRA_CACHE = { models: [
+  { slug: 'gpt-6.3-astra', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'high' }, { effort: 'xhigh' }, { effort: 'max' }] },
+  { slug: 'gpt-empty', visibility: 'list', priority: 2, supported_reasoning_levels: [] },
+] };
+function withCodexCache(doc) {
+  const home = tmp();
+  writeFileSync(join(home, 'models_cache.json'), JSON.stringify(doc));
+  const prev = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = home;
+  _resetCodexCatalogCacheForTests();
+  return () => { if (prev === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = prev; _resetCodexCatalogCacheForTests(); };
+}
+const effortArg = (args) => args.find((a) => a.startsWith('model_reasoning_effort=')) ?? null;
+
+test('runCodexProcess: an effort its model does not take is sent as the nearest lower one it does, and said; none to a model that takes none', POSIX, async () => {
+  const restore = withCodexCache(ASTRA_CACHE);
+  try {
+    const run = async (model, effort) => {
+      const dir = tmp(); const fake = fakeCodex(dir, 'ok'); const notes = [];
+      await runCodexProcess({ cwd: dir, bin: fake.bin, prompt: 'P', usageDir: dir, model, effort, onEvent: (e) => { if (e.type === 'stderr') notes.push(e.text); } });
+      return { arg: effortArg(fake.args()), notes: notes.filter((t) => /effort/.test(t)) };
+    };
+    assert.deepEqual(await run('gpt-6.3-astra', 'medium'), { arg: 'model_reasoning_effort="high"', notes: ['[worca] codex: gpt-6.3-astra does not take effort "medium"; running at "high"'] });
+    assert.deepEqual(await run('gpt-6.3-astra', 'ultra'), { arg: 'model_reasoning_effort="max"', notes: ['[worca] codex: gpt-6.3-astra does not take effort "ultra"; running at "max"'] });
+    assert.deepEqual(await run('gpt-6.3-astra', 'xhigh'), { arg: 'model_reasoning_effort="xhigh"', notes: [] }, 'one it takes: as picked, no note');
+    assert.deepEqual(await run('gpt-empty', 'high'), { arg: null, notes: ['[worca] codex: gpt-empty does not take effort "high"; running at its own default'] });
+    assert.deepEqual((await run('gpt-5.5', 'max')).arg, 'model_reasoning_effort="high"', 'not in the cache: the static row, the four defaults');
+    assert.deepEqual(await run('gpt-6.3-astra', undefined), { arg: null, notes: [] }, 'no effort: none sent');
+  } finally { restore(); }
+});
+
+test('runCodexProcess: a stored Codex entry without efforts takes the four it was saved with; all seven, chosen, are kept', POSIX, async () => {
+  const LOCAL = { provider: 'openai', api: 'openai-responses', model: 'qwen3', baseUrl: 'http://127.0.0.1:8000/v1' };
+  await addGlobalModel({ id: 'cx-old', engine: 'codex', upstream: LOCAL });
+  await addGlobalModel({ id: 'cx-all', engine: 'codex', upstream: LOCAL, efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] });
+  for (const [model, effort, want] of [['cx-old', 'max', 'high'], ['cx-old', 'low', 'low'], ['cx-all', 'ultra', 'ultra']]) {
+    const dir = tmp(); const fake = fakeCodex(dir, 'ok');
+    await runCodexProcess({ cwd: dir, bin: fake.bin, prompt: 'P', usageDir: dir, model, effort });
+    assert.equal(effortArg(fake.args()), `model_reasoning_effort="${want}"`, `${model} ${effort}`);
+  }
+});
+
+test('codexEffortFor: the model\'s own list; codex\'s own default and an unknown id take the four defaults', () => {
+  const restore = withCodexCache(ASTRA_CACHE);
+  try {
+    assert.equal(codexEffortFor('gpt-6.3-astra', 'low'), 'high');
+    assert.equal(codexEffortFor('gpt-empty', 'low'), null);
+    assert.equal(codexEffortFor(undefined, 'ultra', { cliDefault: true }), 'high', '"Let Codex decide": the model is unknown');
+    assert.equal(codexEffortFor('no-such-model', 'xhigh'), 'high');
+    assert.equal(codexEffortFor('gpt-6.3-astra', ''), null);
+  } finally { restore(); }
+});
+
+test('the investigator role\'s effort is one the model it runs on takes: its own model, else the parent\'s', async () => {
+  const restore = withCodexCache(ASTRA_CACHE);
+  try {
+    const role = (def, o = {}) => (codexInvestigatorRole({ agents: { x: { prompt: 'P', ...def } }, ...o }).toml.match(/^model_reasoning_effort = "(.*)"$/m) || [])[1] ?? null;
+    assert.equal(role({ model: 'gpt-6.3-astra', effort: 'medium' }), 'high');
+    assert.equal(role({ model: 'gpt-6.3-astra', effort: 'max' }), 'max', 'a Claude-scale max the model takes');
+    assert.equal(role({ effort: 'medium' }, { parentModel: 'gpt-6.3-astra' }), 'high', 'no model of its own: the parent\'s list');
+    assert.equal(role({ effort: 'medium' }, { parentModel: 'gpt-empty' }), null);
+    await addGlobalModel({ id: 'cx-old', engine: 'codex', upstream: { provider: 'openai', api: 'openai-responses', model: 'q', baseUrl: 'http://127.0.0.1:8000/v1' } });
+    assert.equal(role({ model: 'gpt-5.5', effort: 'max' }, { inheritModel: true, parentModel: 'cx-old' }), 'high', 'on an endpoint: the endpoint model\'s four');
+  } finally { restore(); }
 });

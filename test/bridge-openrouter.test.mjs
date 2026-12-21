@@ -298,3 +298,35 @@ test('handleMessages → OpenRouter 429: the mapped error carries the explanatio
   assert.match(reply.body.error.message, /rate-limited upstream/);
   assert.deepEqual(reply.headers, { 'retry-after': '3' });
 });
+
+// ── a model that takes no images (OpenRouter 404 "No endpoints found that support image input") ──
+
+const NO_IMAGE_BODY = '{"error":{"message":"No endpoints found that support image input","code":404}}';
+const NO_IMAGE_LINE = 'openai: this model takes no images; import the model again (Models › Providers › Import models) or save it with Vision off in the model editor';
+
+test('mapUpstreamError: OpenRouter\'s "No endpoints found that support image input" becomes one plain line about images', () => {
+  const e = mapUpstreamError(404, NO_IMAGE_BODY, { provider: 'openai' });
+  assert.equal(e.status, 400);
+  assert.equal(e.body.error.type, 'invalid_request_error');
+  assert.equal(e.body.error.message, NO_IMAGE_LINE);
+  assert.doesNotMatch(e.body.error.message, /No endpoints found/);
+  assert.equal(classifyError(e.body.error.message), null);
+});
+
+test('mapUpstreamError: an unrelated 404 keeps its text, and the image message on another status keeps its line', () => {
+  const e = mapUpstreamError(404, '{"error":{"message":"No endpoints found for qwen/x"}}', { provider: 'openai' });
+  assert.equal(e.body.error.message, 'openai: model or endpoint not found (404): No endpoints found for qwen/x');
+  const o = mapUpstreamError(400, NO_IMAGE_BODY, { provider: 'openai' });
+  assert.match(o.body.error.message, /^openai: request rejected \(400\): /);
+});
+
+test('handleMessages → OpenRouter 404 for an image: the caller gets the plain line, not the provider\'s text', async () => {
+  _resetBridgeTelemetry(); _resetBridgeWarnings();
+  const fetch = async () => new Response(NO_IMAGE_BODY, { status: 404, headers: { 'content-type': 'application/json' } });
+  const reply = fakeReply();
+  const content = [{ type: 'text', text: 'look' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }];
+  await handleMessages({ entry: entryFor('https://openrouter.ai/api/v1'), body: { model: 'or-qwen', max_tokens: 5, messages: [{ role: 'user', content }] }, tag: 'exec-noimg', fetch, log: () => {} }, reply);
+  assert.equal(reply.statusCode, 400);
+  assert.equal(reply.body.error.type, 'invalid_request_error');
+  assert.equal(reply.body.error.message, NO_IMAGE_LINE);
+});

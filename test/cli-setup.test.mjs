@@ -135,5 +135,7 @@ test('the setup assistant\'s repro body plans the same with the CLI\'s deps (sha
   const plan = await planSetupApply({ access: { copilot: { importModels: ['claude-opus-5.5'] } }, models: { modelRoles: roles, testRoles: true } }, CLI_APPLY_DEPS);
   assert.deepEqual(plan.written, ['modelRoles']);
   assert.deepEqual(plan.values.modelRoles, roles);
-  assert.deepEqual(plan.steps.map((s) => [s.id, s.importedBy ?? null]), [['copilot-import', null], ['role-test.claude.deep', 'copilot-import']]);
+  // Every job is tested: deep on the import, the other two on Worca's picks.
+  assert.deepEqual(plan.steps.map((s) => [s.id, s.importedBy ?? null]), [['copilot-import', null], ['role-test.claude.deep', 'copilot-import'],
+    ['role-test.claude.everyday', null], ['role-test.claude.quick', null]]);
 });

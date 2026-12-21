@@ -292,3 +292,55 @@ test('the editor preview draws markdown through the page pipeline, as a run does
   assert.ok(md.classList.contains('artifact-markdown'));
   assert.doesNotMatch(md.textContent, /\*\*/);
 });
+
+// ── the icon picker in the form (agent-icon plan §4.5) ─────────────────────────────────────────────────────
+test('the icon picker mounts at every experience level with no level gate on its field or ancestors (R-po-12)', async () => {
+  const window = await boot();
+  for (const level of ['simple', 'advanced', 'expert']) {
+    window.document.documentElement.dataset.level = level;
+    const root = host(window, AGENTS[0]);
+    const picker = root.querySelector('.aip-root');
+    assert.ok(picker, `the picker is in the form at ${level}`);
+    for (let n = picker; n && n !== window.document.documentElement; n = n.parentElement) {
+      assert.equal(n.dataset.minLevel, undefined, `no data-min-level on ${n.className || n.tagName} at ${level}`);
+    }
+    assert.equal(picker.closest('[hidden]'), null, `visible at ${level}`);
+    root.remove();
+  }
+});
+
+test('agentFormRead round-trips icon and iconImage, omits both when removed, and never duplicates iconImage from extras', async () => {
+  const window = await boot();
+  const meta = { ...AGENTS[1], icon: '<path d="M1 1"/>', iconImage: 'data:image/png;base64,AAAA', futureKey: 7 };
+  const root = host(window, meta);
+  assert.equal(JSON.parse(root.dataset.extra).iconImage, undefined, 'iconImage is a form-owned key, not an extra');
+  const read = window.__agents.agentFormRead(root).meta;
+  assert.equal(read.icon, '<path d="M1 1"/>');
+  assert.equal(read.iconImage, 'data:image/png;base64,AAAA');
+  assert.equal(read.futureKey, 7, 'an unknown key still rides through');
+
+  click(window, root.querySelector('.aip-gallery button[data-default]'));
+  const cleared = window.__agents.agentFormRead(root).meta;
+  assert.equal('icon' in cleared, false);
+  assert.equal('iconImage' in cleared, false, 'a cleared image is not put back by dataset.extra');
+});
+
+test('disposeAgentForm destroys the picker, and a re-render replaces it', async () => {
+  const window = await boot();
+  const root = host(window, AGENTS[0]);
+  const el = root.querySelector('.aip-root');
+  let destroyed = 0;
+  const real = el.__picker.destroy;
+  el.__picker.destroy = () => { destroyed++; real(); };
+  window.__agents.disposeAgentForm(root);
+  assert.equal(destroyed, 1);
+});
+
+test('changing the Color select recolours the picker', async () => {
+  const window = await boot();
+  const root = host(window, { ...AGENTS[0], icon: '<path d="M1 1"/>' });
+  const select = root.querySelector('.agent-f-color');
+  select.value = 'blue';
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.ok(root.querySelector('.aip-preview .wfl-ic[data-glyph].h-blue'));
+});

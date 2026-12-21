@@ -61,7 +61,9 @@ test('open_tab forwards path, line and endLine; the description names files, the
   assert.match(d.description, /kind "files" with path/);
   assert.match(d.description, /At most 3 open_tab calls per turn, sub-agents included/);
   assert.match(d.description, /brought forward instead of opened twice/);
-  assert.deepEqual(Object.keys(d.inputSchema.properties), ['kind', 'url', 'path', 'line', 'endLine']);
+  assert.deepEqual(Object.keys(d.inputSchema.properties), ['kind', 'url', 'path', 'line', 'endLine', 'projectKey']);
+  assert.match(d.description, /projectKey, a member of the workspace/);
+  assert.doesNotMatch(d.description, /Needs a chat with a project\./);
 });
 
 test('screenshot_tab: the address and caption are redacted like read_tab\'s (a path can carry a token)', async () => {
@@ -69,4 +71,12 @@ test('screenshot_tab: the address and caption are redacted like read_tab\'s (a p
   const r = await tools.call('screenshot_tab', { tabId: 'tab_1' });
   assert.equal(r.url, 'http://localhost:4400/ghp_<redacted>/x');
   assert.equal(r.caption, 'Screenshot of http://localhost:4400/ghp_<redacted>/x');
+});
+
+test('open_tab forwards projectKey', async () => {
+  const seen = [];
+  const tools = make({ open: async (i) => { seen.push(i); return { ok: true, tabId: 'tab_1' }; } });
+  await tools.call('open_tab', { kind: 'terminal', projectKey: 'api-2' });
+  await tools.call('open_tab', { kind: 'terminal' });
+  assert.deepEqual(seen, [{ kind: 'terminal', projectKey: 'api-2' }, { kind: 'terminal' }]);
 });

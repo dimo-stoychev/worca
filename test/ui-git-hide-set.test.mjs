@@ -126,24 +126,31 @@ test('hide set: JS-built surfaces and requests', async () => {
         card: { type: 'pull-request', pipelineId: 'aaaa0005', projectKey: 'shop-1a2b3c4d', title: 'Fix login', branch: 'worca/fix-login', base: 'main' } }, ctx).el;
       assert.ok(pr.querySelector('.ask-mcard-actions').closest('[data-needs-git]'));
     } },
-    { name: 'schedules view: no from <branch> / Feature branch while git is off', run: async () => {
+    { name: 'schedules view: no Source branch (from main) / Feature branch in an opened row\'s Details while git is off', run: async () => {
       const { window: w } = trackDom(new JSDOM('<!doctype html><body></body>', { url: 'http://localhost:4317/#schedules' }));
       for (const k of ['document', 'location', 'DOMParser']) Object.defineProperty(globalThis, k, { value: w[k], configurable: true, writable: true });
       const at = new Date(Date.now() + 3600_000).toISOString();
       const ticket = { id: 't1', kind: 'once', scheduleId: null, title: 't1', runAt: at, scheduledFor: at, status: 'scheduled', ifMissed: 'run', graceMin: 360,
         summary: { target: 'project', workflowId: 'wf_default', prompt: 'p', source: null, sourceBranch: 'main', featureBranch: 'feat-x', mock: false } };
-      const text = async (git) => {
+      const details = async (git) => {
         const prev = globalThis.fetch;
         globalThis.fetch = async (url) => ({ ok: true, status: 200,
-          json: async () => (String(url).split('?')[0] === '/api/schedules' ? { schedules: [], tickets: [ticket], counts: {} } : { notifications: [], unread: 0 }) });
-        const hosts = { feedHost: w.document.createElement('div'), onceHost: w.document.createElement('div'), repeatingHost: w.document.createElement('div') };
-        w.document.body.replaceChildren(hosts.feedHost, hosts.onceHost, hosts.repeatingHost);
-        const view = createSchedulesView({ ...hosts, msgEl: w.document.createElement('p'),
+          json: async () => (String(url).split('?')[0] === '/api/schedules' ? { schedules: [], tickets: [ticket], counts: {} } : { notifications: [], unread: 0, starts: [] }) });
+        const host = w.document.createElement('div');
+        w.document.body.replaceChildren(host);
+        const view = createSchedulesView({ host, msgEl: w.document.createElement('p'),
           deps: { confirmModal: async () => true, targetLabel: () => 'Project · shop', workflowLabel: () => 'Default', gitOn: () => git } });
-        try { await view.load(); return hosts.onceHost.textContent; } finally { view.destroy(); globalThis.fetch = prev; }
+        try {
+          await view.load();
+          host.querySelector('.sx-row[data-key="t:t1"] .sx-row-btn').click();
+          return [...host.querySelectorAll('.sx-row[data-key="t:t1"] .sx-kvs .sx-kv')].map((kv) => kv.textContent);
+        } finally { view.destroy(); globalThis.fetch = prev; }
       };
-      assert.match(await text(true), /from main[\s\S]*Feature branch/);
-      assert.doesNotMatch(await text(false), /from main|Feature branch/);
+      const on = await details(true);
+      assert.ok(on.includes('Source branchmain') && on.includes('Feature branchfeat-x'), on.join(', '));
+      const off = await details(false);
+      assert.ok(off.some((r) => r.startsWith('Task')), 'the Details list is drawn');
+      assert.equal(off.some((r) => /Source branch|Feature branch|main|feat-x/.test(r)), false, off.join(', '));
     } },
     { name: 'app.js / ask-panel wiring the boot cannot reach cheaply (source rows)', run: () => {
       for (const re of [/function prHostAvailable\(\) \{ return gitOn\(\) && /, /if \(t\.needsGit\) btn\.dataset\.needsGit = '';/,
@@ -260,7 +267,7 @@ import { readStyleCss } from '../src/core/read-style-css.mjs';
 
 test('hide set: chained tickets, a live flip on New run, the workspace Actions link, the branch line of the Ask run proposal card', async () => {
   await checkRows([
-    { name: 'schedules view: no "from the run before it" (meta line, Source branch detail) while git is off', run: async () => {
+    { name: 'schedules view: no "the run before it" Source branch row in an opened after-ticket\'s Details while git is off', run: async () => {
       const { window: w } = trackDom(new JSDOM('<!doctype html><body></body>', { url: 'http://localhost:4317/#schedules' }));
       for (const k of ['document', 'location', 'DOMParser']) Object.defineProperty(globalThis, k, { value: w[k], configurable: true, writable: true });
       const ticket = { id: 't2', kind: 'once', scheduleId: null, title: 't2', runAt: '9999-12-31T00:00:00.000Z', scheduledFor: null, status: 'scheduled',
@@ -269,22 +276,24 @@ test('hide set: chained tickets, a live flip on New run, the workspace Actions l
       const text = async (git) => {
         const prev = globalThis.fetch;
         globalThis.fetch = async (url) => ({ ok: true, status: 200,
-          json: async () => (String(url).split('?')[0] === '/api/schedules' ? { schedules: [], tickets: [ticket], counts: {} } : { notifications: [], unread: 0 }) });
-        const hosts = { feedHost: w.document.createElement('div'), onceHost: w.document.createElement('div'), repeatingHost: w.document.createElement('div') };
-        w.document.body.replaceChildren(hosts.feedHost, hosts.onceHost, hosts.repeatingHost);
-        const view = createSchedulesView({ ...hosts, msgEl: w.document.createElement('p'),
+          json: async () => (String(url).split('?')[0] === '/api/schedules' ? { schedules: [], tickets: [ticket], counts: {} } : { notifications: [], unread: 0, starts: [] }) });
+        const host = w.document.createElement('div');
+        w.document.body.replaceChildren(host);
+        const view = createSchedulesView({ host, msgEl: w.document.createElement('p'),
           deps: { confirmModal: async () => true, targetLabel: () => 'Project · shop', workflowLabel: () => 'Default', gitOn: () => git } });
         try {
           await view.load();
-          return { meta: [...hosts.onceHost.querySelectorAll('.sched-target')].map((m) => m.textContent).join('\n'), all: hosts.onceHost.textContent };
+          host.querySelector('.sx-row[data-key="t:t2"] .sx-row-btn').click();
+          const row = host.querySelector('.sx-row[data-key="t:t2"]');
+          return { meta: row.querySelector('.sx-meta').textContent, details: row.querySelector('.sx-kvs').textContent };
         } finally { view.destroy(); globalThis.fetch = prev; }
       };
       const on = await text(true);
-      assert.match(on.meta, /from the run before it/, 'git on: the meta line names it');
-      assert.match(on.all, /Source branch\s*the run before it/, 'git on: the details name it');
+      assert.match(on.details, /Source branch\s*the run before it/, 'git on: the details name it');
       const off = await text(false);
-      assert.doesNotMatch(off.meta, /the run before it/);
-      assert.doesNotMatch(off.all, /the run before it/);
+      assert.match(off.details, /After/, 'the Details list is drawn');
+      assert.doesNotMatch(off.details, /Source branch|the run before it/);
+      assert.equal(off.meta, on.meta, 'the closed row\'s meta names no branch either way');
     } },
     { name: 'git arrives on New run with a project picked: the branch list is asked without a reload (and not before)', run: async () => {
       const { window, doc, calls, ws } = await bootApp({ git: false });

@@ -2,7 +2,7 @@
 // ui/server.mjs, in source order. ui/routes/index.mjs registers each list at its segment's barrier.
 import * as m_team_metrics_team_metrics from './team-metrics.mjs';
 export const SEGMENTS = Object.freeze([
-  Object.freeze([m_team_metrics_team_metrics]),   // before app.use('/api/automations', requireFlag('gitAutomations'));
+  Object.freeze([m_team_metrics_team_metrics]),   // before the Git event automations routes
   Object.freeze([]),   // before app.use('/api/mcp', (req, res, next) => {
   Object.freeze([]),   // before app.use((req, res, next) => {
   Object.freeze([]),   // before app.use('/api/skills', (req, res, next) => {

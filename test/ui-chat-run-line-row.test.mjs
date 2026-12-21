@@ -395,7 +395,7 @@ test('buildRunLineCard: a track_run card is the anchor alone in an .rpc-card, an
   assert.equal(t.rec.unsubs, 1);
 });
 
-test('buildRunLineCard: a run the app started from here (a fix, a feature, a proposal) reads Started run', async () => {
+test('buildRunLineCard: a run the app started from here (a fix, a feature, a proposal, a Changes card) reads Started run', async () => {
   const word = (card, extra = {}) => {
     const t = makeCtx({ runs: new Map([[RUN_ID, snap('running')]]) });
     const made = buildRunLineCard({ kind: 'card', id: 'card_00000004', state: 'started', card, ...extra }, t.ctx, { controls: t.controls });
@@ -406,6 +406,7 @@ test('buildRunLineCard: a run the app started from here (a fix, a feature, a pro
   const tracked = { type: 'progress', pipelineId: PID, runId: null, projectKey: 'acme-0001', title: 'T' };
   assert.equal(word({ ...tracked, fix: { pr: 3 } }), 'Started run');
   assert.equal(word({ ...tracked, feature: { seq: 1, id: 'f', title: 'Seats' } }), 'Started run');
+  assert.equal(word({ ...tracked, changes: { cardId: 'card_00000009', kind: 'round' } }), 'Started run', 'a Changes card\'s Start');
   assert.equal(word({ title: 'Fix', projectKey: 'acme-0001' }, { runId: RUN_ID }), 'Started run', 'a proposal that started');
 });
 

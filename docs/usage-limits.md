@@ -40,8 +40,11 @@ A row reads like "86%" and "resets 14:50". A reset today shows the time alone; a
 "resets Thu 09:00". At 100% the row says **Reached**. Hover a row to see which provider reported it.
 
 The figures are whatever each provider last told Worca, while a run or chat was using it. They are not fetched on
-demand, so a block can be a little behind; its "as of" time says how much. The exception is Gemini with a
-Login-with-Google sign-in: its quota is read every 60 seconds while a Worca page is open.
+demand, so a block can be a little behind; its "as of" time says how much. Two providers are also read every 60
+seconds while a Worca page is open: Gemini with a Login-with-Google sign-in (its quota), and Codex with a ChatGPT
+sign-in (the newest of its session files, also those of Codex used outside Worca). For Codex the rings show the
+plan's own limit, not a per-model one. A figure older than the one shown never replaces it; after a reset the next
+figure does.
 
 ## When a limit is hit
 

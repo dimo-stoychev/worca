@@ -231,6 +231,7 @@ function paintWait(doc, p, wait, last, note) {
   }
   setText(p.waitTitle, wait.title);
   setText(p.waitText, wait.text);
+  if (typeof wait.tip === 'string' && wait.tip) p.waitText.title = wait.tip; else p.waitText.removeAttribute('title');
   setHidden(p.waitText, !wait.text);
 }
 

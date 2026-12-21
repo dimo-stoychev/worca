@@ -78,7 +78,7 @@ async function toolFolderOf(req, res) {
       const members = r.roots.length > 1 ? { members: r.roots.map((x) => ({ projectKey: x.member, projectName: x.member })), member: root.member } : {};
       return root.kind === 'dir' ? { scope: 'chat', dir: root.dir, label, ...members } : { scope: 'chat', branch: root, label, ...members };
     }
-    const f = await chatToolFolder(id, req);
+    const f = await chatToolFolder(id, req, { member: typeof q.member === 'string' && q.member ? q.member : null });
     if (f.gone) return toolRefuse(res, 404, 'This chat is gone or archived.', 'SCOPE_GONE');
     if (f.error) return toolRefuse(res, 409, f.error, f.code);
     return { scope: 'chat', dir: f.dir, label: f.label };

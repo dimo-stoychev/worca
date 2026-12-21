@@ -99,6 +99,8 @@
 .gv-world .nlabel .ltile{flex:0 0 auto;width:calc(18px * var(--gv-scale));height:calc(18px * var(--gv-scale));
   border-radius:var(--r-sm);display:grid;place-items:center;}
 .gv-world .nlabel .ltile svg{width:calc(12px * var(--gv-scale));height:calc(12px * var(--gv-scale));stroke-width:2;}
+.gv-world .nlabel .ltile.is-img{background:var(--surface);}
+.gv-world .nlabel .ltile.is-img img{width:calc(100% - 2px);height:calc(100% - 2px);object-fit:contain;display:block;}
 .gv-world .nlabel .tt{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--ink);}
 .gv-world .nlabel .lm{margin-left:auto;padding-left:6px;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
   color:var(--ink-2);font-size:max(9px,calc(10.5px * var(--gv-scale)));}

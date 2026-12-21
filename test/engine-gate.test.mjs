@@ -725,7 +725,7 @@ test('a node keeps its model only on the engine that owns it; a dropped model ta
   const codexRun = orch({ engine: 'codex', model: 'gpt-5.6-sol' });
   assert.deepEqual(codexRun._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-5.6-sol', effort: undefined });
   assert.deepEqual(codexRun._nodeModelPair({ model: 'gpt-5.5', effort: 'low' }), { model: 'gpt-5.5', effort: 'low' });
-  assert.deepEqual(orch({ engine: 'codex' })._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-6.1-sol', effort: undefined, source: 'worca-default' },
+  assert.deepEqual(orch({ engine: 'codex' })._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-6.2-sol', effort: undefined, source: 'worca-default' },
     'a dropped node model falls to Worca\'s default for the role (#1450 D-i), never to the CLI default');
   const claudeRun = orch({ model: 'claude-opus-5-5' });
   assert.deepEqual(claudeRun._nodeModelPair({ model: 'gpt-5.5', effort: 'low' }), { model: 'claude-opus-5-5', effort: undefined });
@@ -1240,32 +1240,32 @@ test('legacy teardown on a cursor run: the kept branch carries the agent\'s .cur
   }
 });
 
-// Gemini CLI reads its MCP servers from the checkout's .gemini/settings.json (engines/project-files.mjs): the same
+// Antigravity (gemini slot) reads its MCP servers from the checkout's .agents/mcp_config.json (engines/project-files.mjs): the same
 // §8.8 handling as Cursor's files, from the engine-neutral list.
 const GEMINI_SETTINGS = '{"mcpServers":{"gh":{"command":"gh-mcp"}}}\n';
-test('a Gemini CLI run registers .gemini/settings.json; teardown commits the agent\'s work and removes worca\'s file', async () => {
+test('an Antigravity run registers .agents/mcp_config.json; teardown commits the agent\'s work and removes worca\'s file', async () => {
   const { wt } = linkedWorktree();
   const o = harnessOn(wt, { engine: 'gemini' });
   await o._registerEngineConfig();
-  assert.deepEqual(o.injectedPaths.pk, [{ path: '.gemini/settings.json', kind: 'engineConfig', source: null }]);
-  writeProjectFiles('gemini', wt, { '.gemini/settings.json': GEMINI_SETTINGS });
+  assert.deepEqual(o.injectedPaths.pk, [{ path: '.agents/mcp_config.json', kind: 'engineConfig', source: null }]);
+  writeProjectFiles('gemini', wt, { '.agents/mcp_config.json': GEMINI_SETTINGS });
   writeFileSync(join(wt, 'a.txt'), 'agent work\n');
-  assert.deepEqual(await o._engineConfigState(wt), { owned: ['.gemini/settings.json'], forced: [] });
+  assert.deepEqual(await o._engineConfigState(wt), { owned: ['.agents/mcp_config.json'], forced: [] });
   const commit = await teardownCommit(o, wt);
   assert.equal(commit.committed, true, JSON.stringify(commit));
-  assert.ok(!tree(wt, 'HEAD').includes('.gemini/settings.json'), 'worca\'s file stays out');
-  assert.ok(!existsSync(join(wt, '.gemini', 'settings.json')), 'and is removed');
+  assert.ok(!tree(wt, 'HEAD').includes('.agents/mcp_config.json'), 'worca\'s file stays out');
+  assert.ok(!existsSync(join(wt, '.agents', 'mcp_config.json')), 'and is removed');
 });
 
-test('a resume that switched a Gemini CLI run to Claude still registers the earlier segment\'s file; an agent\'s own one is never worca\'s', async () => {
+test('a resume that switched an Antigravity run to Claude still registers the earlier segment\'s file; an agent\'s own one is never worca\'s', async () => {
   const { wt } = linkedWorktree();
-  writeProjectFiles('gemini', wt, { '.gemini/settings.json': GEMINI_SETTINGS });
+  writeProjectFiles('gemini', wt, { '.agents/mcp_config.json': GEMINI_SETTINGS });
   const switched = harnessOn(wt, { engine: 'claude' });
   await switched._registerEngineConfig();
-  assert.deepEqual(switched.injectedPaths.pk, [{ path: '.gemini/settings.json', kind: 'engineConfig', source: null }]);
-  writeFileSync(join(wt, '.gemini', 'settings.json'), '{"agent":true}\n');
+  assert.deepEqual(switched.injectedPaths.pk, [{ path: '.agents/mcp_config.json', kind: 'engineConfig', source: null }]);
+  writeFileSync(join(wt, '.agents', 'mcp_config.json'), '{"agent":true}\n');
   assert.deepEqual(switched._injectedFor('pk', wt), [], 'the agent\'s file survives teardown');
-  assert.deepEqual(await switched._engineConfigState(wt), { owned: [], forced: ['.gemini/settings.json'] });
+  assert.deepEqual(await switched._engineConfigState(wt), { owned: [], forced: ['.agents/mcp_config.json'] });
 });
 
 test('a project that ignores .claude/ still commits and stages: the memory exclude under it is dropped, not refused by git add', async () => {

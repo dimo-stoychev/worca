@@ -54,8 +54,8 @@ after(async () => {
 });
 
 test('a pinned overlay pick runs its step on its own harness, effort mapped, marked pinned; the other steps stay on the default harness', async () => {
-  const r = await resolveGraph(projectDir, 'wf_rgh', REG(), undefined, { overlay: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', effort: 'max' } } } });
-  assert.deepEqual([r.nodes.n_plan.model, r.nodes.n_plan.effort, r.nodes.n_plan.engine, r.nodes.n_plan.modelSource, r.nodes.n_plan.pinned], ['gpt-5.5', 'high', 'codex', 'run', true]);
+  const r = await resolveGraph(projectDir, 'wf_rgh', REG(), undefined, { overlay: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', effort: 'none' } } } });
+  assert.deepEqual([r.nodes.n_plan.model, r.nodes.n_plan.effort, r.nodes.n_plan.engine, r.nodes.n_plan.modelSource, r.nodes.n_plan.pinned], ['gpt-5.5', 'minimal', 'codex', 'run', true]);
   assert.equal(r.nodes.n_impl.engine, 'claude');
   assert.equal('pinned' in r.nodes.n_impl, false);
 });

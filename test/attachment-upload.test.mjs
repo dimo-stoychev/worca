@@ -37,6 +37,21 @@ test("Ask's refusals and messages, byte for byte", () => {
   assert.deepEqual(no([up('a.pdf', PDF)], codex), [400, 'PDFs need a Claude chat: a.pdf']);
 });
 
+test('allowEmpty: an empty dataBase64 is a 0-byte text/plain file, for .md, .png and no extension', () => {
+  const r = validateAttachmentUploads([{ name: 'a.md', dataBase64: '' }, { name: 'b.png', dataBase64: '' }, { name: 'README', dataBase64: '' }],
+    { ...ASK, allowEmpty: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.files.map((f) => [f.name, f.kind, f.mime, f.bytes, f.text]), [['a.md', 'text', 'text/plain', 0, ''],
+    ['b.png', 'text', 'text/plain', 0, ''], ['README', 'text', 'text/plain', 0, '']]);
+  assert.ok(r.files.every((f) => Buffer.isBuffer(f.data) && f.data.length === 0));
+});
+
+test("allowEmpty: a missing, non-string or undecodable ('!!!') dataBase64 is still refused with the empty message", () => {
+  for (const bad of [{ name: 'a.md' }, { name: 'a.md', dataBase64: 5 }, { name: 'a.md', dataBase64: '!!!' }]) {
+    assert.deepEqual(no([bad], { ...ASK, allowEmpty: true }), [400, 'attachment is empty or not valid base64: a.md']);
+  }
+});
+
 test("a file's own refusal comes before the total, in Ask's order", () => {
   assert.deepEqual(no([up('a.md', 'x'.repeat(800)), up('b.md', 'y'.repeat(800)), { name: 'c.md', dataBase64: '' }]), [400, 'attachment is empty or not valid base64: c.md']);
 });

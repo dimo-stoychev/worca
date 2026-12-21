@@ -525,9 +525,9 @@ test('on a run that defaults to Codex an inherit step offers Codex\'s efforts in
   const a = s.c.template().nodes.find((n) => n.kind === 'agent');
   s.c.select({ kind: 'node', id: a.id });
   click(s.doc.querySelector('.wfv-tb [data-tb="effort"]'));
-  assert.deepEqual([items(s.doc)[0], items(s.doc).slice(1).sort()], ['default', ['high', 'low', 'medium', 'minimal']]);
+  assert.deepEqual([items(s.doc)[0], items(s.doc).slice(1).sort()], ['default', ['high', 'low', 'max', 'medium', 'minimal', 'ultra', 'xhigh']]);
   click(s.doc.querySelector('.wfv-tb [data-tb="more"]'));
-  assert.deepEqual([...s.doc.querySelector('.wfv-pop [data-field="effort"]').options].map((o) => o.value).sort(), ['', 'high', 'low', 'medium', 'minimal']);
+  assert.deepEqual([...s.doc.querySelector('.wfv-pop [data-field="effort"]').options].map((o) => o.value).sort(), ['', 'high', 'low', 'max', 'medium', 'minimal', 'ultra', 'xhigh']);
   click(s.doc.querySelector('.wfv-pop button[data-field="model"]'));
   assert.deepEqual([opt(s.doc, 'harness', 'codex').querySelector('.badge')?.textContent, opt(s.doc, 'harness', 'claude').querySelector('.badge')], ['Default', null]);
   assert.deepEqual([...pop(s.doc).querySelectorAll('.mdl-st')].map((e) => [e.textContent, e.title]), [['Not ready', 'not signed in']]);

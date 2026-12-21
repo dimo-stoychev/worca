@@ -1,6 +1,6 @@
 // test/ui-run-proposal-lines.test.mjs — plan 05 (05-3, C10, C11, Δ2-Δ4): the one line a run proposal card becomes after
 // an answer. Started (the run's dot and word, View run), Declined (Undo), Superseded (See newer), Scheduled (Edit opens
-// the Schedules page), Not started. The card keeps its element through every state (statesInPlace), and the panel's
+// its row on the Schedules page), Not started. The card keeps its element through every state (statesInPlace), and the panel's
 // cache rule, revealCard and openSchedules.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -66,7 +66,7 @@ function makeCtx(over = {}) {
     runLinkFor: () => (over.link === undefined ? { runId: RUN_ID, pipelineId: PID } : over.link),
     openRun: (ref, opts) => rec.opened.push({ ref, opts }),
     revealCard: (id) => { rec.revealed.push(id); return true; },
-    openSchedules: (tab) => rec.schedules.push(tab),
+    openSchedules: (ref) => rec.schedules.push(ref),
     fetch: async (url) => { rec.fetches.push(url); const r = over.fetch ? over.fetch(url) : { status: 404, body: {} };
       return { ok: r.status < 400, status: r.status, json: async () => r.body }; },
   };
@@ -262,23 +262,23 @@ test('superseded: See newer reveals the newer card', async () => {
   assert.deepEqual(c.rec.revealed, ['card_00b0c002']);
 });
 
-test('scheduled repeat: Scheduled · Weekdays 02:00, Edit opens #schedules/repeating; an edited series reads its sentence', async () => {
+test('scheduled repeat: Scheduled · Weekdays 02:00, Edit opens the series\' row; an edited series reads its sentence', async () => {
   const c = await paint(REPEAT_CARD, { state: 'scheduled', scheduleId: 'sch_0a0a0a0a', sentence: 'every weekday at 02:00' });
   assert.deepEqual(lineWords(c), ['scheduled', 'Scheduled · Weekdays 02:00', 'Bump dependencies and fix what breaks']);
   assert.ok(c.line().querySelector('.ic, svg'), 'the schedule icon');
   const edit = c.q('.rpc-line-act');
   assert.equal(edit.textContent, 'Edit');
   click(edit);
-  assert.deepEqual(c.rec.schedules, ['repeating']);
+  assert.deepEqual(c.rec.schedules, [{ scheduleId: 'sch_0a0a0a0a', ticketId: null }], 'the series, never one occurrence');
   c.made.handle.blockChanged({ ...c.block, sentence: 'every Monday at 09:00' });
   assert.equal(c.q('.rpc-line-word').textContent, 'Scheduled · every Monday at 09:00');
 });
 
-test('scheduled once: Scheduled · Fri Dec 4, 04:00, Edit opens #schedules/once; a moved ticket repaints', async () => {
-  const c = await paint(ONCE_CARD, { state: 'scheduled', scheduledFor: '2026-12-04T02:00:00.000Z' });
+test('scheduled once: Scheduled · Fri Dec 4, 04:00, Edit opens the ticket\'s row; a moved ticket repaints', async () => {
+  const c = await paint(ONCE_CARD, { state: 'scheduled', runId: 'tk_0c0c0c0c', scheduledFor: '2026-12-04T02:00:00.000Z' });
   assert.equal(c.q('.rpc-line-word').textContent, 'Scheduled · Fri Dec 4, 04:00');
   click(c.q('.rpc-line-act'));
-  assert.deepEqual(c.rec.schedules, ['once']);
+  assert.deepEqual(c.rec.schedules, [{ scheduleId: null, ticketId: 'tk_0c0c0c0c' }], 'a once card\'s runId is its ticket');
   c.made.handle.blockChanged({ ...c.block, scheduledFor: '2026-12-05T07:30:00.000Z' });
   assert.equal(c.q('.rpc-line-word').textContent, 'Scheduled · Sat Dec 5, 09:30');
 });
@@ -467,11 +467,13 @@ test('revealCard is on the panel\'s API and on cardCtx; openSchedules steps the 
   assert.equal(typeof ctx.panel.revealCard, 'function');
   assert.equal(typeof seen.revealCard, 'function');
   assert.equal(seen.revealCard('card_0badbeef'), false);
-  seen.openSchedules('repeating');
+  seen.openSchedules({ scheduleId: 'sch_0a0a0a0a', ticketId: null });
   assert.deepEqual(uncovered, [''], 'the column steps aside before the route');
-  assert.equal(ctx.window.location.hash, '#schedules/repeating');
-  seen.openSchedules('once');
-  assert.equal(ctx.window.location.hash, '#schedules/once');
+  assert.equal(ctx.window.location.hash, '#schedules/s:sch_0a0a0a0a');
+  seen.openSchedules({ scheduleId: null, ticketId: 'tk_0c0c0c0c' });
+  assert.equal(ctx.window.location.hash, '#schedules/t:tk_0c0c0c0c');
+  seen.openSchedules();
+  assert.equal(ctx.window.location.hash, '#schedules', 'no ref: the page');
   ctx.panel.destroy();
 });
 

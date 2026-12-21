@@ -142,6 +142,30 @@ export function resolveNotifications({ ticketId = null, scheduleId = null, kinds
     .run(ts, ts, ...args).changes;
 }
 
+/**
+ * Resolve ONE open problem (the Schedules page's Dismiss, and what it sends after acting on a card): resolved now,
+ * read now unless it was read before. Info rows and resolved rows are left as they are.
+ * @returns {number} rows changed (0 for no such row too)
+ */
+export function resolveNotificationById(id, { now = new Date() } = {}) {
+  const ts = now.toISOString();
+  return getDb().prepare("UPDATE notifications SET resolved_at = ?, read_at = COALESCE(read_at, ?) WHERE id = ? AND severity = 'problem' AND resolved_at IS NULL")
+    .run(ts, ts, Number(id)).changes;
+}
+
+/**
+ * Resolve the open problems among `ids` (as resolveNotificationById does for one): the Schedules page's Dismiss all. An
+ * id that is no open problem, or no row at all, changes nothing and is no error; the same id twice counts once.
+ * @returns {number} rows changed
+ */
+export function resolveNotificationsByIds(ids, { now = new Date() } = {}) {
+  const list = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(Number.isSafeInteger))];
+  if (!list.length) return 0;
+  const ts = now.toISOString();
+  return getDb().prepare(`UPDATE notifications SET resolved_at = ?, read_at = COALESCE(read_at, ?)
+    WHERE id IN (${list.map(() => '?').join(', ')}) AND severity = 'problem' AND resolved_at IS NULL`).run(ts, ts, ...list).changes;
+}
+
 /** Drop rows older than the retention window. @returns {number} rows removed */
 export function purgeNotifications({ days = NOTIFICATION_RETENTION_DAYS, now = new Date() } = {}) {
   const cutoff = new Date(now.getTime() - days * 86400000).toISOString();

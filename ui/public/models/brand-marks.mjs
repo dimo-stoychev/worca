@@ -8,7 +8,7 @@ import { icon } from '../icons.mjs';
 /** Engine → icon slug of the pack. */
 export const HARNESS_MARKS = Object.freeze({
   claude: 'claudecode-color', codex: 'codex-color', copilot: 'githubcopilot', cursor: 'cursor',
-  gemini: 'geminicli-color', goose: 'goose', opencode: 'opencode', qwen: 'qwen-color',
+  gemini: 'antigravity-color', goose: 'goose', opencode: 'opencode', qwen: 'qwen-color',
 });
 
 /** Provider → icon slug of the pack. */
@@ -69,7 +69,7 @@ const isVendor = (key) => Object.hasOwn(VENDOR_MARKS, key);
 
 /** The suffix an import adds to a label: the connection's name (" (Copilot)", " (OpenRouter)", " (OpenAI-compatible)"),
  *  never the vendor's; a server's own name (" (Ollama)") is not one. catalogue-model.mjs displayName drops it too. */
-export const CONNECTION_SUFFIX_RE = / \((?:Copilot|OpenRouter|OpenAI-compatible|OpenCode)\)$/;
+export const CONNECTION_SUFFIX_RE = / \((?:Copilot|OpenRouter|OpenAI-compatible|OpenCode|AGY)\)$/;
 
 // A model imported from an endpoint has a label ending in its server's name (src/core/bridge/providers/endpoint.mjs
 // SERVERS). It is not the vendor, and "Ollama" and "llama.cpp" hold Meta's family word: the guess drops it.

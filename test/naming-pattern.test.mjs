@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderPattern, renderBranch, normalizeType, patternProblem, sanitizeRef, DEFAULT_TYPES } from '../src/shared/naming/pattern.mjs';
-import { sanitizeBranchName } from '../src/core/worktree.mjs';
+import { renderPattern, renderBranch, normalizeType, patternProblem, sanitizeRef, appendRefSuffix, DEFAULT_TYPES } from '../src/shared/naming/pattern.mjs';
+import { sanitizeBranchName, branchWithSuffix } from '../src/core/worktree.mjs';
 
 test('default pattern renders type/slug', () => {
   assert.equal(renderPattern('{type}/{slug}', { type: 'fix', slug: 'safari-sso-redirect-loop' }), 'fix/safari-sso-redirect-loop');
@@ -30,5 +30,16 @@ test('patternProblem rejects unknown placeholders and a missing {slug}', () => {
   assert.equal(patternProblem('{type}/{slug}'), null);
 });
 test('sanitizeRef matches the core gate', () => {
-  for (const s of ['Fix/Café  Bug!', '--a//b__c..', 'x'.repeat(120)]) assert.equal(sanitizeRef(s), sanitizeBranchName(s));
+  for (const s of ['Fix/Café  Bug!', '--a//b__c..', 'x'.repeat(120), 'feature//x', 'a'.repeat(79) + '/x', 'a/'.repeat(60)]) assert.equal(sanitizeRef(s), sanitizeBranchName(s));
+});
+
+test('addRunId: a long slug is cut so the appended id survives', () => {
+  const out = renderBranch({ pattern: '{slug}', addRunId: true }, { slug: 'a'.repeat(100), id: 'a1b2c3d4' });
+  assert.ok(out.length <= 80);
+  assert.ok(out.endsWith('-a1b2c3d4'));
+});
+test('appendRefSuffix matches the core helper', () => {
+  for (const [b, x] of [['nightly', '20260918'], ['a'.repeat(75), '20261217-093015'], ['a'.repeat(63) + '/' + 'b'.repeat(20), '20261217'], ['', 'x'], ['b', ''], ['!!!', 'id']]) {
+    assert.equal(appendRefSuffix(b, x), branchWithSuffix(b, x));
+  }
 });

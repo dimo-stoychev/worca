@@ -1,0 +1,525 @@
+<title>Worca — What's new in 1.23.1</title>
+<style>
+  :root{
+    --bg:#ECEAE4; --card:#FFFFFF; --card-2:#F6F4EF;
+    --ink:#14151A; --ink-2:#56534C; --ink-3:#8B8780; --line:#E2DFD7;
+    --ocean:#4B5ED2; --ocean-deep:#3A49AC; --wash:#DDE3F7; --wash-2:#EBEEFA;
+    --coral:#EEA47D; --coral-soft:#F8E3D5; --lime:#DEEFC4; --lime-2:#EDF6DC;
+    --dark:#131419; --dark-2:#1C1D25; --on-dark:#F4F3EE; --on-dark-2:#9EA0AC;
+    --ok:#38854F; --warn:#DFA23F; --bad:#C9524A; --info:#5B94C8;
+    --r-lg:28px; --r-md:18px; --r-sm:12px;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    --shadow:0 18px 50px -22px rgba(20,21,26,.28);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+    font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  img{max-width:100%;display:block}
+  .wrap{max-width:1280px;margin:0 auto;padding:18px 22px 90px}
+
+  /* ---------- shared bits ---------- */
+  .kicker{display:inline-flex;align-items:center;gap:8px;background:var(--card);
+    border:1px solid var(--line);border-radius:999px;padding:7px 15px;
+    font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2)}
+  .kicker .dot{width:8px;height:8px;border-radius:50%;background:var(--ocean)}
+  h1,h2{margin:0;letter-spacing:-.035em;line-height:1.02;text-wrap:balance;font-weight:800}
+  h1{font-size:clamp(44px,7vw,92px)}
+  h2{font-size:clamp(34px,4.6vw,58px)}
+  .sub b{color:var(--ink);font-weight:700}
+  .sub{color:var(--ink-2);font-size:clamp(16px,1.6vw,19px);max-width:52ch;margin:0}
+  .chips{display:flex;flex-wrap:wrap;gap:10px}
+  .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:8px 16px;font-size:13.5px;font-weight:600;color:var(--ink-2);white-space:nowrap}
+  .chip b{color:var(--ink);font-family:var(--mono);font-weight:700}
+  .chip.acc{background:var(--ink);border-color:var(--ink);color:#fff}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  .sec{border-radius:var(--r-lg);background:var(--card);margin-top:26px;
+    padding:clamp(28px,4.4vw,64px);position:relative;overflow:hidden}
+  .sec-head{display:flex;flex-direction:column;align-items:flex-start;gap:18px;max-width:900px;position:relative;z-index:2}
+  .grid2{display:grid;grid-template-columns:5fr 6fr;gap:clamp(22px,3vw,44px);align-items:center;margin-top:38px}
+  .grid2.flip{grid-template-columns:6fr 5fr}
+  @media (max-width:920px){.grid2,.grid2.flip{grid-template-columns:1fr}}
+
+  /* screenshot frame */
+  .shot{border-radius:var(--r-md);overflow:hidden;background:var(--card);
+    border:1px solid var(--line);box-shadow:var(--shadow)}
+  .shot .bar{height:32px;background:var(--card-2);border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:6px;padding:0 14px}
+  .shot .bar i{width:10px;height:10px;border-radius:50%;background:#DDD9CF;display:block}
+  .shot .bar i:first-child{background:#E8B4AC}.shot .bar i:nth-child(2){background:#EAD3A2}.shot .bar i:nth-child(3){background:#BCD8B4}
+  .shot .crop{overflow:hidden;position:relative}
+  .shot img{height:auto}
+  .shot-cap{margin:12px 4px 0;font-size:13px;color:var(--ink-3);font-weight:600}
+
+  /* reveals */
+  .rv{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+  .rv.in{opacity:1;transform:none}
+  .rv.d1{transition-delay:.08s}.rv.d2{transition-delay:.16s}.rv.d3{transition-delay:.24s}
+
+  /* ---------- topbar ---------- */
+  .top{display:flex;justify-content:space-between;align-items:center;padding:10px 6px 4px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em;font-size:18px}
+  .top .chip{background:transparent}
+
+  /* ---------- hero ---------- */
+  .hero{background:linear-gradient(135deg,var(--wash) 0%,var(--wash-2) 60%,#F2EFFA 100%)}
+  .hero-grid{display:grid;grid-template-columns:6fr 5fr;gap:clamp(24px,3vw,48px);align-items:center;position:relative}  /* no z-index: a stacking context here would put the ribbon over the text */
+  @media (max-width:920px){.hero-grid{grid-template-columns:1fr}}
+  .hero .shot{transform:rotate(1.6deg)}
+  .hero .sec-head{position:relative;z-index:4}
+  .ribbon{position:absolute;inset:0;z-index:1;pointer-events:none}   /* behind the text (4) and the shot (2) */
+  @media (max-width:920px){.ribbon{display:none}}
+  .ribbon text{font-family:var(--mono);font-size:15px;font-weight:700;letter-spacing:.30em;fill:#fff}
+  .float-chip{position:absolute;z-index:3;background:var(--card);border-radius:14px;box-shadow:var(--shadow);
+    border:1px solid var(--line);padding:10px 16px;font-size:13px;font-weight:700}
+  .float-chip small{display:block;font-weight:600;color:var(--ink-3);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+
+  /* ---------- demo cards ---------- */
+  .demo{border-radius:var(--r-md);background:var(--card-2);border:1px solid var(--line);padding:26px;position:relative}
+  .demo .dlabel{font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3);margin-bottom:18px}
+  .env-note{margin:14px 2px 0;font-size:12.5px;color:var(--ink-3);font-weight:600}
+  .badge{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:6px;padding:3px 7px;white-space:nowrap}
+  .badge.violet{background:#E7E4F8;color:#4A3E9E}
+  .badge.grey{background:var(--card-2);color:var(--ink-3);border:1px solid var(--line)}
+  .pill{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border-radius:999px;padding:4px 10px}
+  .pill.run{background:#E4F0E7;color:var(--ok)}
+  .pill.flag{background:#FBEEDC;color:#9A6A17}
+  .ghost-btn{border:1.5px solid var(--ink);border-radius:999px;background:var(--card);
+    padding:7px 14px;font-size:12px;font-weight:700;white-space:nowrap;transition:.3s;display:inline-block}
+  .ghost-btn.pulse{transform:scale(1.06);box-shadow:0 0 0 6px rgba(75,94,210,.18)}
+
+  /* recipe: precedence — layers resolve into one winner */
+  .cat-demo{display:flex;flex-direction:column;gap:10px}
+  .cat-row{border-radius:var(--r-sm);border:1px solid var(--line);background:var(--card);padding:13px 16px;
+    display:flex;align-items:center;gap:12px;transition:.35s ease}
+  .cat-row .t{font-weight:700;font-size:13.5px;flex:1}
+  .cat-row .src{font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+  .cat-row.dim{opacity:.45}
+  .cat-row.win{border-color:var(--ink);box-shadow:var(--shadow)}
+
+  /* recipe: mask / reveal — a secret shown only on demand */
+  .env-demo .erow{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:14px 16px;
+    display:flex;align-items:center;gap:14px}
+  .env-demo .ekey{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);flex:0 0 auto}
+  .env-demo .eval{font-family:var(--mono);font-size:13px;font-weight:700;position:relative;flex:1;height:20px;overflow:hidden}
+  .env-demo .eval span{position:absolute;inset:0;transition:opacity .4s}
+  .env-demo .eval .raw{opacity:0}
+  .env-demo.reveal .eval .raw{opacity:1}
+  .env-demo.reveal .eval .msk{opacity:0}
+
+  /* recipe: meter + flag — a run crossing a threshold */
+  .meter-run{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:16px 18px}
+  .meter-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .meter-top .t{font-weight:700;font-size:14px}
+  .meter{height:12px;border-radius:999px;background:var(--line);position:relative}
+  .meter .fill{height:100%;border-radius:999px;width:0%;background:var(--info);transition:width 1.4s ease}
+  .meter-amt{display:flex;justify-content:space-between;margin-top:10px;font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+  .cost-banner{margin-top:14px;border-radius:var(--r-sm);background:#FBF3E4;border:1px solid #EDD9AE;
+    padding:13px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;
+    opacity:.22;transform:translateY(-4px);transition:.45s ease}
+  .cost-banner.show{opacity:1;transform:none}
+  .cost-banner .msg{font-size:13px;font-weight:600;color:#7A5A1A}
+  .cap-steps{list-style:none;margin:22px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+  .cap-steps li{display:flex;gap:11px;align-items:center;font-size:13.5px;font-weight:600;color:var(--ink-3);transition:.35s}
+  .cap-steps .n{width:23px;height:23px;border-radius:50%;background:var(--card);border:1px solid var(--line);flex:none;
+    display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;transition:.35s}
+  .cap-steps li.on{color:var(--ink)}
+  .cap-steps li.on .n{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+  /* recipe: grouped picker — grouping + a collision suffix */
+  .dd-demo .grp{margin-bottom:12px}
+  .dd-demo .glabel{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);margin:0 0 7px 4px}
+  .dd-opt{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 14px;
+    font-size:13.5px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+  .dd-opt .sfx{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);opacity:0;transition:opacity .5s}
+  .dd-demo.collide .dd-opt .sfx{opacity:1}
+  .dd-opt.sel{border-color:var(--ink);box-shadow:var(--shadow)}
+
+  /* recipe: review rows — red-flagged changes + a green guarantee */
+  .con-demo .crow{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:13px 16px;margin-bottom:10px;
+    font-size:13px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .red-chip{background:#FCE9E4;color:#A03A31;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;font-family:var(--mono)}
+  .con-note{border-radius:var(--r-sm);background:var(--lime-2);border:1px solid #CFE3A8;padding:12px 16px;
+    display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:#41611F}
+
+  /* recipe: policy flip — a heuristic changing a default */
+  .pol-demo .prow{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:13px 16px;margin-bottom:10px;
+    display:flex;align-items:center;gap:12px}
+  .pol-demo .pkey{font-family:var(--mono);font-size:12px;color:var(--ink-2);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .pol-demo .pmode{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:var(--card-2);
+    position:relative;min-width:150px;text-align:center;height:31px;overflow:hidden}
+  .pol-demo .pmode span{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .4s}
+  .pol-demo .pmode .b{opacity:0;color:#A03A31}
+  .pol-demo .prow.flip .pmode .a{opacity:0}
+  .pol-demo .prow.flip .pmode .b{opacity:1}
+  .pol-demo .warn-note{font-size:11.5px;color:var(--bad);font-weight:700;opacity:0;transition:opacity .4s}
+  .pol-demo .prow.flip ~ .warn-note{opacity:1}
+
+  /* ---------- receipts section ---------- */
+  .polish{background:linear-gradient(160deg,#F7EFE7,#FBF6EF)}
+  .p-ribbon{position:absolute;inset:0;pointer-events:none;z-index:1}
+  .p-ribbon text{font-family:var(--mono);font-size:14px;font-weight:700;letter-spacing:.28em;fill:#fff}
+  .bubs{position:relative;z-index:2;display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:40px}
+  @media (max-width:920px){.bubs{grid-template-columns:1fr 1fr}}
+  @media (max-width:560px){.bubs{grid-template-columns:1fr}}
+  .bub{background:var(--card);border-radius:20px;border:1px solid var(--line);padding:18px;display:flex;gap:16px;align-items:center}
+  .bub .im{width:86px;height:86px;border-radius:50%;overflow:hidden;flex:none;border:1px solid var(--line);position:relative;
+    display:grid;place-items:center;background:var(--card-2)}
+  .bub .im img{width:300%;max-width:none;position:absolute}
+  .bub .im .big{font-family:var(--mono);font-weight:800;font-size:19px;letter-spacing:-.02em}
+  .bub .tx b{display:block;font-size:14.5px;letter-spacing:-.01em}
+  .bub .tx span{font-size:12.5px;color:var(--ink-2)}
+
+  .foot{display:flex;justify-content:space-between;align-items:center;padding:34px 8px 0;color:var(--ink-3);font-size:13px}
+
+  /* dot rail */
+  .rail{position:fixed;right:16px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:9px;z-index:50}
+  .rail a{width:8px;height:8px;border-radius:50%;background:var(--ink-3);opacity:.35;transition:.25s}
+  .rail a.on{opacity:1;background:var(--ocean);transform:scale(1.35)}
+  @media (max-width:1360px){.rail{display:none}}
+
+  a{color:inherit}
+  :focus-visible{outline:2.5px solid var(--ocean);outline-offset:2px;border-radius:4px}
+
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    html{scroll-behavior:auto}
+    .rv{opacity:1;transform:none}
+    .cost-banner{opacity:1;transform:none}
+    .env-demo .eval .raw{position:static}
+  }
+</style>
+<style>
+  /* entry-specific: step walk, fix rows, the key swap */
+  .walk li{cursor:default}
+  .fix-chip{background:var(--lime-2);color:var(--ok);border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;font-family:var(--mono)}
+  .con-demo .crow span:first-child{flex:1;min-width:0}
+  .pol-demo .ok-note{font-size:11.5px;color:var(--ok);font-weight:700;opacity:0;transition:opacity .4s}
+  .pol-demo .prow.flip ~ .ok-note{opacity:1}
+  .stop-banner{margin-top:14px;border-radius:var(--r-sm);background:var(--card);border:1px solid var(--line);
+    padding:13px 16px;font-size:13px;font-weight:600;color:var(--ink-2);opacity:.22;transform:translateY(-4px);transition:.45s ease}
+  .stop-banner.show{opacity:1;transform:none;border-color:var(--ink)}
+  .pill.stop{background:var(--card-2);color:var(--ink);border:1px solid var(--line)}
+  @media (prefers-reduced-motion:reduce){.stop-banner{opacity:1;transform:none}.pol-demo .ok-note{opacity:1}}
+</style>
+
+<div class="wrap">
+
+  <!-- top -->
+  <div class="top">
+    <div class="brand">
+      <img src="ui/public/assets/worca-logo.svg" alt="Worca" style="height:34px;width:auto;mix-blend-mode:multiply">
+    </div>
+    <span class="chip mono">changelog · v1.23.0 → v1.23.1</span>
+  </div>
+
+  <!-- ================= HERO ================= -->
+  <section class="sec hero" id="s0">
+    <svg class="ribbon" viewBox="0 0 1280 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <path id="rb" d="M -120 652 C 260 650, 560 640, 740 560 S 1060 170, 1400 120" fill="none" stroke="#4B5ED2" stroke-width="42" stroke-linecap="round" opacity=".92"></path>
+      <text><textPath id="rbt" href="#rb" startOffset="-12%">SETUP GUIDE · AUTOMATIONS · REVIEWER STOP · TASK ATTACHMENTS · WORKSPACE CHATS · FIXES · SETUP GUIDE · AUTOMATIONS · REVIEWER STOP · TASK ATTACHMENTS · WORKSPACE CHATS · FIXES · </textPath></text>
+    </svg>
+    <div class="hero-grid">
+      <div class="sec-head rv in">
+        <span class="kicker"><span class="dot"></span>What's new · v1.23.1</span>
+        <h1>Set up Worca,<br>step by step.</h1>
+        <p class="sub">A rebuilt setup guide takes you from a fresh install to ready runs, one question per step. Automations leave Labs, the reviewer can stop a run that should not go on, and task attachments now reach the agents.</p>
+        <div class="chips">
+          <span class="chip acc">Setup guide</span><span class="chip">Automations</span><span class="chip">Reviewer stop</span><span class="chip">Task attachments</span><span class="chip">Workspace chats</span>
+        </div>
+      </div>
+      <div class="rv d1 in" style="position:relative;z-index:2">
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="aspect-ratio:1.143"><img src="docs/changelog/shots/1.23.1/s0.jpg" alt="Setup guide, Roles step — Worca's picks and a model and effort for each job" style="width:156.7%;max-width:none;margin:-7.84% 0 0 -28.4%"></div></div>
+        <div class="float-chip" style="right:-8px;top:-16px"><small>New</small><span>Setup guide</span></div>
+        <div class="float-chip" style="right:24px;bottom:-18px"><small>New</small><span>Effort per job</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S1 · Setup guide ================= -->
+  <section class="sec" id="s1">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot"></span>Setup</span>
+      <h2>A new setup guide for first runs.</h2>
+      <p class="sub"><b>Not sure what Worca needs before your first run?</b><br>Now the setup guide asks one question per step: what it found on this machine, your network, your models, and which model does which job. Then it tests every job's model before it saves.</p>
+      <div class="chips">
+        <span class="chip">one question per step</span><span class="chip">shows what it found</span><span class="chip">tests every job's model</span><span class="chip">summed up in Settings</span>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="demo rv">
+        <div class="dlabel">One question per step</div>
+        <ol class="cap-steps walk" id="walkSteps" style="margin-top:0">
+          <li><span class="n">1</span>Welcome · what is on this machine</li>
+          <li><span class="n">2</span>Network · skipped if the direct link works</li>
+          <li><span class="n">3</span>Harness · the tool that does the coding</li>
+          <li><span class="n">4</span>Models · from your providers</li>
+          <li><span class="n">5</span>Roles · a model and effort per job</li>
+          <li><span class="n">6</span>Preferences</li>
+          <li><span class="n">7</span>Review · test, then apply</li>
+        </ol>
+        <p class="env-note">Skip any step, or come back later from Settings.</p>
+      </div>
+      <div class="rv d1">
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="aspect-ratio:1.690"><img src="docs/changelog/shots/1.23.1/s1.jpg" alt="Setup guide, Welcome step — harnesses and tools found, GitHub CLI and Docker flagged" style="width:156.7%;max-width:none;margin:-7.84% 0 0 -28.4%"></div></div>
+        <p class="shot-cap">The first step: what Worca found on this machine, and what needs a look.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S2 · Automations ================= -->
+  <section class="sec" id="s2">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot" style="background:var(--bad)"></span>Automations</span>
+      <h2>Automations are out of Labs.</h2>
+      <p class="sub"><b>Want new issues and pull requests handled without starting each run yourself?</b><br>Now every install has Automations. Turn on a rule for a project or a workspace, and Worca triages new issues, proposes a plan or reviews a pull request as it arrives.</p>
+      <div class="chips">
+        <span class="chip">no Labs switch</span><span class="chip">off until you turn it on</span><span class="chip">limits on every rule</span><span class="chip">only collaborators trigger runs</span>
+      </div>
+    </div>
+    <div class="grid2 flip">
+      <div class="rv">
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="aspect-ratio:1.812"><img src="docs/changelog/shots/1.23.1/s2.jpg" alt="A project's Automations tab — three ready-made rules with their limits, and a custom rule" style="width:129.2%;max-width:none;margin:-36.36% 0 0 -26.7%"></div></div>
+        <p class="shot-cap">A project's Automations tab: three ready-made rules, then your own.</p>
+      </div>
+      <div class="demo rv d1 pol-demo" id="polDemo">
+        <div class="dlabel">Something happens on GitHub, Worca acts</div>
+        <div class="prow"><span class="pkey">Issue #142 opened</span><span class="pmode"><span class="a">Plan posted</span></span></div>
+        <div class="prow" id="polFlip"><span class="pkey">Pull request #88 opened</span><span class="pmode"><span class="a">Waiting</span><span class="b" style="color:var(--ok)">Review posted</span></span></div>
+        <p class="ok-note">Comments only. Nothing merges by itself.</p>
+        <p class="env-note">Rules you had while Automations were off stay off after the upgrade.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S3 · Reviewer stop ================= -->
+  <section class="sec" id="s3">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot"></span>Runs</span>
+      <h2>The reviewer can stop a run.</h2>
+      <p class="sub"><b>Told a run to stop if a check fails, and it finished anyway?</b><br>Now the reviewer can end the run as stopped and say why. The reason shows on the run page, in Chat and in <span class="mono">worca runs</span>, and a run sequence stops at that run.</p>
+      <div class="chips">
+        <span class="chip">says why it stopped</span><span class="chip">no extra fix rounds</span><span class="chip">sequences stop there too</span>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="demo rv">
+        <div class="dlabel">The plan said: stop if there is no owners endpoint</div>
+        <div class="meter-run">
+          <div class="meter-top"><span class="t">Owner filter chips</span><span class="pill run" id="stopPill">Running</span></div>
+          <div class="meter"><div class="fill" id="stopFill" style="width:8%"></div></div>
+          <div class="meter-amt"><span id="stopStep">step: Plan</span><span>nimbus-web</span></div>
+        </div>
+        <div class="stop-banner" id="stopBanner">Stopped by the reviewer: GET /owners does not exist yet.</div>
+        <ol class="cap-steps" id="stopSteps">
+          <li><span class="n">1</span>The plan names when to stop</li>
+          <li><span class="n">2</span>The reviewer finds the condition holds</li>
+          <li><span class="n">3</span>The run ends as stopped, with the reason</li>
+        </ol>
+      </div>
+      <div class="rv d1">
+        <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="crop" style="aspect-ratio:1.872"><img src="docs/changelog/shots/1.23.1/s3.jpg" alt="Run page — Stopped at Review Implementation, with the reviewer's reason under the status" style="width:177.3%;max-width:none;margin:-10.31% 0 0 -73.2%"></div></div>
+        <p class="shot-cap">A run the reviewer stopped, with its reason under the status.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S4 · Task sources (no UI: two demos) ================= -->
+  <section class="sec" id="s4">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot" style="background:var(--bad)"></span>Task sources</span>
+      <h2>Task attachments now reach the agents.</h2>
+      <p class="sub"><b>Started a run from a Jira issue, and the agents never saw its screenshots?</b><br>Now a task's attachments are copied into the run before the first agent starts. Task lists can also show a short key instead of a long id, and a slow source can ask for more time.</p>
+      <div class="chips">
+        <span class="chip">up to <b>20</b> files, <b>25 MB</b> each</span><span class="chip">a failed download never stops the run</span><span class="chip">Jira does it today</span>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="demo rv con-demo">
+        <div class="dlabel">Copied into the run's files</div>
+        <div class="crow"><span>login-error.png</span><span class="fix-chip">copied</span></div>
+        <div class="crow"><span>server.log</span><span class="fix-chip">copied</span></div>
+        <div class="crow"><span>full-export.zip · 140 MB</span><span class="red-chip">skipped · too large</span></div>
+        <div class="con-note"><span>The run starts either way. A skipped file is named in the log.</span></div>
+      </div>
+      <div class="demo rv d1 env-demo" id="envDemo">
+        <div class="dlabel">A short key instead of a long id</div>
+        <div class="erow">
+          <span class="ekey">task</span>
+          <span class="eval"><span class="msk">AAQkADAwATM3ZmYAZS0xNj…</span><span class="raw">maya@acme.com</span></span>
+        </div>
+        <div class="erow" style="margin-top:8px"><span class="ekey">title</span><span style="font-size:13px;font-weight:700">Invoice export fails for March</span></div>
+        <div style="margin-top:14px"><span class="ghost-btn" id="revealBtn">Show key</span></div>
+        <p class="env-note">The id still picks the task. Only the label changes.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S5 · Workspace chats (no UI: two demos) ================= -->
+  <section class="sec" id="s5">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot"></span>Chat</span>
+      <h2>Workspace chats open tabs per project.</h2>
+      <p class="sub"><b>Asked a workspace chat to check one project's files or app?</b><br>Now it opens a Files, Browser or Terminal tab for the project you name, and can read and screenshot its Browser tabs. A run started from a Changes card now shows up in its chat, with live progress.</p>
+      <div class="chips">
+        <span class="chip">Files, Browser and Terminal</span><span class="chip">one tab per project</span><span class="chip">Changes-card runs in the chat</span><span class="chip">repeating schedules start again</span>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="demo rv">
+        <div class="dlabel">One workspace chat, a tab for each project</div>
+        <div class="cat-demo">
+          <div class="cat-row win"><span class="t">nimbus-web</span><span class="badge violet">Browser</span><span class="src">screenshot</span></div>
+          <div class="cat-row"><span class="t">nimbus-crm</span><span class="badge grey">Files</span><span class="src">read</span></div>
+          <div class="cat-row"><span class="t">nimbus-jobs</span><span class="badge grey">Terminal</span><span class="src">npm test</span></div>
+        </div>
+        <p class="env-note">A project outside the workspace is refused.</p>
+      </div>
+      <div class="demo rv d1 pol-demo">
+        <div class="dlabel">A run from a Changes card</div>
+        <div class="prow"><span class="pkey">Start round 2</span><span class="pmode"><span class="a">Run started</span></span></div>
+        <div class="prow" id="polFlip2"><span class="pkey">Where it shows</span><span class="pmode"><span class="a">Runs page only</span><span class="b" style="color:var(--ok)">In the chat, live</span></span></div>
+        <p class="ok-note">When it ends, the chat hears about it.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= S6 · Fixes (two demos) ================= -->
+  <section class="sec" id="s6">
+    <div class="sec-head rv">
+      <span class="kicker"><span class="dot" style="background:var(--ok)"></span>Fixes</span>
+      <h2>Fixes you will notice.</h2>
+      <p class="sub"><b>Lost a half-typed setting, or answered a question that never landed?</b><br>Now these and other everyday rough spots are fixed, from Settings to forks to Copilot.</p>
+      <div class="chips">
+        <span class="chip"><b>8</b> visible fixes</span><span class="chip">no more lost edits</span><span class="chip">no more silent refusals</span>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="demo rv con-demo">
+        <div class="dlabel">Runs and Settings</div>
+        <div class="crow"><span>A Settings card keeps your unsaved edits when another setting changes</span><span class="fix-chip">fixed</span></div>
+        <div class="crow"><span>A refused answer keeps the question open and says why</span><span class="fix-chip">fixed</span></div>
+        <div class="crow"><span>Two resumes of one run: only the first goes ahead</span><span class="fix-chip">fixed</span></div>
+        <div class="crow"><span>Repeating schedules made from a Chat card start</span><span class="fix-chip">fixed</span></div>
+      </div>
+      <div class="demo rv d1 con-demo">
+        <div class="dlabel">Pull requests, models and Copilot</div>
+        <div class="crow"><span>Watch PR merges the base from the pull request's own repository, in forks too</span><span class="fix-chip">fixed</span></div>
+        <div class="crow"><span>A model from a plugin no longer pauses the step as it starts</span><span class="fix-chip">fixed</span></div>
+        <div class="crow"><span>A workspace that only uses Copilot can be scanned once you allow it</span><span class="fix-chip">fixed</span></div>
+        <div class="crow"><span>A Copilot chat whose tools did not start stops with the real reason</span><span class="fix-chip">fixed</span></div>
+        <p class="env-note">Also: workflow proposal buttons match, and a run's files live in its Artifacts tab.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RECEIPTS ================= -->
+  <section class="sec polish" id="s7">
+    <svg class="p-ribbon" viewBox="0 0 1280 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <path id="pb" d="M -60 78 C 260 8, 520 140, 760 92 S 1160 6, 1360 96" fill="none" stroke="#EEA47D" stroke-width="34" stroke-linecap="round" opacity=".9"></path>
+      <text><textPath id="pbt" href="#pb" startOffset="-10%">TESTS · NUMBERS · PROOF · TESTS · NUMBERS · PROOF · TESTS · NUMBERS · PROOF · TESTS · NUMBERS · PROOF · </textPath></text>
+    </svg>
+    <div class="sec-head rv" style="margin-top:110px">
+      <span class="kicker"><span class="dot" style="background:var(--coral)"></span>And the receipts</span>
+      <h2>Shipped, tested, verified live.</h2>
+    </div>
+    <div class="bubs">
+      <div class="bub rv"><span class="im"><span class="big">32,385</span></span><div class="tx"><b>Tests green</b><span>25 new test files · +10,802 test lines</span></div></div>
+      <div class="bub rv d1"><span class="im"><span class="big">+19.4k</span></span><div class="tx"><b>Lines landed</b><span>361 files · 27 commits on dev</span></div></div>
+      <div class="bub rv d2"><span class="im"><span class="big">23</span></span><div class="tx"><b>PRs merged</b><span>since v1.23.0 · 5 days</span></div></div>
+      <div class="bub rv"><span class="im"><img src="docs/changelog/shots/1.23.1/s0.jpg" style="width:700%;left:-160%;top:-101%" alt="Opus 5.5 tile from the setup guide's Roles step"></span><div class="tx"><b>Setup, rebuilt</b><span>7 steps · Network only when needed</span></div></div>
+      <div class="bub rv d1"><span class="im"><span class="big">16</span></span><div class="tx"><b>Edits kept</b><span>every Settings card with a Save</span></div></div>
+      <div class="bub rv d2"><span class="im"><span class="big">1</span></span><div class="tx"><b>Resume wins</b><span>a second resume of a run is refused</span></div></div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <span>WORCA · changelog · <span class="mono">v1.23.0 → v1.23.1</span></span>
+    <span class="mono">Dec 13 – Dec 18, 2026</span>
+  </div>
+</div>
+
+<nav class="rail" id="rail" aria-label="Sections">
+  <a href="#s0" aria-label="What's new" class="on"></a><a href="#s1" aria-label="Setup guide"></a><a href="#s2" aria-label="Automations"></a><a href="#s3" aria-label="Reviewer stop"></a><a href="#s4" aria-label="Task sources"></a><a href="#s5" aria-label="Workspace chats"></a><a href="#s6" aria-label="Fixes"></a><a href="#s7" aria-label="Receipts"></a>
+</nav>
+
+<script>
+(function () {
+  var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var $ = function (id) { return document.getElementById(id); };
+
+  // scroll reveals
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, { threshold: 0.18 });
+  document.querySelectorAll('.rv').forEach(function (el) { io.observe(el); });
+
+  // dot rail follows the section in the middle of the viewport
+  var secs = [].slice.call(document.querySelectorAll('.sec'));
+  var dots = [].slice.call(document.querySelectorAll('.rail a'));
+  var so = new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (e.isIntersecting) {
+        var i = secs.indexOf(e.target);
+        dots.forEach(function (d, j) { d.classList.toggle('on', j === i); });
+      }
+    });
+  }, { rootMargin: '-45% 0px -45% 0px' });
+  secs.forEach(function (s) { so.observe(s); });
+
+  // ribbons drift with scroll position
+  var rbt = $('rbt'), pbt = $('pbt');
+  if (!reduced) addEventListener('scroll', function () {
+    var p = scrollY / Math.max(1, document.body.scrollHeight - innerHeight);
+    if (rbt) rbt.setAttribute('startOffset', (-12 + p * 30) + '%');
+    if (pbt) pbt.setAttribute('startOffset', (-10 + p * 26) + '%');
+  }, { passive: true });
+
+  var walk = [].slice.call(document.querySelectorAll('#walkSteps li'));
+  var stopSteps = [].slice.call(document.querySelectorAll('#stopSteps li'));
+
+  // Reduced motion: every demo in its final state, no timers.
+  if (reduced) {
+    walk.forEach(function (li) { li.classList.add('on'); });
+    stopSteps.forEach(function (li) { li.classList.add('on'); });
+    $('stopBanner').classList.add('show');
+    $('stopPill').textContent = 'Stopped'; $('stopPill').className = 'pill stop';
+    $('stopFill').style.width = '86%'; $('stopStep').textContent = 'step: Review';
+    $('envDemo').classList.add('reveal'); $('revealBtn').textContent = 'Show id';
+    $('polFlip').classList.add('flip'); $('polFlip2').classList.add('flip');
+    return;
+  }
+
+  // setup guide: walk the steps, then start over
+  var w = 0;
+  setInterval(function () {
+    w = (w + 1) % (walk.length + 2);
+    walk.forEach(function (li, i) { li.classList.toggle('on', i < w); });
+  }, 900);
+
+  // reviewer stop: plan → review → stopped, with the reason
+  var sp = 0, pill = $('stopPill'), fill = $('stopFill'), step = $('stopStep'), banner = $('stopBanner');
+  setInterval(function () {
+    sp = (sp + 1) % 4;
+    stopSteps.forEach(function (li, i) { li.classList.toggle('on', sp > 0 && i < sp); });
+    if (sp === 0) { pill.textContent = 'Running'; pill.className = 'pill run'; fill.style.width = '8%'; step.textContent = 'step: Plan'; banner.classList.remove('show'); }
+    if (sp === 2) { fill.style.width = '86%'; step.textContent = 'step: Review'; }
+    if (sp === 3) { pill.textContent = 'Stopped'; pill.className = 'pill stop'; banner.classList.add('show'); }
+  }, 2100);
+
+  // task key: the long id, then the short key
+  var env = $('envDemo'), btn = $('revealBtn');
+  setInterval(function () {
+    var on = env.classList.toggle('reveal');
+    btn.textContent = on ? 'Show id' : 'Show key';
+    btn.classList.toggle('pulse', on);
+  }, 2600);
+
+  // event → action, and the Changes-card run
+  var pf = $('polFlip'), pf2 = $('polFlip2');
+  setInterval(function () { pf.classList.toggle('flip'); pf2.classList.toggle('flip'); }, 2400);
+})();
+</script>

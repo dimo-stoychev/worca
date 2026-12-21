@@ -32,9 +32,13 @@ test('cards: one rule, tokens, no images or gradients', () => {
   assert.match(b, /\.chat-feat-card\{[^}]*border:1px solid var\(--line\);border-radius:var\(--r-md\);background:var\(--field\);/);
   assert.match(b, /\.chat-feat-card\{[^}]*min-height:88px;/);
   assert.match(b, /\.chat-feat-card:hover\{border-color:var\(--ink-3\);background:var\(--hover\);\}/);
-  // A centred wrapping row, each card a fifth of it (D10): a tab with fewer than five cards (Build and Review, or cards
-  // the interface mode or git hides with display:none) shows them in the middle; five fill the row.
-  assert.match(b, /\n\.chat-feat-panel\{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;\}/, 'a bare .chat-feat-panel rule');
+  // A wrapping row hung from the left, each card a fifth of it: a tab with fewer than five cards leaves the room at the right.
+  assert.match(b, /\n\.chat-feat-panel\{display:flex;flex-wrap:wrap;gap:12px;\}/, 'a bare .chat-feat-panel rule');
+  assert.doesNotMatch(b, /\.chat-feat-panel\{[^}]*justify-content/);
+  assert.match(b, /\.chat-feat-card-h\{[^}]*-webkit-line-clamp:2;overflow:hidden;min-height:2lh;/);
+  assert.match(b, /\.chat-feat-head\{position:relative;padding-right:44px;box-shadow:inset 0 -1px 0 var\(--line\);\}/);
+  assert.match(b, /\.chat-feat-head > \.chat-feat-tabs\{box-shadow:none;\}/);
+  assert.match(b, /\.chat-feat-more\{position:absolute;right:0;top:50%;translate:0 -50%;\}/);
   assert.match(b, /\.chat-feat-card\{[^}]*flex:0 0 calc\(\(100% - 48px\) \/ 5\);/);
   assert.doesNotMatch(b, /\.chat-feat-panel\{[^}]*grid-template-columns/, 'no grid columns left');
   const wide = b.indexOf('\n.chat-feat-panel{'), narrow = b.indexOf('@container chat-feat (max-width:600px){');
@@ -54,7 +58,7 @@ test('the narrow container rule: two cards per row from the left, tabs scroll si
   const m = b.match(/@container chat-feat \(max-width:600px\)\{([\s\S]*?)\n\}/);
   assert.ok(m, 'the container rule');
   assert.match(m[1], /\.chat-feat-tabs\{[^}]*flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;/);
-  assert.match(m[1], /\.chat-feat-panel\{justify-content:flex-start;gap:8px;\}/);
+  assert.match(m[1], /\.chat-feat-panel\{gap:8px;\}/);
   assert.match(m[1], /\.chat-feat-card\{flex-basis:calc\(\(100% - 8px\) \/ 2\);min-height:104px;\}/);
   assert.doesNotMatch(b, /@container chat-home /);
 });
@@ -68,7 +72,8 @@ test('Your designs foot: three columns placed by hand with the search at the rig
   const wide = (re) => { const i = b.search(re); assert.ok(i > 0 && i < narrowAt, String(re)); };
   // A hidden item is not placed, so auto-placement would move the rest left: every item names its column.
   wide(/\n\.chat-feat-foot\{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;\}/);
-  wide(/\n\.chat-feat-more,\.chat-feat-designs-btn\{grid-column:2;\}/);
+  wide(/\n\.chat-feat-designs-btn\{grid-column:2;\}/);
+  assert.doesNotMatch(b, /\.chat-feat-more,|\.chat-feat-more\{color/);
   wide(/\n\.chat-feat-find\{grid-column:3;justify-self:end;width:min\(220px,100%\);position:relative;\}/);
   wide(/\n\.chat-feat-designs-btn\{gap:8px;\}/);
   wide(/\n\.chat-feat-find > \.chat-ic\{position:absolute;[^}]*color:var\(--ink-2\);pointer-events:none;\}/);
@@ -103,7 +108,7 @@ test('.chat-design-format shares the intent chip look (class beside .chat-intent
 
 test('measured in Chrome: the focus ring on the cards and tabs; the hero placeholder never wraps; no stacking context on the home', () => {
   const b = block();
-  assert.match(b, /:is\(\.chat-feat-card,\.chat-feat-more,[^)]*\):focus-visible\{outline:2px solid var\(--ink\);outline-offset:2px;\}/);
+  assert.match(b, /:is\(\.chat-feat-card,\.chat-intent-x,[^)]*\):focus-visible\{outline:2px solid var\(--ink\);outline-offset:2px;\}/);
   assert.match(b, /\.chat-hero-slot \.ask-input::placeholder\{white-space:nowrap;overflow:hidden;\}/);
   assert.match(b, /\n\.chat-home\{position:relative;\}\n/, 'no isolation / z-index on the home');
   assert.doesNotMatch(b.replace(/\/\*[\s\S]*?\*\//g, ''), /isolation:isolate/);

@@ -416,6 +416,42 @@ test('memory deep link opens the file on the Memory tab; the Memory pill is hash
   ]);
 });
 
+test('the project page\'s Defragment ▾ › Schedule… presets This project and the project itself; Cancel stays on the page', async () => {
+  // The built-in workflows the server lists (the dialog picks from them).
+  const WFS = [{ id: 'wf_default', name: 'Default', version: 2, nodes: [], wires: [] }, { id: 'wf_memory_defrag', name: 'Memory defragment', version: 2, domain: 'shared', nodes: [], wires: [] }];
+  // New run has ANOTHER project picked (zeta): the dialog must still open on the page's own project.
+  const ZETA = { name: 'zeta', path: '/Users/me/dev/zeta', exists: true, key: 'zeta-00000003' };
+  const { window } = await boot({
+    storage: { 'worca-cc.lastProject': 'zeta' },
+    fetchHandler: (u, o) => (u.endsWith('/api/workflows') ? memJson({ workflows: WFS })
+      : /\/api\/projects(\?|$)/.test(u) ? memJson({ projects: [ZETA, ...PROJECTS] }) : memFetch(u, o)),
+  });
+  await goHash(window, 'projects/alpha-00000001/memory');
+  const doc = window.document;
+  const sec = doc.querySelector('#proj-detail .pd-sec[data-sec="memory"]');
+  const caret = sec.querySelector('.mem-defrag-split .mem-defrag-more');
+  assert.equal(caret.disabled, false, 'a project defragment never needs a host');
+  click(window, caret);
+  await tick();
+  click(window, doc.querySelector('.mem-defrag-menu .menu-item'));
+  for (let i = 0; i < 14; i++) await tick();
+  const d = doc.getElementById('schedule-dialog');
+  try {
+    assert.ok(d, 'the dialog opened');
+    assert.equal(window.location.hash, '#projects/alpha-00000001/memory', 'over the project page');
+    assert.equal(d.querySelector('#sx-ns-workflow').value, 'wf_memory_defrag');
+    assert.ok([...d.querySelectorAll('#sx-ns-project option')].some((o) => o.value === 'p:/Users/me/dev/zeta'), 'zeta is a target too');
+    assert.equal(d.querySelector('#sx-ns-project').value, 'p:/Users/me/dev/alpha');
+    assert.deepEqual([...d.querySelectorAll('.sx-ns-scopes [aria-pressed="true"]')].map((b) => b.dataset.scope), ['project']);
+    assert.equal(d.querySelector('.sx-ns-scope-hint').textContent, 'Defragments the memory of alpha.');
+  } finally {
+    if (doc.getElementById('schedule-dialog')) click(window, doc.querySelector('#schedule-dialog .sx-ns-cancel'));
+    for (let i = 0; i < 6; i++) await tick();
+  }
+  assert.equal(doc.getElementById('schedule-dialog'), null);
+  assert.equal(window.location.hash, '#projects/alpha-00000001/memory', 'Cancel leaves the page as it is');
+});
+
 test('a NEW file saved on the page routes to it and shows up as a saved row', async () => {
   const puts = [];
   let saved = false;

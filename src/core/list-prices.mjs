@@ -30,9 +30,13 @@ export const PREDEFINED_LIST_PRICES = Object.freeze({
 });
 
 // OpenAI's API list prices (developers.openai.com/api/docs/pricing, standard tier, short context — snapshot
-// 2026-10-20) as [input, output] or [input, output, cachedInput], USD per million tokens. Cached input is 0.1×
+// 2026-12-12) as [input, output] or [input, output, cachedInput], USD per million tokens. Cached input is 0.1×
 // input unless a third value says otherwise. gpt-5.3-codex-spark is not on that page; its row is the earlier estimate.
 export const CODEX_PRICES = Object.freeze({
+  'gpt-6.3-astra': [8, 40, 0.4],
+  'gpt-6.2-sol': [2, 10, 0.1],
+  'gpt-6.2-astra': [8, 40, 0.4],
+  'gpt-6.1-terra': [1, 5, 0.05],
   'gpt-6.1-sol': [2, 10, 0.1],
   'gpt-6-astra': [10, 50],
   'gpt-6-sol': [2, 10],
@@ -44,10 +48,10 @@ export const CODEX_PRICES = Object.freeze({
   'gpt-5.3-codex-spark': [0.5, 3],
 });
 
-/** The model a codex spawn runs when worca names none: codex's own bundled default (GPT-6.1 Sol since
- *  codex-cli 0.153.4; 0.146's was gpt-5.6-sol). It lives in this zero-import leaf so pure modules
- *  (role-defaults.mjs) can read it; engines/codex.mjs re-exports it. */
-export const CODEX_DEFAULT_MODEL = 'gpt-6.1-sol';
+/** The model a codex spawn runs when worca names none: codex's own bundled default (GPT-6.2 Sol since
+ *  codex-cli ~0.174, priority-1 in its bundled catalog; 0.153.4's was GPT-6.1 Sol). It lives in this
+ *  zero-import leaf so pure modules (role-defaults.mjs) can read it; engines/codex.mjs re-exports it. */
+export const CODEX_DEFAULT_MODEL = 'gpt-6.2-sol';
 
 /** The cached-input rate of a CODEX_PRICES row. */
 export function codexCachedRate(row) {

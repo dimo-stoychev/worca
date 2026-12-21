@@ -10,8 +10,18 @@ export const MAX_BRANCH_LEN = 80;
 /** Same rules as worktree.mjs sanitizeBranchName (pinned by test/naming-pattern.test.mjs). */
 export function sanitizeRef(raw) {
   return String(raw ?? '').toLowerCase()
-    .replace(/[^a-z0-9/_-]+/g, '-').replace(/-{2,}/g, '-')
-    .replace(/^[-/_.]+|[-/_.]+$/g, '').slice(0, MAX_BRANCH_LEN);
+    .replace(/[^a-z0-9/_-]+/g, '-').replace(/-{2,}/g, '-').replace(/\/{2,}/g, '/')
+    .replace(/^[-/_.]+|[-/_.]+$/g, '').slice(0, MAX_BRANCH_LEN).replace(/[-/_.]+$/, '');
+}
+
+/** Same rules as worktree.mjs branchWithSuffix (pinned by test/naming-pattern.test.mjs): the base is cut, the suffix never. */
+export function appendRefSuffix(base, suffix) {
+  const s = sanitizeRef(suffix);
+  const b = sanitizeRef(base);
+  if (!s) return b;
+  if (!b) return s;
+  const head = b.slice(0, Math.max(MAX_BRANCH_LEN - s.length - 1, 0)).replace(/[-/_]+$/, '');
+  return head ? `${head}-${s}` : s;
 }
 
 /** null when the pattern is usable, else a one-line reason. */
@@ -47,5 +57,5 @@ export function renderPattern(pattern, { type = '', slug = '', ticket = '', id =
 export function renderBranch(cfg, parts) {
   const id = cfg.addRunId || cfg.pattern.includes('{id}') ? parts.id || '' : '';
   const name = renderPattern(cfg.pattern, { ...parts, id });
-  return cfg.addRunId && !cfg.pattern.includes('{id}') && id ? sanitizeRef(`${name}-${id}`) : name;
+  return cfg.addRunId && !cfg.pattern.includes('{id}') && id ? appendRefSuffix(name, id) : name;
 }

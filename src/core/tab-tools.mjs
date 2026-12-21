@@ -26,6 +26,7 @@ export class TabToolError extends Error {
   constructor(message, code = 'REFUSED') { super(message); this.name = 'TabToolError'; this.code = code; }
 }
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const memberList = (keys) => (keys.length > 20 ? `${keys.slice(0, 20).join(', ')}, …` : keys.join(', '));
 const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 
 /** Every address `host` resolves to, as dns.lookup answers them ([{ address, family }]): the system resolver, as Chrome's. */
@@ -89,7 +90,7 @@ const lineText = (t) => (t.line ? `:${t.line}${t.endLine ? `-${t.endLine}` : ''}
 /**
  * deps:
  * - `mirror`: createToolTabsMirror()
- * - `thread(threadId)` → `{ owner, projectKey|null }`, or null (gone or archived)
+ * - `thread(threadId)` → `{ owner, projectKey: string|null, workspaceId: string|null }`, or null (gone or archived)
  * - `web(threadId)` → `{ enabled, allowedDomains }` (askWebAccessFor)
  * - `previewRefusal(port, { model })` → refusal text, or null (async: ports, Actions on, another Worca). `model`: the
  *   assistant chose the address (open_tab, or a capture of a tab it opened): held to the Actions range and running
@@ -98,7 +99,8 @@ const lineText = (t) => (t.line ? `:${t.line}${t.endLine ? `-${t.endLine}` : ''}
  *   revokes it once the capture is over)
  * - `capture(opts)`: page-capture.mjs
  * - `saveImage(threadId, { name, png })` → `{ id, name, bytes }` (the chat's attachment, within its budget)
- * - `fileTarget(threadId, {path, line, endLine})` → `{ path, type, line?, endLine?, root, member? }` (throws
+ * - `workspaceMembers(workspaceId)` → the member project keys (async; empty for a gone or empty workspace)
+ * - `fileTarget(threadId, {path, line, endLine, member?})` → `{ path, type, line?, endLine?, root, member? }` (throws
  *   TabToolError: open_tab files)
  * - `notify(threadId, extra?)`: a page showing this chat takes the new tab in; `extra` = `{ focus,
  *   target? }` on a bring-forward
@@ -173,7 +175,21 @@ export function createTabTools(d) {
       const t = threadOf('open_tab', threadId);
       const kind = input.kind;
       if (!TAB_TOOL_KINDS.includes(kind)) throw new TabToolError(`open_tab: kind must be one of ${TAB_TOOL_KINDS.join(', ')}`, 'BAD_INPUT');
-      if (!t.projectKey) throw new TabToolError('open_tab: this chat has no project, so its tool panel opens no tabs — ask the user to pick a project for the chat', 'NO_PROJECT');
+      // A workspace chat names its member (projectKey); no member is MEMBER_REQUIRED (issue 1955, the user's choice:
+      // refuse, never a default member).
+      const asked = typeof input.projectKey === 'string' ? input.projectKey.trim() : '';
+      let member = null;
+      if (t.projectKey) {
+        if (asked && asked !== t.projectKey) throw new TabToolError(`open_tab: this chat's project is ${t.projectKey} — project ${asked} is outside it; another project means the user changes the chat's scope pill`, 'OUT_OF_SCOPE');
+      } else if (t.workspaceId) {
+        const keys = await d.workspaceMembers(t.workspaceId);
+        if (!keys.length) throw new TabToolError('open_tab: this chat\'s workspace has no projects, so its tool panel opens no tabs', 'NO_PROJECT');
+        if (!asked) throw new TabToolError(`open_tab: this chat is pinned to a workspace — pass projectKey, one of: ${memberList(keys)}`, 'MEMBER_REQUIRED');
+        if (!keys.includes(asked)) throw new TabToolError(`open_tab: ${asked} is not a project of this chat's workspace — pass projectKey, one of: ${memberList(keys)}`, 'NOT_MEMBER');
+        member = asked;
+      } else {
+        throw new TabToolError('open_tab: this chat has no project, so its tool panel opens no tabs — ask the user to pick a project for the chat', 'NO_PROJECT');
+      }
       const hasPath = typeof input.path === 'string' && input.path.trim() !== '';
       if (hasPath && kind !== 'files') throw new TabToolError('open_tab: path is for kind "files" only', 'BAD_INPUT');
       if (!hasPath && (input.line != null || input.endLine != null)) throw new TabToolError('open_tab: line and endLine need a path', 'BAD_INPUT');
@@ -186,9 +202,12 @@ export function createTabTools(d) {
         if (kind !== 'browser') throw new TabToolError('open_tab: url is for kind "browser" only', 'BAD_INPUT');
         url = (await checkAddress('open_tab', threadId, input.url.trim())).url;
       }
-      const target = hasPath ? await d.fileTarget(threadId, { path: input.path.trim(), line: input.line ?? null, endLine: input.endLine ?? null }) : null;
-      const mirrorTarget = target ? { path: target.path, ...(target.type === 'dir' ? { dir: true } : {}), ...(target.line ? { line: target.line } : {}),
+      const target = hasPath ? await d.fileTarget(threadId, { path: input.path.trim(), line: input.line ?? null, endLine: input.endLine ?? null, ...(member ? { member } : {}) }) : null;
+      const mirrorTarget = !target && member && kind === 'files' ? { path: '.', dir: true, member }
+        : !target && member && kind === 'terminal' ? { member }
+        : target ? { path: target.path, ...(target.type === 'dir' ? { dir: true } : {}), ...(target.line ? { line: target.line } : {}),
         ...(target.endLine ? { endLine: target.endLine } : {}), ...(target.root ? { root: target.root } : {}), ...(target.member ? { member: target.member } : {}) } : null;
+      const shown = target || (mirrorTarget?.dir ? { path: '.', type: 'dir' } : null);
       // An address is the same page in any scope; a file only in the chat's own tabs (a project tab shows the project's
       // checkout, which can differ from the chat's root — the client's openIn matches the chat scope only too).
       const same = (url || mirrorTarget) ? reachable(threadId, 'open_tab').tabs.find((x) => x.kind === kind
@@ -211,9 +230,9 @@ export function createTabTools(d) {
       try { tab = d.mirror.add(t.owner, tabScope('chat', threadId), { kind, url, target: mirrorTarget }); }
       catch (e) { if (turn) opens.set(turn, Math.max(0, (opens.get(turn) || 1) - 1)); if (e instanceof TabMirrorError) throw new TabToolError(`open_tab: ${e.message}`, e.code); throw e; }
       d.notify(threadId);
-      return { ok: true, tabId: tab.id, kind, ...(url ? { url } : {}),
+      return { ok: true, tabId: tab.id, kind, ...(url ? { url } : {}), ...(member ? { projectKey: member } : {}),
         ...(target ? { path: target.path, ...(target.line ? { line: target.line } : {}), ...(target.endLine ? { endLine: target.endLine } : {}) } : {}),
-        note: `The tab is in this chat's tool panel, marked as opened by you${target ? `, showing ${target.path}${lineText(target)}` : ''}; the user sees it when the panel shows this chat. screenshot_tab and read_tab work on Browser tabs at once.` };
+        note: `The tab is in this chat's tool panel, marked as opened by you${target ? `, showing ${target.path}${lineText(target)}${member ? ` of ${member}` : ''}` : ''}${member && kind === 'terminal' ? `. It opens in ${member}'s folder` : ''}; the user sees it when the panel shows this chat. screenshot_tab and read_tab work on Browser tabs at once.` };
     },
     /** The turn ended (its bridge token was disposed): its open_tab count goes. */
     endTurn(turn) { opens.delete(turn); },

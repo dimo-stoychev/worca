@@ -12,7 +12,8 @@ import { listGlobalModels } from '../settings.mjs';
 import { listPluginModels } from '../plugin-models.mjs';
 import { policyCatalogModels } from '../policy/cache.mjs';
 import { providerReadiness, upstreamSettings } from '../bridge/registry.mjs';
-import { codexReaches } from '../../shared/connections.mjs';
+import { codexReaches, effortsOn } from '../../shared/connections.mjs';
+import { codexBuiltinModels } from '../codex-catalog.mjs';
 
 /** The codex env var that carries the endpoint's API key (the provider's `env_key`). */
 export const CODEX_PROVIDER_KEY_ENV = 'WORCA_CODEX_PROVIDER_KEY';
@@ -37,6 +38,27 @@ export function findCodexEndpointEntry(id) {
     if (p) return shape(p, 'plugin');
     const t = policyCatalogModels().find(hit);
     return t ? shape(t, 'policy') : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The efforts a codex spawn of catalog model `id` may send, or null when no catalog layer knows the id. The first layer
+ * that has it decides, as the catalog's one row per id does: user global → plugin → team policy (its `efforts`, as Codex
+ * offers them: an entry of another harness is mapped onto Codex's default four, connections.mjs effortsOn), then the
+ * Codex built-ins (codexBuiltinModels: models_cache.json's list, else the static one). `[]`: the model takes none.
+ * Synchronous; never throws.
+ */
+export function codexModelEfforts(id) {
+  const key = typeof id === 'string' ? id.trim().toLowerCase() : '';
+  if (!key) return null;
+  const hit = (m) => m && typeof m.id === 'string' && m.id.toLowerCase() === key;
+  try {
+    const own = listGlobalModels().find(hit) || listPluginModels().find(hit) || policyCatalogModels().find(hit);
+    if (own) return effortsOn(own, 'codex');
+    const builtin = codexBuiltinModels().find(hit);
+    return builtin ? [...builtin.efforts] : null;
   } catch {
     return null;
   }

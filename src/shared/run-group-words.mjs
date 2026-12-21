@@ -2,7 +2,17 @@
 // of runs (group page card plan, Task 1). Pure, no DOM, no node: imports. The Runs-list row (plan 2) composes its line
 // from groupHeadline. `row` is runs-list.mjs groupRow's output: { model (groupModel), members[] (each with `model`,
 // `title`, `position`, `plans?`, `run?`, `startedAt?`), groupKind, stop?, grow? }.
+import { reviewReasonText, reviewerStopSentence, REVIEWER_STOP_WORDS } from './reviewer-stop-words.mjs';
 import { buildMembersOf, growStopText, isGrowStop, memberRunNumber, sequenceStopAlso, sequenceStopHead } from './run-sequence-words.mjs';
+
+/** The reviewer's reason for a member that was stopped by the reviewer, else ''. The sequence's stop carries it; a group of
+ *  plain runs carries it on the member's run (`run.reviewStop`). */
+function reviewReasonFor(row, mb) {
+  if (!mb) return '';
+  const stop = row.stop;
+  if (stop && stop.by === 'reviewer' && stop.position === mb.position) return reviewReasonText(stop.reviewReason);
+  return reviewReasonText(mb.run && mb.run.reviewStop && mb.run.reviewStop.reason);
+}
 
 /** @typedef {{ total:number, current:number, tone:string, name:string, word:string, aria:string }} RunsLine */
 
@@ -79,8 +89,10 @@ export function runsLineOf(row) {
   const state = row.model.state;
   if (SETTLED.has(state)) {
     const tone = state === 'ready' ? 'done' : state === 'in-review' ? 'review' : 'merged';
-    const aria = tone === 'done' ? `All ${total} runs are done.` : tone === 'review' ? `All ${total} runs are done. The pull request is open.`
-      : `All ${total} runs are done and merged.`;
+    const ran = runs.filter((r) => !r.skipped).length;
+    const all = ran === 2 ? 'Both runs are' : `All ${ran} runs are`;
+    const aria = tone === 'done' ? `${all} done.` : tone === 'review' ? `${all} done. The pull request is open.`
+      : `${all} done and merged.`;
     return { total, current: 0, tone, name: '', word: '', aria };
   }
   const cur = currentMember(row);
@@ -157,6 +169,16 @@ export function groupTime(row, now) {
 
 const lower1 = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 
+/** The reviewer's whole reason when the group's current run ended stopped by the reviewer, else ''. The same two branches
+ *  that put " by the reviewer" into groupHeadline. */
+export function groupReviewReason(row) {
+  const cur = currentMember(row);
+  if (!cur || cur.plans) return '';
+  const stop = row.stop;
+  const stopped = (stop && stop.position === cur.position && stop.reason === 'stopped') || (cur.model && cur.model.state === 'stopped');
+  return stopped ? reviewReasonFor(row, cur) : '';
+}
+
 /** The headline and its sub-line. */
 export function groupHeadline(row) {
   const m = row.model;
@@ -165,7 +187,11 @@ export function groupHeadline(row) {
   const cur = currentMember(row);
   const k = cur && !cur.plans ? runs.indexOf(cur) + 1 : 0;
   const state = m.state;
-  const doneN = `${total} run${total === 1 ? '' : 's'} done`;
+  const ran = runs.filter((r) => !r.skipped).length;
+  const doneN = `${ran} run${ran === 1 ? '' : 's'} done`;
+  // A settled sequence that will still open its own pull request: no current run, so never "Run 0 of N".
+  if (m.opening) return { headline: m.line, sub: doneN };
+  if (m.noShip) return { headline: 'Nothing to ship', sub: doneN };
   if (SETTLED.has(state)) {
     if (m.prUnknown) return { headline: 'PR status unknown', sub: doneN };
     return { headline: state === 'ready' ? 'Ready to ship' : state === 'in-review' ? 'In review' : 'Merged', sub: doneN };
@@ -181,14 +207,15 @@ export function groupHeadline(row) {
   const waits = `${after} run${after === 1 ? '' : 's'} wait${after === 1 ? 's' : ''}`;
   if (stop && stop.position === cur.position) {
     const last = (stop.waiting ?? after) === 0;
-    const headline = stop.reason === 'stopped' ? `Run ${k} was stopped` : stop.reason === 'not-started' ? `Run ${k} could not start` : `Run ${k} failed`;
+    const byReviewer = stop.reason === 'stopped' && reviewReasonFor(row, cur) ? ' by the reviewer' : '';
+    const headline = stop.reason === 'stopped' ? `Run ${k} was stopped${byReviewer}` : stop.reason === 'not-started' ? `Run ${k} could not start` : `Run ${k} failed`;
     const sub = last ? (k === total && total > 1 ? 'the last run' : '') : `${stop.waiting ?? after} run${(stop.waiting ?? after) === 1 ? '' : 's'} wait${(stop.waiting ?? after) === 1 ? 's' : ''}`;
-    return { headline: total === 1 && stop.reason === 'stopped' ? 'Run 1 was stopped' : headline, sub };
+    return { headline: total === 1 && stop.reason === 'stopped' ? `Run 1 was stopped${byReviewer}` : headline, sub };
   }
   switch (cur.model.state) {
     case 'needs-you': return { headline: `Run ${k} asks you`, sub: '' };
     case 'failed': return { headline: `Run ${k} failed`, sub: after === 0 ? (total > 1 ? 'the last run' : '') : waits };
-    case 'stopped': return { headline: `Run ${k} was stopped`, sub: after === 0 ? '' : waits };
+    case 'stopped': return { headline: `Run ${k} was stopped${reviewReasonFor(row, cur) ? ' by the reviewer' : ''}`, sub: after === 0 ? '' : waits };
     case 'paused': return { headline: `Paused at run ${k}`, sub: '' };
     case 'starting': return { headline: `Run ${k} of ${total}`, sub: 'Starting' };
     case 'waiting': {
@@ -201,10 +228,20 @@ export function groupHeadline(row) {
 
 const PRIMARY_NOTE = 'branch of run';
 
+/** "both runs" for two, "all three runs" from three up (one run keeps "all one run"). */
+const allRunsWord = (n) => (n === 2 ? 'both runs' : `all ${countWord(n)} run${n === 1 ? '' : 's'}`);
+
 function stackWords(row, runs) {
   const n = runs.length;
   if (row.groupKind === 'user') return "Each run's work is on its own branch.";
-  return `The work of all ${countWord(n)} run${n === 1 ? '' : 's'} is on the branch of run ${n}.`;
+  if (row.groupKind === 'sequence') {
+    let last = 0;
+    runs.forEach((r, i) => { if (r.canPr) last = i + 1; });
+    if (!last) return 'No run kept a branch to ship.';
+    const counted = runs.filter((r) => !r.skipped).length;
+    return `The work of ${allRunsWord(counted)} is on the branch of run ${last}.`;
+  }
+  return `The work of ${allRunsWord(n)} is on the branch of run ${n}.`;
 }
 
 function retryHelp(k, facts) {
@@ -255,14 +292,15 @@ export function groupCard(row, ctx = {}) {
   }
 
   if (SETTLED.has(state)) {
-    const owns = kind === 'sequence';
     if (m.prUnknown) { card.help = ''; return card; }
     if (state === 'ready') {
-      act('done', 'No pull request yet', stackWords(row, runs), owns ? [] : ['ship'], { ship: 'Create PR' });
+      act('done', 'No pull request yet', stackWords(row, runs), ['ship'], { ship: 'Create PR' });
+      const why = facts.pr && facts.pr.notOpened;
+      if (kind === 'sequence' && typeof why === 'string' && why) card.action.why = `Pull request not opened: ${why}`;
     } else if (m.landed) {
       // The last run's PR went into the branch the first run started from (groupModel `landed`): it held every run's work.
       const num = m.landed.number != null ? `PR #${m.landed.number}` : 'The pull request';
-      act('merged', `${num} merged into ${m.landed.base}`, total > 1 ? `It held the work of all ${countWord(total)} runs.` : '', ['open-pr'], { 'open-pr': 'View PR' });
+      act('merged', `${num} merged into ${m.landed.base}`, total > 1 ? `It held the work of ${allRunsWord(total)}.` : '', ['open-pr'], { 'open-pr': 'View PR' });
     } else {
       const prs = m.prCount || 1;
       // The number comes from the members' PRs (a /api/run-groups group carries none of its own): one distinct PR, one number.
@@ -272,7 +310,7 @@ export function groupCard(row, ctx = {}) {
       const num = number != null ? `PR #${number}` : 'The pull request';
       const base = facts.pr && facts.pr.base ? ` into ${facts.pr.base}` : '';
       const merged = state === 'merged';
-      const title = prs >= 2 ? `${prs} pull requests ${merged ? 'merged' : 'in review'}` : `${num}${merged ? ' merged' : ''}${base}`;
+      const title = prs >= 2 ? groupPrWords(prs, merged) : `${num}${merged ? ' merged' : ''}${base}`;
       const checks = facts.pr && facts.pr.checks ? `Checks ${facts.pr.checks}` : '';
       const watch = facts.pr && facts.pr.watch ? 'Watch is on' : '';
       act(merged ? 'merged' : 'review', title, merged ? '' : [checks, watch].filter(Boolean).join(' · '), ['open-pr'],
@@ -288,7 +326,9 @@ export function groupCard(row, ctx = {}) {
     card.tone = stopTone(stop);
     const when = cur.run && cur.run.stoppedAt ? at(cur.run.stoppedAt) : '';
     const where = stepOf(cur);
-    card.help = stop.reason === 'stopped'
+    const reviewReason = stop.reason === 'stopped' ? reviewReasonFor(row, cur) : '';
+    card.help = reviewReason ? `${reviewerStopSentence(reviewReason)}${waiting === 0 ? ' No run is queued after it.' : ''}`
+      : stop.reason === 'stopped'
       ? waiting === 0 ? `Stopped${when ? ` at ${when}` : ''}. No run is queued after it.`
         : `Stopped${when ? ` at ${when}` : ''}${where ? `${when ? ',' : ''} in ${where}` : ''}.`
       : stop.reason === 'not-started' ? 'It could not start.' : failureSentence(cur);
@@ -299,10 +339,10 @@ export function groupCard(row, ctx = {}) {
       const after = runs.slice(k).map((mb) => numberOf(row, mb));
       const alsoRuns = alsoN ? runsWord(runs.filter((mb) => stop.alsoSkips.includes(mb.title)).map((mb) => numberOf(row, mb))) : '';
       const also = alsoN ? (alsoRuns && alsoRuns !== 'run' ? `Skip also leaves out ${alsoRuns}, which build${/^runs/.test(alsoRuns) ? '' : 's'} on run ${k}.` : sequenceStopAlso(stop.alsoSkips)) : '';
-      act(stopTone(stop), `${lower1(`Runs ${after.join(' and ')}`).replace(/^runs?/, (w) => (after.length === 1 ? 'Run' : 'Runs'))} wait for your call`,
+      act(stopTone(stop), `${lower1(`Runs ${after.join(' and ')}`).replace(/^runs?/, (w) => (after.length === 1 ? 'Run' : 'Runs'))} ${after.length === 1 ? 'waits' : 'wait'} for your call`,
         also, ['seq-cancel', 'seq-skip', 'seq-retry'],
         { 'seq-cancel': `Cancel ${runsWord(after)}`, 'seq-skip': `Skip run ${k}`, 'seq-retry': `Retry run ${k}` });
-      card.action.title = `${after.length === 1 ? 'Run' : 'Runs'} ${runsWord(after).replace(/^runs? /, '')} wait for your call`;
+      card.action.title = `${after.length === 1 ? 'Run' : 'Runs'} ${runsWord(after).replace(/^runs? /, '')} ${after.length === 1 ? 'waits' : 'wait'} for your call`;
     }
     if (kind !== 'sequence') card.action = null;
     return card;
@@ -328,7 +368,7 @@ export function groupCard(row, ctx = {}) {
       card.help = failureSentence(cur);
       const last = k === total;
       if (kind === 'sequence') {
-        act('failed', last ? 'Run it again?' : `${runsWord(runs.slice(k).map((mb) => numberOf(row, mb))).replace(/^r/, 'R')} wait for your call`, retryHelp(k, facts),
+        act('failed', last ? 'Run it again?' : `${runsWord(runs.slice(k).map((mb) => numberOf(row, mb))).replace(/^r/, 'R')} ${runs.length - k === 1 ? 'waits' : 'wait'} for your call`, retryHelp(k, facts),
           last ? ['seq-skip', 'seq-retry'] : ['seq-cancel', 'seq-skip', 'seq-retry'],
           { 'seq-cancel': `Cancel ${runsWord(runs.slice(k).map((mb) => numberOf(row, mb)))}`, 'seq-skip': last ? 'End here' : `Skip run ${k}`, 'seq-retry': `Retry run ${k}` });
       } else {
@@ -367,7 +407,7 @@ export function memberLine(row, mb, ctx = {}) {
   if (mb.plans) return { ...base, mark: m.state === 'working' ? 'working' : 'done', status: 'Planning' };
   const r = mb.run || {};
   if (stop) {
-    if (stop.reason === 'stopped') return { ...base, mark: 'stopped', status: `Stopped${r.stoppedAt ? ` at ${at(r.stoppedAt)}` : ''}` };
+    if (stop.reason === 'stopped') return { ...base, mark: 'stopped', status: `${reviewReasonFor(row, mb) ? REVIEWER_STOP_WORDS : 'Stopped'}${r.stoppedAt ? ` at ${at(r.stoppedAt)}` : ''}` };
     const step = stepOf(mb);
     const rounds = Number(m.progress && m.progress.passes) || 0;
     return { ...base, mark: stop.reason === 'failed' ? 'failed' : 'stopped',
@@ -382,7 +422,7 @@ export function memberLine(row, mb, ctx = {}) {
       const rounds = Number(m.progress && m.progress.passes) || 0;
       return { ...base, mark: 'failed', status: `Failed${step ? ` at ${step}` : ''}${rounds > 1 ? ` · ${rounds} rounds` : ''}` };
     }
-    case 'stopped': return { ...base, mark: 'stopped', status: `Stopped${r.stoppedAt ? ` at ${at(r.stoppedAt)}` : ''}` };
+    case 'stopped': return { ...base, mark: 'stopped', status: `${reviewReasonFor(row, mb) ? REVIEWER_STOP_WORDS : 'Stopped'}${r.stoppedAt ? ` at ${at(r.stoppedAt)}` : ''}` };
     case 'waiting': {
       const held = !!(m.held || (r.ticket && r.ticket.held));
       const a = r.ticket && r.ticket.after;
@@ -397,4 +437,9 @@ export function memberLine(row, mb, ctx = {}) {
       if (mb.canceled) return { ...base, mark: 'canceled', status: 'Canceled', muted: true };
       return { ...base, mark: 'done', status: 'Done' };
   }
+}
+
+/** The words for several pull requests of one group: "2 pull requests in review" / "3 pull requests merged". */
+export function groupPrWords(count, merged) {
+  return `${count} pull requests ${merged ? 'merged' : 'in review'}`;
 }

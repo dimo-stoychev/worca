@@ -15,11 +15,12 @@ function projectPathOk(p) {
 
 /**
  * The Plan pane. `artifactsOf(runId)` answers GET /api/runs/:id/artifacts (`{ artifacts: [{ kind, relPath }] }`);
- * without it the pane asks `fetchJson` for that URL.
+ * without it the pane asks `fetchJson` for that URL. `onListChange()` is called when an arriving run list (or one that
+ * cannot be read) changes what `value()` holds; it is not an edit, so no DOM event is fired for it.
  * @returns {{ el: HTMLElement, value(): object|null, request(): string,
  *   set(plan: object|null, show?: { name?: string, runTitle?: string, note?: string }): void, error(): string|null }}
  */
-export function createPlanPane(doc, { fetchJson, artifactsOf } = {}) {
+export function createPlanPane(doc, { fetchJson, artifactsOf, onListChange } = {}) {
   const listOf = typeof artifactsOf === 'function' ? artifactsOf
     : (id) => fetchJson(`/api/runs/${encodeURIComponent(id)}/artifacts`);
   const make = (tag, props = {}) => Object.assign(doc.createElement(tag), props);
@@ -118,13 +119,13 @@ export function createPlanPane(doc, { fetchJson, artifactsOf } = {}) {
     let data = null;
     try { data = await listOf(id); } catch { data = null; }
     if (my !== seq) return;
+    const before = JSON.stringify(value());
     if (!data || !Array.isArray(data.artifacts)) {
       path.replaceChildren(make('option', { value: '', textContent: '' }));
       listNote.textContent = `Could not list the files of run ${id}.`;
       listNote.hidden = false;
-      return;
-    }
-    fillList(data.artifacts);
+    } else fillList(data.artifacts);
+    if (typeof onListChange === 'function' && JSON.stringify(value()) !== before) onListChange();
   }
 
   runId.addEventListener('input', () => {

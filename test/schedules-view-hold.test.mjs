@@ -1,6 +1,6 @@
 // test/schedules-view-hold.test.mjs — #1482: a series' Run now and Skip next act once per click.
-// While one of their requests is in flight, both buttons of that schedule stay disabled — also
-// across a repaint mid-request (the server's schedules-changed event reloads the list) — and a
+// While one of their requests is in flight, both buttons of that schedule's opened row stay disabled —
+// also across a repaint mid-request (the server's schedules-changed event reloads the list) — and a
 // second click is ignored, until the request and the reload after it finish.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,8 +17,9 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
 const SOON = new Date(Date.now() + 3600_000).toISOString();
 const summary = { target: 'project', workflowId: 'wf_default', prompt: 'p', source: null, sourceBranch: null, mock: false };
-const SERIES = { id: 'sch_1', kind: 'recurring', title: 'Nightly', rule: { freq: 'daily', interval: 1, time: '02:00', tz: 'UTC' }, sentence: 'Every day at 02:00',
-  tz: 'UTC', overlap: 'skip', maxFailures: 3, failureStreak: 0, ifMissed: 'run', graceMin: 360, status: 'active', pauseReason: null, nextRunAt: SOON, lastResult: null, summary };
+const SERIES = { id: 'sch_1', kind: 'recurring', title: 'Nightly', rule: { freq: 'daily', interval: 1, time: '02:00', tz: 'UTC', anchor: '2026-01-01', end: { type: 'never' } },
+  sentence: 'Every day at 02:00', tz: 'UTC', overlap: 'skip', maxFailures: 3, failureStreak: 0, ifMissed: 'run', graceMin: 360, status: 'active', pauseReason: null,
+  nextRunAt: SOON, lastResult: null, summary };
 
 /** The view over one series; `held` is the one request that waits until `release()`. */
 function mount(held) {
@@ -34,12 +35,15 @@ function mount(held) {
     if (key === 'GET /api/notifications') return json({ notifications: [], unread: 0 });
     return json({});
   };
-  const hosts = { feedHost: document.createElement('div'), onceHost: document.createElement('div'), repeatingHost: document.createElement('div') };
-  document.body.replaceChildren(hosts.feedHost, hosts.onceHost, hosts.repeatingHost);
-  const view = createSchedulesView({ ...hosts, msgEl: document.createElement('p'), deps: { confirmModal: async () => true, targetLabel: () => '', workflowLabel: () => '', notify: () => {} } });
-  return { view, calls, release, host: hosts.repeatingHost };
+  const host = document.createElement('div');
+  document.body.replaceChildren(host);
+  const view = createSchedulesView({ host, msgEl: document.createElement('p'), deps: { confirmModal: async () => true, targetLabel: () => '', workflowLabel: () => '', notify: () => {} } });
+  return { view, calls, release, host };
 }
-const btn = (host, text) => [...host.querySelectorAll('button')].find((b) => b.textContent === text);
+const ACT = { 'Run now': 'run', 'Skip next': 'skip' };
+/** The opened series row's action button (re-read: a repaint rebuilds it). */
+const btn = (host, text) => host.querySelector(`.sx-row[data-key="s:sch_1"] .sx-acts [data-act="${ACT[text]}"]`);
+const openSeries = (host) => host.querySelector('.sx-row[data-key="s:sch_1"] .sx-row-btn').click();
 
 test('Run now and Skip next send one request per schedule until it and the reload finish (#1482)', async () => {
   await checkRows(['Run now', 'Skip next'].map((label) => ({ name: `${label}: a double click acts once`, run: async () => {
@@ -48,17 +52,19 @@ test('Run now and Skip next send one request per schedule until it and the reloa
     const m = mount(key);
     try {
       await m.view.load();
+      openSeries(m.host);
       const first = btn(m.host, label);
       first.click();
       first.click();   // the second click of a double click, on the same button
       await settle();
       assert.equal(btn(m.host, 'Run now').disabled, true, 'Run now is held while the request runs');
       assert.equal(btn(m.host, 'Skip next').disabled, true, 'Skip next is held while the request runs');
+      assert.equal(btn(m.host, label).getAttribute('aria-busy'), 'true', 'the pressed one reads busy');
 
-      // A repaint mid-request keeps the hold; a click on the new button is ignored too.
+      // A repaint mid-request keeps the hold; a click on the new button is ignored too, even one the browser lets through.
       await m.view.load();
       assert.equal(btn(m.host, label).disabled, true, 'a repaint keeps the hold');
-      btn(m.host, label).click();
+      btn(m.host, label).dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
       await settle();
       assert.equal(m.calls.filter((c) => c === key).length, 1, 'one request, however many clicks');
 
@@ -66,6 +72,7 @@ test('Run now and Skip next send one request per schedule until it and the reloa
       await settle();
       assert.equal(btn(m.host, 'Run now').disabled, false, 'free again once the request and reload finish');
       assert.equal(btn(m.host, 'Skip next').disabled, false);
+      assert.equal(btn(m.host, label).hasAttribute('aria-busy'), false);
     } finally { m.view.destroy(); }
   } })));
 });
@@ -80,6 +87,7 @@ test('a double click acts once when the request finishes before its second click
     const click = (detail) => btn(m.host, label).dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail }));
     try {
       await m.view.load();
+      openSeries(m.host);
       click(1);
       await settle();
       assert.equal(btn(m.host, label).disabled, false, 'the first click finished before the second one');

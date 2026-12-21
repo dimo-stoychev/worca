@@ -212,7 +212,7 @@ test('P4 switchThreadScope: the stored scope, a "Switched to <name>" divider row
       assert.equal((await post(`/api/ask/threads/${t.id}/messages`, { text: 'again', ...MODEL, context: { view: 'chat', pinned: true, projectKey: android.key } })).status, 202);
       await idle();
       assert.deepEqual(store.listMessages(t.id).slice(4).map((m) => m.role), ['user', 'assistant'], 'the same scope adds no divider');
-      const bad = await post(`/api/ask/threads/${t.id}/messages`, { text: 'x', ...MODEL, context: { view: 'chat', pinned: true, projectKey: ios.key }, attachments: [{ name: 'a.txt', dataBase64: '' }] });
+      const bad = await post(`/api/ask/threads/${t.id}/messages`, { text: 'x', ...MODEL, context: { view: 'chat', pinned: true, projectKey: ios.key }, attachments: [{ name: 'a.txt', dataBase64: '!!!' }] });
       assert.equal(bad.status, 400);
       assert.deepEqual([store.getThread(t.id).context.projectKey, store.listMessages(t.id).length], [android.key, 6], 'a refused send switches nothing and leaves no row');
       const { thread: fresh } = await (await post('/api/ask/threads', {})).json();
@@ -486,6 +486,57 @@ test('scope from a pasted link: a No-project send switches to the one project th
         assert.equal(r.status, 202, await r.clone().text());
         await idle();
         assert.deepEqual(store.listMessages(thread.id).map((m) => [m.role, m.text]).slice(0, 2), [['system', 'Switched to Shop'], ['user', ISSUE]]);
+      } },
+      // The switch notice is written before the person's message, so that message is seq 2: the chat is titled anyway.
+      { name: 'R1c a new chat whose FIRST message links a project is titled from that message: the generated title is stored and announced (ask-title)', run: async () => {
+        await idle();
+        const asked = [];
+        mod._testing.setTitleGenerator(async (text) => { asked.push(text); return 'Fix the Shop issue'; });
+        const { thread } = await (await post('/api/ask/threads', {})).json();
+        const w = openWs(); await w.opened;
+        try {
+          const r = await post(`/api/ask/threads/${thread.id}/messages`, { text: ISSUE, ...MODEL, context: NOPROJ });
+          assert.equal(r.status, 202, await r.clone().text());
+          assert.deepEqual((await r.json()).scope, { pinned: true, projectKey: shop.key, label: 'Shop' });
+          await waitFor(() => w.frames.some((f) => f.type === 'ask-title' && f.threadId === thread.id));
+          assert.deepEqual(w.frames.filter((f) => f.type === 'ask-title' && f.threadId === thread.id).map((f) => f.title), ['Fix the Shop issue']);
+          assert.equal(store.getThread(thread.id).title, 'Fix the Shop issue');
+          assert.deepEqual(asked, [ISSUE], 'one title call, from the message');
+          assert.deepEqual(store.listMessages(thread.id).slice(0, 2).map((m) => [m.seq, m.role, m.text]), [[1, 'system', 'Switched to Shop'], [2, 'user', ISSUE]], 'the notice still comes first');
+          await idle();
+        } finally { mod._testing.setTitleGenerator(null); w.ws.close(); }
+      } },
+      { name: 'R1d the same, with a title helper that gives nothing: the first words of the message are the title, announced', run: async () => {
+        await idle();
+        mod._testing.setTitleGenerator(async () => '');
+        const { thread } = await (await post('/api/ask/threads', {})).json();
+        const w = openWs(); await w.opened;
+        try {
+          const r = await post(`/api/ask/threads/${thread.id}/messages`, { text: ISSUE, ...MODEL, context: NOPROJ });
+          assert.equal(r.status, 202, await r.clone().text());
+          await waitFor(() => w.frames.some((f) => f.type === 'ask-title' && f.threadId === thread.id));
+          assert.deepEqual(w.frames.filter((f) => f.type === 'ask-title' && f.threadId === thread.id).map((f) => f.title), ['Please fix https://github.com/Acme/Shop/issues/12']);
+          assert.equal(store.getThread(thread.id).title, 'Please fix https://github.com/Acme/Shop/issues/12');
+          await idle();
+        } finally { mod._testing.setTitleGenerator(null); w.ws.close(); }
+      } },
+      { name: 'R1e a chat left untitled by an earlier switch (its notice and the person\'s message stored, no title) is titled on its next message, from that message', run: async () => {
+        await idle();
+        mod._testing.setTitleGenerator(async () => '');
+        const shopCtx = { view: 'chat', pinned: true, projectKey: shop.key };
+        const t = store.createThread();
+        store.updateThread(t.id, { context: shopCtx });
+        store.appendMessage(t.id, { role: 'system', text: 'Switched to Shop', blocks: [{ kind: 'notice', text: 'Switched to Shop', autoScope: { projectKey: shop.key } }] });
+        store.appendMessage(t.id, { role: 'user', text: ISSUE });
+        const w = openWs(); await w.opened;
+        try {
+          const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'Which tests cover the checkout page today?', ...MODEL, context: shopCtx });
+          assert.equal(r.status, 202, await r.clone().text());
+          await waitFor(() => w.frames.some((f) => f.type === 'ask-title' && f.threadId === t.id));
+          assert.deepEqual(w.frames.filter((f) => f.type === 'ask-title' && f.threadId === t.id).map((f) => f.title), ['Which tests cover the checkout']);
+          assert.equal(store.getThread(t.id).title, 'Which tests cover the checkout');
+          await idle();
+        } finally { mod._testing.setTitleGenerator(null); w.ws.close(); }
       } },
       { name: 'R2 a send whose context pins another project keeps it; a stored workspace keeps it, and its pinned:false send does not auto-switch; no notice, no `scope` in the 202', run: async () => {
         await idle();

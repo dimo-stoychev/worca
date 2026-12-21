@@ -70,7 +70,7 @@ const OPEN_BACKOFF_MS = 15;
 /** Latest schema version. Bump + append a new migration step when the DDL grows.
  *  Exported so migration tests assert "reached the module's current version"
  *  instead of hardcoding the number — a schema bump then touches no test file. */
-export const SCHEMA_VERSION = 119;
+export const SCHEMA_VERSION = 120;
 
 /** store_meta row holding the install's default guardrail set id (JSON string). */
 export const GUARDRAILS_DEFAULT_META_KEY = 'guardrails:default';
@@ -932,7 +932,7 @@ const INCREMENTAL_COLUMNS = {
                             active_design_id: 'TEXT',  // v110: the chat's active design (designs.id); NULL = its newest design
                             widgets: 'TEXT',    // v112 (chat widgets): the chat's widget column (JSON, src/core/chat-widgets/store.mjs); NULL = none
                             read_outside: 'TEXT',  // v117 (chat flow C4): when the chat first read outside content (a web page, a tracker's issue, a command's output); NULL = never. Never cleared
-                            verbosity: 'TEXT' },     // v119 (#1230): the chat's reply-style override; NULL = follow settings
+                            verbosity: 'TEXT' },     // v120 (#1230): the chat's reply-style override; NULL = follow settings
   pipeline_events:        { actor: 'TEXT' },            // v38: who did it (identity.mjs actor); NULL = the run itself / before attribution
   workspaces:             { metrics_project: 'TEXT',    // v30: team-metrics home (member absolute path); NULL = no home
                             policy_project: 'TEXT',     // v32: team-policy home (member absolute path); NULL = no home
@@ -955,7 +955,10 @@ const INCREMENTAL_COLUMNS = {
   // Issue comments as an automation event, no version of their own; reconcileSchema adds them (the base DDL carries them)
   automation_rules:       { options: 'TEXT' },   // JSON { comments, debounceMinutes }; NULL = none (no comment rounds, no debounce)
   automation_events:      { due_at: 'TEXT', activity_at: 'TEXT',   // debounce: when a quiet item starts; the newest activity it accounts for
-                            follow_up: 'INTEGER NOT NULL DEFAULT 0' },   // 1 = one more round is owed after the run in progress
+                            follow_up: 'INTEGER NOT NULL DEFAULT 0',   // 1 = one more round is owed after the run in progress
+                            comment_attempts: 'INTEGER NOT NULL DEFAULT 0',   // triage comment: attempts made, the first post included
+                            comment_retry_at: 'TEXT',   // triage comment: when the next attempt is due; NULL = due now
+                            comment_stopped: 'TEXT' },   // triage comment: NULL while retrying; the refusal's HTTP status, or 'attempts'
   tool_tabs:              { target: 'TEXT' },   // #1064 chat links: a Files tab's target — heals a tool_tabs table an earlier numbering (v84, v87) made without it
   run_sequences:          { grow: 'TEXT' },   // v117 (chat flow C15): JSON Grow — a sequence whose planning run's plans become its runs; NULL = a plain sequence
 };
@@ -1241,6 +1244,9 @@ CREATE TABLE IF NOT EXISTS automation_events (
   due_at      TEXT,                                  -- status debouncing: when the item has been quiet long enough to start
   activity_at TEXT,                                  -- the newest activity (opened, trusted comment, start) this row accounts for
   follow_up   INTEGER NOT NULL DEFAULT 0,            -- 1 = a trusted comment came in during the run: one more round after it
+  comment_attempts INTEGER NOT NULL DEFAULT 0,       -- triage comment: attempts made, the first post included
+  comment_retry_at TEXT,                             -- triage comment: when the next attempt is due (NULL = due now)
+  comment_stopped  TEXT,                             -- triage comment: NULL while retrying; the refusal's HTTP status, or 'attempts'
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL,
   UNIQUE (rule_id, subject)
@@ -2404,6 +2410,47 @@ function applySchemaV69(db) {
   } catch { /* never fail the migration on the backfill */ }
 }
 
+/** v119: an old conflict-resolve run (branch.resolves.runId, no branch.roundOf) becomes a by:'resolve' round of the
+ *  run it fixes (the origin: one hop, as roundOrigin). Numbers continue after the origin's highest round, in start
+ *  order. A row that has any roundOf, valid or not, is never touched; idempotent. Gated + fenced like V69, and per row:
+ *  a row that throws is skipped and the rest are still backfilled (the ladder stamps 119 once, so there is no retry). */
+function applySchemaV119(db) {
+  if (!hasSqliteTable(db, 'pipelines')) return;
+  const cols = new Set(db.prepare('PRAGMA table_info(pipelines)').all().map((c) => c.name));
+  if (!['branch', 'started_at', 'title'].every((c) => cols.has(c))) return;
+  try {
+    const G = 'CASE WHEN json_valid(branch) THEN branch END';
+    const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+    const validRound = (r) => r && typeof r.pipelineId === 'string' && Number.isInteger(r.round) && r.round >= 2;
+    const cands = db.prepare(`SELECT id, title, branch FROM pipelines WHERE json_extract(${G}, '$.resolves.runId') IS NOT NULL AND json_type(${G}, '$.roundOf') IS NULL ORDER BY started_at, id`).all();
+    const byId = db.prepare('SELECT branch FROM pipelines WHERE id = ?');
+    const stored = db.prepare(`SELECT branch FROM pipelines WHERE ${ROUND_OF_EXPR} = ?`);
+    const write = db.prepare(`UPDATE pipelines SET branch = json_set(branch, '$.roundOf', json(?)) WHERE id = ? AND json_type(${G}, '$.roundOf') IS NULL AND json_valid(${G})`);
+    const assigned = new Map();
+    for (const c of cands) try {   // one row that fails is skipped, never the rest: the version is stamped once
+      const b = parse(c.branch);
+      const parent = String(b?.resolves?.runId);
+      if (parent === c.id) continue;
+      const prow = byId.get(parent);
+      if (!prow) continue;
+      const pr = parse(prow.branch)?.roundOf;
+      const origin = assigned.get(parent)?.pipelineId ?? (validRound(pr) ? pr.pipelineId : parent);
+      let max = 1;
+      for (const r of stored.all(origin)) {
+        const n = parse(r.branch)?.roundOf?.round;
+        if (Number.isInteger(n) && n > max) max = n;
+      }
+      for (const m of assigned.values()) if (m.pipelineId === origin && m.round > max) max = m.round;
+      const t = /^Resolve conflicts with ([^:]{1,120}):/.exec(String(c.title ?? ''));
+      const ref = b?.mergeIn?.ref;
+      const request = (t ? `Resolve conflicts with ${t[1]}` : typeof ref === 'string' ? `Resolve conflicts with ${ref}` : 'Resolve conflicts').slice(0, 200);
+      const marker = { pipelineId: origin, round: max + 1, request, by: 'resolve' };
+      write.run(JSON.stringify(marker), c.id);
+      assigned.set(c.id, marker);
+    } catch { /* skip this row */ }
+  } catch { /* never fail the migration on the backfill */ }
+}
+
 /** v81 (G13): a fresh install starts runs on Normal guardrails (guardrail-store.mjs
  *  defaultGuardrailSetId). An install that existed before keeps today's default, so
  *  it is recorded as Permissive here; a value already there is kept. */
@@ -3052,6 +3099,8 @@ export function migrate(db) {
     // seed there; it has none of dev's v114 tables either. Read before any repair adds columns or tables.
     const branchStamped = (current === 113 || current === 114) && hasColumn(db, 'ask_threads', 'verbosity')
       && !hasSqliteObject(db, 'table', 'run_sequences');
+    // It also stamped 119 for the same column, before dev's 119 (a data rung). Read before the repair adds the column.
+    const branchStamped119 = current === 119 && hasColumn(db, 'ask_threads', 'verbosity');
     if (current < 1) db.exec(SCHEMA_V1);
     if (current < 2) db.exec(SCHEMA_V2);
     if (current < 3) db.exec(SCHEMA_V3);
@@ -3312,9 +3361,12 @@ export function migrate(db) {
     }
     // v118 (team metrics name a signed-in person by a key, dev's v113): pipelines.started_by_source — INCREMENTAL_COLUMNS,
     // added by the hoisted repairSchemaGaps (a database dev stamped 113 has it already).
-    // v119 Chat reply style (#1230): ask_threads.verbosity — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps.
-    // First written as v97, then v102, v113 and v114, before dev took 97–118. A DB this branch stamped is healed by
-    // the hoisted repair and dev's later rungs; its 113/114 also skipped dev's v113 seed (branchStamped, above).
+    // Dev's v119 data rung. This branch also stamped 119 (for verbosity alone) and never ran it; it is idempotent.
+    if (current < 119 || branchStamped119) applySchemaV119(db);   // v119: old conflict-resolve runs become by:'resolve' rounds
+    // v120 Chat reply style (#1230): ask_threads.verbosity — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps.
+    // First written as v97, then v102, v113, v114 and v119, before dev took 97–119. A DB this branch stamped is healed by
+    // the hoisted repair and dev's later rungs; its 113/114 also skipped dev's v113 seed (branchStamped, above) and its
+    // 119 dev's backfill (branchStamped119).
     if (current < SCHEMA_VERSION) refreshBuildPlanSeed(db);
     if (current < SCHEMA_VERSION) refreshShaperSeed(db);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);

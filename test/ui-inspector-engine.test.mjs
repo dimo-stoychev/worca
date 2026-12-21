@@ -26,7 +26,7 @@ test('the Model field is the columns picker\'s trigger: inherit with nothing pic
   assert.deepEqual([t.className, t.value, t.dataset.engine, t.getAttribute('aria-haspopup'), t.getAttribute('aria-expanded'), t.querySelector('.mdl-pick-text').textContent, t.querySelector('.mdl-mark')],
     ['mdl-pick inherit', '', '', 'dialog', 'false', 'inherit', null]);
   assert.equal(t.closest('.ins-f.ins-model').querySelector('.ins-label').textContent, 'Model');
-  assert.deepEqual(efforts(el), ['', 'high', 'low', 'medium', 'minimal']);
+  assert.deepEqual(efforts(el), ['', 'high', 'low', 'max', 'medium', 'minimal', 'ultra', 'xhigh']);
 });
 test('a soft pick shows the model alone and its efforts where it runs; a pinned one shows the harness mark, and a stored own effort stays offered', () => {
   const soft = renderNodeInspector(agent({ model: 'gpt-5.5', effort: 'low' }), opts());

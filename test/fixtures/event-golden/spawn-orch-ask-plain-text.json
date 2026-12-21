@@ -21,6 +21,20 @@
    "name": "log",
    "payload": {
     "source": "planner",
+    "level": "debug",
+    "text": "The user is asking me to reply with exactly the single word \"pong\". This is a straightforward request. I should respond with just that word.",
+    "ts": "<T>",
+    "nodeId": "n1",
+    "executionId": "x:n1:1",
+    "stepIndex": 0,
+    "cycle": 1,
+    "kind": "thinking"
+   }
+  },
+  {
+   "name": "log",
+   "payload": {
+    "source": "planner",
     "level": "info",
     "text": "pong",
     "ts": "<T>",

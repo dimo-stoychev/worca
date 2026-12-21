@@ -34,6 +34,9 @@ a.rov-sub:hover{color:var(--ink);}
 .rov-num-u:last-child{margin:0 0 0 1px;}
 .rov-num-u:first-child{margin:0 2px 0 0;}
 .rov-num[data-num="changes"] .rov-num-u{margin:0 0 0 6px;}
+/* Poppins has no tabular figures (its "1" is about half its "4"): the Time's digits sit in equal cells as wide as its
+   widest digit, so a ticking Time keeps its place and only grows with a new digit. */
+.rov-num[data-num="time"] .rov-num-d{display:inline-block;width:0.65em;text-align:center;}
 .rov-line{margin-top:18px;min-width:0;}
 /* R1 (D23): a line with no steps keeps the old stage bar, where the line would be. */
 .rov-lead > .rov-oldbar{margin-top:18px;}

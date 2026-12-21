@@ -75,7 +75,7 @@ export function manifestAgents(stepper) {
   const out = {};
   for (const n of manifestNodes(stepper)) {
     if (KEYED_KINDS.includes(n.kind) && n.key && !out[n.key]) {
-      out[n.key] = { displayName: n.label || n.key, color: n.color || '', icon: n.icon || '', ...(n.kind === 'script' ? { runtime: n.runtime || '' } : {}) };
+      out[n.key] = { displayName: n.label || n.key, color: n.color || '', icon: n.icon || '', ...(n.iconImage ? { iconImage: n.iconImage } : {}), ...(n.kind === 'script' ? { runtime: n.runtime || '' } : {}) };
     }
   }
   return out;

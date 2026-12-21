@@ -196,8 +196,14 @@ test('classifyCodexError maps the codex failure texts', () => {
   assert.equal(classifyCodexError(new Error('401 Unauthorized')), 'auth');
   assert.equal(classifyCodexError(new Error('Not logged in. Run codex login')), 'auth');
   assert.equal(classifyCodexError(new Error("You've hit your usage limit. Try again at 6pm")), 'usage_limit');
+  assert.equal(classifyCodexError(new Error('Usage limit reached. Try again at Dec 13th, 2026 12:08 AM.')), 'usage_limit');
   assert.equal(classifyCodexError(new Error('429 Too Many Requests')), 'rate_limit');
   assert.equal(classifyCodexError(new Error('stream error: ECONNRESET')), 'network');
+  assert.equal(classifyCodexError(new Error('Reconnecting... 1/5 (stream disconnected before completion: error sending request)')), 'network');
+  assert.equal(classifyCodexError(new Error('HTTP 502 Bad Gateway')), 'network');
+  assert.equal(classifyCodexError(new Error('request timed out')), 'network');
+  assert.equal(classifyCodexError(new Error('403 The model `gpt-9` does not exist or you do not have access to it')), 'model');
+  assert.equal(classifyCodexError(new Error('model_not_found: gpt-9')), 'model');
   assert.equal(classifyCodexError(new Error("The 'x' model is not supported when using Codex with a ChatGPT account.")), null);
   assert.equal(classifyCodexError(Object.assign(new Error('x'), { errorClass: 'quota' })), 'quota', 'a stamped class wins');
 });
@@ -359,4 +365,13 @@ test('a read-only codex spawn (a utility job over untrusted input) gets a scrubb
     for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a reasoning item is a thinking event; an empty one is dropped', () => {
+  const n = createCodexNormalizer();
+  assert.deepEqual(n.push({ type: 'item.completed', item: { id: 'item_0', type: 'reasoning', text: '**Reading a.txt**' } }),
+    [{ type: 'thinking', text: '**Reading a.txt**', parentId: null, messageId: 'item_0' }]);
+  assert.deepEqual(n.push({ type: 'item.completed', item: { id: 'item_1', type: 'reasoning', text: ' ' } }), []);
+  assert.deepEqual(n.push({ type: 'item.started', item: { id: 'item_2', type: 'reasoning', text: 'x' } }), [], 'only a completed item');
+  assert.equal(n.finish().text, '', 'reasoning is never the answer');
 });

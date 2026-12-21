@@ -27,7 +27,7 @@ const NO_FOOT = new Set(['#viewer-card']);
 const INNER_OK = ['.export-plan', '.export-pr-preview > pre', '.proj-bulk-list', '.report-modal #report-preview', '.viewer', '.artifact-view'];
 
 // The JS builders' modal and column classes, as they build them (branch-sync.mjs:432/530, folder-changes.mjs:123,
-// schedule-sheet.mjs:267, setup-assistant.mjs, modal-guard.mjs:152, app.js openModelEditorDialog → #mv-editor-host), so the CSS census
+// schedule-sheet.mjs:152, scheduled-runs/schedule-dialog.mjs:312, setup-assistant/guide.mjs, modal-guard.mjs:152, app.js openModelEditorDialog → #mv-editor-host), so the CSS census
 // covers the JS-built dialogs too. The builders' real output is pinned by the extended suites below.
 const REGIONS = '<div class="dlg-head"></div><div class="dlg-body"></div><div class="dlg-foot"></div>';
 page.body.insertAdjacentHTML('beforeend', `
@@ -35,7 +35,8 @@ page.body.insertAdjacentHTML('beforeend', `
   <div class="viewer-modal confirm-modal sync-modal"><div class="card" data-js="refusal-card"><div class="qpanel dlg" data-js="refusal">${REGIONS}</div></div></div>
   <div class="viewer-modal confirm-modal fc-modal"><div class="card fc-dlg dlg" data-js="apply">${REGIONS}</div></div>
   <div class="viewer-modal confirm-modal sched-modal"><div class="card sched-card dlg" data-js="schedule">${REGIONS}</div></div>
-  <div class="viewer-modal confirm-modal setup-modal"><div class="card setup-card dlg" data-js="setup">${REGIONS}</div></div>
+  <div class="viewer-modal sx-ns-modal"><div class="card sx-ns dlg" data-js="schedule-dialog">${REGIONS}</div></div>
+  <div class="viewer-modal confirm-modal setup-modal"><div class="card setup-card sg-card dlg" data-js="setup">${REGIONS}</div></div>
   <dialog class="viewer-modal confirm-modal discard-modal"><div class="card dlg" data-js="discard">${REGIONS}</div></dialog>`);
 page.getElementById('mv-editor-host').innerHTML = `<section class="card mv-editor dlg" data-js="model-editor">${REGIONS}</section>`;
 const JS_CARDS = [...page.querySelectorAll('[data-js]')];
@@ -140,7 +141,11 @@ test('CSS: the .dlg card is a clipping column, the body is the one scroller, sea
   assert.ok(has('.dlg[data-under-head] > .dlg-head::after,.dlg[data-under-foot] > .dlg-foot::before', /opacity:1;/));
   assert.ok(!ALL.some((r) => /\.dlg/.test(r.sel) && /box-shadow/.test(r.body)), 'the divider is not a resting shadow');
   assert.ok(has('.viewer-modal .shipit-card.dlg', /--dlg-gap-head:0px;--dlg-gap-foot:14px;/), 'Create PR: the zones carry the spacing');
+  assert.ok(has('.viewer-modal .shipit-card.dlg', /max-height:calc\(100dvh - 48px\);/), 'Create PR: may fill the modal padding box, so its usual content fits at ~820px');
   assert.ok(has('.shipit-card.dlg > .dlg-head::after,.shipit-card.dlg > .dlg-foot::before', /display:none;/), 'its title and footer rules are the dividers');
+  assert.ok(has('.shipit-after', /padding-bottom:0;/), 'Create PR: one 14px gap above the footer rule, not two');
+  assert.ok(has('.shipit-desc-input', /overscroll-behavior:contain;/), 'scrolling the description never moves the form');
+  assert.ok(has('.shipit-desc-preview', /overscroll-behavior:contain;/), 'nor does scrolling its preview');
   // Add project's foot gap is 0 (the last .field brings 18px), so a trailing switch row needs its own 14px.
   assert.ok(has('#scan-model-modal .card.dlg,#project-add-modal .card.dlg', /--dlg-gap-foot:0px;/));
   assert.ok(has('#project-add-modal .dlg-body > .proj-add-git', /margin-bottom:14px;/), 'the Use git row keeps the 14px above the foot');
@@ -207,6 +212,7 @@ test('already-pinned dialogs keep their own head outside their scroller', () => 
 test('JS builders route through the shared helper', () => {
   for (const f of ['ui/public/schedule-sheet.mjs', 'ui/public/branch-sync.mjs', 'ui/public/folder-changes.mjs', 'ui/public/modal-guard.mjs', 'ui/public/app.js'])
     assert.match(read(f), /import \{[^}]*\blayoutDialog\b[^}]*\} from '\.\/dialog-layout\.mjs';/, f);
+  assert.match(read('ui/public/scheduled-runs/schedule-dialog.mjs'), /import \{[^}]*\blayoutDialog\b[^}]*\} from '\.\.\/dialog-layout\.mjs';/, 'the New schedule dialog');
   assert.equal((read('ui/public/branch-sync.mjs').match(/layoutDialog\(/g) || []).length, 2, 'sync dialog + sync refusal');
   assert.match(read('ui/public/app.js'), /watchDialogEdges\(document\)/);
 });

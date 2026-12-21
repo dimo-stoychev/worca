@@ -17,7 +17,6 @@ test('every string that names the page reads "New run"', () => {
     ['ui/public/app.js', "emptyText: 'No runs yet. Start one from New run.'"],
     ['ui/public/engine-settings-view.mjs', "hint: 'New run starts on this engine. You can still switch per run.'"],
     ['ui/public/memory-view.mjs', '. Pick another project on the New run page.`'],
-    ['ui/public/schedules-view.mjs', "', then describe the task. Or use Schedule… next to Start run on New run.'"],
     ['ui/public/stats-view.mjs', "'No pipelines yet. Run one from New run.'"],
     ['ui/public/ui-level.mjs', "adds: 'Shows: New run, Runs, Projects, Workflows (agents and scripts included), budget limits and Chat.'"],
     ['src/core/ask/prompt.mjs', "The team\\'s default guardrail set only preselects the New run picker."],

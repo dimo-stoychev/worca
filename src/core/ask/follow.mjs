@@ -126,7 +126,7 @@ export function attachRunFollower(orch, {
         post({ kind: 'done', text: finishLine(status), href: `#running/${runId}` });
       }
       if (status === 'done') emitEvent({ kind: 'ended', status: 'done', by: 'worca' });
-      else if (status === 'stopped') emitEvent({ kind: 'ended', status: 'stopped', by: stopperOf(snapshot().lastAction?.by) });
+      else if (status === 'stopped') emitEvent({ kind: 'ended', status: 'stopped', by: snapshot().reviewStop ? 'worca' : stopperOf(snapshot().lastAction?.by) });
       detach();
     }),
   };

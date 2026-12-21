@@ -16,6 +16,8 @@ import {
 } from '../src/core/bridge/providers/endpoint.mjs';
 import { openRouterKeyInfo, formatOpenRouterKeyInfo, endpointModelsForImport, importEndpointModels } from '../src/core/bridge/provider-ops.mjs';
 import { addGlobalModel, listGlobalModels } from '../src/core/settings.mjs';
+import { upstreamSettings } from '../src/core/bridge/registry.mjs';
+import { toChatRequest } from '../src/core/bridge/translate/request.mjs';
 import { renderEndpointSheet, endpointRowMatches } from '../ui/public/bridge-view.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
@@ -245,4 +247,41 @@ test('listing OpenRouter: the OpenRouter row\'s key, never the local server\'s, 
     // The setup assistant's overlay: the OpenAI-compatible row it is about to point at OpenRouter supplies the key.
     assert.deepEqual(await listed({ providerBaseUrl: OR, providerApiKey: 'sk-planned' }), ['Bearer sk-planned']);
   });
+});
+
+const VISION_ROWS = {
+  data: [
+    { id: 'a/text-only', name: 'Text only', context_length: 100000, architecture: { input_modalities: ['text'], output_modalities: ['text'] }, supported_parameters: ['tools'] },
+    { id: 'a/sees', name: 'Sees', context_length: 100000, architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] }, supported_parameters: ['tools'] },
+    { id: 'a/silent', name: 'Silent', context_length: 100000, supported_parameters: ['tools'] },
+  ],
+};
+
+async function visionEntries() {
+  const r = await listEndpointModels(OR_BASE, { apiKey: 'k', fetch: stub({ '/api/v1/models': VISION_ROWS }) });
+  const by = Object.fromEntries(r.models.map((m) => [m.id, m]));
+  const entry = (id) => catalogEntryForEndpointModel(by[id], { server: 'openrouter', baseUrl: OR_BASE });
+  return { by, entry };
+}
+
+test('OpenRouter vision: text-only modalities store vision false, image stores true, no modalities store nothing', async () => {
+  const { by, entry } = await visionEntries();
+  assert.deepEqual([by['a/text-only'].vision, by['a/sees'].vision, by['a/silent'].vision], [false, true, null]);
+  assert.equal(entry('a/text-only').upstream.capabilities.vision, false);
+  assert.equal(entry('a/sees').upstream.capabilities.vision, true);
+  assert.equal('vision' in entry('a/silent').upstream.capabilities, false);
+});
+
+test('a request to the stored text-only model carries no image part; a vision model keeps it', async () => {
+  const { entry } = await visionEntries();
+  const body = { messages: [{ role: 'user', content: [{ type: 'text', text: 'look' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] }] };
+  const send = (id) => {
+    const e = entry(id);
+    const up = upstreamSettings({ ...e.upstream, provider: 'openai', api: 'openai-chat' });
+    return JSON.stringify(toChatRequest(body, { upstreamModel: e.upstream.model, capabilities: up.capabilities }));
+  };
+  const text = send('a/text-only');
+  assert.ok(!text.includes('image_url'));
+  assert.ok(text.includes('[image omitted: model has no vision]'));
+  assert.ok(send('a/sees').includes('image_url'));
 });

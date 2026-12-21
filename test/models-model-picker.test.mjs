@@ -58,6 +58,18 @@ test('the short list and the rest: one per family, the own models, the blocked o
   // Your own models are never demoted, however many there are.
   const two = [...CAT, { id: 'my-gw-2', label: 'My GW 2', custom: 'global', efforts: ['high'] }];
   assert.deepEqual(ids(splitForPicker(two, 'claude').primary), ['claude-opus-5-5', 'claude-haiku-4-5', 'my-gw', 'my-gw-2']);
+  // Codex built-ins keep the newest of each family (astra, sol, terra, luna) in primary and demote older versions.
+  const codexCat = [
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', engine: 'codex', efforts: ['high', 'ultra'] },
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', engine: 'codex', efforts: ['low', 'high'] },
+    { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', engine: 'codex', efforts: ['high'] },
+    { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', engine: 'codex', efforts: ['high'] },
+    { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', engine: 'codex', efforts: ['high'] },
+    { id: 'gpt-6-luna', label: 'GPT-6 Luna', engine: 'codex', efforts: ['low'] },
+  ];
+  const cs = splitForPicker(codexCat, 'codex');
+  assert.deepEqual(ids(cs.primary), ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']);
+  assert.deepEqual(ids(cs.rest), ['gpt-6.2-astra', 'gpt-6.1-sol']);
 });
 
 test('the current pick is always up front, hidden, blocked or gone (case 2)', () => {

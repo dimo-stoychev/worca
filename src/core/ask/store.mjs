@@ -104,7 +104,7 @@ function rowToThread(r) {
     // v110: the chat's active design as stored (designs.id). The RAW pick, possibly stale (a deleted design, another
     // chat's): readers use design/chat-thread.mjs designIdForThread, which falls back to the chat's newest design.
     activeDesignId: r.active_design_id ?? null,
-    // #1230 (v119): the chat's reply-style override; null = follow settings (an invalid stored value reads as null).
+    // #1230 (v120): the chat's reply-style override; null = follow settings (an invalid stored value reads as null).
     verbosity: isVerbosity(r.verbosity) ? r.verbosity : null,
     // v117 (chat flow C4): when the chat first read outside content; null = never. Its proposals then ask first.
     readOutside: r.read_outside ?? null,
@@ -216,8 +216,9 @@ function excerptAround(text, q) {
   return `${from > 0 ? '…' : ''}${flat.slice(from, to)}${to < flat.length ? '…' : ''}`;
 }
 
-/** Whether the chat itself started a link's run: a run card's Start (the link carries its card id) or a member of a
- *  sequence the chat started (run-sequences.mjs linkMemberRun writes those with no card id). A track_run link is neither. */
+/** Whether the chat itself started a link's run: a run card's or a Changes card's Start (the link carries its card id)
+ *  or a member of a sequence the chat started (run-sequences.mjs linkMemberRun writes those with no card id). A
+ *  track_run link is neither. */
 export const linkStartedByChat = (l) => !!l && (!!l.cardId || l.origin === 'sequence');
 /** linkStartedByChat over an ask_run_links row `l`, for SQL. `IS`, never `=`: an older row's origin is NULL, and
  *  NOT (… OR NULL) would be NULL, so that row would count as neither started nor tracked. */
@@ -1148,8 +1149,9 @@ export function readAttachmentRaw(threadId, id) {
 
 // ── run links ───────────────────────────────────────────────────────────────
 
-/** Where a run link came from (S20): a run proposal card's Start, a sequence's member, track_run (the default), and two
- *  with no writer yet. Every link gets question cards (chat flow D16); only card and sequence links wake the chat. */
+/** Where a run link came from (S20): a run proposal card's or a Changes card's Start, a sequence's member, track_run
+ *  (the default), and two with no writer yet. Every link gets question cards (chat flow D16); only card and sequence
+ *  links wake the chat. */
 export const RUN_LINK_ORIGINS = Object.freeze(['card', 'sequence', 'track', 'feature', 'fix']);
 
 export function linkRun(threadId, { runId, cardId = null, pipelineId = null, status = null, phase = null, origin = 'track' } = {}) {

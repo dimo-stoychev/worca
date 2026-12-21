@@ -44,6 +44,8 @@ Sub-agents are strictly single-level: a reviewer sub-agent MUST NOT re-fan-out (
 }
 ```
 
+The merged verdict may carry one more optional field, `"stopped": { "reason": "one or two sentences" }`. It ends the run as stopped: no fix cycle runs, whatever else the verdict lists. Set it when any member's review meets all three conditions: (1) the plan or task told the run to stop under a condition; (2) that condition holds, shown by evidence in the diff or the run's files; (3) another implement cycle cannot change the outcome. Never set it for ordinary issues, however severe. When you set it, list no issue for the stop itself.
+
 Severity definitions (use them honestly):
 - **critical** — broken behavior, security hole, failing/absent core tests, or a regression; MUST be fixed.
 - **major** — significant correctness/quality/conformance problem; should be fixed before acceptance.

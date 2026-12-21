@@ -12,6 +12,7 @@ import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { app } from '../ui/server.mjs';
+import { setPrAutoFinisher } from '../src/core/pr-auto-finish.mjs';
 import { _testing as gitInfo } from '../src/core/git-info.mjs';
 import { _testing as gitSync } from '../src/core/git-sync.mjs';
 import { projectKey } from '../src/core/store.mjs';
@@ -95,7 +96,7 @@ const REMOTES_V = [
 // gh present; git remotes = origin (the fork) + upstream; every argv lands in `seen`.
 // `create` may be a function of the 1-based create count (its stdout, or an Error to fail that create); `delayMs` waits
 // that long before answering gh pr create.
-function stubForkRepo(seen, { create = 'https://github.com/up/repo/pull/7\n', view = 'MERGEABLE\n', remotesOk = true, refs = REFS, delayMs = 0 } = {}) {
+function stubForkRepo(seen, { create = 'https://github.com/up/repo/pull/7\n', view = 'MERGEABLE\n', remotesOk = true, refs = REFS, delayMs = 0, ahead = null } = {}) {
   let n = 0;
   gitInfo.setRunner((cmd, args) => {
     seen.push([cmd, ...args]);
@@ -106,6 +107,8 @@ function stubForkRepo(seen, { create = 'https://github.com/up/repo/pull/7\n', vi
         : Promise.resolve({ ok: false, stdout: '', stderr: 'fatal: not a git repository', code: 128 });
     }
     if (cmd === 'git' && args[0] === 'for-each-ref') return Promise.resolve({ ok: true, stdout: refs, stderr: '', code: 0 });
+    if (ahead !== null && cmd === 'git' && args[0] === 'rev-list' && args[1] === '--count') return Promise.resolve({ ok: true, stdout: `${ahead}\n`, stderr: '', code: 0 });
+    if (ahead !== null && cmd === 'git' && args[0] === 'rev-parse') return Promise.resolve({ ok: true, stdout: `${'a'.repeat(40)}\n`, stderr: '', code: 0 });
     if (cmd === 'git' && args[0] === 'push') return Promise.resolve({ ok: true, stdout: '', stderr: '', code: 0 });
     if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'create') {
       const out = typeof create === 'function' ? create(++n) : create;
@@ -1020,7 +1023,7 @@ test('POST /api/pr/describe fills the template\'s issue line with the run\'s iss
     // The fork's remotes; the template lookup reads the real repository.
     gitInfo.setRunner((cmd, args, o) => {
       if (cmd === 'git' && args[0] === 'remote') return Promise.resolve({ ok: true, stdout: REMOTES_V, stderr: '', code: 0 });
-      if (cmd === 'git' && (args[0] === 'ls-tree' || args[0] === 'show')) return gitInfo.defaultRun(cmd, args, o);
+      if (cmd === 'git' && args[0] === 'ls-tree') return gitInfo.defaultRun(cmd, args, o);
       return Promise.resolve({ ok: true, stdout: '', stderr: '', code: 0 });
     });
     const seen = [];
@@ -1033,12 +1036,67 @@ test('POST /api/pr/describe fills the template\'s issue line with the run\'s iss
     assert.doesNotMatch(seen[2].prompt, /Closes up|Closes #42/, 'a GitHub issue is not closed from another host');
     await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main' });
     assert.match(seen[3].prompt, /\nCloses #\n/, 'a run with no issue keeps the empty line for the model');
-    const bad = await postDescribe({ projectKey: betaKey, id, baseRemote: '-x' });
+    const bad = await postDescribe({ projectKey: betaKey, id, baseRemote: 42 });
     assert.equal(bad.status, 400);
   } finally {
     await rm(join(betaRepo, '.git'), { recursive: true, force: true });
     await rm(join(betaRepo, '.github'), { recursive: true, force: true });
   }
+});
+
+test('POST /api/pr/describe takes any remote the repo has, by membership; a remote name reaches git only inside a full ref name', async () => {
+  await setPrRemotePrefs(betaRepo, {});
+  const gitIn = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a],
+    { cwd: betaRepo, encoding: 'utf8' }).trim();
+  try {
+    gitIn('init', '-q', '-b', 'main');
+    for (const name of ['team/fork', '-x']) {
+      gitIn('remote', 'add', '--', name, `https://github.com/${name.replace(/[^a-z]/g, '') || 'x'}/repo.git`);
+      const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: betaRepo, input: `## From ${name}\n`, encoding: 'utf8' }).trim();
+      const dirTree = execFileSync('git', ['mktree'], { cwd: betaRepo, input: `100644 blob ${blob}\tpull_request_template.md\n`, encoding: 'utf8' }).trim();
+      const root = execFileSync('git', ['mktree'], { cwd: betaRepo, input: `040000 tree ${dirTree}\t.github\n`, encoding: 'utf8' }).trim();
+      const commit = gitIn('commit-tree', root, '-m', name);
+      gitIn('update-ref', `refs/remotes/${name}/main`, commit);
+      gitIn('symbolic-ref', `refs/remotes/${name}/HEAD`, `refs/remotes/${name}/main`);
+    }
+    const calls = [];
+    gitInfo.setRunner((cmd, args, o) => {
+      calls.push([cmd, ...args]);
+      return cmd === 'git' ? gitInfo.defaultRun(cmd, args, o) : Promise.resolve({ ok: false, stdout: '', stderr: 'not found', code: 127 });
+    });
+    gitSync.setRunner((args, o) => { calls.push(['git', ...args]); return gitSync.defaultRun(args, o); });
+    const seen = [];
+    prDesc.setRunClaude(async (o) => { seen.push(o); return { text: 'Does x.' }; });
+    for (const [named, from] of [['team/fork', 'team/fork'], ['-x', '-x'], ['-nope', '-x'], [undefined, '-x']]) {
+      calls.length = 0;
+      const r = await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main', ...(named === undefined ? {} : { baseRemote: named }) });
+      assert.equal(r.status, 200, `${named}: ${JSON.stringify(await r.clone().json())}`);
+      assert.match(seen[seen.length - 1].prompt, new RegExp(`<template>\\n## From ${from.replace('/', '\\/')}\\n`), `${named} → ${from}`);
+      const leaked = calls.filter((c) => c[0] === 'git' && c.slice(1).some((a) => a.startsWith('-x') || a.startsWith('-nope')));
+      assert.deepEqual(leaked, [], `${named}: no git argument starts with a remote name`);
+    }
+    assert.equal((await postDescribe({ projectKey: betaKey, id: betaId, baseRemote: 42 })).status, 400);
+  } finally {
+    await rm(join(betaRepo, '.git'), { recursive: true, force: true });
+  }
+});
+
+test('POST /api/pr/describe resolves the base remote once, for the template and the diff alike', async () => {
+  const calls = [];
+  gitInfo.setRunner((cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === 'git' && args[0] === 'remote') return Promise.resolve({ ok: true, stdout: REMOTES_V, stderr: '', code: 0 });
+    return Promise.resolve({ ok: true, stdout: '', stderr: '', code: 0 });
+  });
+  gitSync.setRunner((args) => { calls.push(['git', ...args]); return Promise.resolve({ ok: false, stdout: '', stderr: 'error: No such remote', code: 2, timedOut: false }); });
+  prDesc.setRunClaude(async () => ({ text: 'Does x.' }));
+  const r = await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main', baseRemote: ' upstream' });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal(calls.filter((c) => c[1] === 'remote' && c[2] === '-v').length, 1, 'one git remote -v in the request');
+  const lsTree = calls.find((c) => c[1] === 'ls-tree');
+  assert.equal(lsTree[lsTree.indexOf('-z') + 1], 'refs/remotes/upstream/HEAD', 'the lookup reads the base remote\'s default first');
+  const tips = calls.find((c) => c[1] === 'for-each-ref' && c.includes('refs/heads/main'));
+  assert.ok(tips.includes('refs/remotes/upstream/main'), 'readPrTargetDiff reads the same remote\'s copy of the target');
 });
 
 test('POST /api/pr/describe: 400 without id or with a bad baseBranch, 404 for an unknown run — the model never runs', async () => {
@@ -1769,4 +1827,190 @@ test('POST /api/pr on a prompt-source run calls no reportResult', async () => {
   });
   assert.equal(calls.length, 0);
   assert.ok(!auditOf(id).some((t) => /^Pull request (reported|could not)/.test(t)));
+});
+
+// ── A run sequence that opens no pull request itself ships through the same chain route ──────────────────────────────
+const seqShip = async (tag, { open = 'none', mode = 'one', branches, skip = [], states = null } = {}) => {
+  const { createRunSequence, newSequenceId } = await import('../src/core/run-sequences.mjs');
+  const feats = branches || [`worca-cc/${tag}1`, `worca-cc/${tag}2`, `worca-cc/${tag}3`];
+  const made = createRunSequence({ id: newSequenceId(), title: `Seq ${tag}`, projectKey: betaKey, projectDir: betaRepo, sourceBranch: 'dev', pr: { open, mode },
+    actor: 'ana', members: feats.map((_, i) => ({ title: `${tag}${i + 1}`, dependsOn: i ? [i] : [], request: { projectDir: betaRepo, title: `${tag}${i + 1}`, prompt: 'x' } })) });
+  const ids = [];
+  for (const [i, feature] of feats.entries()) {
+    if (skip.includes(i + 1)) {
+      getDb().prepare('UPDATE run_sequence_members SET skipped_at = ? WHERE sequence_id = ? AND position = ?').run(new Date().toISOString(), made.id, i + 1);
+      getDb().prepare("UPDATE scheduled_runs SET status = 'canceled' WHERE id = ?").run(made.members[i].ticketId);
+      ids.push(null);
+      continue;
+    }
+    const source = i ? feats[i - 1] : 'dev';
+    const id = (await seedPipeline(betaRepo, { title: `${tag}${i + 1}`, status: states?.[i] || 'done', startedAt: '2026-06-02T00:00:00Z',
+      branch: feature ? { source, feature, branchKept: true } : { source, feature: null, branchKept: false } })).id;
+    markTicketFired(made.members[i].ticketId, { pipelineId: id });
+    ids.push(id);
+  }
+  return { id: made.id, ids };
+};
+const seqPrUrl = (id) => getDb().prepare('SELECT pr_url FROM run_sequences WHERE id = ?').get(id).pr_url;
+
+test('sequence ship, stacked: one PR per run that kept a branch; a skipped run gets none', async () => {
+  const s = await seqShip('ss', { skip: [2] });
+  const seen = [];
+  stubForkRepo(seen, { refs: `${REFS}refs/remotes/origin/worca-cc/ss1\n`, create: nth, ahead: '1' });
+  const r = await shipChain(s.id, { mode: 'stacked' });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(prCreates(seen).length, 2);
+  assert.deepEqual([readPrState(s.ids[0])?.url, s.ids[1], readPrState(s.ids[2])?.url], [nth(1).trim(), null, nth(2).trim()]);
+  assert.equal(seqPrUrl(s.id), null, 'a manual ship never writes run_sequences.pr_url');
+});
+
+const reviewOf = async (id, cycle, summary) => {
+  const { writeReview } = await import('../src/core/artifacts.mjs');
+  await writeReview(id, 'impl', cycle, { issues: [], summary, checklist: [] });
+};
+const bodiesOf = (seen) => prCreates(seen).map((c) => argOf(c, '--body'));
+
+test('sequence ship, stacked: each PR\'s body is its run\'s last code review summary (the last cycle with one wins)', async () => {
+  const s = await seqShip('sb', { branches: ['worca-cc/sb1', 'worca-cc/sb2'] });
+  await reviewOf(s.ids[0], 1, 'old one');
+  await reviewOf(s.ids[0], 2, 'Run one done.');
+  await reviewOf(s.ids[1], 1, 'Run two done.');
+  const seen = [];
+  stubForkRepo(seen, { create: nth, ahead: '1' });
+  const r = await shipChain(s.id, { mode: 'stacked' });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.deepEqual(bodiesOf(seen), ['Run one done.', 'Run two done.']);
+});
+
+test('sequence ship, stacked: a run without a summary keeps the title as its body', async () => {
+  const s = await seqShip('sn', { branches: ['worca-cc/sn1', 'worca-cc/sn2'] });
+  const seen = [];
+  stubForkRepo(seen, { create: nth, ahead: '1' });
+  const r = await shipChain(s.id, { mode: 'stacked' });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.deepEqual(bodiesOf(seen), ['sn1', 'sn2']);
+});
+
+test('sequence ship, stacked: a summary over 600 characters is cut', async () => {
+  const s = await seqShip('sl', { branches: ['worca-cc/sl1', 'worca-cc/sl2'] });
+  await reviewOf(s.ids[0], 1, 'z'.repeat(650));
+  const seen = [];
+  stubForkRepo(seen, { create: nth, ahead: '1' });
+  const r = await shipChain(s.id, { mode: 'stacked' });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.deepEqual(bodiesOf(seen), ['z'.repeat(600), 'sl2']);
+});
+
+test('chain ship, stacked: each run\'s PR carries its summary', async () => {
+  const { r1, r2, id } = await chain2('cb');
+  await reviewOf(r1, 1, 'First run.');
+  await reviewOf(r2, 1, 'Second run.');
+  const seen = [];
+  stubForkRepo(seen, { refs: `${REFS}refs/remotes/origin/worca-cc/cb1\n`, create: nth });
+  const r = await shipChain(id, { mode: 'stacked' });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.deepEqual(bodiesOf(seen), ['First run.', 'Second run.']);
+});
+
+test('chain ship, stacked: the issue line stays outside a code fence that the summary\'s cut left open', async () => {
+  const r1 = await seedIssueRun({ feature: 'worca-cc/cf1' });
+  const r2 = await seedIssueRun({ feature: 'worca-cc/cf2' });
+  markTicketFired(createTicket({ projectDir: betaRepo, title: 'next', request: { projectDir: betaRepo, prompt: 'next' },
+    after: { kind: 'pipeline', id: r1 }, sourceFromPrevious: true }).id, { pipelineId: r2 });
+  await reviewOf(r1, 1, `Run one done.\n\n\`\`\`js\n${'x'.repeat(700)}\n\`\`\`\n\nMore.`);
+  const seen = [];
+  stubForkRepo(seen, { refs: `${REFS}refs/remotes/origin/worca-cc/cf1\n`, create: nth });
+  const r = await shipChain(`p:${r1}`, { mode: 'stacked' });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.match(bodiesOf(seen)[0], /^Run one done\.\n\nCloses (up\/repo)?#42$/);
+});
+
+test('sequence ship, stacked: a run whose commit failed refuses the ship before any PR', async () => {
+  const s = await seqShip('sf');
+  getDb().prepare('UPDATE pipelines SET branch = ? WHERE id = ?').run(JSON.stringify({ source: 'worca-cc/sf1', feature: 'worca-cc/sf2', branchKept: true,
+    commitFailed: { code: 'commit_failed', step: 'commit' } }), s.ids[1]);
+  const seen = [];
+  stubForkRepo(seen, { refs: REFS, create: nth, ahead: '1' });
+  const r = await shipChain(s.id, { mode: 'stacked' });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /run 2 cannot get a pull request: the run kept uncommitted work/);
+  assert.equal(prCreates(seen).length, 0);
+});
+
+test('sequence ship, stacked: a run with no commits ahead refuses the ship', async () => {
+  const s = await seqShip('sa');
+  const seen = [];
+  stubForkRepo(seen, { refs: REFS, create: nth, ahead: '0' });
+  const r = await shipChain(s.id, { mode: 'stacked' });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /run 1 cannot get a pull request: the run committed no work on worca-cc\/sa1/);
+  assert.equal(prCreates(seen).length, 0);
+});
+
+test('sequence ship, one: a run that kept no branch but kept uncommitted work refuses One', async () => {
+  const s = await seqShip('sd');
+  getDb().prepare('UPDATE pipelines SET branch = ? WHERE id = ?').run(JSON.stringify({ source: 'worca-cc/sd1', feature: 'worca-cc/sd2', branchKept: false,
+    commitFailed: { code: 'commit_failed', step: 'commit' } }), s.ids[1]);
+  const seen = [];
+  stubForkRepo(seen, { create: nth });
+  const r = await shipChain(s.id, { mode: 'one' });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /run 2 kept uncommitted work/);
+  assert.equal(prCreates(seen).length, 0);
+});
+
+test('sequence ship, stacked: refused while the finisher settles a run, shipped once it is idle', async () => {
+  const s = await seqShip('sw', { open: 'draft', mode: 'stacked' });
+  const seen = [];
+  stubForkRepo(seen, { create: nth, ahead: '1' });
+  let settling = true;
+  setPrAutoFinisher({ isSettlingRun: (id) => settling && id === s.ids[2], isOpeningSequence: () => false });
+  try {
+    const a = await shipChain(s.id, { mode: 'stacked' });
+    assert.equal(a.status, 409);
+    assert.match((await a.json()).error, /opens its own pull request/);
+    assert.equal(prCreates(seen).length, 0);
+    settling = false;
+    const b = await shipChain(s.id, { mode: 'stacked' });
+    assert.equal(b.status, 200, await b.clone().text());
+  } finally { setPrAutoFinisher(null); }
+});
+
+test('sequence ship, one: the last kept branch into the source branch; the other runs record the PR', async () => {
+  const s = await seqShip('so', { branches: ['worca-cc/so1', 'worca-cc/so2', null] });
+  const seen = [];
+  stubForkRepo(seen, { create: nth });
+  const r = await shipChain(s.id, { mode: 'one' });
+  assert.equal(r.status, 200, await r.clone().text());
+  const creates = prCreates(seen);
+  assert.equal(creates.length, 1);
+  assert.deepEqual([argOf(creates[0], '--base'), argOf(creates[0], '--head')].map((x) => x.replace(/^.*:/, '')), ['dev', 'worca-cc/so2']);
+  assert.equal(readPrState(s.ids[0])?.url, nth(1).trim(), 'the other kept run shares the PR');
+  assert.equal(seqPrUrl(s.id), null);
+});
+
+test('sequence ship refusals write nothing: unsettled, still opening, nothing kept, every run has a PR', async () => {
+  const seen = [];
+  stubForkRepo(seen, { create: nth });
+  const none = (id) => assert.equal(prCreates(seen).length, 0, `no PR for ${id}`);
+  const unsettled = await seqShip('su', { states: ['done', 'running', 'done'] });
+  const a = await shipChain(unsettled.id, { mode: 'stacked' });
+  assert.equal(a.status, 409);
+  assert.match((await a.json()).error, /done or skipped/);
+  const opening = await seqShip('sp', { open: 'draft', mode: 'one' });
+  const b = await shipChain(opening.id, { mode: 'one' });
+  assert.equal(b.status, 409);
+  assert.match((await b.json()).error, /opens its own pull request/);
+  const empty = await seqShip('sn', { branches: [null, null] });
+  const c = await shipChain(empty.id, { mode: 'one' });
+  assert.equal(c.status, 409);
+  assert.match((await c.json()).error, /no run kept a branch/);
+  const had = await seqShip('sh');
+  for (const id of had.ids) persistPrState(id, { url: `https://github.com/up/repo/pull/9${id}`, number: 9, state: 'OPEN' });
+  const d = await shipChain(had.id, { mode: 'stacked' });
+  assert.equal(d.status, 409);
+  assert.match((await d.json()).error, /already has a PR/);
+  none('refusals');
+  const e = await shipChain('seq_000000000000', { mode: 'one' });
+  assert.equal(e.status, 404);
 });

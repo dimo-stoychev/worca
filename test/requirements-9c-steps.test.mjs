@@ -52,7 +52,7 @@ function deps(runner, extra = {}) {
     interviewSlot: () => ({}),
     userSignIn: () => false,
     validate: async (model) => ({ ok: true, model }),
-    engines: () => ['claude', 'codex', 'copilot', 'gemini'],
+    engines: () => ['claude', 'codex', 'copilot', 'qwen'],
     gate: async () => null,
     writeFilesMcpConfig: (o) => { configs.push(o); return join(repoDir, 'files-mcp.json'); },
     removeCodexThread: () => true,
@@ -95,8 +95,8 @@ test('a Codex feature: the round is locked down; the look is read-only with a fi
   assert.equal(turns.find((t) => t.kind === 'round').engine, 'codex');
 });
 
-test('a Gemini feature: the look makes no call and says why; the round notes the kept copy', async () => {
-  const f = featureOn('gemini');
+test('a Qwen feature: the look makes no call and says why; the round notes the kept copy', async () => {
+  const f = featureOn('qwen');
   const r = fakeRunner([ROUND1]);
   startOrientation(f.seq, {}, deps(r));
   await settled(f.seq);
@@ -104,10 +104,10 @@ test('a Gemini feature: the look makes no call and says why; the round notes the
   const turns = listTurns(f.seq);
   const look = turns.find((t) => t.kind === 'orientation');
   assert.equal(look.payload.skipped, 'engine');
-  assert.deepEqual(look.notices, ["Repo not read: Gemini CLI can't read the repo."]);
+  assert.deepEqual(look.notices, ["Repo not read: Qwen Code can't read the repo."]);
   const round = turns.find((t) => t.kind === 'round');
-  assert.equal(round.engine, 'gemini');
-  assert.ok(round.notices.includes('Gemini CLI keeps its own copy of this step in its history on this computer.'));
+  assert.equal(round.engine, 'qwen');
+  assert.ok(round.notices.includes('Qwen Code keeps its own copy of this step in its history on this computer.'));
 });
 
 test('a Codex feature that is not signed in: a NOT_READY error turn, nothing charged', async () => {
@@ -204,13 +204,13 @@ test('Feature chat on OpenAI Codex is locked down and stores its engine', async 
   assert.equal(row.error, null);
 });
 
-test('Feature chat on Gemini stores the keeps-copy notice', async () => {
-  const f = featureOn('gemini');
+test('Feature chat on Qwen stores the keeps-copy notice', async () => {
+  const f = featureOn('qwen');
   const r = fakeRunner([CHAT]);
   await sendMessage(f.seq, { text: 'Hi' }, { by: 'po' }, deps(r));
   const row = listHelperMessages(f.seq).at(-1);
-  assert.equal(row.engine, 'gemini');
-  assert.ok(row.notices.includes('Gemini CLI keeps its own copy of this step in its history on this computer.'));
+  assert.equal(row.engine, 'qwen');
+  assert.ok(row.notices.includes('Qwen Code keeps its own copy of this step in its history on this computer.'));
 });
 
 test('Feature chat on a harness that is not signed in: NOT_READY row, no call, nothing booked', async () => {
@@ -245,17 +245,17 @@ test('a PNG on a Codex feature is not sent anywhere; a 30 KB text says too large
   assert.equal(png.error.message, 'screen.png skipped: OpenAI Codex gets files as text only.');
   assert.equal(rows.find((x) => x.name === 'big.txt').error.message, 'big.txt skipped: it is too large for OpenAI Codex.');
 
-  const g = featureOn('gemini');
+  const g = featureOn('qwen');
   const r2 = fakeRunner([{ summary: 'Refunds within 14 days.' }]);
   addAttachments(own(g), [textFile('policy.md', 'Refunds in 14 days.')], { by: 'po' }, deps(r2));
   await readsSettled(own(g));
   assert.equal(r2.calls.length, 1);
-  assert.equal(r2.calls[0].engine, 'gemini');
+  assert.equal(r2.calls[0].engine, 'qwen');
   assert.equal(r2.calls[0].askLockdown, true);
   assert.equal(r2.calls[0].readGuard, undefined);
   const row = listAttachments('feature', g.seq)[0];
   assert.equal(row.status, 'done');
-  assert.equal(row.readEngine, 'gemini');
+  assert.equal(row.readEngine, 'qwen');
 });
 
 test('switching the feature to Claude re-queues the skipped files (queueSkippedReads); Codex re-queues neither', async () => {
@@ -285,9 +285,9 @@ test('a brief made with a Codex choice runs read-only with the files server and 
   const r = fakeRunner([reply, reply, reply]);
   const bd = (runner, key, extra = {}) => deps(runner, { listProjects: async () => [{ key, name: 'Shop', path: repo, exists: true }],
     openLook: async () => ({ cwd: lookDir, commit: 'abc', close: async () => {} }), budget: () => ({ blocked: false }),
-    catalog: async () => ({ models: [{ id: 'gpt-x', harnesses: ['codex', 'gemini'], efforts: [] }] }), ...extra });
-  await assert.rejects(() => makeBrief('project', KEY, { by: 'po', choice: { engine: 'gemini', model: 'gpt-x', effort: null } }, bd(r, KEY)),
-    (e) => e.code === 'BAD_REQUEST' && e.message === "Gemini CLI can't read the repo, so it can't make a Product brief.");
+    catalog: async () => ({ models: [{ id: 'gpt-x', harnesses: ['codex', 'qwen'], efforts: [] }] }), ...extra });
+  await assert.rejects(() => makeBrief('project', KEY, { by: 'po', choice: { engine: 'qwen', model: 'gpt-x', effort: null } }, bd(r, KEY)),
+    (e) => e.code === 'BAD_REQUEST' && e.message === "Qwen Code can't read the repo, so it can't make a Product brief.");
   assert.equal(r.calls.length, 0);
   const { job } = await makeBrief('project', KEY, { by: 'po', choice: { engine: 'codex', model: 'gpt-x', effort: null } }, bd(r, KEY));
   await job; await briefSettled('project', KEY);
@@ -450,9 +450,9 @@ test('a billed Codex round books engine, step, kind and tokens', async () => {
   assert.ok(rows[0].amount_usd > 0);
 });
 
-test('an estimated Gemini round counts toward the window spend', async () => {
+test('an estimated Qwen round counts toward the window spend', async () => {
   noLook();
-  const f = featureOn('gemini');
+  const f = featureOn('qwen');
   const t0 = Date.now() - 1000;
   const before = requirementsWindowedSpendUsd(t0);
   startOrientation(f.seq, {}, deps(eventRunner([ROUND1], { usage: { input_tokens: 1000, output_tokens: 500 } }), { ratesFor: () => ({ input: 1, output: 2 }) }));
@@ -460,7 +460,7 @@ test('an estimated Gemini round counts toward the window spend', async () => {
   const rows = ROWS(f.seq);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].cost_kind, 'estimated');
-  assert.equal(rows[0].engine, 'gemini');
+  assert.equal(rows[0].engine, 'qwen');
   assert.ok(rows[0].amount_usd > 0);
   assert.ok(requirementsWindowedSpendUsd(t0) > before);
 });
@@ -524,12 +524,12 @@ test('Feature chat books its step: a billed Codex reply and an unknown Qwen repl
 });
 
 test('a file read books step read; an unknown one leaves a $0 row', async () => {
-  const f = featureOn('gemini');
+  const f = featureOn('qwen');
   addAttachments(own(f), [textFile('policy.md', 'Refunds in 14 days.')], { by: 'po' }, deps(eventRunner([{ summary: 'Refunds within 14 days.' }], {})));
   await readsSettled(own(f));
   const rows = ROWS(f.seq);
   assert.equal(rows.length, 1);
-  assert.deepEqual([rows[0].engine, rows[0].step, rows[0].cost_kind, rows[0].amount_usd], ['gemini', 'read', 'unknown', 0]);
+  assert.deepEqual([rows[0].engine, rows[0].step, rows[0].cost_kind, rows[0].amount_usd], ['qwen', 'read', 'unknown', 0]);
   const g = featureOn('codex');
   addAttachments(own(g), [textFile('p.md', 'x')], { by: 'po' }, deps(eventRunner([{ summary: 's' }], { costUsd: 0.01, usage: { input_tokens: 5, output_tokens: 1 } })));
   await readsSettled(own(g));
@@ -566,7 +566,7 @@ import { tmpDir } from './helpers/tmp.mjs';
 
 const WHOLE = {
   codex: { label: 'OpenAI Codex', model: 'gpt-x', repo: true, keeps: false, estimated: false, files: 'OpenAI Codex gets files as text only.' },
-  gemini: { label: 'Gemini CLI', model: 'gem-x', repo: false, keeps: true, estimated: true },
+  qwen: { label: 'Qwen Code', model: 'qwen-x', repo: false, keeps: true, estimated: true },
   copilot: { label: 'GitHub Copilot', model: 'cop-x', repo: true, keeps: true, estimated: false },
 };
 for (const [engine, w] of Object.entries(WHOLE)) {

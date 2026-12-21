@@ -19,7 +19,7 @@ page, or opens one: that reattaches the page's running shell, or starts one.
 | A finished run | its checkout (see [Actions](actions.md)). With none yet, Worca makes the checkout first. |
 | A workspace run | one terminal per member; the select next to the folder picks the member and opens its shell in a new tab. |
 | A run with No project | its own `work/` folder while it runs or is paused; once it ends there is none (its files are its Artifacts). |
-| A chat | the chat's newest worktree of its project if it still exists, else the project's own folder. A chat with No project, or one scoped to a workspace, has no terminal (its icons are disabled with the reason), and neither has a chat before its first message. |
+| A chat | the chat's newest worktree of its project if it still exists, else the project's own folder. A chat with No project, or one scoped to a workspace, has no terminal of its own (its icons are disabled with the reason), and neither has a chat before its first message. A Terminal or Files tab the assistant opens with `open_tab` on a workspace member project (`projectKey`) opens in that member's folder. |
 | A project page | your own checkout of the project (the folder you registered), on whatever is checked out there. |
 | Any other page | no terminal and no panel: the Runs list, Workflows, Settings and the like have no tool icons, so the panel steps aside there. Its tabs and shells keep running, and it opens again as you left it when you go back to that run, chat or project. |
 
@@ -106,11 +106,18 @@ address loads directly.
 - **Addresses the page builds itself.** The proxy moves root-relative URLs in the HTML (`src`, `href`, `action`,
   `srcset`, CSS `url()`) under the prefix, adds an import map for module imports, and a small script for URLs
   made in JavaScript (WebSocket, fetch, XMLHttpRequest, EventSource, script, link and image `src`, `setAttribute`
-  of a URL attribute, `innerHTML`, and the text of a `<style>`). Stylesheets (`text/css`) get their `url()` and
+  of a URL attribute, markup put in with `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe` or
+  `createContextualFragment`, and the text of a `<style>`). The app's own classic scripts and stylesheets, in the
+  served HTML or added by the page, are loaded as CORS requests (a bare `crossorigin` is added unless the page sets
+  one): an opaque page sends them with no `Origin` or `Referer`, which the dev server of Next 15.2 and later
+  refuses. A `crossorigin="use-credentials"` on them is loaded as anonymous (the attribute reads `anonymous` or is
+  bare): the page has no cookies and the proxy forwards none, so nothing is lost. Stylesheets (`text/css`) get their `url()` and
   `@import` moved too. That covers the dev-server assets, fonts and HMR sockets of Vite and Next (checked with a
   real Vite 5 and Next 14 dev server, HMR included). HTML a script fetches (htmx, Turbo) gets its URLs moved,
   without a second script. Not covered: `location` set to a root-relative path, `srcset` set from a script,
-  workers, an app's own client-side router (it sees the `/preview/…` prefix: give it a base path, or open it
+  workers (their `importScripts` included), `url()` in an inline `style` attribute, a `fetch` or XHR that asks for
+  credentials (the proxy never allows them), markup put in with `document.write` or adopted from a `DOMParser`
+  document, an app's own client-side router (it sees the `/preview/…` prefix: give it a base path, or open it
   externally), a page whose Content-Security-Policy blocks inline scripts, an answer compressed although the proxy
   asks for none (it passes unrewritten), and https dev servers. Next may log a hydration warning about the moved
   `src` of server-rendered images; it is harmless.
@@ -147,7 +154,7 @@ address loads directly.
   work from Discord or the CLI too. A tab the assistant opens carries a mark and joins the strip when the chat is next
   on screen. Captures run in a headless Chrome on the Worca server (`WORCA_CHROME` overrides the browser) through
   the same preview rules, on a fresh load: what you clicked or signed into is not in them. Other sites follow the
-  chat's web allowlist. The tools are off under agent isolation and in the Workflows chat.
+  chat's web allowlist. In a chat pinned to a workspace, `open_tab` needs `projectKey`, a member project of the workspace: a Files or Terminal tab then opens in that member's folder (no key is refused, listing the members; a project outside the workspace is refused), and `screenshot_tab` and `read_tab` work on its Browser tabs. The tools are off under agent isolation and in the Workflows chat.
 
 ### Links from the chat
 
@@ -343,7 +350,10 @@ time. Blocks and audit rows are kept. `GET /api/terminal/audit?runId=<id>` lists
   address carries no host. It strips Worca's and the identity proxy's credentials (cookies, Authorization,
   `cf-*`, the identity headers of oauth2-proxy, Google IAP, AWS ALB, Pomerium and Azure App Service, forwarded
   headers) from what it sends, gives the dev server the app's own `Origin` only for the preview page itself
-  (another site's `Origin` goes up as sent, for the dev server's own check), and `Set-Cookie`, `Clear-Site-Data`, HSTS and reporting
+  (another site's `Origin` goes up as sent, for the dev server's own check). Proxied pages carry
+  `Referrer-Policy: same-origin`, and a `Referer` reaches the dev server only when it comes from Worca's own origin
+  under the same preview address; any other site's `Referer` is dropped, and a request with neither `Origin` nor
+  `Referer` goes up with neither. The proxy strips `Set-Cookie`, `Clear-Site-Data`, HSTS and reporting
   headers (`NEL`, `Report-To`) from what comes back. Every page it serves carries `Content-Security-Policy: sandbox` without `allow-same-origin`, so a previewed
   app runs in an opaque origin even when opened in a tab of its own. Because the frame's opaque requests reach the
   dev server with the app's own `Origin`, the app cannot tell its own pages from content it sandboxes itself; so a

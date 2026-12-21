@@ -81,7 +81,8 @@ chat (`.chat-run-group`) has no corner: it draws no outline. Dots, avatars, spin
 knobs may be round; the switch track is a pill. The run page's status line
 (`.rl-`) also draws its track, fills, bubble, task cells and round chip as pills (an open question for the owner), and
 the chat widget cards draw their buttons, bars, round marks, a folded run and the chip as pills (a
-selector that starts with a class of the widget column's own). A
+selector that starts with a class of the widget column's own). The Schedules page draws its pills and 12-20px cards
+the same way, on selectors that start with its own `.sx-` class (› Schedules page). A
 highlighted list row (selected, Needs you) takes the 6px corner and drops its own divider, like a sidebar nav item.
 
 ### Sizes (checked)
@@ -110,7 +111,7 @@ their ⌄, ⋯ and checkbox are `tabindex="-1"`.
 
 ### Motion
 Motion shows a change of state and never decorates: short fades, no slide, bounce, count-up, spinner or skeleton, and
-nothing that runs without a state change; under reduced motion it stops. The named exceptions are the away screensaver (it starts after the idle time chosen in Settings › Appearance (off by default) and is off under reduced motion) and the Design stage (› Design stage exceptions), and the run page's status line (`.rl-`: its bubble glides any distance, drops and rises with an overshoot, its running bubble pulses and its lit task cell breathes; all of it is off under reduced motion). The cells beside a chat breathe too: a `work` cell (`.chat-cell[data-state="work"]`, the checks of a run's card in the widget column, the conversation's strip) fades to half and back while that check runs, and stands still under reduced motion.
+nothing that runs without a state change; under reduced motion it stops. The named exceptions are the away screensaver (it starts after the idle time chosen in Settings › Appearance (off by default) and is off under reduced motion) and the Design stage (› Design stage exceptions), and the run page's status line (`.rl-`: its bubble glides any distance, drops and rises with an overshoot, its running bubble pulses and its lit task cell breathes; all of it is off under reduced motion). The cells beside a chat breathe too: a `work` cell (`.chat-cell[data-state="work"]`, the checks of a run's card in the widget column, the conversation's strip) fades to half and back while that check runs, and stands still under reduced motion. The Schedules page's running mark (`.sx-live-dot`, › Schedules page) sends out a halo while the run it marks works, and stands still under reduced motion.
 
 ## Components
 ### Button (checked)
@@ -904,6 +905,108 @@ Terminal, Browser and Files (Design when it shows), each drawing its own edge, n
 for this chat (the closed list, `worca-cc.chat.widgets`, `{ v: 1, closed }`, the newest 200, kept in memory where the
 browser's storage throws), opens it again, or, where there is no room, opens the sheet. It is `hidden` while the chat
 has no widget and follows no run, and in the side column.
+
+### Schedules page (2026-12-12)
+The Schedules page (`#schedules`; `ui/public/scheduled-runs/schedules.html`, `ui/public/scheduled-runs/schedules-page.css`)
+is drawn from the "Schedules, reimagined" mockup boards, the design of record. Its own rules are `.sx-` classes in their own
+part, listed right after `scheduled-runs/scheduled-runs.css`; the old tabbed page's `.sched-tabs`, `.sched-item` and
+`.sched-feed` rules are gone (and `.sched-feed` with them from the page cards' padding check: the page's cards follow the
+boards' padding).
+
+**The `.sx-` widening.** The boards draw pills (the day and New schedule buttons, the next-start chips) and 12-20px cards.
+`test/ui-design-language.test.mjs` allows `--r-pill` and `--r-lg` on a selector that STARTS with an `.sx-` class
+(`sxPart`, as the chat widgets' `wgPart`), so `.card .sx-row` does not pass. Nothing outside the page may use it.
+
+**Snapped to the house.** Controls are 40px (`.btn-lg`, the strips, the calendar cells), not the boards' 44; the switch is
+the shared `.switch`; type follows the scale; cards rest flat, and only the calendar pop-over floats
+(`--shadow-pop` and a 1px `--line-2` edge, wide only: under 760px it sits in the flow, flat). A picked calendar day is a
+selected filter (`--field` fill, 1px ink edge, ink text), not the boards' solid ink: solid ink is the primary button's.
+The page adds no `[hidden]` rule (the global one hides its parts) and no colour literal.
+
+| Mockup | Token |
+|---|---|
+| page `#F1F1EF` | `--bg` (the app's own background) |
+| ink `#19191B` | `--ink` |
+| white on ink | `--on-ink` |
+| white cards | `--panel` |
+| `#5C5C63`, `#6B6B72` | `--ink-2` |
+| `#D9D9D5`, `#E3E3E0` | `--line-2` |
+| `#ECECEA` | `--line` |
+| `#CFCFCB`, `#C9C9C5` | `--sess-line` |
+| `#B9B9BD` | `--group-line` |
+| `#F6F6F4` | `--field` |
+| `#E7E7E4` | `--hover` |
+| `#3E9A47` | `--green` |
+| `#C5483A` | `--red-ink` |
+| `#B23F33` | `--red-ink-strong` |
+| `#B5751A` | `--peach-ink` |
+| `#8E550B` | `--amber-ink-strong` |
+| `#FFF6E6` | `--amber-wash` |
+| `#F3D9A8` | `--amber-line` |
+| `#E0C48E` | `--amber-ring` |
+| `#E9F4E7` | `--green-bg` |
+| `#24602C` | `--green-ink-strong` |
+| radius 999 | `--r-pill` (`.sx-` selectors only) |
+| radius 20/16/14/12 | `--r-lg` (`.sx-` selectors only) |
+| radius 3/2 | `--r-xs` |
+| round dots | `50%` (class names hold `dot`) |
+| type 30 | `--fs-display` (28) |
+| type 20 | `--fs-page` (22) |
+| type 19, 18 | `--fs-subpage` (18) |
+| type 15 | `--fs-section` |
+| type 13 | `--fs-body` |
+| type 12 | `--fs-meta` |
+| type 11 | `--fs-caption` |
+| controls 44 px | `.btn-lg` 40 px |
+| strips and calendar cells 44 px | 40 px |
+| rows | keep 68 px |
+| example cards 64 px, two lines | one 40px line: time, title, then the sub-line in `--ink-2` |
+| switch 36×22 | the shared `.switch` (32×18) |
+| card shadow `0 1px 2px` | none (no resting shadows) |
+| calendar shadow | `var(--shadow-pop)` plus `1px solid var(--line-2)`, wide only |
+| picked calendar day, solid ink | `--field` fill, `1px solid var(--ink)`, ink text (a selected filter) |
+
+**The line of runs** (One after another; boards "runs wait in line", 2026-12-12). Each line is a head (`.sx-line-head`)
+over its waiting cards. The head's mark sits on the rail 18px left of the cards: `.sx-live-dot` (an `--ink` arc on a
+`--sess-line` track, on a `--bg` disc) for a running run, `.sx-time-mark` (the clock in `--ink`) for a start time, and
+12px dots for how the run ended: `.sx-bad-dot` (`--red-ink`), `.sx-done-dot` (`--green`), `.sx-wait-dot` (hollow,
+`--group-line` edge). The head's own rail (`.has-rail::before`, `--sess-line`) runs from under the mark to the first
+card's rail, so the line reads as one. The state text is `--ink-2`, or `--amber-ink-strong` for every warn state (ended with an error, was stopped, did not
+start, paused, interrupted); *Open
+run* is an underlined text button (`button.sx-line-open`, listed in `BUTTON_SPEC.controls`). The live mark's halo
+(`sx-live-halo`, 2s) is the page's one animation and is off under reduced motion. Under 760px the page keeps 26px to the
+cards' left edge, so the marks stay on screen.
+
+**The New schedule dialog** (`#schedule-dialog`; `ui/public/scheduled-runs/schedule-dialog.mjs`,
+`ui/public/scheduled-runs/schedule-dialog.css`) is drawn from boards 6-8 of the same mockup. Its rules are `.sx-ns-` classes
+in their own part, listed right after `scheduled-runs/schedules-page.css`. It is a `.viewer-modal` (the app's backdrop and
+centring) with a `.dlg` card whose regions carry their own padding (the card sets `--pad-card:0`, so the regions do not
+bleed). Pressed chips and day chips are a selected filter, as the picked calendar day: solid ink stays the primary
+button's and the first of the three next-start pills'. Close, Cancel and Schedule are 40px pills, and they, the day chips
+and the More and Change text buttons are listed in `BUTTON_SPEC.controls` (`tools/button-audit.mjs`). At 560px and below
+the dialog fills the screen (no corner, no shadow) and Cancel and Schedule share the foot's width; at 720px, the boards'
+width, it stays the drawn card. Reduced motion drops its rise.
+
+| Board | Part |
+|---|---|
+| card max-width 640, radius 24, shadow `0 16px 48px` | `width:min(640px,100%)`, `--r-lg`, `--shadow-sheet`, `wr-rise` |
+| head padding 20 28 4, body 12 28 24 (gap 26), foot 16 28 24 | the same, on `.dlg-head`, `.dlg-body`, `.dlg-foot` |
+| title 22/600 | `--fs-page` |
+| close 44×44 round | `.btn-lg.btn-icon` 40×40, `--r-pill`, `--ink-2` |
+| step 15/600, number 24×24 round | `--fs-section`; `--r-pill`, `--ink` fill, `--on-ink`, `--fs-meta` |
+| task min-height 84, radius 14, `#F6F6F4` | 84px (two classes beat the global textarea's 120), `--r-lg`, `--field` |
+| selects and date/time fields 44, radius 12 | the house 32px field |
+| chips and day chips 44, radius 999 | 40px, `--r-pill`, `--line-2` edge, `--panel`; hover `--hover-outline` |
+| pressed chip or day, solid ink | `--field` fill, `1px solid var(--ink)`, ink text, 600 |
+| option row 56, radius 14; on: ink line, `#F6F6F4` | 56px, `--r-lg`; `is-on`: `--ink` edge, `--field` |
+| check panel radius 16, `#F6F6F4` | `--r-lg`, `--field` |
+| sentence 17 | `--fs-subpage` (18) |
+| next-start pills, first in ink | `--r-pill`, `--panel`; the first `--ink` fill, `--on-ink` |
+| More and Change 44 | 40px, underlined, no border |
+| warning | `--amber-wash`, `1px solid var(--amber-line)`, `--r-sm` |
+| error | `--red-ink` |
+| Cancel and Schedule 44, radius 999 | `.btn-lg` 40px, `--r-pill` |
+
 ### Composer bar
 The chat composer's row is compact (`.ask-composer-row[data-bar="compact"]`): project, Requirements and Sets are
 icon buttons, and each icon button names itself in a styled tooltip. The words sit in the button's `data-tip` (the
@@ -981,6 +1084,22 @@ worca mark is 20px (26px on `.lg`), the bag a 16px glyph (20px on `.lg`); `.sm.o
 corner and a 13px mark (a 12px bag). Use it wherever a model, harness or provider is named by sight. The tile is the
 only place brand colour appears. Never tint a word, a chip or the page with a brand's colour, and never put a brand's
 own mark on a coloured tile.
+### Icon picker
+`.aip-root` (`ui/public/agent-icon-picker.mjs`, CSS in `agent-icon-picker.css`), the Agents form's Icon field. The
+trigger `button.aip-preview` is a 32px field (`aria-haspopup`, `aria-expanded`): the same 26px `.wfl-ic` tile the
+Library rows and the canvas show, the icon's name in `--ink-2` ("Default icon" when none is set) and a 12px
+`chevron-down`. A click opens `.aip-panel` under it: `--panel`, 1px `--line`, `--r-md`, `--shadow-pop`,
+`min(320px, 90vw)`. Inside, top to bottom: the search field (`.input`, the placeholder is its only label, an
+`aria-label` names it), the gallery, Upload image and Paste markup (`btn btn-sm`), the paste box (`.textarea`) and the
+staged upload, then one status line. The gallery is a grid of 32px `button.aip-tile` (`aria-pressed`, `--r-sm`, a
+26px picture); the picked tile has an `--ink` ring. "Default icon" (the sun placeholder) is always the first tile while
+the search is empty, and picking it clears the icon; there is no separate Remove button. A custom tile carries a
+`button.aip-tile-x` remove control in its corner, shown on hover or focus (16px) and always on touch (24px). An
+uploaded or pasted icon waits in the staged row: a full-width name field (`.input`) over Cancel then Add to gallery
+(`btn btn-sm`, `btn-primary` last). The panel closes on a pick, Escape, a press outside it (capture-phase
+`pointerdown`, as `menu.mjs`) or focus leaving, but never while an icon is staged. A refusal is `--red-ink` in the
+status line and clears on the next action and on close. The trigger, tiles and remove control are listed as controls
+in `tools/button-audit.mjs`.
 ### Fold row
 `section.drow.drow-stack.mv-pv-card[data-row]` holding `button.mdl-fold.row-btn` (`aria-expanded`, `aria-controls`) and
 its `div.mdl-fold-body` (`ui/public/models/providers-tab.mjs`): one provider or service on the Models page's Providers
@@ -1118,7 +1237,8 @@ a coloured word for a state.
     never both) and ⋯ at its right; the title with its one status line under it (a status dot, the state word, the
     project, when the group started or finished; the kind reads in the breadcrumb's tooltip, there is no kind chip);
     the card; the tabs Runs · Decisions · Logs (Logs at Expert); then the Runs rail and a facts footer (Project, Starts
-    from, Pull request one or one per run, Tags; the footer is read-only).
+    from, Pull request, Tags; the footer is read-only. Pull request reads the sequence's setting, one or one per run, until
+    there is one; then it is the PR's link, or "2 pull requests in review").
   - **The group card** (`.gcard`, 12px corner, `--panel`, a 1px `--line` hairline) has a headline that says where the
     chain is (`Run 3 of 5`, `Run 2 needs you`), a sub line, one help sentence, Time and Cost top right (under the
     headline at 390px), the line of runs (see Line of runs), and the action row (`.gcard-act`). The action row holds the

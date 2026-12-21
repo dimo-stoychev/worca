@@ -137,7 +137,9 @@ test('an answer after leave is dropped (flags, pins, presets, each held)', async
   s.page.dataset.view = 'home';
   await settle(s.window);
   const items = moreItems(s);
-  assert.ok(items.includes('Write a script'), 'the late flags (scripts off) were not applied');
+  assert.ok(s.host.querySelector('[data-card="script"]'), 'the late flags (scripts off) were not applied: the Build card shows');
+  s.host.querySelector('[data-tab="review"]').click();
+  assert.ok(moreItems(s).includes('Write a script'), 'on Review the menu keeps it');
   assert.ok(!items.includes('Payroll close'), 'the late pins were not applied');
 });
 

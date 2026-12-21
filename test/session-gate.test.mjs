@@ -65,7 +65,7 @@ test('flag off and a no-sub-agent engine degrade with their reason; the kill swi
   assert.equal(k._sessionsDisabled, true);
   assert.equal(k._sessionDecisions.size, 0);
   delete process.env.WORCA_SESSIONS_DISABLE;
-  assert.deepEqual(await gateFor({ engine: 'gemini' })._sessionGate(), [`session ${SID}: separate sessions: Gemini CLI has no sub-agents`]);
+  assert.deepEqual(await gateFor({ engine: 'gemini' })._sessionGate(), [`session ${SID}: separate sessions: Antigravity (AGY) has no sub-agents`]);
 });
 
 test('M-11 — a real Claude Code CLI without --forward-subagent-text runs separate, by probe', async () => {

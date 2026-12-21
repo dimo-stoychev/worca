@@ -348,7 +348,8 @@ export function buildOpencodeArgs({ agent, model, effort, sessionId, major = 1 }
   const zen = Boolean(model) && OPENCODE_ZEN_RE.test(model);
   const variant = zen ? undefined : effort;
   if (major >= 2) {
-    const args = ['run', '--format', 'json', '--auto', '--standalone'];
+    // --thinking: 2.x prints `reasoning` parts in the JSON stream only with it.
+    const args = ['run', '--format', 'json', '--auto', '--standalone', '--thinking'];
     if (agent) args.push('--agent', String(agent));
     // A Zen id spawns bare even when it names a `#variant` itself.
     if (model) args.push('-m', variant || zen ? `${bareModel(model)}${variant ? `#${variant}` : ''}` : String(model));
@@ -540,6 +541,12 @@ export function createOpencodeNormalizer({ model = null, mcpServers = [], server
         }
         break;
       }
+      case 'reasoning': {
+        // part.text is the text new since the part's last line (2.x, with --thinking).
+        const t = str(part.text);
+        if (t.trim()) out.push({ type: 'thinking', text: t, parentId: null, ...(str(part.messageID) ? { messageId: part.messageID } : {}) });
+        break;
+      }
       case 'step_finish': {
         const u = claudeStyleUsage(part.tokens);
         usage = addUsage(usage, u);
@@ -558,7 +565,7 @@ export function createOpencodeNormalizer({ model = null, mcpServers = [], server
         break;
       }
       default:
-        break;   // reasoning: nothing worca reads
+        break;
     }
     return out;
   }

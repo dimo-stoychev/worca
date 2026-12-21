@@ -139,7 +139,7 @@ test('a lost box fails the run cleanly through the generic classifyError', POSIX
 test('the generic guards apply to a second backend: workspace runs are refused at start; every remote engine passes', () => {
   const mk = (o) => createOrchestrator({ projectDir: freshRepo(), prompt: 'x', claude: { mock: true, ...(o.claude || {}) }, execEnv: 'loopback', ...o });
   for (const engine of ['codex', 'copilot', 'cursor']) assert.equal(mk({ claude: { engine } }).execEnvStartRefusal(), null, engine);
-  assert.match(mk({ claude: { engine: 'gemini' } }).execEnvStartRefusal(), /^Loopback execution cannot start: Loopback execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Gemini CLI runs locally only for now/);
+  assert.match(mk({ claude: { engine: 'gemini' } }).execEnvStartRefusal(), /^Loopback execution cannot start: Loopback execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Antigravity \(AGY\) runs locally only for now/);
   assert.match(wsOrch('loopback').execEnvStartRefusal(), /Loopback execution runs single-project runs only/);
   assert.equal(mk({}).execEnvStartRefusal(), null);
 });

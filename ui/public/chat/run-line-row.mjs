@@ -374,7 +374,7 @@ export function createRunLineRow({ doc, win = null, ctx = {}, controls = null, s
 /**
  * A `progress` block's card (a track_run card, a run proposal that started where the proposal card is not registered):
  * the run's anchor in an `.rpc-card`, as the started proposal card draws it. A card that only names a run is one the
- * person asked to track; a run the app started from here (a fix, a feature, a proposal) reads Started.
+ * person asked to track; a run the app started from here (a fix, a feature, a proposal, a Changes card) reads Started.
  * @param {object} block
  * @param {object} ctx the cards' ctx
  * @param {{controls?:object|null, runStore?:object|null, now?:() => number}} [opts] `now` the host's clock (the panel's)
@@ -390,7 +390,7 @@ export function buildRunLineCard(block, ctx, { controls = null, runStore = null,
   const linkOf = () => (typeof ctx.runLinkFor === 'function'
     ? ctx.runLinkFor({ cardId: ident.cardId, pipelineId: ident.pipelineId, runId: ident.runId }) : null);
   const kind = (block && block.card) || {};
-  const asked = kind.type === PROGRESS_CARD_TYPE && !isObj(kind.fix) && !isObj(kind.feature) ? 'tracking' : 'started';
+  const asked = kind.type === PROGRESS_CARD_TYPE && !isObj(kind.fix) && !isObj(kind.feature) && !isObj(kind.changes) ? 'tracking' : 'started';
   const root = doc.createElement('div');
   root.className = 'rpc-card rpc-run-line';
   root.dataset.state = String((block && block.state) || 'started');

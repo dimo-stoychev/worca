@@ -5,8 +5,9 @@
 import { canResolvePr } from './run-head.mjs';
 import { scopeSummaryText } from './graph/run-decor.mjs';
 import { normalizeLevel } from './ui-level.mjs';
-import { WATCH_WHY } from '../../src/shared/run-model.mjs';
+import { watchWhy } from '../../src/shared/run-model.mjs';
 import { awayAnswersSummary } from '../../src/shared/away-mode/labels.mjs';
+import { reviewerStopSentence as reviewerStop } from '../../src/shared/reviewer-stop-words.mjs';
 import { prWatchWaiting, prWatchReasonText } from './chat/pr-watch-words.mjs';
 
 /** The case ids, most urgent first. */
@@ -103,7 +104,8 @@ function cost(x, pause) {
 /** Case 9's words: how many fix runs, and why the watch stopped. */
 function watchStopped(x, watch) {
   const n = countOf(watch.fixRuns);
-  const why = Object.hasOwn(WATCH_WHY, watch.reason) ? cap(WATCH_WHY[watch.reason]) : 'It needs a person';
+  const words = watchWhy(watch.reason);
+  const why = words ? cap(words) : 'It needs a person';
   const chat = x.chat;
   const more = chat === undefined ? { disabled: true } : chat ? { title: "Opens the run's chat" } : { disabled: true, title: 'No chat follows this run' };
   return need('watch-stopped', 'warn', n ? `Watch stopped after ${plural(n, 'fix run')}. ${why}.` : `Watch stopped. ${why}.`,
@@ -183,7 +185,11 @@ export function runNeeds(input) {
   if (status === 'error') {
     out.push(need('failed', 'alert', `${end.step ? `${str(end.step)} failed.` : 'The run failed.'}${finishedAt(end)}`, { actions: [openLogs(x)] }));
   }
-  if (status === 'stopped') out.push(need('stopped', 'stop', `${end.by ? `Stopped by ${str(end.by)}.` : 'Stopped.'}${finishedAt(end)}`));
+  if (status === 'stopped') {
+    const byReviewer = !!str(end.reviewStop);
+    out.push(need('stopped', 'stop', `${byReviewer ? reviewerStop(end.reviewStop) : end.by ? `Stopped by ${str(end.by)}.` : 'Stopped.'}${finishedAt(end)}`,
+      byReviewer ? { title: `${reviewerStop(end.reviewStop, { max: Infinity })}${finishedAt(end)}` } : {}));
+  }
   if (open && watch && watch.status === 'needs-person' && status === 'done' && !x.round) out.push(watchStopped(x, watch));
   if (open && watch && WATCH_FIXING.has(watch.status)) out.push(fixing(pr, watch));
   if ((open && pr.problem === 'conflicts') || (!open && !(base && base.prOpen) && base && base.canResolve && adv)) {

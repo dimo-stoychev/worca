@@ -62,7 +62,7 @@ test('labels, lists and cost reporting follow the registry', () => {
   assert.equal(engineLabel('codex'), 'OpenAI Codex');
   assert.equal(engineLabel(undefined), 'Claude Code');
   assert.equal(engineLabel('cursor'), 'Cursor');
-  assert.equal(engineLabel('gemini'), 'Gemini CLI');
+  assert.equal(engineLabel('gemini'), 'Antigravity (AGY)');
   assert.equal(engineLabel('qwen'), 'Qwen Code');
   assert.equal(engineLabel('opencode'), 'OpenCode');
   assert.equal(engineList(['codex', 'cursor']), 'OpenAI Codex or Cursor');
@@ -92,11 +92,11 @@ test('helper jobs run on the run engine when it runs them, else on Claude', () =
   assert.equal(helperEngineFor('copilot'), 'copilot', 'Copilot runs its own helper jobs on its default model');
   assert.equal(helperEngineFor(undefined), 'claude');
   for (const e of HELPER_ENGINES) assert.ok(MODEL_ENGINES.includes(e));
-  assert.deepEqual(ASK_ENGINES, ['claude', 'codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen'], 'Ask never runs on Cursor (no verified lockdown)');
+  assert.deepEqual(ASK_ENGINES, ['claude', 'codex', 'copilot', 'goose', 'opencode', 'qwen'], 'Ask never runs on Cursor or Antigravity (no verified lockdown)');
   assert.deepEqual(effortsForEngine('copilot'), ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(CURSOR_EFFORTS, []);
   assert.equal(effortsForEngine('cursor'), CURSOR_EFFORTS);
-  assert.deepEqual(effortsForEngine('gemini'), ['low', 'medium', 'high'], "Gemini CLI's thinking");
+  assert.deepEqual(effortsForEngine('gemini'), ['none', 'low', 'medium', 'high', 'xhigh', 'max'], "Antigravity CLI's reasoning effort");
   assert.deepEqual(effortsForEngine('qwen'), ['low', 'medium', 'high', 'xhigh', 'max'], "Qwen Code's reasoning-effort tiers");
   assert.deepEqual(effortsForEngine('opencode'), ['minimal', 'low', 'medium', 'high', 'max']);
 });
@@ -122,7 +122,7 @@ test('a usage limit an agent hit records its engine on every copy of the pause',
   assert.equal(row.limitEngine, 'claude', 'the history list row too');
   assert.equal(row.limitResetAt, res.limitResetAt, 'the history list row carries the reset time');
   const audit = getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ?').all(orch.state.id).map((e) => e.text).join('\n');
-  assert.match(audit, /Resume after the reset, or continue now on OpenAI Codex, GitHub Copilot, Cursor, Gemini CLI, Goose, OpenCode or Qwen Code, or resume with another model\./);
+  assert.match(audit, /Resume after the reset, or continue now on OpenAI Codex, GitHub Copilot, Cursor, Antigravity \(AGY\), Goose, OpenCode or Qwen Code, or resume with another model\./);
 
   // A resume clears it, like the reason.
   const orch2 = createOrchestrator({ projectDir: dir, auto: true, claude: { mock: true }, runners: { producer: async () => ({ status: 'ok', summary: 'done' }), verifier: okVerifier }, resume: saved });

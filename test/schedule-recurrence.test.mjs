@@ -139,6 +139,34 @@ test('parseAt reads local/relative/ISO forms; parseScheduledFor demands an offse
       assert.equal(parseAt('next week', { nowMs, tz: BERLIN }).ok, false);
       assert.equal(parseAt('26:00', { nowMs, tz: BERLIN }).ok, false);
     } },
+    { name: 'parseAt refuses a date that does not exist', run: () => {
+      const nowMs = Z('2026-09-18T16:48:00Z');
+      const err = (s) => { const r = parseAt(s, { nowMs, tz: BERLIN }); assert.equal(r.ok, false, s); return r.error; };
+      for (const [s, d] of [['2026-02-30 02:00', '2026-02-30'], ['2026-02-30T02:00', '2026-02-30'], ['2026-04-31 02:00', '2026-04-31'],
+        ['2026-00-10 02:00', '2026-00-10'], ['2026-13-01 02:00', '2026-13-01'], ['2026-02-29 02:00', '2026-02-29'],
+        ['2026-02-30T02:00:00Z', '2026-02-30'], ['2026-02-29T02:00+01:00', '2026-02-29'], ['2026-02-30 25:00', '2026-02-30'],
+        ['2026-02-32T00:00:00Z', '2026-02-32']]) {
+        assert.equal(err(s), `--at: "${d}" is not a valid date`, s);
+      }
+      assert.equal(parseAt('2028-02-29 02:00', { nowMs, tz: BERLIN }).ms, Z('2028-02-29T01:00:00Z'));
+      assert.equal(parseAt('2028-02-29T02:00:00Z', { nowMs, tz: BERLIN }).ms, Z('2028-02-29T02:00:00Z'));
+    } },
+    { name: 'parseAt keeps a real date whose clock time daylight saving skips', run: () => {
+      const r = parseAt('2027-03-28 02:30', { nowMs: Z('2026-09-18T16:48:00Z'), tz: BERLIN });
+      assert.equal(r.ms, Z('2027-03-28T01:30:00Z'));
+    } },
+    { name: 'parseScheduledFor refuses a date that does not exist', run: () => {
+      assert.equal(parseScheduledFor('2026-02-30T02:00:00Z').error, 'scheduledFor is not a valid date');
+      assert.equal(parseScheduledFor('2027-02-29T02:00:00+01:00').error, 'scheduledFor is not a valid date');
+      assert.equal(parseScheduledFor('2028-02-29T02:00:00Z').ok, true);
+    } },
+    { name: 'normalizeRule refuses an until or anchor that does not exist', run: () => {
+      const n = (extra) => normalizeRule({ tz: BERLIN, freq: 'daily', time: '02:00', ...extra }, { todayLocal: '2026-09-18' });
+      assert.equal(n({ end: { type: 'until', until: '2026-02-30' } }).error, 'rule.end.until: "2026-02-30" is not a valid date');
+      assert.equal(n({ anchor: '2026-02-30' }).error, 'rule.anchor: "2026-02-30" is not a valid date');
+      assert.equal(n({ end: { type: 'until', until: '2028-02-29' } }).ok, true);
+      assert.equal(n({ anchor: 'junk' }).rule.anchor, '2026-09-18', 'a malformed anchor still falls back to today');
+    } },
     { name: 'parseScheduledFor demands an offset', run: () => {
       assert.equal(parseScheduledFor('2026-09-19T02:00:00+02:00').ms, Z('2026-09-19T00:00:00Z'));
       assert.equal(parseScheduledFor('2026-09-19T02:00:00Z').ok, true);

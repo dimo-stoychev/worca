@@ -18,8 +18,8 @@
 .chat-head > .page-howto{flex:none;}
 /* An intro row (.topbar): level with the intro's first line, however far the text wraps. */
 .topbar > .howto-slot{align-self:flex-start;}
-/* A narrow phone (360px and under, chat-shell.css's tier): Schedules' intro, Schedule a run and the button no longer
-   fit one line. The intro takes the first line; the pair wraps under it and keeps to the right, the button in the corner. */
+/* A narrow phone (360px and under, chat-shell.css's tier): Schedules' headline, Any day, New schedule and the
+   button no longer fit one line. The headline takes the first line; the buttons wrap under it and keep to the right, the how-to button in the corner. */
 @media (max-width:360px){
   .view[data-view="schedules"] .topbar{flex-wrap:wrap;row-gap:12px;}
   .view[data-view="schedules"] .topbar > div:first-child{flex:1 1 100%;min-width:0;}

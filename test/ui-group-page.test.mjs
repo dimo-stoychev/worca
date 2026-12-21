@@ -368,3 +368,77 @@ test('M2: a stopped planning run draws Cancel the rest and Retry in the card', (
   assert.equal(r.querySelector('.gcard-title').textContent, 'Planning stopped');
   assert.deepEqual(head.after.map((b) => b.verb || b.id), ['seq-cancel', 'seq-retry']);
 });
+
+const prFactRow = (key, prs) => {
+  const base = S(key).row;
+  return { ...base, members: base.members.map((m, i) => (prs[i] === undefined || prs[i] === null ? m
+    : { ...m, model: runModel({ status: 'done', endReached: true, pr: prs[i] }, { now: NOW }) })) };
+};
+const GH = (n, extra = {}) => ({ url: `https://github.com/o/r/pull/${n}`, number: n, state: 'OPEN', ...extra });
+const prFact = (root) => root.querySelector('.gpage-fact[data-fact="pr"]');
+const prFacts = { sourceBranch: 'dev', pr: { open: 'draft', mode: 'stacked' } };
+
+test('the footer Pull request: a sequence without a PR reads its setting; a closed PR does not count', () => {
+  assert.equal(prFact(mount('failed', { facts: prFacts }).root).querySelector('.gpage-fact-v').textContent, 'one per run');
+  const closed = mount('failed', { facts: prFacts, row: prFactRow('failed', [GH(9, { state: 'CLOSED' })]) }).root;
+  assert.equal(prFact(closed).querySelector('.gpage-fact-v').textContent, 'one per run');
+});
+
+test('the footer Pull request: one PR is its chip, a link to the PR', () => {
+  const root = mount('failed', { facts: prFacts, row: prFactRow('failed', [GH(9)]) }).root;
+  const a = prFact(root).querySelector('a.runs-pr');
+  assert.ok(a);
+  assert.equal(a.getAttribute('href'), 'https://github.com/o/r/pull/9');
+  assert.equal(a.getAttribute('target'), '_blank');
+  assert.equal(a.querySelector('.runs-pr-num').textContent, 'PR #9');
+  assert.equal(prFact(root).hidden, false);
+});
+
+test('the footer Pull request: two stacked PRs read as the card does, in review', () => {
+  const root = mount('failed', { facts: prFacts, row: prFactRow('failed', [GH(9), GH(10)]) }).root;
+  assert.equal(prFact(root).querySelector('.gpage-fact-v').textContent, '2 pull requests in review');
+});
+
+test('the footer Pull request: one merged and one open PR still read in review', () => {
+  const root = mount('failed', { facts: prFacts, row: prFactRow('failed', [GH(9, { state: 'MERGED' }), GH(10)]) }).root;
+  assert.equal(prFact(root).querySelector('.gpage-fact-v').textContent, '2 pull requests in review');
+});
+
+test('the footer Pull request: a sequence set to open none reads none until it has a PR, then the PR', () => {
+  const facts = { sourceBranch: 'dev', pr: { open: 'none', mode: 'one' } };
+  const m = mount('failed', { facts });
+  const value = () => prFact(m.root).querySelector('.gpage-fact-v');
+  assert.equal(value().textContent, 'none');
+  m.paint({ row: prFactRow('failed', [GH(9)]) });
+  assert.equal(value().querySelector('a.runs-pr .runs-pr-num').textContent, 'PR #9');
+  assert.ok(!/none/.test(value().textContent));
+  m.paint({ row: prFactRow('failed', [GH(9), GH(10)]) });
+  assert.equal(value().textContent, '2 pull requests in review');
+});
+
+test('the footer Pull request: two merged PRs read 2 pull requests merged', () => {
+  const root = mount('failed', { facts: prFacts, row: prFactRow('failed', [GH(9, { state: 'MERGED' }), GH(10, { state: 'MERGED' })]) }).root;
+  assert.equal(prFact(root).querySelector('.gpage-fact-v').textContent, '2 pull requests merged');
+});
+
+test('the footer Pull request: an unchanged repaint keeps the link and its focus; a merged PR gets a new chip; without the PR it reads its setting again', () => {
+  const m = mount('failed', { facts: prFacts, row: prFactRow('failed', [GH(9)]) });
+  const a = prFact(m.root).querySelector('a.runs-pr');
+  a.focus();
+  m.paint();
+  assert.ok(prFact(m.root).querySelector('a.runs-pr').isSameNode(a));
+  assert.ok(m.doc.activeElement.isSameNode(a));
+  m.paint({ row: prFactRow('failed', [GH(9, { state: 'MERGED' })]) });
+  const b = prFact(m.root).querySelector('a.runs-pr');
+  assert.ok(!b.isSameNode(a), 'a state change repaints the chip');
+  m.paint({ row: S('failed').row });
+  assert.equal(prFact(m.root).querySelector('.gpage-fact-v').textContent, 'one per run');
+  assert.equal(prFact(m.root).querySelector('a'), null);
+  m.paint({ row: prFactRow('failed', [GH(9)]) });
+  assert.ok(prFact(m.root).querySelector('a.runs-pr'), 'a later single PR paints its chip again');
+});
+
+test('the footer Pull request: a chain with a PR keeps Pull request out', () => {
+  const root = mount('later-works', { facts: prFacts, row: prFactRow('later-works', [GH(9)]) }).root;
+  assert.equal(prFact(root).hidden, true);
+});

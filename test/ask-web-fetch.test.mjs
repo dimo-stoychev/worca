@@ -141,4 +141,5 @@ test('only safe request headers are sent', async () => {
   let seen;
   await createWebFetcher({ allowedDomains: ALLOW, transport: async ({ headers }) => (seen = headers, res(200, { 'content-type': 'text/plain' }, 'x')) }).fetch('https://docs.example.com/');
   assert.deepEqual(Object.keys(seen).sort(), ['accept', 'accept-encoding', 'user-agent']);
+  assert.match(seen['user-agent'], /^Mozilla\/5\.0 .* Chrome\/[\d.]+ Safari\/[\d.]+ worca-ask\/1 /, 'a browser-style agent that still names Worca');
 });

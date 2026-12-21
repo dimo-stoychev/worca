@@ -6,7 +6,7 @@
 // an unknown kind (V3) is an error for the validator to COLLECT, so every
 // lookup guards instead of crashing.
 import { AWAIT_PORT, PARAMS_PORT, FLOW_KINDS, gatePorts, TASK_PORTS, END_PORTS, PORT_ID_RE } from './constants.mjs';
-import { hasBlocking } from './verdict.mjs';
+import { hasBlocking, isStopped } from './verdict.mjs';
 import { readConfigPorts, hasParamsPort } from './script-meta.mjs';
 import { roleReviewOf } from './role-review-step.mjs';
 
@@ -224,9 +224,11 @@ export function outboundWires(tpl, nodeId, portId) {
  * EXACTLY one conditional side — `blocking` iff the verdict carries a critical
  * or major issue, `clean` otherwise. Declared order is preserved and the PORT
  * OBJECTS come back, because the executor needs filename/store/artifactKind.
+ * A stopped verdict (the reviewer ended the run) fires NOTHING, `always` outputs included.
  * Accepts an outputs array or a resolved ports object.
  */
 export function firedOutputs(ports, verdict) {
+  if (isStopped(verdict)) return [];
   const declared = Array.isArray(ports) ? ports : (Array.isArray(ports?.outputs) ? ports.outputs : []);
   const side = hasBlocking(verdict) ? 'blocking' : 'clean';
   return declared.filter((o) => {

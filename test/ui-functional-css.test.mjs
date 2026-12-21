@@ -85,9 +85,11 @@ function assertHiddenWins(sel) {
 const ROWS = [
   ['.rd-pause', 'ui-running-pause-fixes (f)'], ['.rd-stop', 'ui-running-pause-fixes (f)'],
   ['.rd-night-wrap', 'ui-night-mode: a hidden night switch really is hidden'],
-  ['.artifact-list', 'ui-run-artifacts: restates display:none for a hidden .artifact-list'],
-  ['.sched-presets', 'ui-schedule-sheet-after'], ['.sched-after', 'ui-schedule-sheet-after'],
+  ['.sched-after', 'ui-schedule-sheet-after'],
   // (.sched-kind is never hidden by attribute: schedule-sheet.mjs mounts it or not.)
+  // The New schedule dialog (scheduled-runs/schedule-dialog.mjs) shows one When block at a time by attribute.
+  ...['.sx-ns-repeat', '.sx-ns-once', '.sx-ns-after', '.sx-ns-days', '.sx-ns-next', '.sx-ns-rules', '.sx-ns-sub']
+    .map((sel) => [sel, 'ui-schedule-dialog: one When block at a time, the rules panel shut']),
   ['.hd-after', 'ui-schedules-after-card: run-chain entry points'], ['.rd-after', 'ui-schedules-after-card: run-chain entry points'],
   ['.cost-pop', 'ui-cost-breakdown: the panel has a [hidden] rule'],
   ...['.sync-row', '.sync-pill', '.sync-note', '.sync-commits', '.sync-go', '.rd-sync', '#shipit-base-warn', '.proj-sync', '.sync-checked']

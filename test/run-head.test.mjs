@@ -454,25 +454,23 @@ test('groupHead (one ship flow): Create PR, View PR ▾, View PRs ▾; a partly 
   assert.equal(groupHead({ state: 'working', prs: [] }).cta, null);
 });
 
-test('groupHead with stop draws Cancel the rest, Skip with its title, Retry; with owned it draws no Create PR', () => {
+test('groupHead with stop draws Cancel the rest, Skip with its title, Retry; a sequence at ready draws Create PR like a chain', () => {
   const pr = (n, o = {}) => ({ key: `p${n}`, name: `Run ${n}`, number: n, url: `u${n}`, open: true, merged: false, ...o });
   const stop = { position: 2, title: 'Invites', reason: 'failed', waiting: 2, alsoSkips: ['Billing page', 'Emails'] };
   const three = (h) => h.after.map((b) => [b.id, b.label, !!b.primary, !!b.quiet, b.title || '']);
   // A sequence (owned) with no PR yet: no Create PR, the three answers in the head (the no-PR arm, Δ5).
-  const bare = groupHead({ state: 'failed', prs: [], stop, owned: true });
+  const bare = groupHead({ state: 'failed', prs: [], stop });
   assert.equal(bare.cta, null);
   assert.deepEqual(three(bare), [['seq-cancel', 'Cancel the rest', false, true, ''],
     ['seq-skip', 'Skip', false, false, 'Skip also leaves out: Billing page, Emails.'], ['seq-retry', 'Retry', true, false, '']]);
-  assert.equal(three(groupHead({ state: 'failed', prs: [], stop: { ...stop, alsoSkips: [] }, owned: true }))[1][4], '', 'Skip has no title when it leaves out nothing else');
-  // Owned: never a Create PR, ready or not; View PR still shows when a member has one.
-  assert.equal(groupHead({ state: 'ready', prs: [], owned: true }).cta, null);
-  assert.deepEqual(groupHead({ state: 'ready', prs: [], owned: true }).after, []);
-  const shipped = groupHead({ state: 'ready', prs: [pr(1)], owned: true });
+  assert.equal(three(groupHead({ state: 'failed', prs: [], stop: { ...stop, alsoSkips: [] } }))[1][4], '', 'Skip has no title when it leaves out nothing else');
+  // Ready: Create PR (groupModel gives no `ready` to a sequence that will still open its own PR); View PR when a member has one.
+  assert.deepEqual(groupHead({ state: 'ready', prs: [], stop: null }).cta, { state: 'create' });
+  const shipped = groupHead({ state: 'ready', prs: [pr(1)] });
   assert.deepEqual(shipped.cta, { state: 'view', href: 'u1', menu: true });
-  assert.deepEqual(shipped.after, []);
-  assert.deepEqual(three(groupHead({ state: 'failed', prs: [pr(1)], stop, owned: true })).map((b) => b[0]), ['seq-cancel', 'seq-skip', 'seq-retry']);
-  // Without stop and owned every other group reads as before.
-  assert.deepEqual(groupHead({ state: 'ready', prs: [], stop: null, owned: false }), groupHead({ state: 'ready', prs: [] }));
+  assert.deepEqual(shipped.after.map((b) => b.id), ['ship']);
+  assert.deepEqual(three(groupHead({ state: 'failed', prs: [pr(1)], stop })).map((b) => b[0]), ['seq-cancel', 'seq-skip', 'seq-retry']);
+  assert.deepEqual(groupHead({ state: 'ready', prs: [], stop: null }), groupHead({ state: 'ready', prs: [] }));
   assert.deepEqual(groupHead({ state: 'ready', prs: [pr(1)], stop: null, owned: false }), groupHead({ state: 'ready', prs: [pr(1)] }));
   // The quiet one is drawn quiet; the primary in ink.
   const d = new JSDOM('<!doctype html><body><div class="rd-head-acts"></div></body>').window.document;

@@ -3,6 +3,81 @@
 Notes on merged features that have no release page yet. `/worca-changelog` folds
 them into the next page and empties this file.
 
+## A new setup guide
+
+**The setup guide is new. Each step asks one thing, and Finish takes you to Chat.**
+
+Setup is now a short guide: Welcome, Network, Harness, Models, Roles, Preferences and Review. Welcome shows what Worca
+found on this machine and what needs a look. Each item has a command to copy and **Check again**. Network shows only
+when it needs an answer.
+
+Harness is where you pick your coding tools. One card says where runs start. Tools that are not ready show how to fix
+them. Antigravity is there in place of Gemini CLI.
+
+Models lists your providers, one row each. Add GitHub Copilot, an OpenAI-compatible server or an Anthropic-compatible
+gateway. Then tick the models you want, or search for them. Nothing is added until you tick it.
+
+Roles has three choices. Keep Worca's picks. Use one model for everything. Or choose a model and an effort for each job.
+Worca tests your models when you apply. Ready shows which ones answered, with **Try again** and **Pick another**. You can
+set up Pictures there too.
+
+The machine check (`GET /api/setup/detect`) gains a `gh` row, the Claude Code sign-in facts, each engine's `cause`,
+`timedOut` on a check that ran out of time, and the `platform`.
+
+Chips: Setup · Models
+
+Pull requests (add each number when it opens):
+
+- A new setup guide
+
+## Git event automations are out of Labs
+
+**Git event automations are now always on.**
+
+A project's and a workspace's Automations tab and Settings › Automations are there at the Advanced level, and the
+webhooks answer to a signed delivery with no switch to flip. If you had them off, nothing changes by itself: your rules
+and Auto-handle switches stay stored and show as off, nothing polls GitHub or Azure DevOps, and open items are settled
+as skipped. Turn a rule on in the Automations tab when you want it.
+
+Chips: Automations · Labs
+
+Read it: [Git event automations](../git-automations.md)
+
+Pull requests (add each number when it opens):
+
+- Git event automations are out of Labs
+
+## Tool tabs in workspace chats
+
+**The assistant can now open Files, Browser and Terminal tabs in a chat pinned to a workspace.**
+
+`open_tab` takes a `projectKey`, a member project of the workspace. A Files or Terminal tab then opens in that member's
+folder, and `screenshot_tab` and `read_tab` work on its Browser tabs. A call with no member is refused with the list of
+members, and so is a project outside the workspace. The panel's own icons in a workspace chat stay as they were.
+
+Chips: Chat · Tools
+
+Pull requests (add each number when it opens):
+
+- Tool tabs in workspace chats
+
+## Schedule a memory defragment
+
+**A memory defragment can now run on a schedule, once or on repeat.**
+
+The **▾** beside **Defragment** on Settings › Memory and on a project's Memory tab offers **Schedule…**. It opens
+the New schedule dialog set to Memory defragment and that scope, weekly on Monday at 09:00 to start with. The dialog
+also lists Memory defragment among its workflows at Advanced and up: it then asks for the memory scope, Global or This
+project, in place of the task, and a global one runs on the picked project. A defragment can be scheduled while another
+one on the same scope runs. On the Schedules page such a row says which memory it defragments, and its Details name
+the scope.
+
+Chips: Memory · Schedules
+
+Pull requests (add each number when it opens):
+
+- Schedule a memory defragment
+
 ## The tool panel lines up with the page
 
 **The tool panel beside a page now draws its lines on the same rows as the page.**
@@ -20,6 +95,10 @@ Pull requests (add each number when it opens):
 
 - The tool panel lines up with the page
 
+## More actions joins the tab row
+
+**More actions** is now a ⋯ button at the right end of the Chat home's tab row, and the cards no longer jump when you switch tabs. Build gets a **Write a script** card.
+
 ## Your designs open on the Chat home
 
 **Your designs now open under the Design tab's cards, and the separate design start page is gone.**
@@ -29,7 +108,7 @@ the composer and the tabs stay where they are. **More designs** under the tiles 
 **Your designs** closes the list. Worca remembers open or closed in this browser.
 
 With more than ten designs, **Search designs** sits at the right end of the tab's foot. With none yet, the list tells
-you to pick a format above. On the Design tab, **Your designs** takes the place of **More actions**.
+you to pick a format above. On the Design tab, the **More actions** button is hidden and **Your designs** sits under the cards.
 
 Pick a format card and the gear for the design's Lead and Builders models, Build fast and Pictures sits in the
 composer's bottom row, beside the model button. A plain chat never shows it.
@@ -183,6 +262,36 @@ Pull requests (add each number when it opens):
 **A Workspace scan can carry an engine, and its models are checked against that engine.**
 
 The engine is stored in the scan pick, so automatic re-scans reuse it. A non-Claude engine falls back to its own Workspace scan setting, then the Everyday tasks role, then Worca's default, and asks when none exists.
+
+## Ticket attachments reach the run
+
+**A run started from an issue now has the issue's files.**
+
+A run started from a Jira issue gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task.
+
+For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`; there is no plugin API bump, and jira-source 0.3.0 does both.
+
+Chips: Jira attachments · every type · 20 files · 25 MB each · 100 MB in all · skipped files named
+
+Read it: [Plugins](../plugins.md)
+
+Pull requests (add each number when it opens):
+
+- A task source's attachments reach the run
+
+## A longer time limit for a slow task source
+
+**A task source can ask for up to 2 minutes per operation.**
+
+A source whose sign-in renewal takes longer than 30 s, such as a headless SSO browser run, can set `timeoutMs` in its `worca-cc-plugin.json`. The New run source panel waits that long, and Requirements import and export and the Ticket updates project list use it when it is longer than their 60 s. Chat's task lookups keep 20 s, and a hosted Worca behind Cloudflare still ends a request at 100 s.
+
+Chips: timeoutMs · 5 to 120 s · no plugin API change
+
+Read it: [Plugins](../plugins.md#tasks-from-your-tracker)
+
+Pull requests (add each number when it opens):
+
+- Plugins: a task source can ask for a longer op time limit
 
 ## Sign in saves your GHE.com host first
 
@@ -1197,3 +1306,23 @@ Pull requests (add each number when it opens):
 A card sets up the composer and nothing more: New run, Build workflow and Schedule arm their chip, Fix an issue, Research and the review cards leave a starter prompt, and a Design card adds a removable format chip so your send starts a design. **More actions** holds Add project, Readiness check, Tidy memory and your pinned workflows. The old quick-action row, the run and chat tabs and the promos are gone from the home, and the home sits a little above the middle of the page.
 
 **Activity** shows Needs you first, then Recent, then **See all activity**, with one badge: the amber Needs you count, else a neutral count of what is new since you last opened it. The Scheduled tab moved out; Schedules stay in the sidebar.
+
+## One list of a run's files
+
+The run page's Agents tab no longer has an **Artifacts (N)** button under each agent card. The Artifacts tab lists the run's files.
+
+## Watch PR merges the base from the pull request's repository
+
+**Watch PR now takes the base it merges from the remote of the pull request's own repository, not from your Sync remote.**
+
+In a fork, where Sync remote is `origin` and the pull request is on `upstream`, a conflict or behind fix run used to merge
+your fork's old copy of the base. It now fetches and merges `upstream`'s. With no remote for the pull request's
+repository, the Sync remote is used as before. If the fetched base lacks the commit the pull request reports, no fix run
+starts: the watch stops and names the missing ref. Once you have fetched it, use **Resolve** for a merge conflict, or
+turn **Watch PR** off and on for a PR that is only behind. Pushing is unchanged.
+
+Chips: Watch PR · Git
+
+Pull requests (add each number when it opens):
+
+- Watch PR merges the base from the pull request's repository

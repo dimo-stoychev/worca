@@ -301,6 +301,24 @@ test('renderCardPost (chat flow C16): a plans-first card reads "Proposed: plans 
   }
 });
 
+test('renderCardPost: a sequence-stop card the reviewer stopped names the reviewer and its reason on the head line; markup and line breaks in the reason stay text; a long reason is clipped', () => {
+  const block = { id: 'card_0000005e', kind: 'card', state: 'proposed', card: { type: 'sequence-stop', sequenceId: 'seq_0123456789ab', position: 3,
+    title: 'Billing data', reason: 'stopped', waiting: 0, alsoSkips: [], reviewReason: 'the plan said stop.' } };
+  const tail = '\nIt was the last run.\nChoose in worca: Retry, Skip or Cancel the rest.';
+  const p = renderCardPost(block, { issue, links });
+  assert.equal(p.text, `**“Billing data” was stopped by the reviewer: the plan said stop**${tail}`);
+  assert.equal(isValidMessage({ title: null, severity: 'info', body: [{ kind: 'markdown', value: p.text }], controls: p.controls }), true);
+  const odd = renderCardPost({ ...block, card: { ...block.card, reviewReason: 'see **this**\n[link](http://x) <b>y</b>' } }, { issue, links });
+  assert.equal(odd.text.split('\n')[0], '**“Billing data” was stopped by the reviewer: see \\*\\*this\\*\\* \\[link\\](http://x) \\<b\\>y\\</b\\>**');
+  assert.equal(odd.text.split('\n').length, 3);
+  const long = renderCardPost({ ...block, card: { ...block.card, reviewReason: 'x'.repeat(1000) } }, { issue, links });
+  assert.equal(long.text.split('\n')[0], `**“Billing data” was stopped by the reviewer: ${'x'.repeat(299)}…**`);
+  const planning = renderCardPost({ ...block, card: { ...block.card, planning: true } }, { issue, links });
+  assert.match(planning.text, /^\*\*“Billing data” was stopped by the reviewer: the plan said stop\*\*\n/);
+  const old = renderCardPost({ ...block, card: { ...block.card, reviewReason: undefined } }, { issue, links });
+  assert.equal(old.text, `**“Billing data” was stopped**${tail}`);
+});
+
 test('renderCardPost: a sequence-stop card is its text with Open in worca and no button', () => {
   const block = { id: 'card_0000005e', kind: 'card', state: 'proposed', card: { type: 'sequence-stop', sequenceId: 'seq_0123456789ab', position: 3,
     title: 'Billing data', reason: 'failed', waiting: 1, alsoSkips: ['Billing page'] } };

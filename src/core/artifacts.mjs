@@ -10,7 +10,7 @@
 
 import { mkdir, writeFile, readFile, copyFile, readdir, access, open as openFile } from 'node:fs/promises';
 import { NON_BROWSABLE_KIND_LIST } from '../shared/artifact-kinds.mjs';
-import { join, basename, resolve, isAbsolute } from 'node:path';
+import { join, basename, dirname, resolve, isAbsolute } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { realpathSync, existsSync, statSync, lstatSync, constants as fsConstants } from 'node:fs';
 import { hostname } from 'node:os';
@@ -40,6 +40,7 @@ import { workInBase } from './in-base.mjs';
 import { readNightDecisions } from './night/store.mjs';
 import { planVersionOf } from '../shared/plan-version.mjs';
 import { parsePlanRef, planCopyName } from '../shared/plan-input.mjs';
+import { uniqueExtrasNames } from '../shared/extras-names.mjs';
 
 // ── DB row <-> state object mapping (Phase 3) ──────────────────────────────────
 // JSON columns are TEXT; (de)serialize at THIS boundary only. Reads are fail-safe:
@@ -1295,6 +1296,7 @@ export async function createPipeline(projectDir, opts = {}) {
   // artifacts table (dir-relative "extras/<name>") AFTER writeState INSERTs the
   // pipelines row (FK) — collect them here, record below.
   const copiedExtras = [];
+  const extrasFailed = [];
   if (Array.isArray(extras) && extras.length) {
     const extrasDir = join(dir, 'extras');
     await mkdir(extrasDir, { recursive: true });
@@ -1308,14 +1310,22 @@ export async function createPipeline(projectDir, opts = {}) {
       } catch (err) { console.warn(`[artifacts] extras folder not shared with the agent: ${shareFailureReason(err)}`); }
     };
     share();
-    for (const ex of extras) {
-      if (!ex) continue;
-      const src = resolveAgainst(projectDir, ex);
+    // Names: the plan's files (beside its copy, as stageRunPlan writes them) keep theirs; every other extra gets a name
+    // of its own, so two sources with one name each reach extras/ and none replaces another.
+    const sources = extras.filter(Boolean).map((ex) => resolveAgainst(projectDir, ex));
+    const copySrc = planRef ? sources.findLast((src) => basename(src) === planCopyName(planRef.sha256)) : null;
+    const isPlanFile = (src) => !!copySrc && dirname(src) === dirname(copySrc);
+    const otherNames = uniqueExtrasNames(sources.filter((src) => !isPlanFile(src)).map((src) => basename(src)),
+      sources.filter(isPlanFile).map((src) => basename(src)));
+    let nextOther = 0;
+    for (const src of sources) {
+      const name = isPlanFile(src) ? basename(src) : otherNames[nextOther++];
       try {
-        await copyFile(src, join(extrasDir, basename(src)));
-        copiedExtras.push(join('extras', basename(src)));
-      } catch {
-        // Skip unreadable extras; never fail pipeline creation on a bad path.
+        await copyFile(src, join(extrasDir, name), fsConstants.COPYFILE_EXCL);
+        copiedExtras.push(join('extras', name));
+      } catch (err) {
+        // Never fail pipeline creation on a bad path; the caller tells the user which file did not arrive.
+        extrasFailed.push({ path: src, code: String((err && (err.code || err.message)) || 'unknown') });
       }
     }
     if (copiedExtras.length) share();
@@ -1382,7 +1392,7 @@ export async function createPipeline(projectDir, opts = {}) {
   // no more state.json on disk. writeState also seeds the dir->id cache
   // (rememberDir) so appendAudit resolves this run without any call-site change
   // (A4). recordArtifact runs AFTER the row exists (FK -> pipelines).
-  await writeState(dir, state, { prWatchRunId, runSetup, prAuto, isTest, rerunOf, planRef, extrasNames: [...new Set(copiedExtras.map((rel) => basename(rel)))] });   // two sources with one name share one file
+  await writeState(dir, state, { prWatchRunId, runSetup, prAuto, isTest, rerunOf, planRef, extrasNames: [...new Set(copiedExtras.map((rel) => basename(rel)))] });
   // Run tags (#718): written once, after the row exists (FK) and after writeState's tx has
   // committed (tx cannot nest). writeState updates never touch them.
   insertRunTags(id, tags);
@@ -1393,7 +1403,7 @@ export async function createPipeline(projectDir, opts = {}) {
   const planCopy = planRef ? join('extras', planCopyName(planRef.sha256)) : null;
   for (const rel of copiedExtras) recordArtifact(id, rel === planCopy ? 'plan' : 'extra', rel);
 
-  return { id, dir, promptText, planRef: planRef || null };
+  return { id, dir, promptText, planRef: planRef || null, extrasFailed };
 }
 
 function firstMeaningfulLine(text) {
@@ -1861,8 +1871,9 @@ export function claimPausedForStop(pipelineId) {
 
 /**
  * Take a parked run over for a resume — claimPausedForStop's twin: ONE atomic UPDATE flips the
- * row to `running` and stamps this process as its owner, unless it has settled since (stopped,
- * done, error). A resume and a stop of one paused run, in this process or two, can then never
+ * row to `running` and stamps this process as its owner, but only for a parked row (paused or
+ * interrupted): any other status (running, pausing, stopped, done, error), including a row another
+ * resume already claimed, is refused untouched. A resume and a stop of one paused run, in this process or two, can then never
  * both win: whichever UPDATE lands first decides, and the other sees the row it left. True when
  * there is no row (the caller's snapshot is all there is), false when the caller lost.
  * @param {string} pipelineId
@@ -1873,7 +1884,7 @@ export function claimForResume(pipelineId, { pid = process.pid, host = hostname(
   const ts = new Date(now).toISOString();
   const r = getDb().prepare(`
     UPDATE pipelines SET status = 'running', owner_pid = ?, owner_host = ?, heartbeat_at = ?, updated_at = ?
-    WHERE id = ? AND status NOT IN ('stopped', 'done', 'error')
+    WHERE id = ? AND status IN ('paused', 'interrupted')
   `).run(pid, host, ts, ts, pipelineId);
   return r.changes === 1 || !getDb().prepare('SELECT 1 FROM pipelines WHERE id = ?').get(pipelineId);
 }
@@ -2145,6 +2156,8 @@ function toPipelineRow(o) {
           ...(Array.isArray(o.scopeNotices) && o.scopeNotices.length ? { scopeNotices: o.scopeNotices } : {}),
           wireDeliveries: o.wireDeliveries ?? {},
           tokens: o.tokens ?? {},
+          // The reviewer ended the run: why, and which node said so. Only on a run it stopped.
+          ...(o.reviewStop && typeof o.reviewStop.reason === 'string' ? { reviewStop: { reason: o.reviewStop.reason, nodeId: o.reviewStop.nodeId ?? null } } : {}),
           ...(typeof o.runEngine === 'string' && o.runEngine && o.runEngine !== 'claude' ? { runEngine: o.runEngine } : {}),
           // Every harness a run's steps used: only a run that used more than one (its state holds it then).
           ...(validEngines(o.runEngines) ? { runEngines: validEngines(o.runEngines) } : {}),
@@ -2637,6 +2650,7 @@ async function rowToHistoryEntry(row, repoDir = null, opts = {}) {
     // E2/2.3: the done-run caveat (open issues left by a forced loop, End not reached). Only on a v2 row.
     ...(row.open_issue_count ? { openIssueCount: Number(row.open_issue_count) } : {}),
     ...(row.end_reached === 0 ? { endReached: false } : row.end_reached === 1 ? { endReached: true } : {}),
+    ...(typeof row.review_stop_reason === 'string' && row.review_stop_reason ? { reviewStop: { reason: row.review_stop_reason } } : {}),
     retainedWork: retainedWorkFor(row),
     checkout: checkoutRecordsFor(row),
     baseCheck: baseCheckSummaryFor(row),
@@ -3214,6 +3228,7 @@ function rowToState(row) {
     state.scopeNotices = Array.isArray(outcome.scopeNotices) ? outcome.scopeNotices : [];
     state.wireDeliveries = outcome.wireDeliveries ?? {};
     state.tokens = outcome.tokens ?? {};
+    if (outcome.reviewStop && typeof outcome.reviewStop.reason === 'string') state.reviewStop = { ...outcome.reviewStop };
     if (outcome.sessionHosts && typeof outcome.sessionHosts === 'object') state.sessionHosts = outcome.sessionHosts;
     if (outcome.progressFacts && typeof outcome.progressFacts === 'object' && !Array.isArray(outcome.progressFacts)) state.progressFacts = outcome.progressFacts;
     if (Array.isArray(outcome.execEnvReview)) state.execEnvReview = outcome.execEnvReview;
@@ -3279,7 +3294,8 @@ const RUN_ENGINE_SQL = `COALESCE(
 /** The done-run caveat columns for the History list: total open issues and whether End fired. */
 const OUTCOME_NOTE_SQL = `(SELECT SUM(json_extract(o.value, '$.count'))
               FROM json_each(json_extract(CASE WHEN json_valid(outcome) THEN outcome END, '$.openIssues')) AS o) AS open_issue_count,
-           json_extract(CASE WHEN json_valid(outcome) THEN outcome END, '$.endReached') AS end_reached`;
+           json_extract(CASE WHEN json_valid(outcome) THEN outcome END, '$.endReached') AS end_reached,
+           json_extract(CASE WHEN json_valid(outcome) THEN outcome END, '$.reviewStop.reason') AS review_stop_reason`;
 export function runEngineOfRow(row) {
   if (!row) return 'claude';
   const outcome = j(row.outcome, null);

@@ -28,6 +28,7 @@ before(async () => {
   prevOsHome = process.env.HOME; prevProfile = process.env.USERPROFILE;
   process.env.HOME = homeDir; process.env.USERPROFILE = homeDir;
   process.env.WORCA_MOCK = '1';
+  process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   mod = await import('../ui/server.mjs');
   srv = mod.server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
@@ -51,6 +52,7 @@ after(async () => {
   if (prevOsHome === undefined) delete process.env.HOME; else process.env.HOME = prevOsHome;
   if (prevProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevProfile;
   delete process.env.WORCA_MOCK;
+  delete process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
   await rm(homeDir, { recursive: true, force: true });
 });
 
@@ -334,6 +336,35 @@ test('attachments: stored + block on the user message; caps enforced', async () 
 });
 
 const b64 = (x) => Buffer.from(x).toString('base64');
+test('an empty file is accepted: stored as a 0-byte text/plain attachment, listed on the message with bytes 0, downloads with an empty body', async () => {
+  const t = await newThread();
+  const { ws, msgs, opened } = openWs(`?threadId=${t.id}`);
+  await opened;
+  const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'look', ...MODEL, attachments: [{ name: 'empty.md', dataBase64: '' }] });
+  assert.equal(r.status, 202, await r.clone().text());
+  await waitFor(() => framesFor(msgs, t.id).some((f) => f.type === 'ask-done'));
+  const snap = await snapshot(t.id);
+  assert.equal(snap.attachments.length, 1);
+  assert.deepEqual([snap.attachments[0].name, snap.attachments[0].mime, snap.attachments[0].bytes], ['empty.md', 'text/plain', 0]);
+  const user = snap.messages.find((m) => m.role === 'user');
+  assert.ok(user.blocks.some((b) => b.kind === 'attachment' && b.name === 'empty.md' && b.bytes === 0));
+  const dl = await fetch(`${base}/api/ask/threads/${t.id}/attachments/${snap.attachments[0].id}`);
+  assert.equal(dl.status, 200);
+  assert.equal(await dl.text(), '');
+  const txt = await (await fetch(`${base}/api/ask/threads/${t.id}/attachments/${snap.attachments[0].id}?as=text`)).json();
+  assert.equal(txt.text, '');
+  ws.close();
+});
+
+test('an attachment entry that is null or not an object is refused with 400', async () => {
+  const t = await newThread();
+  for (const bad of [null, 'x', 7, {}]) {
+    const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'look', ...MODEL, attachments: [bad] });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.match((await r.json()).error, /^attachment is empty or not valid base64/);
+  }
+});
+
 test('any file type is accepted: .py text, .zip generic binary, mislabelled .png; the generic body downloads as an attachment', async () => {
   const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 1, 2, 3]);
   const t = await newThread();
@@ -803,4 +834,55 @@ test('supersedes on an archived chat whose target cannot be replaced: 409 supers
   const after = await snapshot(t.id);
   assert.equal(after.thread.archivedAt, before.thread.archivedAt, 'still archived');
   assert.deepEqual(after.messages, before.messages);
+});
+
+test('an image sent to a model stored without vision: the reply opens with a notice naming the model and the image', async () => {
+  const { addGlobalModel } = await import('../src/core/settings.mjs');
+  const upstream = { provider: 'openai', api: 'openai-chat', model: 'x/y', baseUrl: 'https://openrouter.ai/api/v1' };
+  await addGlobalModel({ id: 'text-only-x', label: 'Text Only (OpenRouter)', upstream: { ...upstream, capabilities: { vision: false } } });
+  await addGlobalModel({ id: 'unknown-x', label: 'Unknown (OpenRouter)', upstream: { ...upstream, capabilities: {} } });
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from([0, 1, 2])]);
+  const notices = async (model, attachments) => {
+    const t = await newThread();
+    const { ws, msgs, opened } = openWs(`?threadId=${t.id}`);
+    await opened;
+    const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'look', model, effort: 'high', attachments });
+    assert.equal(r.status, 202);
+    // the stored upstream has no key here, so the turn ends in ask-error: the notice must already be on the reply
+    await waitFor(() => framesFor(msgs, t.id).some((f) => f.type === 'ask-done' || f.type === 'ask-error'));
+    ws.close();
+    const asst = (await snapshot(t.id)).messages.find((m) => m.role === 'assistant');
+    assert.equal(asst.model, model, 'no routing: the chosen model runs the turn');
+    return (asst.blocks || []).filter((b) => b.kind === 'notice').map((b) => b.text);
+  };
+  const img = [{ name: 'shot.png', dataBase64: png.toString('base64') }];
+  assert.deepEqual(await notices('text-only-x', img), ['Text Only (OpenRouter) cannot view shot.png: it gets only the name.']);
+  assert.deepEqual(await notices('unknown-x', img), []);
+  assert.deepEqual(await notices('text-only-x', []), []);
+});
+
+test('an image sent to a model stored without vision: the notice shows only where the image is left out (translated APIs)', async () => {
+  const { addGlobalModel } = await import('../src/core/settings.mjs');
+  const caps = { capabilities: { vision: false } };
+  await addGlobalModel({ id: 'nv-chat', label: 'NV Chat', upstream: { provider: 'openai', api: 'openai-chat', model: 'x/y', baseUrl: 'https://openrouter.ai/api/v1', ...caps } });
+  await addGlobalModel({ id: 'nv-resp', label: 'NV Resp', upstream: { provider: 'openai', api: 'openai-responses', model: 'x/y', baseUrl: 'https://openrouter.ai/api/v1', ...caps } });
+  await addGlobalModel({ id: 'nv-anth', label: 'NV Anth', upstream: { provider: 'anthropic', api: 'anthropic', model: 'x/y', baseUrl: 'https://anthropic-compatible.example/v1', ...caps } });
+  await addGlobalModel({ id: 'nv-copilot', label: 'NV Copilot', upstream: { provider: 'copilot', api: 'anthropic', model: 'x/y', ...caps } });
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from([0, 1, 2])]);
+  const img = [{ name: 'shot.png', dataBase64: png.toString('base64') }];
+  const notices = async (model) => {
+    const t = await newThread();
+    const { ws, msgs, opened } = openWs(`?threadId=${t.id}`);
+    await opened;
+    const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'look', model, effort: 'high', attachments: img });
+    assert.equal(r.status, 202);
+    await waitFor(() => framesFor(msgs, t.id).some((f) => f.type === 'ask-done' || f.type === 'ask-error'));
+    ws.close();
+    const asst = (await snapshot(t.id)).messages.find((m) => m.role === 'assistant');
+    return (asst.blocks || []).filter((b) => b.kind === 'notice').map((b) => b.text);
+  };
+  assert.deepEqual(await notices('nv-chat'), ['NV Chat cannot view shot.png: it gets only the name.']);
+  assert.deepEqual(await notices('nv-resp'), ['NV Resp cannot view shot.png: it gets only the name.']);
+  assert.deepEqual(await notices('nv-anth'), []);
+  assert.deepEqual(await notices('nv-copilot'), []);
 });

@@ -363,10 +363,10 @@ test('in the real app the composer\'s More harnesses row opens Add model on #mod
   await settle(2);
   doc.querySelector('.ask-pop-model [data-ask-more-harnesses]').click();
   await settle(2);
-  doc.querySelector('.ask-pop-model [data-ask-harness="gemini"]').click();
+  doc.querySelector('.ask-pop-model [data-ask-harness="qwen"]').click();
   await settle(10);
   assert.deepEqual([window.location.hash, !!doc.querySelector('#model-editor-modal:not(.hidden)'), [...doc.querySelectorAll('.mdl-hx-t[aria-pressed="true"]')].map((e) => e.dataset.engine)],
-    ['#models', true, ['gemini']]);
+    ['#models', true, ['qwen']]);
 });
 
 // Plan 06 (C8, v3 Δ6): the run-question card is registered with the chat run controls, so its Submit reaches

@@ -13,7 +13,9 @@ export const MIRROR_DEBOUNCE_MS = 400;
 /** One tab as the server stores it. */
 export function mirrorTab(t) {
   const url = t.kind === 'browser' && typeof t.state?.url === 'string' ? t.state.url : undefined;
-  const target = t.kind === 'files' ? targetOfState(t.state) : null;
+  // a workspace chat's Terminal tab keeps the member the assistant opened it for (the server stores it in `target`)
+  const target = t.kind === 'files' ? targetOfState(t.state)
+    : t.kind === 'terminal' && typeof t.state?.member === 'string' && t.state.member ? { member: t.state.member } : null;
   return { id: t.id, kind: t.kind, ...(url ? { url } : {}), ...(target ? { target } : {}), at: t.at };
 }
 

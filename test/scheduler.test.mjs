@@ -494,6 +494,41 @@ test('predecessorState follows a ticket into its pipeline and reads the outcome 
   assert.equal(predecessorState({ kind: 'ticket', id: fired.id }, { now: T0 + 10 * MIN }).state, 'gone', 'the ticket follows into the archived pipeline');
 });
 
+test('runningSinceOf: the run clock gives "running since" only while the run works', () => {
+  const { runningSinceOf } = SCHEDULER;
+  const at = T0 - 20 * MIN;
+  // 4 min already folded (a pause and resume), the clock running again since `at`: the run has worked since at - 4 min.
+  assert.equal(runningSinceOf({ status: 'running', elapsed_ms: 4 * MIN, elapsed_since: at }), at - 4 * MIN);
+  assert.equal(runningSinceOf({ status: 'starting', elapsed_ms: 0, elapsed_since: at }), at);
+  assert.equal(runningSinceOf({ status: 'running', elapsed_ms: null, elapsed_since: String(at) }), at, 'a column read as text still counts');
+  assert.equal(runningSinceOf({ status: 'paused', elapsed_ms: 4 * MIN, elapsed_since: at }), null, 'a parked run has no clock');
+  assert.equal(runningSinceOf({ status: 'done', elapsed_ms: 4 * MIN, elapsed_since: at }), null);
+  assert.equal(runningSinceOf({ status: 'running', elapsed_ms: 4 * MIN, elapsed_since: null }), null, 'an old row with no clock');
+  assert.equal(runningSinceOf({ status: 'running', elapsed_ms: 0, elapsed_since: 'soon' }), null);
+  assert.equal(runningSinceOf(null), null);
+});
+
+test('predecessorState carries the run clock of a working predecessor, by either kind, and decides the same', () => {
+  const since = T0 - 12 * MIN;
+  seedPipelineRow({ id: 'p0000071', title: 'Defragment: store', status: 'running', startedAt: new Date(T0 - HOUR).toISOString(), elapsedMs: 3 * MIN, elapsedSince: since });
+  const byRun = predecessorState({ kind: 'pipeline', id: 'p0000071' }, { now: T0 });
+  assert.equal(byRun.state, 'waiting');
+  assert.equal(byRun.runningSince, since - 3 * MIN);
+  const t = createTicket({ projectDir: DIR, title: 'Defragment: store', runAtMs: T0 - HOUR, request: REQ, now: T0 - HOUR });
+  markTicketFired(t.id, { pipelineId: 'p0000071', now: T0 - HOUR });
+  const byTicket = predecessorState({ kind: 'ticket', id: t.id }, { now: T0 });
+  assert.equal(byTicket.state, 'waiting');
+  assert.equal(byTicket.runningSince, since - 3 * MIN);
+  // Parked or ended: no key at all, and every gate decision reads as before.
+  for (const [status, state] of [['paused', 'waiting'], ['done', 'ok'], ['error', 'bad']]) {
+    getDb().prepare('UPDATE pipelines SET status = ? WHERE id = ?').run(status, 'p0000071');
+    const p = predecessorState({ kind: 'pipeline', id: 'p0000071' }, { now: T0 });
+    assert.equal(p.state, state, status);
+    assert.equal('runningSince' in p, false, status);
+    assert.equal('runningSince' in predecessorState({ kind: 'ticket', id: t.id }, { now: T0 }), false, status);
+  }
+});
+
 test('an interrupted predecessor with a resume point keeps its dependents waiting under either policy, then fires them on its branch once it finishes', async () => {
   seedPipelineRow({ id: 'p0000091', title: 'Slice 1', status: 'interrupted', startedAt: new Date(T0).toISOString(), branch: { source: 'main', feature: 'worca-cc/slice-1' } });
   withPoint('p0000091');
@@ -1193,6 +1228,26 @@ test('runChains: lists each open chain in pre-order with member states, links on
   ]);
 });
 
+test('runChains: a member with a run carries its run status, and its run clock while it works (the Schedules line head)', () => {
+  clearTables();
+  seedPipelineRow({ id: 'p0000101', title: 'Statistics page', status: 'running', startedAt: new Date(T0 - HOUR).toISOString(),
+    branch: { source: 'dev', feature: 'nb1' }, elapsedMs: 2 * MIN, elapsedSince: T0 - 10 * MIN });
+  createTicket({ projectDir: DIR, title: 'next', request: REQ, sourceFromPrevious: true, after: { kind: 'pipeline', id: 'p0000101' }, now: T0 });
+  const members = () => runChains()[0].members;
+  let [run, waits] = members();
+  assert.deepEqual([run.state, run.runStatus, run.runningSince], ['current', 'running', T0 - 12 * MIN]);
+  // Never `status`: the Runs list reads that as a /api/run-groups member's (app.js memberRun) and drops the chain's prUrl.
+  assert.equal('status' in run, false);
+  assert.equal('runStatus' in waits, false, 'a waiting ticket has no run');
+  assert.equal('runningSince' in waits, false);
+  // Parked: still current, its own status says so, and its clock is stopped. Stopped: failed, and the words can say so.
+  for (const [status, state] of [['paused', 'current'], ['stopped', 'failed'], ['error', 'failed']]) {
+    getDb().prepare('UPDATE pipelines SET status = ? WHERE id = ?').run(status, 'p0000101');
+    [run] = members();
+    assert.deepEqual([run.state, run.runStatus, 'runningSince' in run], [state, status, false], status);
+  }
+});
+
 // ── One ship flow (D8): runChains({ keepDone }) keeps an all-done chain listed while it still ships ──
 test('runChains({ keepDone }): an all-done chain stays listed until its PRs end or a run is archived', () => {
   chainRun('kd00000a', 'main', 'feat/kd-a');
@@ -1472,7 +1527,7 @@ test('a paused usage limit an engine hit says it can continue now on the other e
   recordOutcome(await fire('20'), { status: 'paused', reason: 'usage_limit', detail: 'free requests used up' });
   const msgs = listNotifications().filter((n) => n.kind === 'run_paused' && n.scheduleId === schedule.id).map((n) => n.message).reverse();
   assert.deepEqual(msgs, [
-    "paused (usage limit): You've hit your usage limit; resume on Claude Code, GitHub Copilot, Cursor, Gemini CLI, Goose, OpenCode or Qwen Code to continue now.",
+    "paused (usage limit): You've hit your usage limit; resume on Claude Code, GitHub Copilot, Cursor, Antigravity (AGY), Goose, OpenCode or Qwen Code to continue now.",
     'paused (usage limit): free requests used up',
   ]);
 });
@@ -1618,4 +1673,95 @@ test('cancelForTarget leaves held member tickets to their run sequence', () => {
   assert.equal(getTicket(a.id).status, 'canceled');
   assert.equal(getTicket(plain.id).status, 'canceled');
   assert.equal(getTicket(held.id).status, 'scheduled', 'the sequence owns it');
+});
+
+// ── runChains stoppedOnly: a plain chain that stopped (the Schedules page's One after another) ──
+// run 1 ended with an error; tickets 2 and 3 were missed by the cascade.
+function stoppedChainFixture() {
+  seedPipelineRow({ id: 's0000001', title: 'First', status: 'error', startedAt: new Date(T0).toISOString(), branch: { source: 'dev', feature: 'nb1' } });
+  const t2 = createTicket({ projectDir: DIR, title: 'Second', request: REQ, after: { kind: 'pipeline', id: 's0000001' }, sourceFromPrevious: true, now: T0 });
+  const t3 = createTicket({ projectDir: DIR, title: 'Third', request: REQ, after: { kind: 'ticket', id: t2.id }, sourceFromPrevious: true, now: T0 + 1 });
+  getDb().prepare("UPDATE scheduled_runs SET status = 'missed' WHERE id IN (?, ?)").run(t2.id, t3.id);
+  return { t2, t3 };
+}
+
+test('runChains stoppedOnly keeps a chain stopped by a failed run, with ticketStatus', () => {
+  const { t2, t3 } = stoppedChainFixture();
+  const out = runChains({ stoppedOnly: true });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].id, 'p:s0000001');
+  assert.deepEqual(out[0].members.map((m) => [m.ticketId, m.state, m.ticketStatus]), [
+    [null, 'failed', null], [t2.id, 'failed', 'missed'], [t3.id, 'failed', 'missed'],
+  ]);
+  assert.deepEqual(out[0].members.map((m) => m.after), [null, 1, 2]);
+  // A stopped chain with no missed member (all canceled) is not listed.
+  getDb().prepare("UPDATE scheduled_runs SET status = 'canceled'").run();
+  assert.deepEqual(runChains({ stoppedOnly: true }), []);
+});
+
+test('runChains without stoppedOnly still drops it, byte for byte', () => {
+  stoppedChainFixture();
+  for (const keepDone of [false, true, 'all']) {
+    assert.deepEqual(runChains({ keepDone }), [], `keepDone ${keepDone}`);
+    assert.deepEqual(runChains({ keepDone, stoppedOnly: false }), []);
+  }
+  // A live chain carries each member's raw ticket status too (null for a run-only member): the page counts what waits
+  // from it, never from the capped ticket list.
+  seedPipelineRow({ id: 's0000009', title: 'Live', status: 'running', startedAt: new Date(T0).toISOString() });
+  createTicket({ projectDir: DIR, title: 'Next', request: REQ, after: { kind: 'pipeline', id: 's0000009' }, sourceFromPrevious: true, now: T0 });
+  const live = runChains();
+  assert.equal(live.length, 1);
+  assert.deepEqual(live[0].members.map((m) => m.ticketStatus), [null, 'scheduled']);
+  assert.equal(JSON.stringify(runChains({ stoppedOnly: false })), JSON.stringify(live));
+});
+
+test('a live chain is not stopped', () => {
+  // run 1 still going, ticket 2 waits, ticket 3 was missed (a hand-made mix): live wins.
+  seedPipelineRow({ id: 's0000002', title: 'Going', status: 'running', startedAt: new Date(T0).toISOString() });
+  const t2 = createTicket({ projectDir: DIR, title: 'Second', request: REQ, after: { kind: 'pipeline', id: 's0000002' }, sourceFromPrevious: true, now: T0 });
+  const t3 = createTicket({ projectDir: DIR, title: 'Third', request: REQ, after: { kind: 'ticket', id: t2.id }, sourceFromPrevious: true, now: T0 + 1 });
+  getDb().prepare("UPDATE scheduled_runs SET status = 'missed' WHERE id = ?").run(t3.id);
+  assert.deepEqual(runChains({ stoppedOnly: true }), []);
+  assert.equal(runChains().length, 1);
+  // isLive counts too: a done run the server still holds open is live.
+  clearTables();
+  seedPipelineRow({ id: 's0000003', title: 'Held', status: 'error', startedAt: new Date(T0).toISOString() });
+  const t4 = createTicket({ projectDir: DIR, title: 'After', request: REQ, after: { kind: 'pipeline', id: 's0000003' }, sourceFromPrevious: true, now: T0 });
+  getDb().prepare("UPDATE scheduled_runs SET status = 'missed' WHERE id = ?").run(t4.id);
+  assert.equal(runChains({ stoppedOnly: true }).length, 1);
+  assert.deepEqual(runChains({ stoppedOnly: true, isLive: (q) => q.pipelineId === 's0000003' }), []);
+});
+
+// ── PR 1923 review fixes (finding 5): a series that runs again settles its old problems ────────────────────────
+const openKinds = (o = {}) => listNotifications(o).filter((n) => n.severity === 'problem' && !n.resolvedAt).map((n) => n.kind).sort();
+
+test('a series that starts again resolves its missed and failed notices; a one-off\'s stay open', async () => {
+  const { schedule, ticket } = createSchedule({ title: 'Nightly', projectDir: DIR, request: REQ, rule: nightly, now: T0 });
+  const note = (kind, o = {}) => addNotification({ kind, scheduleId: schedule.id, projectDir: DIR, title: 'Nightly', message: kind, now: new Date(T0), ...o });
+  const missed = note('missed'); const failed = note('failed'); note('paused'); note('run_paused');
+  const once = createTicket({ projectDir: DIR, title: 'Once', runAtMs: T0 + 30 * HOUR, request: REQ, now: T0 });
+  addNotification({ kind: 'missed', ticketId: once.id, projectDir: DIR, title: 'Once', message: 'was missed', now: new Date(T0) });
+  const at = Date.parse(ticket.runAt) + 10_000;
+  const out = await runDueTickets({ now: at, start: okStart() });
+  assert.deepEqual(out.fired, [ticket.id]);
+  assert.deepEqual(openKinds({ scheduleId: schedule.id }), ['paused', 'run_paused'], 'paused is resumeSchedule\'s; run_paused stays');
+  const resolved = listNotifications({ scheduleId: schedule.id }).find((n) => n.id === missed.id);
+  assert.equal(resolved.resolvedAt, new Date(at).toISOString());
+  assert.ok(resolved.readAt);
+  assert.ok(listNotifications({ scheduleId: schedule.id }).find((n) => n.id === failed.id).resolvedAt);
+  assert.equal(listNotifications().find((n) => n.ticketId === once.id).resolvedAt, null, 'a one-off\'s notice is not the series\'');
+});
+
+test('a series occurrence that finishes resolves the series\' run_error notices', async () => {
+  const { schedule, ticket } = createSchedule({ title: 'Nightly', projectDir: DIR, request: REQ, rule: nightly, now: T0 });
+  const at = Date.parse(ticket.runAt) + 10_000;
+  await runDueTickets({ now: at, start: okStart() });
+  const err = addNotification({ kind: 'run_error', scheduleId: schedule.id, projectDir: DIR, title: 'Nightly', message: 'ended with an error.', now: new Date(T0) });
+  addNotification({ kind: 'run_paused', scheduleId: schedule.id, projectDir: DIR, title: 'Nightly', message: 'paused (drain).', now: new Date(T0) });
+  const once = createTicket({ projectDir: DIR, title: 'Once', runAtMs: T0 + 30 * HOUR, request: REQ, now: T0 });
+  addNotification({ kind: 'run_error', ticketId: once.id, projectDir: DIR, title: 'Once', message: 'ended with an error.', now: new Date(T0) });
+  recordOutcome(ticket.id, { status: 'done', now: at + HOUR });
+  assert.deepEqual(openKinds({ scheduleId: schedule.id }), ['run_paused']);
+  assert.equal(listNotifications({ scheduleId: schedule.id }).find((n) => n.id === err.id).resolvedAt, new Date(at + HOUR).toISOString());
+  assert.equal(listNotifications().find((n) => n.ticketId === once.id).resolvedAt, null);
 });

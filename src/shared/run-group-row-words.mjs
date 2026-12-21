@@ -106,6 +106,8 @@ export function groupRowLine(row, { time = '', at = () => '' } = {}) {
   if (stop && isGrowStop(stop)) return { lead: sequenceStopHead(stop), rest: compact([time]) };
   const { headline, sub } = groupHeadline(row);
   if (headline === 'Planning stopped') return { lead: headline, rest: compact([time]) };
+  // A settled sequence that will still open its own pull request has no current run.
+  if (m.opening) return { lead: headline, rest: compact([sub, time]) };
   const cur = currentOf(row);
   if (headline === 'Planning') {
     const plan = members(row).find((mb) => mb.plans);

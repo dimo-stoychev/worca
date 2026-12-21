@@ -80,7 +80,9 @@ project's working tree, so nothing is ever committed to your repo.
                                         before Implementation; an edited copy is left as it is.
                                         v118: pipelines.started_by_source (the identity source that named
                                         started_by: access, header, operator or local; NULL = unknown).
-                                        v119: ask_threads.verbosity (the chat's own reply style; NULL =
+                                        v119: old conflict-resolve runs are backfilled as by: 'resolve' rounds
+                                        of the run they fix (branch.roundOf).
+                                        v120: ask_threads.verbosity (the chat's own reply style; NULL =
                                         follow settings).
   backup-<ts>/                          legacy JSON archived on first upgrade (see below)
   store/no-project-00000000/            runs without a project: one store, the History group "No project";
@@ -102,7 +104,8 @@ project's working tree, so nothing is ever committed to your repo.
       skipped/           the run's version of files Apply to folder skipped
       skills/            the run's set skills (docs/skills.md): one generated plugin per set, passed
                          with --plugin-dir; rebuilt on resume, never inside a checkout
-      extras/            any optional extra files you attached (a Requirements start's switched-on files too);
+      extras/            any optional extra files you attached (a Requirements start's switched-on files too)
+                         and the attachments a task source shared;
                          a run given a plan keeps its copy here too, worca-plan-<first 8 of sha256>.md
                          (indexed as kind `plan`, not `extra`; never under a folder named plans/)
                          Internal, line-anchored review comments on that diff are DB

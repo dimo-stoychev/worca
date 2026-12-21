@@ -58,3 +58,11 @@ test('the archived (lite) feed keeps the marker (D4)', async () => {
   assert.ok(r, 'the archived round lists');
   assert.deepEqual(r.roundOf, { pipelineId: origin.id, round: 2, request: 'merge dev in', by: 'watch', kinds: ['behind'] });
 });
+
+test('a backfilled resolve round reaches the wire with by: resolve', async () => {
+  const origin = await seedPipeline(projectDir, { title: 'resolve origin', status: 'done', branch: { source: 'dev', feature: 'f/r' } });
+  const marker = { pipelineId: origin.id, round: 2, request: 'Resolve conflicts with dev', by: 'resolve' };
+  const round = await seedPipeline(projectDir, { title: 'Resolve conflicts with dev: resolve origin', status: 'done', branch: { source: 'dev', feature: 'f/r', roundOf: marker } });
+  const rows = await listAllPipelines({ lite: true });
+  assert.deepEqual(rows.find((r) => r.id === round.id).roundOf, marker);
+});

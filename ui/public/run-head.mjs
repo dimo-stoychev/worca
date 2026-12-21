@@ -289,15 +289,15 @@ function workspaceHead(f) {
 /** One ship flow (slice 2): a chain's or a user group's head, in workspaceHead's shape. `state`: groupModel's;
  *  `prs`: groupPrList(row). Create PR while no run has a PR; View PR ▾ for one PR, View PRs ▾ for several; while the
  *  group is still ready (a partly shipped chain) Create PR stays as a head button beside them.
- *  Plan 04 C10: `owned` (a run sequence, whose pull request the sequence opens) draws no Create PR; View PR still shows
- *  when a member has one. `stop` (the sequence's stop: { alsoSkips }) adds its three answers after the PR control:
+ *  Plan 04 C10: a run sequence reads the same `state`: groupModel gives it no `ready` while it will still open its own
+ *  pull request, so Create PR needs no extra flag. `stop` (the sequence's stop: { alsoSkips }) adds its three answers after the PR control:
  *  Cancel the rest (quiet), Skip (titled with what it also leaves out), Retry (the primary). `words` (optional
  *  { cancel, skip, retry, endHere }, the group card's board words) renames them; the verbs never change.
  *  Chat flow C15: `planning` (the stop is a growing sequence's planning run) draws no Skip: nothing waits after it yet. A
  *  growth stop (its four reasons) answers Cancel the rest, Plan again (a Retry of the planning run) and, for open plans,
  *  Build anyway (the primary there). */
-export function groupHead({ state, prs, stop = null, owned = false, planning = false, words = null }) {
-  const ready = state === 'ready' && !owned;
+export function groupHead({ state, prs, stop = null, planning = false, words = null }) {
+  const ready = state === 'ready';
   const answers = !stop ? [] : stopAnswers(stop, planning, words);
   if (!prs.length) return { ...NONE, key: 'group', cta: ready ? { state: 'create' } : null, ...(answers.length ? { after: answers } : {}) };
   const cta = prs.length === 1

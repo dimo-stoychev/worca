@@ -17,7 +17,7 @@ const home = useTempHome(after);
 const SCRIPT = fileURLToPath(new URL('../src/core/ask/mcp-stdio.mjs', import.meta.url));
 
 test('every chat engine\'s turn hands the worca server the widget switch and the turn\'s origin', () => {
-  assert.deepEqual([...CHAT_ENGINES].sort(), ['claude', 'codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen']);
+  assert.deepEqual([...CHAT_ENGINES].sort(), ['claude', 'codex', 'copilot', 'goose', 'opencode', 'qwen']);
   for (const e of CHAT_ENGINES) {
     const env = buildMcpConfig({ homeBase: '/h', threadId: 'ask_0000aaaa', serverPath: '/s.mjs', env: {}, engine: e, widgets: true, turnOrigin: 'person' }).mcpServers.worca.env;
     assert.equal(env.WORCA_ASK_WIDGETS, '1', e);

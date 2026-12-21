@@ -10,6 +10,7 @@ import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { addProject } from '../src/core/projects.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { graphResumePoint } from './helpers/graph-templates.mjs';
+import { stopAndSettle } from './helpers/stop-and-settle.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 let homeDir, srv, base, prevHome, doneId, pausedNoWtId, app, runs, _testing;
@@ -142,7 +143,7 @@ test('/api/resume still answers { ok, runId, pipelineId }', async () => {
 // ever and the thread never heard the outcome. The link must follow the resumed
 // runId and reach a terminal status through a fresh follower.
 test('resumeRun re-attaches the Ask follower of a linked paused run: link moves to the new runId and reaches a terminal status', async () => {
-  const { createThread, linkRun, listRunLinks, listMessages } = await import('../src/core/ask/store.mjs');
+  const { createThread, linkRun, listRunLinks, listMessages, appendMessage, findCard } = await import('../src/core/ask/store.mjs');
   const projD = tmpDir('worca-cc-pauseapi-projD-');
   const wtD = tmpDir('worca-cc-pauseapi-livewtD-');
   await addProject({ name: 'pauseapi-projD', path: projD });
@@ -152,13 +153,19 @@ test('resumeRun re-attaches the Ask follower of a linked paused run: link moves 
     resumePoint: graphResumePoint({ pipelineDir: projD }),
   });
   const t = createThread();
-  linkRun(t.id, { runId: 'dead-lineage-uuid', cardId: null, pipelineId: id, status: 'paused' });
+  // The run card the paused run started: it moves to the resumed run with its link (review of PR #1575), so a failure
+  // of the resumed run still fails it — the follower fails only a card that is still its own run's.
+  appendMessage(t.id, { role: 'assistant', blocks: [{ kind: 'card', id: 'card_resumed', state: 'started', runId: 'dead-lineage-uuid', card: { title: 'linked paused run' } }] });
+  linkRun(t.id, { runId: 'dead-lineage-uuid', cardId: 'card_resumed', pipelineId: id, status: 'paused' });
 
   const out = await _testing.resumeRun(id, { mock: true });
   assert.equal(out.ok, true);
   const links = listRunLinks(t.id);
   assert.equal(links.length, 1, 'one link row, taken over — not duplicated');
   assert.equal(links[0].runId, out.runId, 'the link follows the resumed run');
+  const card = findCard(t.id, 'card_resumed').block;
+  assert.equal(card.state, 'started');
+  assert.equal(card.runId, out.runId, 'the card follows the resumed run too');
   assert.ok(listMessages(t.id).some((m) => /Run resumed/.test(m.text)), 'the thread hears about the resume');
 
   // /api/resume never forwards `auto`, so the mock run parks at HITL gates — answer
@@ -186,6 +193,55 @@ test('resumeRun re-attaches the Ask follower of a linked paused run: link moves 
   assert.match(final.status, /^(done|error|stopped)$/, `follower reported a terminal status, got ${final.status}`);
   assert.ok(listMessages(t.id).some((m) => /Run finished|Run failed/.test(m.text)), 'terminal notice posted by the re-attached follower');
   await rm(wtD, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+});
+
+// #1949: a Changes card's run link carries the card's id, and a resume re-attaches the follower from that row. The
+// card is a request that already landed, not the run's card: the resumed run failing must not turn it into `failed`,
+// which the chat draws as a live Start button that the server then refuses.
+test('resumeRun: a resumed run that fails leaves its applied Changes card applied', async () => {
+  const { appendMessage, createThread, findCard, linkRun, listMessages } = await import('../src/core/ask/store.mjs');
+  const projCard = tmpDir('worca-cc-pauseapi-projCard-');
+  const wtCard = tmpDir('worca-cc-pauseapi-livewtCard-');
+  await addProject({ name: 'pauseapi-projCard', path: projCard });
+  const { id } = await seedPipeline(projCard, {
+    title: 'follow-up run', status: 'paused',
+    branch: { source: 'main', feature: 'f', worktreeDir: wtCard, reusedExisting: false },
+    resumePoint: graphResumePoint({ pipelineDir: projCard }),
+  });
+  const t = createThread();
+  const cardId = 'card_0000c4a1';
+  appendMessage(t.id, { role: 'assistant', text: '', status: 'done', blocks: [{ kind: 'card', id: cardId, state: 'applied',
+    card: { type: 'changes', text: 'smaller legend', landing: { kind: 'follow-up', title: 'Changes to Invites · from main', start: 'Start', target: {} },
+      run: { prompt: 'smaller legend', projectDir: projCard }, featureId: null, pipelineId: 'aaaa0001', result: { runId: 'dead-lineage-uuid-card', verb: 'start', where: null } } }] });
+  // The row the card's Start writes (ui/routes/chat/thread-cards.mjs).
+  linkRun(t.id, { runId: 'dead-lineage-uuid-card', cardId, pipelineId: id, status: 'paused', origin: 'card' });
+
+  // A `card` link's failed run wakes the chat (ui/routes/chat/run-events.mjs): the seam takes the turn's start, so no chat
+  // turn (and no claude) starts. It reads the seam after a few awaits: the test waits for the wake before putting it back.
+  const wake = await import('../ui/routes/chat/run-events.mjs');
+  const prevStart = wake._testing.start;
+  const woke = [];
+  wake._testing.start = async (o) => { woke.push({ threadId: o.threadId, notice: o.synthetic?.notice }); return { ok: true, assistantMessageId: null, job: null }; };
+  let runId = null;
+  try {
+    const out = await _testing.resumeRun(id, { mock: true });
+    runId = out.runId || null;
+    assert.equal(out.ok, true);
+    runs.get(out.runId).orch.emit('error', { message: 'boom' });
+    const failedWakes = () => woke.filter((w) => w.threadId === t.id && / failed$/.test(w.notice || ''));
+    for (let i = 0; i < 200 && !failedWakes().length; i++) await new Promise((r) => setTimeout(r, 25));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(failedWakes().length, 1, 'the failure wakes the chat once');
+    assert.ok(listMessages(t.id).some((m) => /Run failed: boom/.test(m.text)), 'the resumed run is followed: the thread hears the failure');
+    assert.equal(findCard(t.id, cardId).block.state, 'applied', 'the card stays applied when its resumed run fails');
+  } finally {
+    // The resumed run is a real mock run: stopped and settled here, so it leaves no git process behind. Its follower goes
+    // first, so the stop wakes nothing.
+    for (const f of [...(_testing.askFollowers.get(t.id) || [])]) f.detach();
+    if (runId) await stopAndSettle(runs, (e) => e.id === runId);
+    wake._testing.start = prevStart;
+  }
+  await rm(wtCard, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 // P8a: the v1 engine is retired. V24 NULLs the resume points it reaches, but a
@@ -245,4 +301,86 @@ test('POST /api/resume confirmModel: 409 when nothing waits, 400 on a mismatch o
     .map((r) => r.text).find((t) => t.startsWith('Pipeline **resumed**: continued on Fable 5.2 (premium)')));
   assert.ok(line, 'the confirmation is audited: ' + JSON.stringify(getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ?').all(id)));
   await rm(wt, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+});
+
+// ── a resume that loses the claim never shows as a failed run ───────────────
+async function freshResumable(tag) {
+  const proj = tmpDir(`worca-cc-pauseapi-${tag}-`);
+  const wt = tmpDir(`worca-cc-pauseapi-${tag}wt-`);
+  await addProject({ name: `pauseapi-${tag}`, path: proj });
+  const { id } = await seedPipeline(proj, {
+    title: `${tag} run`, status: 'paused',
+    branch: { source: 'main', feature: 'f', worktreeDir: wt, reusedExisting: false },
+    resumePoint: graphResumePoint({ pipelineDir: proj }),
+  });
+  return { id, wt };
+}
+function fakeSocket() {
+  const got = [];
+  const ws = { OPEN: 1, readyState: 1, send: (t) => got.push(JSON.parse(t)) };
+  _testing.sockets.add(ws);
+  return { got, close: () => _testing.sockets.delete(ws) };
+}
+const entriesOf = (id) => [...runs.values()].filter((e) => e.pipelineId === id);
+
+test('two concurrent resumes of one paused run: one registers, the other is refused as already live and leaves no entry', async () => {
+  const { id, wt } = await freshResumable('dbl');
+  const sock = fakeSocket();
+  try {
+    const res = await Promise.allSettled([_testing.resumeRun(id, { mock: true }), _testing.resumeRun(id, { mock: true })]);
+    assert.equal(res.filter((r) => r.status === 'fulfilled').length, 1);
+    const lost = res.find((r) => r.status === 'rejected').reason;
+    assert.equal(lost.status, 400);
+    assert.equal(lost.body.error, 'pipeline is already live');
+    assert.equal(entriesOf(id).length, 1);
+    const winner = res.find((r) => r.status === 'fulfilled').value;
+    assert.equal(sock.got.filter((f) => f.type === 'run-created' && f.runId === winner.runId).length, 1);
+    assert.ok(!sock.got.some((f) => f.type === 'error' && f.runId === winner.runId));
+  } finally {
+    sock.close();
+    await rm(wt, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test('a resume that loses the claim to another resumer is dropped quietly: no entry, no error frame, the winner\'s entry unchanged', async () => {
+  const { claimForResume } = await import('../src/core/artifacts.mjs');
+  const { id, wt } = await freshResumable('lost');
+  const sock = fakeSocket();
+  const origSet = runs.set.bind(runs);
+  let loser = null;
+  runs.set = (k, v) => {
+    if (v && v.pipelineId === id && !loser && k !== 'winner-run') {
+      loser = v;
+      const hook = v.orch._engineRehydrate.bind(v.orch);
+      let first = true;
+      v.orch._engineRehydrate = (...a) => {
+        if (first) {
+          first = false;
+          origSet('winner-run', { id: 'winner-run', pipelineId: id, status: 'running', kind: 'run', events: [] });
+          claimForResume(id, { pid: 4242, host: 'winner-host' });
+        }
+        return hook(...a);
+      };
+    }
+    return origSet(k, v);
+  };
+  try {
+    await _testing.resumeRun(id, { mock: true });
+    assert.ok(loser, 'the loser registered');
+    await loser.launch;
+    assert.equal(runs.has(loser.id), false);
+    assert.ok(!sock.got.some((f) => f.type === 'error' && f.runId === loser.id), 'no error frame');
+    assert.ok(sock.got.some((f) => f.type === 'pipelines-changed' && JSON.stringify(f.withdrawnRunIds) === JSON.stringify([loser.id])));
+    const w = runs.get('winner-run');
+    assert.equal(w.status, 'running');
+    assert.deepEqual(w.events, []);
+    const row = getDb().prepare('SELECT status, owner_pid FROM pipelines WHERE id = ?').get(id);
+    assert.equal(row.status, 'running');
+    assert.equal(row.owner_pid, 4242);
+  } finally {
+    runs.set = origSet;
+    runs.delete('winner-run');
+    sock.close();
+    await rm(wt, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
 });

@@ -68,7 +68,7 @@ test('propose_workflow task mode: every locked-down chat classifies on its own e
   t.after(() => { if (prevMock === undefined) delete process.env.WORCA_MOCK; else process.env.WORCA_MOCK = prevMock; });
   const dir = gitDir('askwf2');
   const p = (await addProject({ name: 'askwf2', path: dir })).find((x) => x.name === 'askwf2');
-  for (const engine of ['codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen']) {
+  for (const engine of ['codex', 'copilot', 'goose', 'opencode', 'qwen']) {
     const seen = [];
     const classify = async (input) => { seen.push(input); throw Object.assign(new Error('stop'), { name: 'ClassifierError' }); };
     const deps = defaultWorkflowDeps({ threadId: 'ask_00000001', classify, env: { WORCA_ASK_ENGINE: engine, WORCA_ASK_MODEL: `${engine}-chat-model` } });
@@ -81,7 +81,7 @@ test('propose_workflow task mode: every locked-down chat classifies on its own e
 });
 
 test('buildMcpConfig: a locked-down chat\'s child learns the chat\'s model (its classifier runs on it)', () => {
-  const doc = buildMcpConfig({ homeBase: '/h', threadId: 'ask_00000001', serverPath: '/s.mjs', env: {}, engine: 'gemini', model: 'gemini-3-pro' });
-  assert.equal(doc.mcpServers.worca.env.WORCA_ASK_MODEL, 'gemini-3-pro');
+  const doc = buildMcpConfig({ homeBase: '/h', threadId: 'ask_00000001', serverPath: '/s.mjs', env: {}, engine: 'qwen', model: 'qwen3-coder-plus' });
+  assert.equal(doc.mcpServers.worca.env.WORCA_ASK_MODEL, 'qwen3-coder-plus');
   assert.equal('WORCA_ASK_MODEL' in buildMcpConfig({ homeBase: '/h', threadId: 'ask_00000001', serverPath: '/s.mjs', env: {}, model: 'claude-opus-5-5' }).mcpServers.worca.env, false);
 });

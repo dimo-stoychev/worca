@@ -145,7 +145,7 @@ export function isHookPath(rel, hooksPath = '') {
 /** Agent CLI config folders, at any depth: Claude Code's settings (hooks, statusLine, apiKeyHelper, env, plugins, the
  *  local MCP approvals), agents, commands and skills (their frontmatter can carry hooks); Cursor's, Codex's and
  *  Gemini's hooks, MCP servers and permissions. A local step, a resume on Local or the user's own CLI loads them. */
-const AGENT_CONFIG_DIRS = new Set(['.claude', '.cursor', '.codex', '.gemini', '.qwen']);
+const AGENT_CONFIG_DIRS = new Set(['.claude', '.cursor', '.codex', '.gemini', '.agents', '.qwen']);
 /** True for a path an agent CLI on this machine loads as config: under an AGENT_CONFIG_DIRS folder, or the repository's
  *  Copilot CLI hooks (`.github/hooks/`). */
 export function agentConfigPath(rel) {

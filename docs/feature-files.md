@@ -183,7 +183,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 |---|---|
 | `ui/public/artifacts/markdown-body.css` | 13 |
 | `ui/public/artifacts/office-lite.css` | 35 |
-| `ui/public/artifacts/per-step.css` | 66 |
+| `ui/public/artifacts/per-step.css` | 26 |
 | `ui/public/artifacts/saved-markdown-viewer.html` | 18 |
 | `ui/public/artifacts/saved-markdown.css` | 20 |
 
@@ -352,10 +352,23 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 
 | File | Lines |
 |---|---|
+| `src/core/after-options.mjs` | 119 |
+| `src/core/schedule-chains.mjs` | 68 |
+| `src/core/schedule-history.mjs` | 160 |
+| `tools/verify-schedule-dialog-cdp.mjs` | 664 |
 | `ui/public/scheduled-runs/run-rows.css` | 28 |
-| `ui/public/scheduled-runs/scheduled-runs.css` | 150 |
-| `ui/public/scheduled-runs/schedules.html` | 26 |
-| `ui/routes/scheduled-runs/schedules.mjs` | 271 |
+| `ui/public/scheduled-runs/schedule-calendar.mjs` | 108 |
+| `ui/public/scheduled-runs/schedule-dialog-words.mjs` | 193 |
+| `ui/public/scheduled-runs/schedule-dialog.css` | 88 |
+| `ui/public/scheduled-runs/schedule-dialog.mjs` | 625 |
+| `ui/public/scheduled-runs/schedule-links.mjs` | 34 |
+| `ui/public/scheduled-runs/schedule-model.mjs` | 544 |
+| `ui/public/scheduled-runs/schedule-words.mjs` | 307 |
+| `ui/public/scheduled-runs/scheduled-runs.css` | 89 |
+| `ui/public/scheduled-runs/schedules-page.css` | 156 |
+| `ui/public/scheduled-runs/schedules.html` | 24 |
+| `ui/routes/scheduled-runs/schedule-page.mjs` | 88 |
+| `ui/routes/scheduled-runs/schedules.mjs` | 280 |
 
 ## ui-levels ([ui-levels.md](ui-levels.md))
 

@@ -7,6 +7,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { ENGINES } from './helpers/engines.mjs';
 import { getDb } from '../src/core/db.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
+import { enqueuePipelineCommand } from '../src/core/pipeline-commands.mjs';
 
 useTempHome(after);
 
@@ -135,5 +136,62 @@ test(`[${engine.id}] stop while pausing: stop wins and no resume_point is persis
   assert.equal(cols.owner_pid, null);
   assert.equal(cols.owner_host, null);
   assert.equal(cols.heartbeat_at, null);
+});
+
+test(`[${engine.id}] a stop mailed while the run is pausing ends it stopped with no resume point`, async () => {
+  const dir = gitDir();
+  let orch;
+  orch = engine.create({
+    projectDir: dir, prompt: 'demo', auto: true, claude: { mock: true },
+    runners: {
+      producer: async (ctx) => {
+        queueMicrotask(() => {
+          orch.pause();
+          enqueuePipelineCommand(orch.pipeline.id, 'stop');
+          orch._checkControlSlot();
+        });
+        return new Promise((_res, rej) => {
+          const onAbort = () => { const e = new Error('aborted'); e.name = 'AbortError'; rej(e); };
+          if (ctx.signal.aborted) onAbort();
+          else ctx.signal.addEventListener('abort', onAbort, { once: true });
+        });
+      },
+      verifier: okVerifier,
+    },
+  });
+  const res = await orch.run();
+  assert.equal(res.status, 'stopped');
+  const row = getDb().prepare('SELECT status, resume_point, owner_pid FROM pipelines WHERE id = ?').get(orch.state.id);
+  assert.equal(row.status, 'stopped');
+  assert.equal(row.resume_point, null);
+  assert.equal(row.owner_pid, null);
+  const cmds = getDb().prepare('SELECT consumed_at FROM pipeline_commands WHERE pipeline_id = ?').all(orch.state.id);
+  assert.equal(cmds.length, 1);
+  assert.ok(cmds[0].consumed_at, 'the stop was consumed');
+});
+
+test(`[${engine.id}] a stop mailed once the pause has settled in memory stays pending, and the run ends paused with its resume point`, async () => {
+  const dir = gitDir();
+  let orch;
+  orch = engine.create({
+    projectDir: dir, prompt: 'demo', auto: true, claude: { mock: true },
+    runners: { producer: pausingProducer(() => orch), verifier: okVerifier },
+  });
+  const park = orch._parkExecEnv.bind(orch);
+  orch._parkExecEnv = async (...a) => {
+    enqueuePipelineCommand(orch.pipeline.id, 'stop');
+    orch._checkControlSlot();
+    return park(...a);
+  };
+  const res = await orch.run();
+  assert.equal(res.status, 'paused');
+  const row = getDb().prepare('SELECT status, resume_point, branch FROM pipelines WHERE id = ?').get(orch.state.id);
+  assert.equal(row.status, 'paused');
+  assert.ok(row.resume_point, 'the resume point is kept');
+  const cmds = getDb().prepare('SELECT consumed_at FROM pipeline_commands WHERE pipeline_id = ?').all(orch.state.id);
+  assert.equal(cmds.length, 1);
+  assert.equal(cmds[0].consumed_at, null, 'the stop stays pending');
+  const wt = JSON.parse(row.branch || '{}').worktreeDir;
+  assert.ok(wt && existsSync(wt), 'worktree kept');
 });
 }

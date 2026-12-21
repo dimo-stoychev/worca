@@ -25,7 +25,7 @@ export const workflowTestDeps = {
   answer: (runKey, id, payload) => {
     const e = runs.get(runKey);
     if (!e || !e.orch) return false;
-    const ok = e.orch.answer(id, payload, TRY_ANSWERED_BY);   // answerRun cannot say whether it was taken
+    const ok = e.orch.answer(id, payload, TRY_ANSWERED_BY);   // true only when the run took the answer; the question is cleared only then
     if (ok) resolvePending(e, { id, reason: 'answered' });
     return ok;
   },

@@ -387,3 +387,16 @@ test('normalizer: usage is passed on only as numeric Claude-style token counts',
   const [r] = n.push({ type: 'result', subtype: 'success', result: 'ok', usage: { input_tokens: 5, output_tokens: 'x', inputTokens: 9 } });
   assert.deepEqual(r.usage, { input_tokens: 5 });
 });
+
+test('normalizer: thinking deltas join into one thinking event at completed, or at the next other line', () => {
+  const n = createCursorNormalizer();
+  n.push({ type: 'system', subtype: 'init', session_id: 's' });
+  assert.deepEqual(n.push({ type: 'thinking', subtype: 'delta', text: 'Read ' }), []);
+  assert.deepEqual(n.push({ type: 'thinking', subtype: 'delta', text: 'a.txt first.' }), []);
+  assert.deepEqual(n.push({ type: 'thinking', subtype: 'completed' }), [{ type: 'thinking', text: 'Read a.txt first.', parentId: null }]);
+  assert.deepEqual(n.push({ type: 'thinking', subtype: 'completed' }), [], 'nothing left to flush');
+  n.push({ type: 'thinking', subtype: 'delta', text: 'Then answer.' });
+  const evs = n.push({ type: 'assistant', message: { content: [{ type: 'text', text: 'hello' }] } });
+  assert.deepEqual(evs.map((e) => e.type), ['thinking', 'text']);
+  assert.equal(n.finish().text, 'hello', 'reasoning is never the answer');
+});

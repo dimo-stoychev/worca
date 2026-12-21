@@ -9,7 +9,7 @@ import { readFile, rm, stat } from 'node:fs/promises';
 import { relative, basename } from 'node:path';
 
 import { normalizeReview } from '../protocol.mjs';
-import { isKnownSeverity } from '../../shared/graph/verdict.mjs';
+import { isKnownSeverity, stoppedOf } from '../../shared/graph/verdict.mjs';
 import { firedOutputs } from '../../shared/graph/ports.mjs';
 
 // ── verdicts ──────────────────────────────────────────────────────────────────
@@ -63,7 +63,10 @@ export async function readVerdict(verdictPath) {
     .filter((i) => i && typeof i === 'object' && !isKnownSeverity(i.severity))
     .map((i) => (typeof i.severity === 'string' ? i.severity : JSON.stringify(i.severity ?? null))))];
   const review = normalizeReview(data);
-  return unknown.length ? { ...review, unknownSeverities: unknown } : review;
+  const stoppedIgnored = data.stopped !== undefined && stoppedOf(data.stopped) === undefined;
+  return unknown.length || stoppedIgnored
+    ? { ...review, ...(unknown.length ? { unknownSeverities: unknown } : {}), ...(stoppedIgnored ? { stoppedIgnored: true } : {}) }
+    : review;
 }
 
 /** The warning line a verdict with unrecognised severities raises. */
@@ -101,6 +104,9 @@ export function checkVerdict(ctx, verdictPath, review, warnings) {
   }
   const unknown = unknownSeverityWarning(ctx, review);
   if (unknown) warnings.push(unknown);
+  if (review.stoppedIgnored) {
+    warnings.push(`${ctx?.nodeId || ctx?.node?.id || '?'}: verdict "stopped" needs a reason (one or two sentences); ignored`);
+  }
 }
 
 // ── attempts ──────────────────────────────────────────────────────────────────

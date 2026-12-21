@@ -1018,14 +1018,14 @@ export class GraphOrchestrator extends RunHarness {
    * The scheduler owns readiness, loop budgets, gates and End; this method owns
    * the process side: the resume-time restoration (Task 6), the pre-rendered
    * task document, the executor binding, the event fan-out and the resume-v2
-   * snapshot. Returns 'done' | 'paused'; only the user's STOP is re-thrown (its
+   * snapshot. Returns 'done' | 'paused' | 'stopped'; only the user's STOP is re-thrown (its
    * AbortError/plain-error identity intact) so the base run()/resume() catch
    * classifies it exactly as v1 does. Every other failure pauses inside _execute
    * (errors never end a run), and a pause that lands after the End card fired
    * returns 'paused', never 'done'.
    * @param {{resume?:object|null, rehydrated?:object|null}} [o] the base passes
    *   `{ resume: rp, rehydrated }` on a resume and `{ resume: null }` on a fresh run.
-   * @returns {Promise<'done'|'paused'>}
+   * @returns {Promise<'done'|'paused'|'stopped'>}
    */
   async _engineRun({ resume = null } = {}) {
     // An Auto run that paused BEFORE deciding was re-decided by resume() (before the
@@ -1133,6 +1133,13 @@ export class GraphOrchestrator extends RunHarness {
       // agent's error otherwise). A scheduler abort with nothing recorded yet is a stop.
       throw this._graphError || (this.abort.signal.aborted ? abortError('stopped') : new Error('a graph execution failed'));
     }
+    if (outcome === 'stopped') {
+      // The reviewer ended the run (state.reviewStop, synced above): final, so no resume point, and it wins over a
+      // pause asked in the same tick.
+      this._dismissPendingAsk();
+      this.state.resumePoint = null;
+      return 'stopped';
+    }
     if (outcome === 'done' && this.pauseRequested) {
       // D17: the scheduler resolves `ended` BEFORE it looks at pauseRequested
       // (scheduler.mjs:1033-1034), so a pause that landed on a straggler after the
@@ -1193,6 +1200,7 @@ export class GraphOrchestrator extends RunHarness {
    *  base catch ends that run paused (_pauseForFailure), and its held cut must wait for the resumed turn (C9). */
   _sessionOutcome(outcome, err = null) {
     if (this.abort.signal.aborted) return 'stopped';
+    if (outcome === 'stopped') return 'stopped';
     if (outcome === 'paused' || this.pauseRequested) return 'paused';
     if (outcome === 'done') return 'done';
     return isTerminal(err || this._graphError) ? 'error' : 'paused';
@@ -1384,6 +1392,7 @@ export class GraphOrchestrator extends RunHarness {
     if (Array.isArray(s.warnings)) this.state.warnings = [...new Set([...(this._pickWarnings || []), ...s.warnings])];
     if (Array.isArray(s.openIssues)) this.state.openIssues = s.openIssues.map((o) => ({ ...o }));
     if (Array.isArray(s.scopeNotices)) this.state.scopeNotices = s.scopeNotices.map((n) => ({ ...n, notable: Array.isArray(n.notable) ? n.notable.map((p) => ({ ...p })) : [] }));
+    if (s.stopped && !this.abort.signal.aborted) this.state.reviewStop = { reason: s.stopped.reason, nodeId: s.stopped.nodeId };
     if (s.endReached === true) { this.state.endReached = true; if (s.result) this.state.result = { ...s.result }; }
     if (s.tokens) {
       const t = {};
@@ -1790,6 +1799,8 @@ export class GraphOrchestrator extends RunHarness {
         ...(this._testConnectors() === 'pretend' ? { pluginsOff: true } : {}) } : {}),
       // Workflow tests 3a (D56): nothing leaves a try: its spawns carry the hook and the guard env, its script steps the env.
       ...(this._tryGuard() ? { tryGuard: this._tryGuard() } : {}),
+      // The run log's Thinking rows (_recordCapabilities): set only on a Claude Code that takes --thinking-display.
+      ...(this._thinkingDisplay ? { thinkingDisplay: this._thinkingDisplay } : {}),
       // Skills registry (design §4.3): one --plugin-dir per set plugin of the run; undefined without
       // set skills, [] once the layer is blocked — runOpts emits nothing for either.
       skillPluginDirs: this.skillLayer?.pluginDirs,

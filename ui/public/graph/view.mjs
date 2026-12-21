@@ -29,6 +29,7 @@ import { classifyLoops } from '../../../src/shared/graph/loops.mjs';
 import { autoLayout } from '../../../src/shared/graph/layout.mjs';
 import { thumbnailSvg } from '../../../src/shared/graph/thumbnail.mjs';
 import { sanitizeIcon } from '../../../src/shared/graph/manifest.mjs';
+import { isIconImageUrl } from '../../../src/shared/graph/agent-icon.mjs';
 import { KEYED_KINDS, DEFAULT_MAX_CYCLES } from '../../../src/shared/graph/constants.mjs';
 import { sessionsOf, sessionHeads, sessionRects, sessionRowSegments } from '../../../src/shared/graph/sessions.mjs';
 import { engineLabel, sessionSupport, SESSION_SUBAGENTS_VERIFIED } from '../../../src/shared/engine-switch.mjs';
@@ -86,6 +87,13 @@ export function safeAgentIcon(meta) {
   const raw = String((meta && meta.icon) || '');
   if (!raw || (meta && meta.origin === 'builtin')) return raw;
   return sanitizeIcon(raw) || USER_AGENT_ICON;
+}
+/** What an agent's tile draws: an uploaded image (only an exact PNG/SVG data URL — the caller sets it as an <img>
+ *  `src`, never into markup), else its glyph, else the neutral placeholder (D10: applied here, the stored icon stays ''). */
+export function agentIconOf(meta) {
+  const src = meta && meta.iconImage;
+  if (isIconImageUrl(src)) return { kind: 'image', src };
+  return { kind: 'glyph', svg: safeAgentIcon(meta) || USER_AGENT_ICON };
 }
 
 // The ƒ glyph lives with the icon set (one source for the page's tile and this canvas).
@@ -293,10 +301,12 @@ export function createGraphView(host, {
       const script = node.kind === 'script';
       const id = script || hasBand ? '' : (modelOf ? modelOf(node) : node.config && node.config.model) || '';
       const model = id ? String((modelLabel && modelLabel(id)) || id) : '';
+      const pic = script ? null : agentIconOf(meta);
       return {
         fam: (meta && meta.color) || (script ? 'amber' : 'blue'),
         title: (meta && meta.displayName) || node.key || node.id,
-        icon: safeAgentIcon(meta) || (script ? SCRIPT_GLYPH : ''),
+        icon: script ? safeAgentIcon(meta) || SCRIPT_GLYPH : pic.kind === 'glyph' ? pic.svg : '',
+        iconImage: pic && pic.kind === 'image' ? pic.src : '',
         viewBox: AGENT_VIEWBOX,
         meta: script ? ((meta && meta.runtime) || 'script') : model,
         mono: script,
@@ -305,7 +315,7 @@ export function createGraphView(host, {
       };
     }
     const flow = FLOW_META[node.kind] || { title: node.kind, icon: '' };
-    return { fam: 'flow', title: flow.title, icon: flow.icon, viewBox: FLOW_VIEWBOX, meta: '', mono: false, desc: '', descMono: false };
+    return { fam: 'flow', title: flow.title, icon: flow.icon, iconImage: '', viewBox: FLOW_VIEWBOX, meta: '', mono: false, desc: '', descMono: false };
   }
 
   function portRow(port, dir, resolvedType) {
@@ -542,16 +552,23 @@ export function createGraphView(host, {
   function paintLabel(el, node) {
     const lab = el.querySelector(':scope > .nlabel');
     const l = labelOf(node);
-    const sig = `${l.fam}|${l.title}|${l.icon}|${l.meta}`;
+    const sig = `${l.fam}|${l.title}|${l.icon}|${l.iconImage}|${l.meta}`;
     if (lab.dataset.sig === sig) return;
     lab.dataset.sig = sig;
-    const tile = h('span', `ltile h-${l.fam}`);
-    const icon = svgEl('svg');
-    icon.setAttribute('viewBox', l.viewBox);
-    icon.setAttribute('fill', 'none');
-    icon.setAttribute('stroke', 'currentColor');
-    icon.innerHTML = l.icon;
-    tile.appendChild(icon);
+    const tile = h('span', `ltile h-${l.fam}${l.iconImage ? ' is-img' : ''}`);
+    if (l.iconImage) {
+      const img = doc.createElement('img');             // never markup: the URL passed isIconImageUrl and goes in as a property
+      img.src = l.iconImage;
+      img.alt = '';
+      tile.appendChild(img);
+    } else {
+      const icon = svgEl('svg');
+      icon.setAttribute('viewBox', l.viewBox);
+      icon.setAttribute('fill', 'none');
+      icon.setAttribute('stroke', 'currentColor');
+      icon.innerHTML = l.icon;
+      tile.appendChild(icon);
+    }
     const tt = h('span', 'tt', l.title);
     tt.title = l.title;                                   // an ellipsised name keeps its tooltip
     const kids = [tile, tt];

@@ -17,6 +17,7 @@ import {
 import { checkRows } from './helpers/rows.mjs';
 import { stopAndSettle } from './helpers/stop-and-settle.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
+import { setRunEngineSetting } from '../src/core/settings.mjs';
 
 useTempHome(after);
 
@@ -431,6 +432,23 @@ test('route apply: add_members then remove_member, rename and create change the 
       const made = await readWs(res.workspaceId);
       assert.ok(made.scanModels && made.scanModels.scanModel, 'the model the scan runs on is saved as the workspace\'s pick');
       await stopAndSettle(mod.runs, (e) => e.autoRescan);
+    } },
+    { name: 'route: a created workspace whose first scan the engine refused says where to allow it', run: async () => {
+      // settings.json follows HOME (and is ignored under node:test without the fallback flag): use a scratch one.
+      const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
+      const scratchHome = tmpDir('wc-engine-home-');
+      process.env.HOME = scratchHome; process.env.USERPROFILE = scratchHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
+      await setRunEngineSetting('codex');
+      try {
+        const mk = await seedCard({ kind: 'create', summary: 'Create workspace Refused', change: { name: 'Refused', projectPaths: [projects[2].path, projects[3].path] } });
+        const j = await (await post(`/api/ask/threads/${mk.threadId}/cards/${mk.cardId}`, { state: 'applied' })).json();
+        assert.equal(j.block.state, 'applied', JSON.stringify(j.block));
+        assert.match(j.block.card.result.detail, /Re-scan on the workspace page/);
+        assert.doesNotMatch(j.block.card.result.detail, /tick Allow unguarded/);
+        await stopAndSettle(mod.runs, (e) => e.autoRescan);
+      } finally {
+        for (const [k, v] of [['HOME', prev.HOME], ['USERPROFILE', prev.USERPROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prev.ALLOW]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      }
     } },
     { name: 'route: an add on a pick-less workspace says it needs a scan model, never "undefined" (#1129)', run: async () => {
       const mk = await seedCard({ kind: 'create', summary: 'Create workspace Pickless', change: { name: 'Pickless', projectPaths: [projects[1].path, projects[2].path] } });

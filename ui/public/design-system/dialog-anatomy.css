@@ -33,8 +33,10 @@
 .ob-setup.dlg{--dlg-gap-foot:22px;}
 /* Create PR: the title's --line rule and the footer's top rule are its fixed dividers, so the scroll dividers stay
    off and the body adds no gap of its own: the zones' 14px padding is the spacing. (0,3,0) so the short-window
-   10px head gap does not reach it. */
-.viewer-modal .shipit-card.dlg{--dlg-gap-head:0px;--dlg-gap-foot:14px;}
+   10px head gap does not reach it. Unlike the shared 86vh it may fill the modal's
+   padded area (the window less .viewer-modal's 24px padding, top and bottom), so its usual content fits without
+   scrolling in an ~820px window and the page behind never scrolls; under 640px the short-window cap below wins. */
+.viewer-modal .shipit-card.dlg{--dlg-gap-head:0px;--dlg-gap-foot:14px;max-height:calc(100dvh - 48px);}
 .shipit-card.dlg > .dlg-head::after,.shipit-card.dlg > .dlg-foot::before{display:none;}
 .publish-card.dlg{--dlg-gap-head:16px;--dlg-gap-foot:22px;}
 .stop-card.dlg{--dlg-gap-head:12px;--dlg-gap-foot:22px;}

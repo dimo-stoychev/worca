@@ -26,6 +26,7 @@
 import { liveRow, histRow, rowTime } from './runs-list.mjs';
 import { formatInstant } from '../../src/shared/schedule/recurrence.mjs';
 import { isMac } from './list-keys.mjs';
+import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
 import { SETTING_ENTRIES, ADDON_ENTRIES, addonEntriesFrom, locksFor, lockNote } from './settings-index.mjs';
 
 export const RUN_LIMIT = 5;
@@ -112,13 +113,13 @@ function otherRows(src, tz) {
   for (const f of list(src.workflows)) {
     if (f.id) rows.push({ kind: 'workflow', id: String(f.id), title: String(f.name || f.id), meta: f.builtin ? 'Workflow · built-in' : 'Workflow', workflowId: String(f.id) });
   }
-  // An ended series and a series' own occurrence are not listed (the Repeating tab counts the same way).
+  // An ended series and a series' own occurrence are not listed (the Schedules page lists them the same way).
   for (const s of list(src.schedules)) {
-    if (s.id && s.status !== 'ended') rows.push({ kind: 'schedule', id: String(s.id), title: String(s.title || 'Repeating schedule'), meta: String(s.sentence || ''), href: '#schedules/repeating' });
+    if (s.id && s.status !== 'ended') rows.push({ kind: 'schedule', id: String(s.id), title: String(s.title || 'Repeating schedule'), meta: String(s.sentence || ''), href: scheduleHref({ scheduleId: s.id }) });
   }
   for (const t of list(src.tickets)) {
     if (t.id && !t.scheduleId && (t.status === 'scheduled' || t.status === 'missed')) {
-      rows.push({ kind: 'ticket', id: String(t.id), title: String(t.title || 'Scheduled run'), meta: ticketMeta(t, tz), href: '#schedules/once' });
+      rows.push({ kind: 'ticket', id: String(t.id), title: String(t.title || 'Scheduled run'), meta: ticketMeta(t, tz), href: scheduleHref({ ticketId: t.id }) });
     }
   }
   // D17: a Runs list label filter. Matched by the word and by `label:word`, never by its "Runs tagged" title.

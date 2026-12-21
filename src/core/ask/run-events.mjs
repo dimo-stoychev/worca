@@ -5,6 +5,7 @@
 // other name, a name in neither list too (runEventToolDeps reaches it through createAskToolServer's deps), and the parent
 // refuses RUN_EVENT_PARENT_REFUSED's four on top (turn.mjs _onChatAction). Its limits are capped by capTurnLimits.
 import { PLAN_INDEX_FILE } from '../plan-index.mjs';
+import { endSentence, reviewReasonText } from '../../shared/reviewer-stop-words.mjs';
 
 export const RUN_EVENT_LIMITS = Object.freeze({ toolCalls: 12, budgetUsd: 0.5, perRunPerHour: 6, perChatPerHour: 20 });
 export const RUN_EVENT_SLOT_WAIT_MS = 600_000;
@@ -164,7 +165,8 @@ function endedLines(event, facts) {
 function sequenceStoppedLines(event) {
   const head = `[worca event] run sequence ${flat(event.sequenceId)} "${clip(flat(event.title), TITLE_MAX)}" stopped`;
   if (event.grow) return [`${head}: ${flat(event.text)}`, 'Its card offers the answers; only the person decides.'];
-  const how = event.reason === 'stopped' ? 'it was stopped.' : event.reason === 'not-started' ? 'it could not start.' : 'it failed.';
+  const why = event.reason === 'stopped' && typeof event.reviewReason === 'string' ? clip(reviewReasonText(flat(event.reviewReason)), LINE_MAX) : '';
+  const how = why ? `it was stopped by the reviewer: ${endSentence(why)}` : event.reason === 'stopped' ? 'it was stopped.' : event.reason === 'not-started' ? 'it could not start.' : 'it failed.';
   const member = `"${clip(flat(event.memberTitle), TITLE_MAX)}": ${how}`;
   if (event.planning) return [`${head} at its planning run, ${member}`, 'Its card offers Retry and Cancel the rest; only the person decides.'];
   const waiting = count(event.waiting);

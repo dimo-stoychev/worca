@@ -63,7 +63,7 @@ test('GET /api/ask/models: per-engine defaults, Codex included; a fresh chat may
 
 test('an event turn in a Codex chat whose pick is no longer valid falls back to the Codex default only — never to Claude', async () => {
   const t = store.createThread();
-  store.updateThread(t.id, { model: 'gpt-5.5', effort: 'max' });   // an effort this Codex model does not offer
+  store.updateThread(t.id, { model: 'gpt-5.5', effort: 'none' });   // an effort this Codex model does not offer
   store.appendMessage(t.id, { role: 'user', text: 'hi' });
   store.appendMessage(t.id, { role: 'assistant', text: 'here', status: 'done', model: 'gpt-5.5', effort: 'low',
     blocks: [{ kind: 'card', id: 'card_00000901', state: 'proposed', card: { type: 'schedule', summary: 'Start now' } }] });

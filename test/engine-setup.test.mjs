@@ -103,7 +103,7 @@ test('the foot\'s Docs ↗ link: the engine\'s setup section in a new tab, named
 
 test('the dialog title uses the picker\'s engine names', () => {
   assert.deepEqual(CHAT_ENGINE_NAMES.map(setupTitle), ['Connect Claude Code', 'Connect OpenAI Codex', 'Connect GitHub Copilot CLI',
-    'Connect Gemini CLI', 'Connect Goose', 'Connect OpenCode', 'Connect Qwen Code']);
+    'Connect Goose', 'Connect OpenCode', 'Connect Qwen Code']);
 });
 
 test('the status line: asking, not installed, installed but not ready, a broker refusal, ready', () => {

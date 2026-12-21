@@ -43,8 +43,8 @@ const writeCursor = (over = {}) => {
   } }));
 };
 writeCursor();
-mkdirSync(join(home, '.gemini'), { recursive: true });
-writeFileSync(join(home, '.gemini', 'settings.json'), '{\n "mcpServers": {\n  "x": {"command": "gemini-oops-text"} "y": 1\n }\n}\n');
+mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+writeFileSync(join(home, '.gemini', 'config', 'mcp_config.json'), '{\n "mcpServers": {\n  "x": {"command": "gemini-oops-text"} "y": 1\n }\n}\n');
 writeFileSync(join(projDir, '.mcp.json'), JSON.stringify({ mcpServers: { 'proj-srv': { command: 'proj-mcp', args: ['--ro'] } } }));
 
 let srv, base, mod, project;
@@ -80,7 +80,7 @@ test('1. GET /api/mcp/discover lists the home configs, masked, with per-file err
   assert.equal(openai.source, join('~', '.cursor', 'mcp.json'));
   assert.deepEqual([openai.name, openai.transport, openai.command, openai.args], ['openai', 'stdio', 'uvx', ['openai-mcp']]);
   assert.deepEqual(openai.env.OPENAI_API_KEY, { value: '••••', secret: true });
-  const gem = r.body.files.find((f) => f.tool === 'Gemini CLI');
+  const gem = r.body.files.find((f) => f.tool === 'Antigravity (AGY)');
   assert.equal(gem.status, 'error');
   assert.match(gem.error, /^not valid JSON \(line \d+, column \d+\)$/);
   noLeak(r);

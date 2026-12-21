@@ -194,12 +194,13 @@ export function createAskModels({
         id: m.id,
         label: typeof m.label === 'string' && m.label ? m.label : m.id,
         // A sign-in engine's row with no efforts of its own takes the engine's whole vocabulary (Gemini CLI, Qwen Code).
-        efforts: Array.isArray(m.efforts) && (m.efforts.length || engine === 'claude') ? [...m.efforts] : [...effortsForEngine(engine)],
+        // A Codex row with none is a model codex lists with no effort (codex-catalog.mjs): it takes none.
+        efforts: Array.isArray(m.efforts) && (m.efforts.length || engine === 'claude' || engine === 'codex') ? [...m.efforts] : [...effortsForEngine(engine)],
         custom,
         hasEnv: m.hasEnv === true,
       };
       // An engine with no effort vocabulary: one placeholder effort the picker hides.
-      const effortless = !entry.efforts.length && !effortsForEngine(engine).length;
+      const effortless = !entry.efforts.length && (!effortsForEngine(engine).length || engine === 'codex');
       if (effortless) entry.efforts = [NO_EFFORT_PLACEHOLDER];
       if (engine !== 'claude') entry.engine = engine;   // a Claude row keeps today's exact shape
       if (custom === 'plugin' && typeof m.plugin === 'string' && m.plugin) entry.plugin = m.plugin;

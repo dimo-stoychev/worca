@@ -1,4 +1,4 @@
-// src/core/setup/detect.mjs — GET /api/setup/detect (D18): the setup assistant's "Check this machine"
+// src/core/setup/detect.mjs — GET /api/setup/detect (D18): the setup guide's Welcome
 // step. Each check answers ok | warn | no and one plain-words line; probes are injected so tests reach no
 // network and spawn nothing. The Claude check is onboarding's detectClaude, so the Getting started tile
 // never disagrees (D21).
@@ -13,6 +13,7 @@ import { CLAUDE_SIGNED_OUT_HINT } from '../model-test.mjs';
 import { userLine } from '../settings-errors.mjs';
 import { claudeCheckedWhere } from '../../shared/claude-sign-in.mjs';
 import { readTeamSetupFile } from './team-file.mjs';
+import { hasGh, ghHasLogin } from '../git-info.mjs';
 import { homedir } from 'node:os';
 
 export const DETECT_BUDGET_MS = 2500;
@@ -28,7 +29,8 @@ function directFetch(url, opts = {}) {
   const undici = loadUndici();
   if (!undici) return fetch(url, opts);       // no undici: Node's default dispatcher, as env-proxy.mjs falls back
   directAgent ??= new undici.Agent();
-  return fetch(url, { ...opts, dispatcher: directAgent });
+  // undici's own fetch: Node's built-in one refuses an Agent of another undici major ("invalid onRequestStart method").
+  return undici.fetch(url, { ...opts, dispatcher: directAgent });
 }
 
 /** host:port only: a proxy URL may carry user:password, and a scheme-less value (proxy:8080) is common. */
@@ -48,6 +50,11 @@ export function defaultProbes({ sourceEnv = () => upstreamEnv(process.env), rech
   return {
     claude: () => detectClaude({ recheck }),
     git: () => gitState({ fresh: recheck }),
+    // gh auth token has no timeout of its own: the row's budget bounds the answer.
+    gh: async () => {
+      const installed = await hasGh({ fresh: recheck });
+      return { installed, signedIn: installed ? await ghHasLogin(process.env.GH_HOST || 'github.com') : false };
+    },
     sourceEnv,
     processEnv: () => process.env,
     direct: () => probeReachable(ANTHROPIC_API, { timeoutMs: DETECT_BUDGET_MS - 300, fetch: directFetch }),
@@ -69,7 +76,7 @@ export function defaultProbes({ sourceEnv = () => upstreamEnv(process.env), rech
 }
 
 /**
- * The secret vault offer for the Model access step (docs/secrets.md). It never calls the OS key store: no Keychain
+ * The secret vault offer for the Models step (docs/secrets.md). It never calls the OS key store: no Keychain
  * prompt during detection (offer.mjs).
  */
 export async function vaultFacts({ env = process.env } = {}) {
@@ -88,23 +95,32 @@ export function e2bFacts(env = process.env, installed = () => false) {
   return { keySet, installed: !!installed(), server };
 }
 
-const row = (id, label, state, line, facts) => ({ id, label, state, line, ...(facts ? { facts } : {}) });
+const row = (id, label, state, line, facts, timedOut) => ({ id, label, state, line, ...(facts ? { facts } : {}), ...(timedOut ? { timedOut: true } : {}) });
 
 /** One entry per D18 check, in display order. `run(p)` returns the probe's raw answer; `read(raw)` turns it into a row. */
 export const DETECT_CHECKS = Object.freeze([
-  { id: 'claude', label: 'Claude Code', run: (p) => p.claude(), read: (c) =>
-    !c.ready ? ['no', c.hint ? userLine(c.hint, 'Claude Code') : 'Claude Code was not found on this machine.']
-      : c.auth === 'signed-in' ? ['ok', 'Claude Code is installed and signed in.']
+  // facts on every arm: installed, and auth ('signed-in' | 'signed-out' | 'unknown'; null when the CLI is not found).
+  { id: 'claude', label: 'Claude Code', run: (p) => p.claude(), read: (c) => {
+    const facts = { installed: !!c.ready, auth: c.ready ? c.auth : null };
+    return !c.ready ? ['no', c.hint ? userLine(c.hint, 'Claude Code') : 'Claude Code was not found on this machine.', facts]
+      : c.auth === 'signed-in' ? ['ok', 'Claude Code is installed and signed in.', facts]
         : c.auth === 'signed-out' ? (c.configDirectory
-          ? ['no', `${CLAUDE_SIGNED_OUT_HINT}. ${claudeCheckedWhere(c.configDirectory)}`, { configDirectory: c.configDirectory }]
-          : ['no', CLAUDE_SIGNED_OUT_HINT])
-          : ['warn', "Claude Code is installed. Worca couldn't tell whether it is signed in."] },
+          ? ['no', `${CLAUDE_SIGNED_OUT_HINT}. ${claudeCheckedWhere(c.configDirectory)}`, { ...facts, configDirectory: c.configDirectory }]
+          : ['no', CLAUDE_SIGNED_OUT_HINT, facts])
+          : ['warn', "Claude Code is installed. Worca couldn't tell whether it is signed in.", facts];
+  } },
   { id: 'git', label: 'Git', run: (p) => p.git(), read: (g) =>
     g.available ? ['ok', g.version ? `Git ${g.version} is installed.` : 'Git is installed.']
       : g.reason === 'probe-failed' ? ['warn', "Git didn't answer when Worca checked it."]
         : g.reason === 'forced-off' ? ['warn', 'Worca is set not to use Git here (WORCA_GIT=0).']
           : g.reason === 'not-probed' ? ['warn', "Git hasn't been checked yet."]
             : ['no', 'Git was not found on this machine.'] },
+  { id: 'gh', label: 'GitHub CLI', run: (p) => p.gh(), read: (g) => {
+    const facts = { installed: !!g?.installed, signedIn: !!g?.signedIn };
+    return !facts.installed ? ['no', 'GitHub CLI is not installed.', facts]
+      : facts.signedIn ? ['ok', 'GitHub CLI is installed and signed in.', facts]
+        : ['warn', 'GitHub CLI is installed but not signed in.', facts];
+  } },
   // Next to the egress sidecar the box's HTTPS_PROXY is the sidecar itself (http://egress:3128), never the corporate proxy:
   // the Network step reads the sidecar's proxy from GET /api/proxy/status instead.
   { id: 'proxyEnv', label: 'Proxy in your environment', run: (p) => (sidecarConfigured(p.processEnv ? p.processEnv() : {}) ? {} : p.sourceEnv()), read: (env) => {
@@ -120,8 +136,10 @@ export const DETECT_CHECKS = Object.freeze([
     const ready = list.filter((e) => e.ready);
     // Each engine is its own sub-row in the dialog: `line` is a short, guarded reason; the full one stays in `reason` (ux-2-1).
     const why = (r) => { const t = userLine(r, 'Engines'); return t.length > 160 ? `${t.slice(0, 159).trimEnd()}…` : t; };
-    const facts = { engines: list.map(({ name, label, ready: r, reason }) =>
-      ({ name, label, ready: r, reason, line: reason ? why(reason) : r ? 'Ready.' : 'Not ready.' })) };
+    // cause ('missing' | 'cli' | 'signin') and broker pass through only when the readiness gave them.
+    const facts = { engines: list.map(({ name, label, ready: r, reason, cause, broker }) =>
+      ({ name, label, ready: r, reason, line: reason ? why(reason) : r ? 'Ready.' : 'Not ready.',
+        ...(cause ? { cause } : {}), ...(broker ? { broker: true } : {}) })) };
     if (!ready.length) return ['no', 'No engine is ready on this machine.', facts];
     if (ready.length === list.length) return ['ok', `All ${list.length} engines are ready.`, facts];
     return ['warn', `${ready.length} of ${list.length} engines are ready.`, facts];
@@ -149,16 +167,17 @@ export const DETECT_CHECKS = Object.freeze([
 
 /**
  * Run every check in parallel, each under `budgetMs` (times its budgetFactor, the engines check). Never throws.
- * @returns {Promise<{checks: Array<{id,label,state:'ok'|'warn'|'no',line,facts?}>, ms:number}>}
+ * A row that ran out of time carries `timedOut: true`; a probe that threw does not.
+ * @returns {Promise<{checks: Array<{id,label,state:'ok'|'warn'|'no',line,facts?,timedOut?}>, ms:number, platform:string, vault?:object}>}
  */
-export async function detectSetup({ probes = defaultProbes(), budgetMs = DETECT_BUDGET_MS, now = Date.now } = {}) {
+export async function detectSetup({ probes = defaultProbes(), budgetMs = DETECT_BUDGET_MS, now = Date.now, platform = process.platform } = {}) {
   const t0 = now();
   const checks = await Promise.all(DETECT_CHECKS.map(async ({ id, label, run, read, budgetFactor = 1 }) => {
     let timer;
     try {
       const raw = await Promise.race([Promise.resolve().then(() => run(probes)),
         new Promise((r) => { timer = setTimeout(() => r(TIMEOUT), budgetMs * budgetFactor); timer.unref?.(); })]);
-      if (raw === TIMEOUT) return row(id, label, 'warn', "Couldn't check this in time.");
+      if (raw === TIMEOUT) return row(id, label, 'warn', "Couldn't check this in time.", null, true);
       const [state, line, facts] = read(raw ?? null);
       return row(id, label, state, line, facts);
     } catch {
@@ -167,5 +186,5 @@ export async function detectSetup({ probes = defaultProbes(), budgetMs = DETECT_
   }));
   let vault = null;
   try { vault = probes.vault ? await probes.vault() : null; } catch { vault = null; }
-  return { checks, ms: now() - t0, ...(vault ? { vault } : {}) };
+  return { checks, ms: now() - t0, platform, ...(vault ? { vault } : {}) };
 }

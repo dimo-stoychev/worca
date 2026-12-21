@@ -110,7 +110,7 @@ is held in memory and never written anywhere.
 | `stats.png` | Statistics on a range with several days of data (This week, This month or All time, by date) | Advanced | restaged costs, time and Ask spend |
 | `ask-worca.png` | The Chat page (`#chat/<id>`) with a run card | Simple | stored conversation |
 | `ask-terminal.png` | Agent mode: a chat's `npm test` command row opened to its output, beside the terminal pane showing that shell (Show in terminal) | Simple | real terminal session, stored chat, pane opened from the card's folder button; needs bash's own `bash-<version>$` prompt (macOS), so it is skipped with a log line where a system bashrc sets one with the user and host (Debian, Ubuntu) |
-| `schedules.png` | Schedules, Repeating tab | Advanced | three series and a ticket via `POST /api/run` |
+| `schedules.png` | Schedules page | Advanced | three series and a ticket via `POST /api/run` |
 | `team-metrics.png` | Team metrics for `nimbus-crm`, "Last month" | Expert | records on the `worca-metrics` branch |
 | `workspace-map.png` | The `Nimbus` workspace's Map tab | Advanced | stored scan result |
 | `actions.png` | A finished run's Actions tab after a Test run | Advanced | project actions, checkout, real `npm test` |

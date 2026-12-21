@@ -185,11 +185,26 @@ test('"Open in New run" with No project turns a handed-over project memory scope
   assert.equal(posted[0].memoryScope, 'global', 'never { noProject, memoryScope: "project" } (the server answers 400)');
 });
 
-test('Schedules › Schedule a run on a stored No project target switches New run to Project (L7)', async () => {
-  const window = await boot({ projects: [SVC], local: { 'worca-cc.runTarget': 'none' } });
+test('#new/schedule opens the dialog on a project and leaves the form\'s No project and its stored choice as they are', async () => {
+  const OTHER = { name: 'other', path: '/a/other', exists: true };
+  const window = await boot({ projects: [OTHER, SVC], local: { 'worca-cc.runTarget': 'none', 'worca-cc.lastProject': SVC.name } });
   await ticks(window);
   window.location.hash = '#new/schedule';
   await ticks(window);
-  assert.equal(pressed(window.document), 'project');
+  const modal = window.document.getElementById('schedule-dialog');
+  assert.ok(modal, 'the New schedule dialog opened');
+  assert.equal(modal.querySelector('#sx-ns-project').value, `p:${SVC.path}`, 'the last project used, by name');
+  assert.equal(pressed(window.document), 'none', 'the form keeps No project');
   assert.equal(window.localStorage.getItem('worca-cc.runTarget'), 'none', 'the stored choice stays the user\'s');
+  modal.querySelector('.sx-ns-cancel').click();
+  await ticks(window);
+  // New run's own Schedule… (the when dialog) leaves No project as it is too.
+  window.location.hash = '#new';
+  await ticks(window);
+  window.document.getElementById('start-menu-schedule').click();
+  await ticks(window);
+  assert.ok(window.document.getElementById('schedule-dialog'), 'the when dialog opened');
+  assert.equal(pressed(window.document), 'none');
+  window.document.querySelector('#schedule-dialog .sx-ns-cancel').click();
+  await ticks(window);
 });

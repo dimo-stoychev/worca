@@ -50,7 +50,7 @@ test('the picked project: a note for an engine that cannot read it, found by the
   mkdirSync(dir, { recursive: true });
   const key = (await addProject({ name: 'shop', path: dir })).find((p) => p.name === 'shop').key;
   const gemini = await post({ kind: 'web', engine: 'gemini', projectKey: ` ${key} ` });
-  assert.deepEqual([gemini.status, gemini.body.label, gemini.body.notes], [409, 'Gemini CLI', ['Gemini CLI cannot read the picked project.']]);
+  assert.deepEqual([gemini.status, gemini.body.label, gemini.body.notes], [409, 'Antigravity (AGY)', ['Antigravity (AGY) cannot read the picked project.']]);
   assert.deepEqual((await post({ kind: 'web', engine: 'gemini' })).body.notes, [], 'no project, no note');
   assert.deepEqual((await post({ kind: 'web', engine: 'codex', projectKey: key })).body.notes, []);
   const made = await post({ kind: 'web', engine: 'gemini', projectKey: key, allowUnguarded: true });

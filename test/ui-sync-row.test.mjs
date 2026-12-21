@@ -53,8 +53,9 @@ function hold() {
   return { promise, release };
 }
 
-async function boot({ fresh = null, syncGet = null, syncPost = null, run = null, workspaces = [] } = {}) {
-  const dom = trackDom(new JSDOM(readIndexHtml(), { url: 'http://localhost:4317/' }));
+// `hash`: the page shown at boot. With none it is Chat, and the New run form is hidden (its Schedule… opens nothing).
+async function boot({ fresh = null, syncGet = null, syncPost = null, run = null, workspaces = [], hash = '' } = {}) {
+  const dom = trackDom(new JSDOM(readIndexHtml(), { url: `http://localhost:4317/${hash ? `#${hash}` : ''}` }));
   const { window } = dom;
   window.Element.prototype.scrollIntoView = function () {};
   let lastWs = null;
@@ -437,29 +438,31 @@ test('Status unknown: a base the server cannot sync, a 200 {state:"unknown"}, an
 test('scheduled runs post syncBeforeStart / syncOnDiverged only for controls actually set; an untouched workspace member with onDiverged:fail posts neither', async () => {
   await checkRows([
     { name: '16. a scheduled run posts syncBeforeStart / syncOnDiverged only for the controls set (host side, §6.6)', run: async () => {
-      const ctx = await boot({ run: () => ({ runId: 't-1', status: 'scheduled' }) });
+      const ctx = await boot({ hash: 'new', run: () => ({ runId: 't-1', status: 'scheduled' }) });
       await waitFor(() => rowShown(ctx.doc));
       const openSheet = async () => {
         click(ctx.window, $(ctx.doc, '#start-more'));
         click(ctx.window, $(ctx.doc, '#start-menu-schedule'));
-        await waitFor(() => $(ctx.doc, '.sched-ok'));
+        await waitFor(() => $(ctx.doc, '#schedule-dialog .sx-ns-ok'));
+        // The Sync block sits in the dialog's rules panel: Change opens it.
+        click(ctx.window, $(ctx.doc, '#schedule-dialog .sx-ns-change'));
       };
-      // Untouched sheet and choice: nothing.
+      // Untouched dialog and choice: nothing.
       await openSheet();
-      assert.ok($(ctx.doc, '#sched-sync-auto'), 'the New-pipeline Schedule path opts in to the Sync block');
-      click(ctx.window, $(ctx.doc, '.sched-ok'));
+      assert.ok($(ctx.doc, '#sx-ns-sync-auto'), 'the New-pipeline Schedule path opts in to the Sync block');
+      click(ctx.window, $(ctx.doc, '.sx-ns-ok'));
       await waitFor(() => !$(ctx.doc, '#new-sched').hidden);
       await submit(ctx);
       assert.equal('syncBeforeStart' in ctx.posted[0], false);
       assert.equal('syncOnDiverged' in ctx.posted[0], false);
-      assert.equal('sync' in ctx.posted[0], false, 'the sheet key never reaches the wire');
-      // Both touched in the sheet.
+      assert.equal('sync' in ctx.posted[0], false, 'the dialog key never reaches the wire');
+      // Both touched in the dialog.
       await openSheet();
-      const auto = $(ctx.doc, '#sched-sync-auto');
+      const auto = $(ctx.doc, '#sx-ns-sync-auto');
       auto.checked = false; change(ctx.window, auto);
-      const pol = $(ctx.doc, '#sched-sync-diverged');
+      const pol = $(ctx.doc, '#sx-ns-sync-diverged');
       pol.value = 'fail'; change(ctx.window, pol);
-      click(ctx.window, $(ctx.doc, '.sched-ok'));
+      click(ctx.window, $(ctx.doc, '.sx-ns-ok'));
       await waitFor(() => !$(ctx.doc, '#new-sched').hidden);
       await submit(ctx);
       assert.equal(ctx.posted[1].syncBeforeStart, false);
@@ -467,6 +470,7 @@ test('scheduled runs post syncBeforeStart / syncOnDiverged only for controls act
     } },
     { name: '17. workspace, a member with onDiverged:fail, sheet and choice untouched: neither field is posted', run: async () => {
       const ctx = await boot({
+        hash: 'new',
         workspaces: WORKSPACES,
         run: () => ({ runId: 't-1', status: 'scheduled' }),
         fresh: (dir) => freshBody(dir, { sync: block(CACHED[dir].current, { settings: { beforeRun: true, onDiverged: dir === '/a/api' ? 'fail' : 'ask' } }) }),
@@ -475,9 +479,10 @@ test('scheduled runs post syncBeforeStart / syncOnDiverged only for controls act
       assert.equal(rowShown(ctx.doc), true);
       click(ctx.window, $(ctx.doc, '#start-more'));
       click(ctx.window, $(ctx.doc, '#start-menu-schedule'));
-      await waitFor(() => $(ctx.doc, '.sched-ok'));
-      assert.equal($(ctx.doc, '#sched-sync-diverged').value, '', 'the select opens on Project setting');
-      click(ctx.window, $(ctx.doc, '.sched-ok'));
+      await waitFor(() => $(ctx.doc, '#schedule-dialog .sx-ns-ok'));
+      click(ctx.window, $(ctx.doc, '#schedule-dialog .sx-ns-change'));
+      assert.equal($(ctx.doc, '#sx-ns-sync-diverged').value, '', 'the select opens on Project setting');
+      click(ctx.window, $(ctx.doc, '.sx-ns-ok'));
       await waitFor(() => !$(ctx.doc, '#new-sched').hidden);
       await submit(ctx);
       assert.equal('syncOnDiverged' in ctx.posted[0], false);

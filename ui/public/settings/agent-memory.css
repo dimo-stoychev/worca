@@ -16,7 +16,10 @@
 .mem-reasons{margin:12px 0 0 18px;padding:0;font-size:13px;color:var(--ink-2);}
 .mem-reasons li{margin:4px 0;}
 .mem-actions{margin-top:12px;align-items:center;gap:10px;}
-.mem-health-head .mem-defrag{margin-left:auto;}
+.mem-health-head .mem-defrag-split{margin-left:auto;}
+/* Defragment │ ▾: the menu drops under the split (.btn-split.mini). Doubled class: `.wfv-menu{position:fixed}` loads
+   later at one class less and would pin the menu to the viewport. */
+.mem-defrag-menu.btn-split-menu{position:absolute;}
 /* Settings → Memory: the line pointing at the Defragment model: its helper job on Claude and Codex (#models/jobs/helpers/<harness>), else the harness's Quick jobs role (#models/jobs/roles/<harness>). */
 .mem-model-link{margin:0 0 16px;}
 .mem-defrag svg{display:block;flex:none;}

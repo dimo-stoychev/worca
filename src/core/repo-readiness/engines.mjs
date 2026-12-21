@@ -38,7 +38,7 @@ const SOURCES = Object.freeze({
     files: CURSOR_INSTRUCTION_FILES, globs: CURSOR_INSTRUCTION_GLOBS,
     missingFix: 'Add AGENTS.md or a rule in .cursor/rules (a .mdc file).',
   },
-  gemini: { files: GEMINI_INSTRUCTION_FILES, globs: [], missingFix: 'Add GEMINI.md.' },
+  gemini: { files: GEMINI_INSTRUCTION_FILES, globs: [], missingFix: 'Add GEMINI.md or AGENTS.md.' },
   qwen: { files: QWEN_INSTRUCTION_FILES, globs: [], missingFix: 'Add QWEN.md or AGENTS.md.' },
   goose: { files: GOOSE_INSTRUCTION_FILES, globs: [], missingFix: 'Add AGENTS.md or .goosehints.' },
   opencode: { files: OPENCODE_INSTRUCTION_FILES, globs: [], missingFix: 'Add AGENTS.md.' },

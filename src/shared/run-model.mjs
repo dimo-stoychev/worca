@@ -59,7 +59,7 @@ const ACTIONS = Object.freeze({
 });
 
 /** What a run sequence's group row never offers: its own PR is the sequence's (plan 04 C11), its tickets are its own (D17). */
-const SEQUENCE_OWNS = new Set(['ship', 'start-now', 'cancel']);
+const SEQUENCE_OWNS = new Set(['start-now', 'cancel']);
 
 // The pause reasons (src/core/failure-policy.mjs REASON) that ui/public/runs-list.mjs PAUSE_WORDS names, lower-cased.
 // Every other reason (error, recoverable, night_guardrail) and a person's own pause read plain "paused", as the list does.
@@ -223,6 +223,21 @@ export const WATCH_WHY = Object.freeze({
   'push-refused': 'the push was refused', 'remote-moved': 'the branch moved',
 });
 
+/** A watch stopped because the fetched base lacked the PR's base commit (`base-not-fetched:<remote>/<base>`), in words;
+ *  null for any other reason. Remote names hold no `/`, branch names may. */
+export function baseNotFetchedText(reason) {
+  const [code, ...rest] = String(reason || '').split(':');
+  if (code !== 'base-not-fetched') return null;
+  const ref = rest.join(':');
+  const at = ref.indexOf('/');
+  if (at < 1) return "the pull request's base commit was not fetched";
+  return `the pull request's base commit is not in ${ref}: fetch ${ref.slice(at + 1)} from its repository`;
+}
+/** A watch reason in words, or null when neither table knows it. */
+export function watchWhy(reason) {
+  return baseNotFetchedText(reason) ?? (Object.hasOwn(WATCH_WHY, reason) ? WATCH_WHY[reason] : null);
+}
+
 /** D22: the round of the same run, from `run.round` or the raw marker `run.branch.roundOf`. null for round 1 (the
  *  run itself) and without one. */
 function roundOf(run) {
@@ -238,7 +253,7 @@ function watchOf(w) {
   if (WATCH_LIVE.has(s)) return { live: true, stopped: false, line: '' };
   if (s !== 'needs-person') return null;
   const n = Number(w.fixRuns) || 0;
-  return { live: false, stopped: true, line: join('Needs you', 'Watch stopped', `${plural(n, 'fix run')}, ${WATCH_WHY[w.reason] || 'needs a person'}`) };
+  return { live: false, stopped: true, line: join('Needs you', 'Watch stopped', `${plural(n, 'fix run')}, ${watchWhy(w.reason) || 'needs a person'}`) };
 }
 /** D8: a run with no PR of its own whose work is already in its base (History `inBase`, local refs): the merged chip,
  *  with no url, so nothing offers to open a PR. */
@@ -407,32 +422,46 @@ export function groupModel(group, opts = {}) {
   const total = builds.length;
   const done = builds.filter(doneLike).length;
   const pr = prState(g.pr);
-  const failed = members.find((m) => m.state === 'failed');
-  const current = failed || members.find((m) => LIVE.has(m.state)) || members.find((m) => m.state === 'waiting')
-    || (members.every(doneLike) ? null : members.find((m) => m.state === 'stopped')) || null;
+  // A skipped run of a sequence is settled: never failed, never current, and no bar to a ready group (the total still lists it).
+  const live = members.filter((_, i) => !(g.members[i] && g.members[i].skipped));
+  const failed = live.find((m) => m.state === 'failed');
+  const current = failed || live.find((m) => LIVE.has(m.state)) || live.find((m) => m.state === 'waiting')
+    || (live.every(doneLike) ? null : live.find((m) => m.state === 'stopped')) || null;
   // A stack whose last run's PR is merged into the branch the first run started from (see `source` above).
   const lastPr = typeof g.source === 'string' && g.source && builds.length ? builds[builds.length - 1].pr : null;
   const landing = lastPr && lastPr.id === 'merged' && lastPr.base && sameBranch(g.source, lastPr.base)
     ? { base: lastPr.base, number: lastPr.number, url: lastPr.url } : null;
+  let noShip = false;  // a settled sequence none of whose runs kept a branch: nothing to ship
   let landed = null;   // set only when the landing is what makes the group Merged (not its own PR, not every run's)
   let state;
   if (current) state = current.state;
   // Every member settled while the plans are not runs yet: still growing, or a growth stop (held or failed).
   else if (planning) state = g.grow.state === 'pending' ? 'working' : 'stopped';
   else if (pr) state = pr.id === 'merged' ? 'merged' : pr.id === 'closed' ? 'ready' : 'in-review';
-  else if (members.length && members.every((m) => m.state === 'merged')) state = 'merged';
+  else if (live.length && live.every((m) => m.state === 'merged')) state = 'merged';
   else if (landing) { state = 'merged'; landed = landing; }
   else {
     // One ship flow (clarify 2): In review once every run not yet merged has an open PR; one still without a PR keeps
     // the group Ready to ship (Create PR then makes only the missing ones).
     const open = (m) => !!(m.pr && OPEN_PR.includes(m.pr.id));
-    state = members.some(open) && members.every((m) => open(m) || m.state === 'merged') ? 'in-review' : 'ready';
+    // A sequence's run that kept no branch (canPr false) can never get a PR: it neither blocks In review nor keeps Ready to ship.
+    const rel = members.filter((_, i) => !(g.members[i] && g.members[i].skipped)
+      && !(g.kind === 'sequence' && g.members[i] && g.members[i].canPr === false));
+    if (!rel.length && !live.some(open)) { state = 'stopped'; noShip = true; }
+    else if (!rel.length) state = 'in-review';
+    else if (rel.every((m) => m.state === 'merged') && !live.some(open)) state = 'merged';   // nothing left to ship
+    else state = live.some(open) && rel.every((m) => open(m) || m.state === 'merged') ? 'in-review' : 'ready';
   }
+  // A sequence that settled but will still open its own PR is not ready to ship: it reads Working, with nothing to press.
+  const opening = g.kind === 'sequence' && !!g.pr && g.pr.opensItself === true && !current && !planning && state === 'ready';
+  if (opening) state = 'working';
   const idx = current ? builds.indexOf(current) : -1;
   const atPlanning = current ? idx < 0 : planning;
   const where = atPlanning ? 'Planning' : `Run ${idx + 1} of ${total}`;
   const tail = () => {
     // Still growing after the planning run finished: no run moves yet (a growth stop reads below, at its planning run).
+    if (noShip) return 'No run kept a branch to ship';
+    if (opening) return g.pr.mode === 'one' ? 'Opening its pull request' : 'Opening its pull requests';
     if (!current && state === 'working') return where;
     switch (state) {
       case 'starting': return `${where} · starting`;
@@ -479,11 +508,12 @@ export function groupModel(group, opts = {}) {
     if (!seen.has(k)) { seen.add(k); prCount += 1; }
   }
   const prUrl = prCount === 1 ? prList[0].url || null : null;
-  return { kind: g.kind || 'chain', title: g.title || '', state, ...meta, symbol, line, actions: prNeedsCurrent ? [...current.actions]
-      // Plan 04: a run sequence opens its own PR (C11) and moves its tickets only from its own page (D17).
+  return { kind: g.kind || 'chain', title: g.title || '', state, ...(opening ? { opening: true } : {}), ...(noShip ? { noShip: true } : {}), ...meta, symbol, line, actions: prNeedsCurrent ? [...current.actions]
+      : opening ? []
+      // Plan 04: a run sequence moves its tickets only from its own page (D17); Create PR is the model's, as a chain's.
       : g.kind === 'sequence' ? ACTIONS[state].filter((a) => !SEQUENCE_OWNS.has(a))
       : current && current.held ? ACTIONS[state].filter((a) => a !== 'start-now') : [...ACTIONS[state]],
-    prNeeds: prNeedsCurrent && members.every(doneLike), pr, prCount, prUrl, count: { done, total, text: planning ? 'Planning' : `${done}/${total}` }, progress, current, members, builds,
+    prNeeds: prNeedsCurrent && live.every(doneLike), pr, prCount, prUrl, count: { done, total, text: planning ? 'Planning' : `${done}/${total}` }, progress, current, members, builds,
     ...(prUnknown ? { prUnknown: true, ...PR_UNKNOWN_LOOK } : {}),
     ...(landed ? { landed } : {}) };
 }

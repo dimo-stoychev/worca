@@ -14,6 +14,20 @@
    }
   },
   {
+   "name": "log",
+   "payload": {
+    "source": "planner",
+    "level": "debug",
+    "text": "The user is asking me to call the list_runs tool twice - once with an empty input {}, and once with {\"limit\":1}, then reply with the results.\n\nLet me make both of these calls. Since they're independent, I can make them in parallel.",
+    "ts": "<T>",
+    "nodeId": "n1",
+    "executionId": "x:n1:1",
+    "stepIndex": 0,
+    "cycle": 1,
+    "kind": "thinking"
+   }
+  },
+  {
    "name": "stepskills",
    "payload": {
     "stepKey": "0:n1",

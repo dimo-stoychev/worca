@@ -3,9 +3,10 @@
 // from scheduler.mjs runChains. Synchronous; tx() from db.mjs (never nested).
 import { randomUUID } from 'node:crypto';
 import { getDb, tx } from './db.mjs';
-import { getTicket } from './scheduler.mjs';
+import { getTicket, runningSinceOf } from './scheduler.mjs';
 import { sequenceGroupFacts, sequenceOfPipeline } from './run-sequences.mjs';
 import { spendOfPipelines } from './stats.mjs';
+import { keptForPr } from './run-sequence-pr.mjs';
 
 export class RunGroupError extends Error {
   constructor(code, message, status = 409) { super(message); this.code = code; this.status = status; }
@@ -31,7 +32,7 @@ function pipelineRows(ids) {
   if (!ids.length) return new Map();
   // Deleted rows are read too: purgePipeline keeps the row and its status, so a deleted member still counts as the run
   // it was, not fall through runModel to 'stopped' and become the group's current member.
-  const rows = getDb().prepare(`SELECT id, title, status, pr_url, pr_number, pr_state, pr_verdict, pr_base, project_key FROM pipelines
+  const rows = getDb().prepare(`SELECT id, title, status, pr_url, pr_number, pr_state, pr_verdict, pr_base, project_key, elapsed_ms, elapsed_since, branch, pr_auto FROM pipelines
     WHERE id IN (${qs(ids)})`).all(...ids);
   return new Map(rows.map((r) => [r.id, r]));
 }
@@ -40,22 +41,64 @@ function pipelineRows(ids) {
  *  member is today's shape: `status` and `pr` from its run's row, `ticket` only while it has no run, `after` = the number a person
  *  reads for the run before it while it waits (null for member 1, and for a growing sequence's first build run, which starts
  *  from the source branch; a growing sequence's build runs count from 1, so it is the position less 2), and `ticket.held` while it waits on a stopped sequence. A growing sequence (chat flow C15) carries its `grow`
- *  (null for a plain one) and its planning run `plans: true`, as the SequenceView does. */
-function sequenceGroup({ view, members }) {
+ *  (null for a plain one) and its planning run `plans: true`, as the SequenceView does. A working member carries `runningSince`
+ *  (its run clock, scheduler.mjs runningSinceOf; absent otherwise); a skipped one (its `skipped_at`, Skip or "Start the next anyway")
+ *  carries `skipped: true`, so a reader never takes its canceled ticket for a member still to come. */
+const parsed = (text) => { try { return text ? JSON.parse(text) : null; } catch { return null; } };
+const SETTLED = new Set(['done', 'skipped', 'canceled']);
+
+/** Will the sequence still open its own pull request? (D4) `rows` are the members' pipelines rows. */
+function opensItself(view, members, rows, { prOpening, prSettling, finishing }) {
+  const { open, mode, url } = view.pr;
+  if (open === 'none' || url) return false;
+  if (mode === 'one') return !view.canceledAt && (!view.endedAt || !!prOpening(view.id));
+  const real = members.filter((m) => !m.plans);
+  if (real.some((m) => !SETTLED.has(m.state))) return true;
+  return real.some((m) => {
+    if (m.state !== 'done' || !m.run) return false;
+    const p = rows.get(m.run);
+    if (p && (p.pr_url || p.pr_number != null) && p.pr_state !== 'CLOSED') return false;
+    // Only while the finisher is working on the run (its settle or its teardown); after a restart nothing is, so the group
+    // falls back to Ready to ship with Create PR.
+    return !!(prSettling(m.run) || finishing(m.run));
+  });
+}
+
+/** Why a one-PR sequence that tried to open its PR has none: the stored final failed/skipped reason, or ''. */
+function notOpenedOf(view, members, rows, itself) {
+  const { open, mode, url } = view.pr;
+  if (mode !== 'one' || open === 'none' || url || view.canceledAt || !view.endedAt || itself) return '';
+  const real = members.filter((m) => !m.plans);
+  if (real.some((m) => { const p = m.run && rows.get(m.run); return p && (p.pr_url || p.pr_number != null) && p.pr_state !== 'CLOSED'; })) return '';
+  for (let i = real.length - 1; i >= 0; i--) {
+    const p = real[i].run && rows.get(real[i].run);
+    const o = p && parsed(p.pr_auto) && parsed(p.pr_auto).outcome;
+    if (o && o.final && (o.status === 'failed' || o.status === 'skipped')) return typeof o.reason === 'string' ? o.reason : '';
+  }
+  return '';
+}
+
+function sequenceGroup({ view, members }, { prOpening = () => false, prSettling = () => false, finishing = () => false } = {}) {
   const rows = pipelineRows(members.map((m) => m.run).filter(Boolean));
   const stopped = view.state === 'stopped';
   const first = view.grow ? 2 : 1;
+  const itself = opensItself(view, members, rows, { prOpening, prSettling, finishing });
+  const notOpened = notOpenedOf(view, members, rows, itself);
   return { id: view.id, kind: 'sequence', title: view.title, projectKey: view.projectKey, planning: null, state: view.state, stop: view.stop,
     grow: view.grow,
     // The group page's facts footer: where the sequence starts from, its pull request policy and when it was made.
-    sourceBranch: view.sourceBranch || null, pr: { open: view.pr.open, mode: view.pr.mode, ...(view.pr.number != null ? { number: view.pr.number } : {}), url: view.pr.url || null },
+    sourceBranch: view.sourceBranch || null, pr: { open: view.pr.open, mode: view.pr.mode, ...(view.pr.number != null ? { number: view.pr.number } : {}), url: view.pr.url || null,
+      opensItself: itself, ...(notOpened ? { notOpened } : {}) },
     createdAt: view.createdAt || null,
     members: members.map((m) => {
       const p = m.run ? rows.get(m.run) || null : null;
       const ticket = m.run ? null : ticketOf(m.ticket);
+      const since = p ? runningSinceOf(p) : null;
       return { position: m.position, title: m.title, pipelineId: m.run || null, ticketId: m.ticketId, status: p ? p.status : null, pr: prOf(p),
         ticket: ticket && stopped && m.state === 'waiting' ? { ...ticket, held: true } : ticket,
-        after: m.state === 'waiting' && m.position > first ? m.position - first : null, adhoc: false, ...(m.plans ? { plans: true } : {}) };
+        after: m.state === 'waiting' && m.position > first ? m.position - first : null, adhoc: false, ...(m.plans ? { plans: true } : {}), ...(since != null ? { runningSince: since } : {}),
+        ...(m.state === 'skipped' ? { skipped: true } : {}),
+        canPr: m.state === 'done' && !!m.run && !m.plans && keptForPr(parsed(p && p.branch)) };
     }) };
 }
 
@@ -63,7 +106,7 @@ function sequenceGroup({ view, members }) {
 /** Every group the Runs list folds rows into: { id, kind:'user'|'sequence', title, projectKey, planning, members:[{position,
  *  title, pipelineId, ticketId, status, pr, ticket, adhoc, after}], cost }. A group with no listable member is left out.
  *  `live` is the server's runs overlay (liveAskOf), `finishing` its finishing probe; the sequence half reads both. */
-export function listRunGroups({ live = () => null, finishing = () => false } = {}) {
+export function listRunGroups({ live = () => null, finishing = () => false, prOpening = () => false, prSettling = () => false } = {}) {
   const db = getDb();
   const users = db.prepare('SELECT id, title, project_key, name_source FROM run_groups ORDER BY created_at').all();
   const gids = users.map((u) => u.id);
@@ -80,7 +123,7 @@ export function listRunGroups({ live = () => null, finishing = () => false } = {
   const attempts = new Map();
   for (const sq of sequenceGroupFacts({ live, isLive: finishing })) {
     attempts.set(sq.view.id, sq.members.flatMap((m) => m.attempts));
-    out.push(sequenceGroup(sq));
+    out.push(sequenceGroup(sq, { prOpening, prSettling, finishing }));
   }
   return out.filter((g) => g.members.length).map((g) => ({ ...g, cost: groupCost(g, attempts.get(g.id) || []) }));
 }

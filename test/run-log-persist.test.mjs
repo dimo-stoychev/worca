@@ -10,6 +10,7 @@ import { RUN_LOG_FILE, RUN_LOG_KIND } from '../src/core/run-log.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
+const THINK = Array.from({ length: 300 }, (_, i) => `reasoning line ${i}`).join('\n');
 const homes = [];
 beforeEach(async () => {
   const dir = tmpDir('worca-cc-rlp-home-');
@@ -35,6 +36,7 @@ test('a mock run persists the full log stream (incl. a pre-bind stderr line with
   // writer's pre-bind buffer (push() is a no-op once the run closes the writer).
   orch._onAgentEvent('planner', { type: 'stderr', stream: 'err', text: 'Overloaded, retrying in 4s' },
     { nodeId: 'n1', stepIndex: 0, cycle: 1 });
+  orch._onAgentEvent('planner', { type: 'thinking', text: THINK, parentId: null }, { nodeId: 'n1', stepIndex: 0, cycle: 1 });
   const res = await orch.run();
   const id = orch.getState().id;
   const lines = (await readFile(join(res.pipelineDir, RUN_LOG_FILE), 'utf8'))
@@ -51,6 +53,12 @@ test('a mock run persists the full log stream (incl. a pre-bind stderr line with
       assert.ok(lines.every((l) => typeof l.ts === 'string' && 'text' in l), 'line shape == event shape');
       // the preflight line is emitted BEFORE the pipeline dir exists -> proves pre-bind buffering
       assert.ok(lines.some((l) => l.source === 'preflight'), 'pre-pipeline (preflight) lines captured');
+    } },
+    { name: 'a thinking entry round-trips with kind and full text', run: () => {
+      const l = lines.find((x) => x.kind === 'thinking');
+      assert.ok(l, 'persisted');
+      assert.equal(l.text, THINK);
+      assert.equal(l.level, 'debug');
     } },
     { name: 'the stderr provenance tag round-trips to the NDJSON', run: () => {
       const errLine = lines.find((l) => l.text === 'Overloaded, retrying in 4s');

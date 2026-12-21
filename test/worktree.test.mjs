@@ -12,6 +12,7 @@ import { posix } from './helpers/posix-path.mjs';
 import {
   checkoutNameIn, memberCheckoutDir,
   sanitizeBranchName,
+  branchWithSuffix,
   suggestBranchName,
   listLocalBranches,
   currentBranch,
@@ -835,4 +836,63 @@ test('dropDiffBaseRefs removes only this pipeline\'s refs', async () => {
   assert.equal(await dropDiffBaseRefs(dir, '../x'), 0);
   assert.equal(await dropDiffBaseRefs(dir, 'abcd'), 1);
   assert.deepEqual(refs(), []);
+});
+
+test('sanitizeBranchName: repeated slashes collapse to one', () => {
+  assert.equal(sanitizeBranchName('feature//x'), 'feature/x');
+  assert.equal(sanitizeBranchName('a//b///c'), 'a/b/c');
+});
+
+test('sanitizeBranchName: a cut that lands on a separator trims it', () => {
+  for (const sep of ['/', '-', '_']) {
+    const out = sanitizeBranchName('a'.repeat(79) + sep + 'bcd');
+    assert.equal(out, 'a'.repeat(79), `80th char ${sep}`);
+  }
+});
+
+test('sanitizeBranchName: every output passes git check-ref-format --branch', () => {
+  const rows = ['feature//x', '//a', 'a//b///c', 'x/', '-x', '..', 'a..b', 'a/.b', 'x.lock', 'a.lock/b', '@', '@{u}', 'HEAD',
+    'a b/c', 'café/über', 'a'.repeat(79) + '/x', 'a'.repeat(78) + '//x', 'a/'.repeat(60), 'a/-b', 'a/b-', '_a', 'a/-/b', '', '!!!'];
+  for (const raw of rows) {
+    const out = sanitizeBranchName(raw);
+    assert.ok(out.length <= 80, raw);
+    assert.equal(sanitizeBranchName(out), out, `idempotent: ${raw}`);
+    if (out) assert.equal(spawnSync('git', ['check-ref-format', '--branch', out]).status, 0, `${raw} -> ${out}`);
+  }
+});
+
+test('sanitizeBranchName: valid names pass through unchanged', () => {
+  const ok = ['feat/foo-bar', 'worca-cc/add-login-abc12345', 'fix/a_b', 'a/-b', 'release/1-2-3', 'nightly-lint-20260918-091500', 'a'.repeat(80)];
+  for (const n of ok) assert.equal(sanitizeBranchName(n), n);
+});
+
+test('branchWithSuffix: the base is cut, the suffix never; no doubled separator at the joint', () => {
+  assert.equal(branchWithSuffix('nightly-lint', '20260918'), 'nightly-lint-20260918');
+  assert.equal(branchWithSuffix('', '20260918'), '20260918');
+  assert.equal(branchWithSuffix('!!!', '20260918'), '20260918');
+  assert.equal(branchWithSuffix('base', ''), 'base');
+  const long = 'a'.repeat(75);
+  for (const stamp of ['20261217', '20261217-093015']) {
+    const out = branchWithSuffix(long, stamp);
+    assert.ok(out.length <= 80);
+    assert.ok(out.endsWith(`-${stamp}`));
+  }
+  assert.equal(branchWithSuffix('a'.repeat(75), '20261217-093015').length, 80);
+  // a cut landing on '-' and on '/'
+  const dash = branchWithSuffix('a'.repeat(63) + '-' + 'b'.repeat(20), '20261217-093015');
+  assert.ok(!dash.includes('--'));
+  const slash = branchWithSuffix('a'.repeat(63) + '/' + 'b'.repeat(20), '20261217-093015');
+  assert.ok(!slash.includes('/-'));
+  for (const o of [dash, slash]) assert.equal(spawnSync('git', ['check-ref-format', '--branch', o]).status, 0);
+});
+
+test('branchWithSuffix: two stamps on a 75-character base give two names', () => {
+  const base = 'a'.repeat(75);
+  assert.notEqual(branchWithSuffix(base, '20261217'), branchWithSuffix(base, '20261217-093015'));
+});
+
+test('suggestBranchName: a long title keeps the run id', () => {
+  const out = suggestBranchName({ title: 'x'.repeat(100), pipelineId: 'a1b2c3d4e5' });
+  assert.ok(out.length <= 80);
+  assert.ok(out.endsWith('-a1b2c3d4'));
 });

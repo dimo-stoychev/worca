@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   logLineClass, logLineTime, logLineText, serializeLog, cycleSeparatorBefore, newCycleState,
-  projectLogRecord,
+  projectLogRecord, thinkingExcerpt, isThinkingRec, compactLogText,
 } from '../ui/public/log-line.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -194,4 +194,19 @@ test('projectLogRecord keeps a Bash description (desc) and leaves it absent othe
   assert.equal(rec.desc, 'List files');
   assert.equal('desc' in projectLogRecord({ source: 's', level: 'info', text: 'x', ts: 't' }), false);
   assert.equal('desc' in projectLogRecord({ source: 's', level: 'info', text: 'x', ts: 't', desc: '' }), false);
+});
+
+test('thinking helpers: projection keeps kind and the full text; excerpt, isThinkingRec, compactLogText', () => {
+  const text = 'one\n\ntwo\n' + 'x'.repeat(6000);
+  const p = projectLogRecord({ source: 's', level: 'debug', text, ts: 1, kind: 'thinking' });
+  assert.equal(p.kind, 'thinking');
+  assert.equal(p.text, text);
+  assert.equal(thinkingExcerpt('\n  first  \nsecond'), 'first');
+  assert.equal(thinkingExcerpt('a'.repeat(130)), 'a'.repeat(120) + '…');
+  assert.equal(thinkingExcerpt(null), '');
+  assert.equal(isThinkingRec({ kind: 'thinking', level: 'debug' }), true);
+  assert.equal(isThinkingRec({ kind: 'thinking', level: 'artifact' }), false);
+  assert.equal(isThinkingRec({ kind: 'plan' }), false);
+  assert.equal(compactLogText({ kind: 'thinking', level: 'debug', text: 'hm\nmore' }), 'Thinking: hm');
+  assert.equal(compactLogText({ level: 'info', text: 'hello\nthere' }), 'hello\nthere');
 });

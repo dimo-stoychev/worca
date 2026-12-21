@@ -26,10 +26,13 @@ const ownerOf = (o) => (typeof o === 'string' && o.length <= L.ownerMaxChars ? o
 
 const ROOT_RE = /^(run:[0-9a-f]{8}|out)$/;
 const MEMBER_RE = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,199}$/;
-/** A Files tab's file or folder as a page or open_tab sends it, or null. */
+/** A Files tab's file or folder, or a Terminal tab's workspace member, as a page or open_tab sends it, or null. */
 export function cleanTarget(kind, t) {
-  if (kind !== 'files' || !t || typeof t !== 'object' || Array.isArray(t)) return null;
-  const n = typeof t.path === 'string' ? normalizeLinkPath(t.path) : null;
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
+  if (kind === 'terminal') return typeof t.member === 'string' && MEMBER_RE.test(t.member) ? { member: t.member } : null;
+  if (kind !== 'files') return null;
+  // A member's top folder (open_tab files with no path in a workspace chat): '.', which the folder routes read as the root.
+  const n = t.path === '.' && t.dir === true ? { path: '.', dir: true } : typeof t.path === 'string' ? normalizeLinkPath(t.path) : null;
   if (!n) return null;
   const int = (v) => (Number.isInteger(v) && v >= 1 && v <= LINE_MAX ? v : null);
   const dir = t.dir === true || n.dir || t.type === 'dir';

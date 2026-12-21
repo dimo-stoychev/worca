@@ -219,8 +219,8 @@ test('no silent fallbacks: a Codex run records the dropped winning node pick as 
   const over = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_impl: { model: 'gpt-5.5' } } } });
   assert.equal(over.nodes.n_impl.model, 'gpt-5.5');
   assert.equal('wanted' in over.nodes.n_impl, false, 'a dropped lower layer under a winning runnable one is no drop');
-  const eff = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_rev: { effort: 'max' } } } });
-  assert.deepEqual(eff.nodes.n_rev.wanted, { effort: 'max', source: 'run' }, 'an effort-only pick the engine lacks');
+  const eff = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_rev: { effort: 'none' } } } });
+  assert.deepEqual(eff.nodes.n_rev.wanted, { effort: 'none', source: 'run' }, 'an effort-only pick the engine lacks');
   await setNodeModel(projectDir, id, 'n_plan', { model: 'claude-opus-5-5' });
   const proj = await resolveGraph(projectDir, id, REG(), undefined, codex);
   assert.deepEqual(proj.nodes.n_plan.wanted, { model: 'claude-opus-5-5', source: 'project' });

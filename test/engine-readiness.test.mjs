@@ -37,7 +37,7 @@ test('runs each preflight once per TTL; claude is always ready; a refusal is not
     { name: 'codex', label: 'OpenAI Codex', ready: true, reason: null },
     { name: 'copilot', label: 'GitHub Copilot', ready: false, reason: 'cannot run copilot' },
     { name: 'cursor', label: 'Cursor', ready: false, reason: 'cursor-agent is not signed in' },
-    { name: 'gemini', label: 'Gemini CLI', ready: true, reason: null },
+    { name: 'gemini', label: 'Antigravity (AGY)', ready: true, reason: null },
     { name: 'goose', label: 'Goose', ready: true, reason: 'could not check goose' },
     { name: 'opencode', label: 'OpenCode', ready: true, reason: 'no provider credentials' },
     { name: 'qwen', label: 'Qwen Code', ready: false, reason: 'qwen is not signed in' },

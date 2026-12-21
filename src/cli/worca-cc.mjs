@@ -45,7 +45,7 @@ import { kindLabel } from '../shared/away-mode/labels.mjs';
 import { pauseExitCode, describePauseReason, promptOptions, REASON } from '../core/failure-policy.mjs';
 import { sigtermGraceMs } from '../core/drain.mjs';
 import { effectiveDebugSpawn, migrateCorporateProxyFlag, migrateSecretVaultFlag, readinessIgnore, tightenSettingsFileMode } from '../core/settings.mjs';
-import { SCHEDULE_VALUE_FLAGS, wantsSchedule, readScheduleFlags, createFromFlags, waitAndRun, cmdSchedule, resolveAfterId } from './schedule.mjs';
+import { SCHEDULE_VALUE_FLAGS, wantsSchedule, readScheduleFlags, createFromFlags, waitAndRun, cmdSchedule, resolveAfterId, assertExtrasReadable } from './schedule.mjs';
 import { applyTagRules } from '../core/tag-dimensions.mjs';
 import { inheritedTagsAtCreation } from '../core/scheduler.mjs';
 import { cmdRuns } from './runs.mjs';
@@ -70,6 +70,7 @@ import { startLiveEgress, egressNotice } from '../core/egress-policy.mjs';
 import { gitState, GIT_MISSING } from '../core/git-available.mjs';
 import { workModeOfRow, workModeForStart, effectiveWorkMode } from '../core/project-kind.mjs';
 // Static on purpose (issue #841): after `npm i -g` the files on disk are the new version's.
+import { compactLogText } from '../../ui/public/log-line.mjs';
 import { superviseUi } from '../core/ui-supervisor.mjs';
 import { SUPERVISOR_ENV, DRY_RUN_ENV, runNpmInstall, readUpdateRecord, writeUpdateRecord } from '../core/ui-update.mjs';
 
@@ -743,10 +744,10 @@ async function attachAndDrive(orch, flags, start) {
     if (line) out(line);
   });
 
-  orch.on('log', ({ source, level, text }) => {
+  orch.on('log', ({ source, level, text, kind }) => {
     if (answering) return; // avoid interleaving with an open question prompt
     const color = LEVEL_COLOR[level] || 'reset';
-    out(c('gray', `  [${source}] `) + c(color, text));
+    out(c('gray', `  [${source}] `) + c(color, compactLogText({ text, kind, level })));   // a reasoning entry is one line here
   });
 
   orch.on('artifact', ({ kind, path }) => {
@@ -1748,11 +1749,11 @@ async function cmdResume(argv) {
       + 'Raise it: worca config set totalCostLimitUsd <usd>\n');
     return 1;
   }
-  // Override persists only once the never-bypassable total gate passes.
-  if (ignoreCap) setCostCapOverride(id);
+  // --ignore-cost-cap lifts this check; the override itself is written below, once every
+  // refusal has passed and just before the run starts.
   const spentSoFar = Number(saved.row.total_cost_usd || 0);
   if (budget.pipelineLimitUsd != null && spentSoFar >= budget.pipelineLimitUsd
-      && !readCostCapOverride(id)) {
+      && !ignoreCap && !readCostCapOverride(id)) {
     process.stderr.write(`worca: pipeline cost limit reached: $${spentSoFar.toFixed(2)} spent `
       + `>= $${budget.pipelineLimitUsd.toFixed(2)} cap. Resume anyway: worca resume ${id} --ignore-cost-cap\n`);
     return 1;
@@ -1818,7 +1819,33 @@ async function cmdResume(argv) {
     resume: saved,
     ...(confirmModel ? { confirmModel } : {}),
   });
-  const code = await attachAndDrive(orch, { auto }, () => orch.resume());
+  // Cheap refusals the server also answers before it commits a resume: the run stays paused
+  // and nothing is armed. (resume() checks them all again.)
+  const branch = saved.row.branch ? JSON.parse(saved.row.branch) : null;
+  if (branch?.worktreeDir && !existsSync(branch.worktreeDir)) {
+    process.stderr.write(`worca resume: worktree missing: ${branch.worktreeDir}\n`);
+    return 1;
+  }
+  if (branch?.workMode === 'folder' && branch.copyDir && !existsSync(branch.copyDir)) {
+    process.stderr.write(`worca resume: copy missing: ${branch.copyDir}\n`);
+    return 1;
+  }
+  const engineRefusal = await orch.engineResumeRefusal();
+  if (engineRefusal) { process.stderr.write(`worca resume: ${engineRefusal.error}\n`); return 1; }
+  const execRefusal = orch.execEnvStartRefusal();
+  if (execRefusal) { process.stderr.write(`worca resume: ${execRefusal}\n`); return 1; }
+  if (ignoreCap) setCostCapOverride(id);
+  let code;
+  try {
+    code = await attachAndDrive(orch, { auto }, () => orch.resume());
+  } catch (err) {
+    if (err?.code !== 'RESUME_CLAIM_LOST') throw err;
+    // Another resume or a stop took the row first: nothing ran, so refuse in one plain line.
+    process.stderr.write(err.rowStatus === 'running'
+      ? `worca resume: ${id} is already being resumed (it is running)\n`
+      : `worca resume: ${id} is no longer resumable (it is ${err.rowStatus})\n`);
+    return 1;
+  }
   await drainTeamPushes();
   return code;
 }
@@ -4002,6 +4029,8 @@ async function main() {
   const planKey = cliMode.projectKey ?? projectKey(projectDir);
   // Resolve extras against the shell cwd so relative paths are unambiguous.
   const extras = (flags.extras || []).map((p) => resolve(process.cwd(), p));
+  // Each --extras path must be a readable file before anything is asked, checked or created.
+  assertExtrasReadable(extras, fail);
 
   // Never create a run that the orchestrator would immediately pause on the total
   // budget: refuse up front (mock runs included — WORCA_MOCK is already set above).

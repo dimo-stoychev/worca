@@ -45,7 +45,7 @@ export function buildGroupCard(doc) {
   act.hidden = true;
   const text = el(doc, 'div', 'gcard-act-text');
   const info = el(doc, 'div', 'gcard-act-info');
-  info.append(el(doc, 'div', 'gcard-act-title'), el(doc, 'div', 'gcard-act-help'));
+  info.append(el(doc, 'div', 'gcard-act-title'), el(doc, 'div', 'gcard-act-help'), el(doc, 'div', 'gcard-act-why'));
   text.append(el(doc, 'span', 'gcard-act-icon'), info);
   const btns = el(doc, 'div', 'gcard-act-btns');
   const slot = el(doc, 'span', 'rd-pr-slot');
@@ -87,6 +87,11 @@ export function paintGroupCard(root, gc, opts = {}) {
   setHidden(act, !a);
   const modelHost = $('.gcard-act-model');
   const headHost = $('.gcard-act-head');
+  const why = $('.gcard-act-why');
+  const whyText = (a && a.why) || '';
+  setText(why, whyText);
+  why.title = whyText;
+  setHidden(why, !whyText);
   if (!a) {
     syncActions(modelHost, { actions: [] }, { onAction: opts.onAction });
     if (opts.paintHead && opts.head) opts.paintHead(headHost, $('.rd-pr-slot'), opts.head);

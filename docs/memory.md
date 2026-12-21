@@ -149,6 +149,12 @@ can also start it from the New run page with the **Memory defragment** workflow
 and its **Memory scope** control: **Global** or **Project**. That control shows at
 Expert; below Expert the run uses Global.
 
+The **▾** beside **Defragment** offers **Schedule…**. It opens the New schedule dialog
+set to Memory defragment and this scope (and, for global memory, the project it runs
+on), weekly on Monday at 09:00 to start with; change the time before you press
+**Schedule**. It is offered while a defragment runs too: the schedule starts its
+runs later.
+
 The model every defragment run uses is a helper job: change it under **Models ›
 Jobs › Helper jobs** for an engine that has that job, or under **Roles** for the others (see [models.md](models.md)).
 

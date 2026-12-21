@@ -9,7 +9,9 @@ let home, mirror, tools, captured, lib, _resetForTests;
 let revoked = 0;
 const DEDUPE = 'ask_0000eeee'; const CAP = 'ask_0000ffff';
 const CHAT = 'ask_0000aaaa'; const OTHER = 'ask_0000bbbb'; const BARE = 'ask_0000cccc';
-const THREADS = { [CHAT]: { owner: '', projectKey: 'app-1' }, [OTHER]: { owner: '', projectKey: 'app-2' }, [BARE]: { owner: '', projectKey: null },
+const WS = 'ask_0000a0a0'; const WS_EMPTY = 'ask_0000a0a1';
+const THREADS = { [WS]: { owner: '', projectKey: null, workspaceId: 'wks-1' }, [WS_EMPTY]: { owner: '', projectKey: null, workspaceId: 'wks-empty' },
+  [CHAT]: { owner: '', projectKey: 'app-1' }, [OTHER]: { owner: '', projectKey: 'app-2' }, [BARE]: { owner: '', projectKey: null },
   [DEDUPE]: { owner: '', projectKey: 'app-3' }, [CAP]: { owner: '', projectKey: 'app-4' } };
 const PNG = Buffer.from('\x89PNG fake');
 let shotOut = { note: null, painted: true, png: PNG, width: 1280, height: 800, title: 'T', text: 'page text', console: ['TypeError: x'] };
@@ -33,6 +35,7 @@ before(async () => {
   tools = lib.createTabTools({
     mirror,
     thread: (id) => THREADS[id] || null,
+    workspaceMembers: async (id) => ({ 'wks-1': ['app-1', 'api-2'], 'wks-empty': [] })[id] || [],
     web: () => web,
     // 4400: in the Actions range; 3000: only "All local ports" lets it in, so only for an address the person chose.
     previewRefusal: async (port, { model = false } = {}) => { refusals.push({ port, model });
@@ -160,11 +163,13 @@ test('pick: local previews only, a selector Worca made, the element clipped at 2
 
 const FILE_ROWS = { 'src/a.js': { type: 'file', lines: 40 }, src: { type: 'dir' } };
 const notes = [];
-const fileTarget = async (threadId, { path, line, endLine }) => {
+const fileCalls = [];
+const fileTarget = async (threadId, { path, line, endLine, member }) => {
+  fileCalls.push({ threadId, path, member });
   const f = FILE_ROWS[path];
   if (!f) throw new lib.TabToolError(`open_tab: ${path} is not in this chat's project`, 'NOT_FOUND');   // lib: the module before() imports
   if (line != null && (f.type === 'dir' || line > f.lines)) throw new lib.TabToolError('open_tab: bad line', 'BAD_LINE');
-  return { path, type: f.type, ...(line ? { line } : {}), ...(endLine ? { endLine } : {}), root: null };
+  return { path, type: f.type, ...(line ? { line } : {}), ...(endLine ? { endLine } : {}), root: null, ...(member ? { member } : {}) };
 };
 
 test('open_tab files: path and line reach the mirror; refusals and bad input are errors that add nothing', async () => {
@@ -251,4 +256,63 @@ test('model-chosen addresses keep to the Actions range: open_tab and captures of
   await refuses(tools.screenshot(CHAT, { tabId: id }), 'PREVIEW_REFUSED');
   assert.deepEqual(refusals.at(-1), { port: 3000, model: true });
   assert.match(lib.modelPortRefusal(3000, { low: 4400, high: 4499 }), /Port 3000 .*4400–4499.*Ask the user to open it/);
+});
+
+test('workspace chat: no projectKey is MEMBER_REQUIRED listing the member keys; nothing is added', async () => {
+  const before = mirror.list('', `chat:${WS}`).length;
+  for (const kind of ['files', 'browser', 'terminal']) {
+    await assert.rejects(tools.open(WS, { kind }), (e) => e.code === 'MEMBER_REQUIRED' && /app-1, api-2/.test(e.message));
+  }
+  assert.equal(mirror.list('', `chat:${WS}`).length, before);
+});
+
+test('workspace chat: a key outside the workspace is NOT_MEMBER; an empty workspace is NO_PROJECT', async () => {
+  await assert.rejects(tools.open(WS, { kind: 'files', projectKey: 'zzz' }), (e) => e.code === 'NOT_MEMBER' && /app-1, api-2/.test(e.message));
+  await refuses(tools.open(WS_EMPTY, { kind: 'files', projectKey: 'app-1' }), 'NO_PROJECT');
+  assert.equal(mirror.list('', `chat:${WS}`).length, 0);
+});
+
+test('workspace chat: a Files tab on a member (fileTarget gets member; the mirror target carries it); without path, the member\'s folder', async () => {
+  fileCalls.length = 0;
+  const r = await tools.open(WS, { kind: 'files', path: 'src/a.js', line: 3, projectKey: 'api-2' });
+  assert.equal(r.projectKey, 'api-2');
+  assert.match(r.note, /of api-2/);
+  assert.equal(fileCalls[0].member, 'api-2');
+  assert.deepEqual(mirror.list('', `chat:${WS}`).find((x) => x.id === r.tabId).target, { path: 'src/a.js', line: 3, member: 'api-2' });
+  const d = await tools.open(WS, { kind: 'files', projectKey: 'app-1' });
+  assert.deepEqual(mirror.list('', `chat:${WS}`).find((x) => x.id === d.tabId).target, { path: '.', dir: true, member: 'app-1' });
+});
+
+test('workspace chat: a Terminal tab carries its member; a Browser tab stores none', async () => {
+  const t = await tools.open(WS, { kind: 'terminal', projectKey: 'app-1' });
+  assert.deepEqual(mirror.list('', `chat:${WS}`).find((x) => x.id === t.tabId).target, { member: 'app-1' });
+  assert.match(t.note, /opens in app-1's folder/);
+  const b = await tools.open(WS, { kind: 'browser', url: 'http://localhost:4400/ws', projectKey: 'app-1' });
+  assert.equal(mirror.list('', `chat:${WS}`).find((x) => x.id === b.tabId).target, null);
+});
+
+test('workspace chat: a Browser tab on a member, then screenshot_tab and read_tab on it', async () => {
+  shotOut = { note: null, painted: true, png: PNG, width: 1280, height: 800, title: 'T', text: 'page text', console: [] };
+  const b = await tools.open(WS, { kind: 'browser', url: 'http://localhost:4400/shot', projectKey: 'api-2' });
+  assert.equal((await tools.screenshot(WS, { tabId: b.tabId })).items[0].attId, 'att_00000001');
+  assert.equal((await tools.read(WS, { tabId: b.tabId })).text, 'page text');
+});
+
+test('a No-project chat naming a projectKey is still NO_PROJECT', async () => {
+  await refuses(tools.open(BARE, { kind: 'files', projectKey: 'app-1' }), 'NO_PROJECT');
+});
+
+test('project chat: its own projectKey is accepted, another is OUT_OF_SCOPE', async () => {
+  const r = await tools.open(CHAT, { kind: 'terminal', projectKey: 'app-1' });
+  assert.equal(r.projectKey, undefined);
+  assert.equal(mirror.list('', `chat:${CHAT}`).find((x) => x.id === r.tabId).target, null);
+  await refuses(tools.open(CHAT, { kind: 'terminal', projectKey: 'app-2' }), 'OUT_OF_SCOPE');
+});
+
+test('a refusal takes no slot: three valid opens still pass after one', async () => {
+  const T = 'T-slot';
+  await refuses(tools.open(WS, { kind: 'browser' }, { turn: T }), 'MEMBER_REQUIRED');
+  await refuses(tools.open(WS, { kind: 'browser', projectKey: 'zzz' }, { turn: T }), 'NOT_MEMBER');
+  for (const p of [4400]) for (const q of ['a', 'b', 'c']) await tools.open(WS, { kind: 'browser', url: `http://localhost:${p}/${q}`, projectKey: 'app-1' }, { turn: T });
+  tools.endTurn(T);
 });

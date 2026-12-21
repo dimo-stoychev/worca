@@ -41,7 +41,7 @@ The **If the source branch has diverged** setting has three choices:
 
 Set it for every project in **Settings › Runs › Sync before run**, or for one project in the **This project** section of its sync dialog, where **Default** follows the setting from Settings. That section also has **Sync before run** (On or Off). The Settings card adds **Sync the source branch before each run**, **Remote** and **Check remotes in the background**.
 
-A scheduled run cannot ask. With **Ask me**, a scheduled run starts from origin. The schedule sheet has its own **If the base has diverged** choice (**Project setting**, **Start from origin** or **Don't run**) and an **Auto-sync before the run** switch.
+A scheduled run cannot ask. With **Ask me**, a scheduled run starts from origin. The New schedule dialog (New run’s **Schedule…**) has its own **If the base has diverged** choice (**Project setting**, **Start from origin** or **Don't run**) and an **Auto-sync before the run** switch.
 
 ## Sync by hand
 

@@ -230,7 +230,7 @@ test('Providers is a tab of the Models page: its loader, the page title, the pag
 
 test('Models is a page of its own: the catalog, the Engines card from GET /api/settings, a card deep link, its banner and leave-guard', async () => {
   // A bridged catalog row that is not signed in yet: its provider's sub-group says so once, and its fix goes to the
-  // Providers tab (an OpenAI-compatible key); a Copilot one opens the setup assistant on Model access instead (AC-4.5).
+  // Providers tab (an OpenAI-compatible key); a Copilot one opens the setup guide on Models instead (AC-4.5).
   const CP = { id: 'oa-gpt', label: 'GPT (OpenAI-compatible)', efforts: ['medium'], upstream: { provider: 'openai', api: 'openai-chat', model: 'gpt-5' },
     bridged: 'openai', needsSignIn: true, signInReason: 'not_signed_in', signInMessage: 'not signed in' };
   const COPILOT = { id: 'cp-gpt', label: 'GPT (Copilot)', efforts: ['medium'], upstream: { provider: 'copilot', api: 'openai-chat', model: 'gpt-5' },
@@ -273,13 +273,13 @@ test('Models is a page of its own: the catalog, the Engines card from GET /api/s
       await settle();
       assert.equal(window.location.hash, '#models/providers/openai', 'the global entry is on the OpenAI-compatible row');
     } },
-    { name: 'a Copilot row\'s Sign in opens the setup assistant on Model access, and the page stays (AC-4.5, R-qa-4)', run: async () => {
+    { name: 'a Copilot row\'s Sign in opens the setup assistant on Models, and the page stays (AC-4.5, R-qa-4)', run: async () => {
       const { window, doc } = await boot({ routes: { '/api/models': { models: [COPILOT], predefined: [], efforts: [] } } });
       await go(window, 'models');
       doc.querySelector('#models-list .mdl-fix[data-row="copilot"]').click();
       await settle();
       assert.ok(doc.getElementById('setup-modal'), 'the assistant is up');
-      assert.equal(doc.querySelector('#setup-modal h2#setup-title').textContent, 'Where should Worca get its models?');
+      assert.equal(doc.querySelector('#setup-modal h2#setup-title').textContent, 'Add models from your providers');
       assert.equal(window.location.hash, '#models');
     } },
     { name: '#models loads the catalog and GET /api/settings into its own section, titled Models; Settings has no Models tab', run: async () => {

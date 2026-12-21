@@ -58,9 +58,9 @@ test('a model of the other engine, or an effort the engine lacks, is refused nam
   // #555: the error names the visible label; `field` keeps the slot.
   assert.equal(wrong.body.error, '“Step models”: "claude-opus-5-5" runs on Claude Code; this slot picks a model OpenAI Codex can run.');
   assert.equal(wrong.body.field, 'stepModels.codex.reviewer');
-  const effort = await post('/api/settings', { stepModels: { codex: { reviewer: { effort: 'max' } } } });
+  const effort = await post('/api/settings', { stepModels: { codex: { reviewer: { effort: 'none' } } } });
   assert.equal(effort.status, 400);
-  assert.equal(effort.body.error, '“Step models” must be one of minimal, low, medium, high.');
+  assert.equal(effort.body.error, '“Step models” must be one of minimal, low, medium, high, xhigh, max, ultra.');
   assert.equal(effort.body.field, 'stepModels.codex.reviewer.effort');
   const engine = await post('/api/settings', { stepModels: { gpt: {} } });
   assert.match(engine.body.error, /unknown engine "gpt"/);
@@ -200,7 +200,7 @@ test('#1450: GET /api/settings exposes roleDefaults and claudeAuth; GET /api/run
   const q = `/api/run-defaults?projectDir=${encodeURIComponent(projectDir)}`;
   let d = (await get(q)).body;
   assert.deepEqual(d.effectiveRoles.claude.deep, { model: 'claude-opus-5-5', source: 'worca-default' });
-  assert.deepEqual(d.effectiveRoles.codex.everyday, { model: 'gpt-6.1-sol', source: 'worca-default' });
+  assert.deepEqual(d.effectiveRoles.codex.everyday, { model: 'gpt-6.2-sol', source: 'worca-default' });
   assert.deepEqual(d.effectiveRoles.copilot.deep, { source: 'tool-decides' });
   const r = await post('/api/settings', { modelRoles: { claude: { deep: { cliDecides: true }, quick: { model: 'claude-haiku-4-5' } } } });
   assert.equal(r.status, 200, JSON.stringify(r.body));

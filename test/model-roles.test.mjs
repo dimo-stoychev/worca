@@ -278,9 +278,9 @@ test('modelRoles.codex applies only to Codex', async () => {
   assert.equal((await resolveStepModels(projectDir, undefined, 'codex')).implementer.model, 'gpt-5.5');
   writeUser({ modelRoles: { codex: { everyday: { model: 'claude-opus-5-5' } } } });
   // A Codex role on a model Codex cannot run falls to Codex's Worca default.
-  assert.equal((await resolveStepModels(projectDir, undefined, 'codex')).implementer.model, 'gpt-6.1-sol');
+  assert.equal((await resolveStepModels(projectDir, undefined, 'codex')).implementer.model, 'gpt-6.2-sol');
   const codex = await resolveGraph(projectDir, 'wf_default', REG(), undefined, { engine: 'codex' });
-  assert.equal(nodeOf(codex, 'implementer').model, 'gpt-6.1-sol');
+  assert.equal(nodeOf(codex, 'implementer').model, 'gpt-6.2-sol');
 });
 
 // --- validation and writes --------------------------------------------------

@@ -993,3 +993,17 @@ test('stateIn: a panel whose open is still waiting on the sessions reads as open
   assert.equal(b.panel.stateIn({ type: 'chat', id: 'ask_0000aaaa' })?.open, true);
   release(); await tick();
 });
+
+test('a workspace chat (blocked view) shows an adopted Files tab and opens it', async () => {
+  const b = boot({ ctx: { view: 'chat', chatId: 'ask_ws01', workspaceId: 'wks-1' } });
+  const chat = { type: 'chat', id: 'ask_ws01' };
+  b.model.adopt(chat, [{ id: 'tab_wsf', kind: 'files', target: { path: '.', dir: true, member: 'api-2' } }]);
+  b.panel.onContextChange();
+  await b.panel.open();
+  await tick();
+  assert.deepEqual(b.tabsText(), ['Files']);
+  assert.equal(b.model.get('tab_wsf').state.member, 'api-2');
+  b.doc.querySelector('.tool-tabs [role="tab"], .tool-tabs button')?.click();
+  await tick();
+  assert.ok(b.log.some(([e, id]) => e === 'mount' && id === 'tab_wsf'), 'the Files tab is mounted');
+});

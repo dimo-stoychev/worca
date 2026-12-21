@@ -50,8 +50,8 @@ function askHint(locked, catalog = CATALOG.filter((m) => m.engine === 'claude'))
 }
 
 test('renderAskEngineSection: broker-locked engines share one sentence; "start on Claude" is said once', () => {
-  const text = askHint(['codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen']);
-  assert.match(text, /Chat on OpenAI Codex, GitHub Copilot, Gemini CLI, Goose, OpenCode and Qwen Code is off while the credential broker is on\./);
+  const text = askHint(['codex', 'copilot', 'goose', 'opencode', 'qwen']);
+  assert.match(text, /Chat on OpenAI Codex, GitHub Copilot, Goose, OpenCode and Qwen Code is off while the credential broker is on\./);
   assert.equal((text.match(/Chat on /g) || []).length, 1);
   assert.equal((text.match(/start on Claude/g) || []).length, 1);
   assert.ok(text.endsWith('New chats start on Claude Code.'));
@@ -60,7 +60,7 @@ test('renderAskEngineSection: broker-locked engines share one sentence; "start o
 test('renderAskEngineSection: a mix of reasons gives one sentence per reason; one engine reads naturally', () => {
   const mixed = askHint(['codex', 'copilot']);
   assert.match(mixed, /Chat on OpenAI Codex and GitHub Copilot is off while the credential broker is on\./);
-  assert.match(mixed, /Chat on Gemini CLI, Goose, OpenCode and Qwen Code needs a model of their own/);
+  assert.match(mixed, /Chat on Goose, OpenCode and Qwen Code needs a model of their own/);
   assert.equal((mixed.match(/start on Claude/g) || []).length, 1);
   const all = CATALOG.filter((m) => m.engine === 'claude').concat(['copilot', 'gemini', 'goose', 'opencode', 'qwen'].map((engine) => ({ id: `${engine}-m`, label: engine, engine })));
   const one = askHint(['codex'], all);
@@ -89,4 +89,22 @@ test('index.html carries the card; app.js paints and saves it', () => {
   const app = readFileSync(new URL('../ui/public/app.js', import.meta.url), 'utf8');
   assert.match(app, /renderAskEngineSection\(/);
   assert.match(app, /askPatchToSettingsBody\(readAskEngineSection\(/);
+});
+
+test('renderAskEngineSection: a saved unavailable Chat engine (e.g. gemini) is shown as unavailable without switching by itself', () => {
+  const dom = trackDom(new JSDOM('<div id="h"></div>'));
+  const host = dom.window.document.getElementById('h');
+  renderAskEngineSection(host, { catalog: CATALOG, askEngine: undefined, askEngineUnavailable: 'gemini', defaults: {} });
+  const sel = host.querySelector('[data-setting="askEngine"] select');
+  assert.equal(sel.value, 'gemini');
+  const opt = sel.querySelector('option[value="gemini"]');
+  assert.equal(opt.disabled, true);
+  assert.equal(opt.textContent, 'Antigravity (AGY) (unavailable)');
+  assert.match(host.querySelector('.ask-engine-unavailable').textContent, /Antigravity \(AGY\).*no longer available for Chat/);
+  // Picking another engine (or clicking Use default) marks askEngine dirty for Save.
+  sel.value = 'codex';
+  sel.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  assert.deepEqual(askPatchToSettingsBody(readAskEngineSection(host)), { askEngine: 'codex' });
+  host.querySelector('[data-setting="askEngine"] .inherit-clear').click();
+  assert.deepEqual(askPatchToSettingsBody(readAskEngineSection(host)), { askEngine: null });
 });

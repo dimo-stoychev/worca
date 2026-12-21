@@ -36,7 +36,7 @@ function injectFiles(ctx, files) {
   input.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
 }
 
-const mkFile = (ctx, name, content) => new ctx.window.File([content], name, { type: 'text/plain' });
+const mkFile = (ctx, name, content, lastModified = 1000) => new ctx.window.File([content], name, { type: 'text/plain', lastModified });
 
 test('ask-panel-composer: attach → chip; send posts base64 attachments and the picker model', async () => {
   const bodies = [];
@@ -76,16 +76,34 @@ test('ask-panel-composer: attach → chip; send posts base64 attachments and the
   assert.deepEqual(ctx.wsSends.at(-1), { type: 'subscribe', threadId: TID });
 });
 
-test('ask-panel-composer: attachment chips — dedupe by name (newest wins), bad extension/oversize rejected inline, × removes, at most 8', async () => {
+test('ask-panel-composer: attachment chips — a re-pick of the same file replaces its chip, bad extension/oversize rejected inline, × removes, at most 8', async () => {
   await checkRows([
     { name: 'ask-panel-composer: dedupe by name — newest wins, one chip', run: async () => {
       const ctx = makePanel({ fetchHandler: apiHandler() });
       ctx.panel.open();
       injectFiles(ctx, [mkFile(ctx, 'a.md', 'first')]);
       await ctx.tick(); await ctx.tick();
-      injectFiles(ctx, [mkFile(ctx, 'a.md', 'second')]);
+      injectFiles(ctx, [mkFile(ctx, 'a.md', 'first')]);
       await ctx.tick(); await ctx.tick();
       assert.equal(ctx.doc.querySelectorAll('.ask-chip').length, 1);
+    } },
+    { name: 'ask-panel-composer: a re-picked file keeps its chip\'s position', run: async () => {
+      const ctx = makePanel({ fetchHandler: apiHandler() });
+      ctx.panel.open();
+      injectFiles(ctx, [mkFile(ctx, 'a.md', 'first')]);
+      await ctx.tick(); await ctx.tick();
+      injectFiles(ctx, [mkFile(ctx, 'b.md', 'second')]);
+      await ctx.tick(); await ctx.tick();
+      injectFiles(ctx, [mkFile(ctx, 'a.md', 'first')]);
+      await ctx.tick(); await ctx.tick();
+      assert.deepEqual([...ctx.doc.querySelectorAll('.ask-chip .ask-chip-name')].map((n) => n.textContent), ['a.md', 'b.md']);
+    } },
+    { name: 'ask-panel-composer: a chip\'s name has New run\'s tooltip: name and size', run: async () => {
+      const ctx = makePanel({ fetchHandler: apiHandler() });
+      ctx.panel.open();
+      injectFiles(ctx, [mkFile(ctx, 'notes.md', 'twelve bytes'), mkFile(ctx, 'empty.md', '')]);
+      await ctx.tick(); await ctx.tick(); await ctx.tick();
+      assert.deepEqual([...ctx.doc.querySelectorAll('.ask-chip .ask-chip-name')].map((n) => n.title), ['notes.md · 12 B', 'empty.md · 0 B']);
     } },
     { name: 'ask-panel-composer: bad extension and oversize rejected inline; the × removes a chip', run: async () => {
       const ctx = makePanel({ fetchHandler: apiHandler() });
@@ -1341,4 +1359,93 @@ test('a throwing storage still switches drafts', async () => {
   typeIn(ctx, 'for B');
   await goTo(ctx, CHAT_A);
   assert.equal(shown(ctx), 'for A');
+});
+
+test('ask-panel-composer: two different files with one name both ride the message', async () => {
+  const bodies = [];
+  const calls = {
+    messages: (url, opts) => { bodies.push(JSON.parse(opts.body)); return { ok: true, status: 202, json: async () => ({ userMessageId: 'askm_u0000001', assistantMessageId: MID }) }; },
+  };
+  const ctx = makePanel({ fetchHandler: apiHandler(calls), getPageContext: () => ({ view: 'new' }) });
+  ctx.panel.open();
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'one', 1000)]);
+  await ctx.tick(); await ctx.tick();
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'two!', 2000)]);
+  await ctx.tick(); await ctx.tick();
+  assert.equal(ctx.doc.querySelectorAll('.ask-chip').length, 2);
+  ctx.doc.querySelector('textarea.ask-input').value = 'go';
+  ctx.doc.querySelector('[data-ask-send]').click();
+  await ctx.tick(); await ctx.tick(); await ctx.tick();
+  assert.deepEqual(bodies[0].attachments.map((a) => [a.name, a.dataBase64]),
+    [['notes.md', Buffer.from('one').toString('base64')], ['notes-2.md', Buffer.from('two!').toString('base64')]]);
+});
+
+function bodiesRig() {
+  const bodies = [];
+  const calls = { messages: (url, opts) => { bodies.push(JSON.parse(opts.body)); return { ok: true, status: 202, json: async () => ({ userMessageId: 'askm_u0000001', assistantMessageId: MID }) }; } };
+  const ctx = makePanel({ fetchHandler: apiHandler(calls) });
+  ctx.panel.open();
+  return { ctx, bodies };
+}
+const send = async (ctx, text = 'go') => {
+  ctx.doc.querySelector('textarea.ask-input').value = text;
+  ctx.doc.querySelector('[data-ask-send]').click();
+  for (let i = 0; i < 4; i += 1) await ctx.tick();
+};
+
+test('two files of one name get their own chip names, remove labels and thumbnail alt text, and are sent under them', async () => {
+  const { ctx, bodies } = bodiesRig();
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'a', 1)]);
+  await ctx.tick(); await ctx.tick();
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'b', 2)]);
+  await ctx.tick(); await ctx.tick();
+  const png = (t) => new ctx.window.File(['not really a png'], 'shot.png', { type: 'image/png', lastModified: t });
+  injectFiles(ctx, [png(1)]);
+  await ctx.tick(); await ctx.tick();
+  injectFiles(ctx, [png(2)]);
+  await ctx.tick(); await ctx.tick();
+  assert.deepEqual(fileNames(ctx), ['notes.md', 'notes-2.md', 'shot.png', 'shot-2.png']);
+  const labels = [...ctx.doc.querySelectorAll('.ask-composer .ask-chip-x')].map((x) => x.getAttribute('aria-label'));
+  assert.deepEqual(labels, ['Remove notes.md', 'Remove notes-2.md', 'Remove shot.png', 'Remove shot-2.png']);
+  assert.deepEqual([...ctx.doc.querySelectorAll('.ask-composer img.ask-chip-thumb')].map((i) => i.alt), ['shot.png', 'shot-2.png']);
+  await send(ctx);
+  assert.deepEqual(bodies[0].attachments.map((a) => a.name), ['notes.md', 'notes-2.md', 'shot.png', 'shot-2.png']);
+});
+
+test('removing a chip keeps the other chips\' names', async () => {
+  const { ctx } = bodiesRig();
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'a', 1)]);
+  await ctx.tick(); await ctx.tick();
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'b', 2)]);
+  await ctx.tick(); await ctx.tick();
+  ctx.doc.querySelector('.ask-composer .ask-chip-x').click();
+  assert.deepEqual(fileNames(ctx), ['notes-2.md']);
+});
+
+test('a file picked again after an edit replaces its earlier chip', async () => {
+  const { ctx, bodies } = bodiesRig();
+  const old = mkFile(ctx, 'notes.md', 'old', 1);
+  injectFiles(ctx, [old]);
+  await ctx.tick(); await ctx.tick();
+  Object.defineProperty(old, 'slice', { value: () => ({ arrayBuffer: () => Promise.reject(new Error('NotReadableError')) }), configurable: true });
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'new', 2)]);
+  for (let i = 0; i < 4; i += 1) await ctx.tick();
+  assert.deepEqual(fileNames(ctx), ['notes.md']);
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'b', 3)]);
+  for (let i = 0; i < 4; i += 1) await ctx.tick();
+  assert.deepEqual(fileNames(ctx), ['notes.md', 'notes-2.md']);
+  await send(ctx);
+  assert.deepEqual(bodies[0].attachments, [
+    { name: 'notes.md', dataBase64: Buffer.from('new').toString('base64') },
+    { name: 'notes-2.md', dataBase64: Buffer.from('b').toString('base64') }]);
+});
+
+test('a kept draft restores its chips under the same names', async () => {
+  const ctx = await draftRig();
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'a', 1)]); await idle(ctx);
+  injectFiles(ctx, [mkFile(ctx, 'notes.md', 'b', 2)]); await idle(ctx);
+  assert.deepEqual(fileNames(ctx), ['notes.md', 'notes-2.md']);
+  await goTo(ctx, CHAT_B);
+  await goTo(ctx, CHAT_A);
+  assert.deepEqual(fileNames(ctx), ['notes.md', 'notes-2.md']);
 });

@@ -33,8 +33,12 @@ test('a run and its file: there, exact path only, and a malformed id is not ther
   assert.equal(await r.artifact(run.id, 'nope.md'), false);
   assert.equal(await r.artifact(run.id, ''), false);
   // The row lookup lower-cases the id; the reader still wants the run id's own form.
-  assert.equal(r.run(run.id.toUpperCase()), false);
-  assert.equal(await r.artifact(run.id.toUpperCase(), 'plan.md'), false);
+  // A random id can be all digits (one in about 40), which upper-casing leaves as it is: take one with a letter.
+  let lettered = run;
+  while (!/[a-f]/.test(lettered.id)) lettered = await seedPipeline(projectDir, { title: 'L', status: 'done' });
+  assert.equal(r.run(lettered.id), true);
+  assert.equal(r.run(lettered.id.toUpperCase()), false);
+  assert.equal(await r.artifact(lettered.id.toUpperCase(), 'plan.md'), false);
   assert.equal(r.run('0badc0de'), false);
 });
 

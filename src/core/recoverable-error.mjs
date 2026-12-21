@@ -107,16 +107,19 @@ const LIMIT_RESET_MAX_AHEAD_MS = 8 * 24 * 3_600_000;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];   // Monday = 0, as recurrence.mjs
 // "resets 6pm", "resets at 5pm", "it resets 6pm", "resets Mon 9am", "resets Oct 12, 3pm",
-// "Try again at 6pm", "try again at 3:05 PM", "try again at 15:47" — each with an optional "(Area/City)".
+// "Try again at 6pm", "try again at 3:05 PM", "try again at 15:47", "try again at Dec 13th, 2026 12:08 AM"
+// — each with an optional "(Area/City)".
 const LIMIT_AT_RE = new RegExp(
   String.raw`\b(?:resets?|try again)\s+(?:at\s+)?`
   + String.raw`(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+(?:at\s+)?`
-  + String.raw`|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?`
+  + String.raw`|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:(\d{4}),?\s+)?(?:at\s+)?)?`
   + String.raw`(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?(?:m\b\.?)?(?![\d:])`
   + String.raw`(?:\s*\(([A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+)\))?`,
   'i');
-// "try again in 2 hours 13 minutes", "try again in 3 days 1 hour", "resets in 45 minutes"
-const LIMIT_IN_RE = /\b(?:try again|resets?)\s+in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?)\b[\s,]*(?:and\s+)?)+)/i;
+// "try again in 2 hours 13 minutes", "try again in 3 days 1 hour", "resets in 45 minutes",
+// "Resets in 3h0m7s" (Antigravity CLI), "refresh in 1 day, 15 hours" (Antigravity usage).
+const LIMIT_IN_RE = /\b(?:try again|resets?|refresh(?:es)?)\s+in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])(?![a-z])[\s,]*(?:and\s+)?)+)/i;
+const LIMIT_ISO_RE = /\b(?:resets?|try again)\s+(?:at\s+)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))/i;
 
 function serverTimeZone() {
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; return isValidTimeZone(tz) ? tz : 'UTC'; }
@@ -131,7 +134,8 @@ function serverTimeZone() {
 /** #1450: whether a usage limit is one model family's ("You've hit your Fable limit") or the whole connection's.
  *  @returns {'model'|'connection'} */
 export function limitScopeOf(detail) {
-  return /hit your (fable|mythos|opus|sonnet|haiku)\b[^.]*\blimit/i.test(String(detail ?? '')) ? 'model' : 'connection';
+  const s = String(detail ?? '');
+  return /hit your (fable|mythos|opus|sonnet|haiku)\b[^.]*\blimit|exhausted your quota on this model/i.test(s) ? 'model' : 'connection';
 }
 
 export function limitResetAt(err, { now = Date.now(), tz = serverTimeZone() } = {}) {
@@ -140,17 +144,22 @@ export function limitResetAt(err, { now = Date.now(), tz = serverTimeZone() } = 
     if (!msg) return null;
     const within = (t) => (Number.isFinite(t) && t > now && t - now <= LIMIT_RESET_MAX_AHEAD_MS ? t : null);
     if (isFreeDailyLimit(msg)) return within(freeDailyResetAt(msg, now));
+    const isoMatch = LIMIT_ISO_RE.exec(msg);
+    if (isoMatch) {
+      const t = Date.parse(isoMatch[1]);
+      if (Number.isFinite(t)) return within(t);
+    }
     const rel = LIMIT_IN_RE.exec(msg);
     if (rel) {
       let ms = 0;
-      for (const [, n, unit] of rel[1].matchAll(/(\d+)\s*(d|h|m)/gi)) {
-        ms += Number(n) * ({ d: 86_400_000, h: 3_600_000, m: 60_000 })[unit.toLowerCase()];
+      for (const [, n, unit] of rel[1].matchAll(/(\d+)\s*(days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])/gi)) {
+        ms += Number(n) * ({ d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 })[unit[0].toLowerCase()];
       }
       return ms > 0 ? within(now + ms) : null;
     }
     const m = LIMIT_AT_RE.exec(msg);
     if (!m) return null;
-    const [, wd, mon, dayStr, hStr, minStr, ap, zone] = m;
+    const [, wd, mon, dayStr, yearStr, hStr, minStr, ap, zone] = m;
     let hh = Number(hStr);
     const mm = minStr == null ? 0 : Number(minStr);
     if (mm > 59) return null;
@@ -165,7 +174,8 @@ export function limitResetAt(err, { now = Date.now(), tz = serverTimeZone() } = 
     if (mon) {
       const mo = MONTHS.indexOf(mon.toLowerCase()) + 1;
       const d = Number(dayStr);
-      for (const y of [today.y, today.y + 1]) {
+      const years = yearStr ? [Number(yearStr)] : [today.y, today.y + 1];
+      for (const y of years) {
         const t = zonedToUtc({ y, m: mo, d, hh, mm }, zoneTz);
         if (zonedParts(t, zoneTz).d !== d) return null;          // "Feb 30"
         if (t > now) return within(t);

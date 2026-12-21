@@ -6,11 +6,12 @@ import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 import {
-  connectionOf, harnessesOf, runsOn, effortOn, effortsOn, connectionLabel, connectionKey, suggestModelHandle, runsOnText, codexReaches, pickEffortsOn,
+  connectionOf, harnessesOf, runsOn, effortOn, effortsOn, effortWithin, HARNESS_DEFAULT_EFFORTS, connectionLabel, connectionKey, suggestModelHandle, runsOnText, codexReaches, pickEffortsOn,
 } from '../src/shared/connections.mjs';
 import { listModels, enginesOfModel, engineOfModel, modelRunsOn, modelForEngine, foreignRunModel, catalogHasModel, modelConnection } from '../src/core/config.mjs';
 import { addGlobalModel } from '../src/core/settings.mjs';
-import { findCodexEndpointEntry } from '../src/core/engines/codex-endpoint.mjs';
+import { findCodexEndpointEntry, codexModelEfforts } from '../src/core/engines/codex-endpoint.mjs';
+import { CODEX_DEFAULT_EFFORTS } from '../src/core/model-env.mjs';
 import { _resetForTests } from '../src/core/db.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
@@ -62,13 +63,47 @@ test('labels and keys: whose allowance a model spends', () => {
 });
 
 test('efforts: a model on two harnesses keeps its own list; the other harness takes the nearest', () => {
-  assert.equal(effortOn('max', 'codex'), 'high');
-  assert.equal(effortOn('xhigh', 'codex'), 'high');
+  assert.equal(effortOn('max', 'codex'), 'max');
+  assert.equal(effortOn('xhigh', 'codex'), 'xhigh');
+  assert.equal(effortOn('ultra', 'claude'), 'max');
   assert.equal(effortOn('minimal', 'claude'), 'medium');
   assert.equal(effortOn('medium', 'codex'), 'medium');
   assert.equal(effortOn('high', 'cursor'), null, 'Cursor takes none');
+  // A Claude Code entry on Codex: its support there is unknown, so its efforts map onto Codex's four defaults.
   assert.deepEqual(effortsOn({ efforts: ['medium', 'high', 'xhigh', 'max'] }, 'codex'), ['medium', 'high']);
   assert.deepEqual(effortsOn({ efforts: ['minimal', 'low', 'medium', 'high'] }, 'claude'), ['medium', 'high']);
+  // A Codex entry on Codex keeps its own list, all seven included.
+  assert.deepEqual(effortsOn({ engine: 'codex', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }, 'codex'), ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+  assert.deepEqual([...HARNESS_DEFAULT_EFFORTS.codex], CODEX_DEFAULT_EFFORTS, 'kept equal to model-env.mjs');
+});
+
+test('effortWithin: the effort a model takes — itself, else the highest below it, else its lowest; none from an empty list', () => {
+  const astra = ['high', 'xhigh', 'max'];
+  assert.equal(effortWithin('xhigh', astra), 'xhigh');
+  assert.equal(effortWithin('medium', astra), 'high', 'nothing at or below medium: the lowest it takes');
+  assert.equal(effortWithin('ultra', astra), 'max');
+  assert.equal(effortWithin('max', CODEX_DEFAULT_EFFORTS), 'high', 'a Claude-scale max on the four: high, as effortOn gave before');
+  assert.equal(effortWithin('xhigh', CODEX_DEFAULT_EFFORTS), 'high');
+  assert.equal(effortWithin('minimal', ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']), 'low');
+  assert.equal(effortWithin('none', CODEX_DEFAULT_EFFORTS), 'minimal');
+  assert.equal(effortWithin('xhigh', ['low', 'high', 'ultra']), 'high', 'a gap: the one below');
+  assert.equal(effortWithin('high', []), null, 'a model that takes none: send none');
+  assert.equal(effortWithin('turbo', CODEX_DEFAULT_EFFORTS), null, 'an unknown word');
+  assert.equal(effortWithin('', CODEX_DEFAULT_EFFORTS), null);
+  assert.equal(effortWithin(undefined, astra), null);
+});
+
+test('codexModelEfforts: a user layer first (its own list; a Claude Code entry mapped onto the four), then the built-ins, else null', async () => {
+  await addGlobalModel({ id: 'cx-old', engine: 'codex', upstream: { ...RESPONSES } });
+  await addGlobalModel({ id: 'cx-all', engine: 'codex', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] });
+  await addGlobalModel({ id: 'gw-both', upstream: { ...RESPONSES } });
+  assert.deepEqual(codexModelEfforts('cx-old'), CODEX_DEFAULT_EFFORTS, 'no efforts stored: the four');
+  assert.deepEqual(codexModelEfforts('CX-ALL'), ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'all seven, chosen');
+  assert.deepEqual(codexModelEfforts('gw-both'), ['medium', 'high'], 'a Claude Code entry Codex reaches');
+  assert.deepEqual(codexModelEfforts('gpt-6.2-sol'), ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'a built-in (no cache under node:test): the static list');
+  assert.deepEqual(codexModelEfforts('gpt-5.5'), CODEX_DEFAULT_EFFORTS);
+  assert.equal(codexModelEfforts('no-such-model'), null);
+  assert.equal(codexModelEfforts(''), null);
 });
 
 test('the editor words: a suggested id and what a connection runs on', () => {

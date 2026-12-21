@@ -955,6 +955,16 @@ test('an archived live interrupted run leaves Running: in the acting tab, and in
   assert.equal(rowEl(b.doc, '[data-run-id="r-park"]'), null, 'the other tab drops it too');
 });
 
+test('a withdrawn resume (pipelines-changed withdrawnRunIds) drops its starting card in every tab', async () => {
+  const b = await boot();
+  b.recv({ type: 'hello', runs: [live('r-lost', { pipelineId: 'eeee0005', title: 'Lost thing', status: 'starting' })] });
+  go(b.window, 'runs'); await settle(b.window);
+  assert.ok(rowEl(b.doc, '[data-run-id="r-lost"]'), 'the starting card is listed');
+  b.recv({ type: 'pipelines-changed', action: 'updated', withdrawnRunIds: ['r-lost'] });
+  await settle(b.window, 8);
+  assert.equal(rowEl(b.doc, '[data-run-id="r-lost"]'), null, 'the withdrawn card is gone');
+});
+
 test('Delete (Advanced): one confirm naming what goes and what stays', async () => {
   const { window, doc, posts, confirmWith } = await boot();
   go(window, 'runs'); await settle(window);
@@ -967,6 +977,257 @@ test('Delete (Advanced): one confirm naming what goes and what stays', async () 
   assert.match(modal.textContent, /Keeps remote branches, pull requests and their cost in Statistics/);
   await confirmWith(false);
   assert.equal(posts.length, 0, 'cancel posts nothing');
+});
+
+// #1566: the Runs page must not reopen a run that a bulk Archive / Delete (or another tab, or the CLI) removed.
+const LAST = 'worca-cc.runs.last';
+const lastRun = (window) => JSON.parse(window.localStorage.getItem(LAST) || 'null');
+// The bulk answer: every pipeline target is done, and History stops listing it.
+const removing = (box) => (body) => {
+  const ids = body.targets.map((t) => t.pipelineId).filter(Boolean);
+  box.rows = box.rows.filter((r) => !ids.includes(r.id));
+  return { ok: true, action: body.action, done: ids.map((id) => ({ id, title: id })), cancelled: [], skipped: [] };
+};
+const rowMenu = (window, doc, id) => {
+  click(window, itemOf(doc, `[data-pipeline-id="${id}"]`).querySelector(':scope > .runs-row-tail .runs-more'));
+  return Object.fromEntries([...doc.querySelectorAll('.wfv-menu [role^="menuitem"]')].map((n) => [n.querySelector('.wfv-menu-l').textContent, n]));
+};
+
+test('deleting every run while one is open: the pane leaves it and #runs shows the empty list', async () => {
+  const box = { rows: [...HIST] };
+  const { window, doc, posts, confirmWith } = await boot({ history: () => box.rows, bulk: removing(box) });
+  go(window, `history/${KEY}/aaaa0001`); await settle(window);
+  assert.ok(doc.getElementById('hist-shell').classList.contains('detail-open'));
+  assert.equal(lastRun(window).pipelineId, 'aaaa0001', 'the pane remembers the open run');
+  for (const id of ['aaaa0001', 'aaaa0002']) {
+    tick(window, itemOf(doc, `[data-pipeline-id="${id}"]`).querySelector('.runs-check'));
+    await settle(window);
+  }
+  click(window, doc.querySelector('#runs-bulk [data-bulk="delete"]'));
+  await settle(window);
+  await confirmWith(true);
+  assert.equal(posts.at(-1).action, 'delete');
+  assert.equal(lastRun(window), null, 'the deleted run is forgotten');
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false, 'the pane left the deleted run');
+  go(window, 'new'); await settle(window);
+  click(window, doc.querySelector('.nav button[data-nav="runs"]')); await settle(window);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+  assert.equal(doc.getElementById('runs-empty').hidden, false, 'the empty list');
+});
+
+test('a bulk Archive of the remembered run (not open) forgets it; archiving another run keeps it', async () => {
+  const box = { rows: [...HIST] };
+  const { window, doc, posts } = await boot({ history: () => box.rows, bulk: removing(box) });
+  go(window, 'runs'); await settle(window);
+  window.localStorage.setItem(LAST, JSON.stringify({ runId: '', pipelineId: 'aaaa0002', projectKey: KEY }));
+  click(window, rowMenu(window, doc, 'aaaa0001').Archive);
+  await settle(window, 8);
+  assert.equal(posts.at(-1).action, 'archive');
+  assert.equal(lastRun(window).pipelineId, 'aaaa0002', 'a run the action did not remove stays remembered');
+  click(window, rowMenu(window, doc, 'aaaa0002').Archive);
+  await settle(window, 8);
+  assert.equal(lastRun(window), null, 'the archived remembered run is forgotten');
+  go(window, 'new'); await settle(window);
+  go(window, 'runs'); await settle(window);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+});
+
+test('a reload onto #runs whose remembered saved run History no longer lists lands on the list', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'gone0001', projectKey: KEY }) };
+  const { window, doc } = await boot({ url: 'http://localhost:4317/#runs', storage, history: [] });
+  const depth = window.history.length;
+  await settle(window, 8);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(window.history.length, depth, 'the bounce REPLACED the restored route');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+  assert.equal(lastRun(window), null, 'the gone run is forgotten');
+});
+
+test('a remembered saved run that History still lists still reopens', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'aaaa0001', projectKey: KEY }) };
+  const { window, doc } = await boot({ storage });
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.ok(doc.getElementById('hist-shell').classList.contains('detail-open'));
+  assert.equal(lastRun(window).pipelineId, 'aaaa0001');
+});
+
+test('an errored History answer never forgets the remembered run (only a fresh successful answer decides)', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'aaaa0001', projectKey: KEY }) };
+  const { window } = await boot({ storage, history: () => Promise.reject(new Error('down')) });
+  go(window, 'runs'); await settle(window, 8);
+  go(window, 'new'); await settle(window);
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(lastRun(window)?.pipelineId, 'aaaa0001', 'the memory survives a transient History error');
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+});
+
+test('a remembered archived run reopens under Show = Archived', async () => {
+  const storage = { ...VIEW({ show: 'archived' }), [LAST]: JSON.stringify({ runId: '', pipelineId: 'cccc0009', projectKey: KEY }) };
+  const { window } = await boot({ storage });
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  assert.equal(lastRun(window).pipelineId, 'cccc0009', 'the memory is kept');
+});
+
+// PR 1918 review: a run is gone only when both lists, each fresh, do not hold it; only the page the restore opened is
+// left, and only when its own run is gone.
+const paneOpen = (doc) => doc.getElementById('hist-shell').classList.contains('detail-open');
+const savedRun = (id) => ({ [LAST]: JSON.stringify({ runId: '', pipelineId: id, projectKey: KEY }) });
+const failing = (window, re, status = 500) => {
+  const inner = window.fetch;
+  const wrapped = (u, init) => (re.test(String(u))
+    ? Promise.resolve({ ok: false, status, json: async () => ({ error: 'boom' }) }) : inner(u, init));
+  window.fetch = wrapped; globalThis.fetch = wrapped;
+};
+
+test('a restored page stays when the memory is emptied elsewhere and History still lists its run', async () => {
+  const { window, doc, recv } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('aaaa0001') });
+  await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'the restore opened it');
+  window.localStorage.removeItem(LAST);                  // another tab's Back: the memory is shared
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.ok(paneOpen(doc));
+});
+
+test('a restored page whose details fail to load stays while History still lists its run', async () => {
+  const { window, doc, recv } = await boot({ storage: savedRun('aaaa0001') });
+  failing(window, /\/api\/history\/[^/?]+\/aaaa0001$/);
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.equal(lastRun(window), null, 'a run that does not load is not reopened next time (as before)');
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'the page keeps its error; the run is still listed');
+  assert.equal(doc.querySelector('#hist-detail .hd-error').hidden, false);
+});
+
+test('a restored group page that is gone keeps its own message', async () => {
+  const storage = { [LAST]: JSON.stringify({ group: 'group/g-gone' }) };
+  const { window, doc, recv } = await boot({ url: 'http://localhost:4317/#runs', storage });
+  await settle(window, 12);
+  assert.equal(window.location.hash, '#group/g-gone');
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(window.location.hash, '#group/g-gone', 'History does not decide a group page');
+  assert.ok(doc.querySelector('.feature-page-gone'), 'its own "no longer exists" message with the way to Runs');
+});
+
+test('a remembered archived run reopens under Show = All on a cold Archived feed', async () => {
+  const { window, doc } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('cccc0009') });
+  await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  assert.ok(paneOpen(doc));
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009', 'an archived run is not a gone run');
+});
+
+test('a failed Archived feed load never forgets a remembered archived run', async () => {
+  const { window, recv } = await boot({ storage: { ...VIEW({ show: 'archived' }), ...savedRun('cccc0009') } });
+  failing(window, /\/api\/history\?archived=1/);
+  recv({ type: 'pipelines-changed' });                   // not on Runs: a feed loaded at boot is dropped
+  go(window, 'runs'); await settle(window, 12);
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009', 'a feed that failed decides nothing');
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+});
+
+test('a run restored from the archive elsewhere is kept, whichever feed answers first', async () => {
+  const archived = [ARCH];
+  const box = { rows: [...HIST], hold: null };
+  const { window, recv } = await boot({ storage: { ...VIEW({ show: 'archived' }), ...savedRun('cccc0009') }, archived,
+    history: () => (box.hold ? box.hold.then(() => box.rows) : box.rows) });
+  go(window, 'runs'); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  // Restored in another tab: the Archived feed drops the run at once, History lists it late.
+  archived.length = 0;
+  box.rows = [...HIST, { ...ARCH, archived: false, archivedAt: null }];
+  let release;
+  box.hold = new Promise((r) => { release = r; });
+  recv({ type: 'pipelines-changed' }); await settle(window, 8);
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009', 'History has not answered: nothing is decided');
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  release(); await settle(window, 12);
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009');
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+});
+
+test('a 200 History answer that carries no run list decides nothing', async () => {
+  const box = { rows: HIST };
+  const { window, recv } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('aaaa0001'), history: () => box.rows });
+  await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  box.rows = undefined;                                  // a proxy's page: 200, no `pipelines` array
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(lastRun(window)?.pipelineId, 'aaaa0001');
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+});
+
+test('a 200 Archived answer that carries no run list decides nothing, and is not asked for in a loop', async () => {
+  const { window } = await boot({ storage: savedRun('cccc0009') });
+  const inner = window.fetch;
+  let asked = 0;
+  const wrapped = (u, init) => {
+    if (!String(u).includes('/api/history?archived=1')) return inner(u, init);
+    asked += 1;
+    return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+  };
+  window.fetch = wrapped; globalThis.fetch = wrapped;
+  go(window, 'runs'); await settle(window, 12);
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009');
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  assert.ok(asked >= 1, 'History did not list the run, so the Archived feed was asked');
+  const before = asked;
+  await settle(window, 12);
+  assert.equal(asked, before, 'an answer that decides nothing is not asked for again until something changes');
+});
+
+test('a run the person opened from the list is never bounced, though the restore opened it before', async () => {
+  const box = { rows: [...HIST] };
+  const { window, doc, recv } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('aaaa0001'), history: () => box.rows });
+  await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'the restore opened it');
+  click(window, doc.querySelector('#hist-detail .hd-back')); await settle(window);
+  assert.equal(window.location.hash, '#runs');
+  click(window, rowEl(doc, '[data-pipeline-id="aaaa0001"]')); await settle(window);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'the person opened it');
+  box.rows = HIST.filter((r) => r.id !== 'aaaa0001');    // deleted in another tab
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'a clicked route is never bounced');
+  assert.equal(lastRun(window), null, 'the gone run is still forgotten');
+});
+
+test('a change that arrived outside the Runs page never decides from the list it made stale', async () => {
+  const box = { rows: [HIST[1]] };
+  const { window, recv } = await boot({ history: () => box.rows });
+  recv({ type: 'hello', runs: [] }); await settle(window, 8);   // the first connect loads History: only aaaa0002
+  box.rows = [...HIST];                                  // aaaa0001 finished elsewhere
+  recv({ type: 'pipelines-changed' }); await settle(window);   // not on Runs: History is not reloaded
+  window.localStorage.setItem(LAST, savedRun('aaaa0001')[LAST]);   // opened in another tab
+  go(window, 'runs'); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.equal(lastRun(window)?.pipelineId, 'aaaa0001');
+});
+
+test('a restored live run that ended and was deleted lands on the list, not on a page that cannot load', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: 'r-dead', pipelineId: 'gone0001', projectKey: KEY }) };
+  const { window, doc, recv } = await boot({ url: 'http://localhost:4317/#runs', storage });
+  await settle(window, 4);
+  recv({ type: 'hello', runs: [] }); await settle(window, 16);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(paneOpen(doc), false);
+  assert.equal(lastRun(window), null);
+});
+
+test('the existing bounce still happens: a restored page whose run is in neither list is left (replaced)', async () => {
+  const { window, doc } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('gone0001') });
+  const depth = window.history.length;
+  await settle(window, 16);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(window.history.length, depth);
+  assert.equal(paneOpen(doc), false);
+  assert.equal(lastRun(window), null);
 });
 
 test('a plain Run-after chain lists its failed member with "!" and its merged member as Merged (runChains member shape)', async () => {

@@ -28,6 +28,7 @@ export const AGENT_HASH_EXCLUDED = Object.freeze({
   descriptionDerived: 'computed display marker',
   color: 'display only',
   icon: 'display only',
+  iconImage: 'display only (an uploaded image icon)',
   order: 'palette order, display only',
   domain: 'organisational tag, display only',
   portSummary: 'derived text of inputs/outputs, which are hashed',

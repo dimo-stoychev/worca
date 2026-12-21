@@ -54,7 +54,7 @@ test('v2 — the flag off, One conversation as shipped and before its runtime, t
   assert.deepEqual(sessionStartNotices(t, realPortsFn(), { engine: 'claude', verified: { claude: true } }), ['2 steps share one session (n_refine + n_decompose).'], 'no label: the id');
   assert.deepEqual(sessionStartNotices(t, realPortsFn(), { engine: 'claude', labelOf }), ['Sub-agents are not available on Claude Code yet: Refine Plan and Decompose run as separate sessions.'],
     'the shipped gate (Task 53 flips it, and this row with it)');
-  assert.deepEqual(sessionStartNotices(t, realPortsFn(), { engine: 'gemini', labelOf }), ['Gemini CLI has no sub-agents: Refine Plan and Decompose run as separate sessions.']);
+  assert.deepEqual(sessionStartNotices(t, realPortsFn(), { engine: 'gemini', labelOf }), ['Antigravity (AGY) has no sub-agents: Refine Plan and Decompose run as separate sessions.']);
   assert.deepEqual(sessionStartNotices(null, realPortsFn(), { engine: 'claude' }), [], 'no template: nothing');
   assert.deepEqual(sessionStartNotices(shared, realPortsFn(), { engine: 'claude', verified: { claude: true }, labelOf, flagOn: false, sharedReady: true }),
     ['One session is off in Settings › Labs: Refine Plan and Decompose run as separate sessions.'], 'the flag before the mode, as chooseSessionMode');

@@ -11,11 +11,14 @@ export function isSurfaceMode(mode) {
   return typeof mode === 'string' && SURFACE_MODES.includes(mode);
 }
 
-/** The helper calls a turn may make after it ends: the first-turn title and the follow-up suggestions. An event turn
- *  (synthetic) makes neither; a title only replaces an automatic one. */
-export function turnHelperFlags({ synthetic = false, userSeq = 0, titleWasAuto = false } = {}) {
+/** The helper calls a turn may make: the title and the follow-up suggestions. An event turn (synthetic) makes neither.
+ *  A person's turn titles the chat while its title is still automatic (NULL, `titleWasAuto`), whatever rows came
+ *  before it: a link's scope notice or a scope divider can take seq 1, so the row seq is no input, and a chat left
+ *  untitled is titled on its next message (from that message). The turn's `setThreadTitle(…, { onlyIf: null })` keeps a
+ *  title the person or the design gave. `firstTurn` is the turn's name for "this turn titles the chat". */
+export function turnHelperFlags({ synthetic = false, titleWasAuto = false } = {}) {
   return {
-    firstTurn: !synthetic && userSeq === 1 && !!titleWasAuto,
+    firstTurn: !synthetic && !!titleWasAuto,
     suggest: !synthetic,
   };
 }

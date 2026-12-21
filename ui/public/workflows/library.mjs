@@ -10,7 +10,7 @@
 // the selected section as one flat list. Rows drag onto the canvas (HTML5 DnD, application/x-worca — BRIEF.md) and open
 // an inline detail with every action the old Agents and Scripts pages had. Pure DOM over the data app.js hands in
 // (setData); every action is a callback. Every string from user data goes through textContent.
-import { safeAgentIcon, SCRIPT_GLYPH, thumbnailFor } from '../graph/view.mjs';
+import { safeAgentIcon, agentIconOf, SCRIPT_GLYPH, thumbnailFor } from '../graph/view.mjs';
 import { classifyLoops } from '../../../src/shared/graph/loops.mjs';
 import { DND_TYPE, FLOW_CARDS } from './shell.mjs';
 import { toggleMenu } from './menu.mjs';
@@ -362,9 +362,14 @@ export function createLibrary({ doc, host, actions }) {
   }
 
   // ── rows ───────────────────────────────────────────────────────────────────
-  function tile(fam, glyph, viewBox) {
-    const t = h('span', `wfl-ic h-${fam}`);
-    t.appendChild(svg(glyph, viewBox));
+  function tile(fam, glyph, viewBox, image = '') {
+    const t = h('span', `wfl-ic h-${fam}${image ? ' is-img' : ''}`);
+    if (image) {
+      const img = doc.createElement('img');             // never markup: the URL passed isIconImageUrl and goes in as a property
+      img.src = image;
+      img.alt = '';
+      t.appendChild(img);
+    } else t.appendChild(svg(glyph, viewBox));
     return t;
   }
   function portChips(list, { dir, script = false }) {
@@ -397,7 +402,7 @@ export function createLibrary({ doc, host, actions }) {
     return row;
   }
   /** `at`: the folder path a search result lives in (tagged under its port line); null in a folder listing. */
-  function itemRow({ id, kind, key, name, sub, chips = [], fam, glyph, viewBox, draggable, detail, at = null }) {
+  function itemRow({ id, kind, key, name, sub, chips = [], fam, glyph, image = '', viewBox, draggable, detail, at = null }) {
     const item = h('div', `wfl-item${st.flash === id ? ' is-flash' : ''}`);
     item.dataset.item = id;
     const row = h('div', 'wfl-row');
@@ -424,7 +429,7 @@ export function createLibrary({ doc, host, actions }) {
     for (const c of chips) l1.appendChild(h('span', `wfl-qchip${c.mono ? ' mono' : ''}`, c.text));
     txt.append(l1, h('span', 'wfl-l2 mono', sub));
     whereTag(txt, at);
-    main.append(tile(fam, glyph, viewBox), txt);
+    main.append(tile(fam, glyph, viewBox, image), txt);
     const toggle = () => { if (st.expanded.has(id)) st.expanded.delete(id); else st.expanded.add(id); render(id); };
     main.addEventListener('click', toggle);
     main.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(); } });
@@ -457,8 +462,9 @@ export function createLibrary({ doc, host, actions }) {
     if (wsOnly) chips.push({ text: 'workspace only' });
     else if (!placeable) chips.push({ text: 'not placeable' });
     const id = `agent:${a.key}`;
+    const pic = agentIconOf(a);
     return itemRow({ id, kind: 'agent', key: a.key, name: a.displayName || a.key, sub: portLineOf(a), chips, at,
-      fam: a.color || 'blue', glyph: safeAgentIcon(a) || '', viewBox: '0 0 24 24', draggable: placeable,
+      fam: a.color || 'blue', glyph: pic.kind === 'glyph' ? pic.svg : '', image: pic.kind === 'image' ? pic.src : '', viewBox: '0 0 24 24', draggable: placeable,
       detail: () => {
         const d = h('div', 'wfl-detail');
         d.appendChild(h('p', 'wfl-desc', `${a.key} · ${a.runnerType || 'producer'}: ${a.description || a.portSummary || ''}`));

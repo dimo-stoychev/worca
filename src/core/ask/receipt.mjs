@@ -2,7 +2,8 @@
 // worca Chat P2 (U1, R6–R9): the chat's action cards as data — the receipt a direct action posts (applied →
 // reverted), one-line summaries for the [worca context] block, the actor a chat action is recorded as, and
 // POST /api/pr's ask-link rules for the pull-request card. Pure: settings-registry.mjs, action-deps.mjs and
-// ui/server.mjs share it. Its one import is the stopped run sequence's words (plan 04 C8, the `sequence-stop` card).
+// ui/server.mjs share it. Its imports are the stopped run sequence's words (plan 04 C8, the `sequence-stop` card).
+import { reviewReasonLine } from '../../shared/reviewer-stop-words.mjs';
 import { sequenceStopHead, sequenceVerbWord } from '../../shared/run-sequence-words.mjs';
 
 export const RECEIPT_KINDS = Object.freeze(['setting', 'pause', 'resume', 'away-now', 'run-away', 'schedule-pause', 'schedule-resume', 'direction']);
@@ -42,7 +43,7 @@ export function chatActionSummary(card) {
   // Plan 04 C8: a stopped run sequence's one message (a Retry on a growth stop, C15, reads "Planning again").
   if (c.type === 'sequence-stop') {
     const verb = c.result ? sequenceVerbWord(c.result.verb, { grow: !!c.grow }) : null;
-    return verb ? `${verb}: ${c.title || ''}` : sequenceStopHead({ title: c.title || '', reason: c.reason });
+    return verb ? `${verb}: ${c.title || ''}` : sequenceStopHead({ title: c.title || '', reason: c.reason, reviewReason: reviewReasonLine(c.reviewReason) });
   }
   return '';
 }

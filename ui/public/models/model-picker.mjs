@@ -33,6 +33,8 @@ function familyKey(m) {
   }
   const fam = (m.id.match(/^claude-(opus|fable|sonnet|haiku)-/) || [])[1];
   if (fam) return `claude:${fam}`;
+  const codexFam = (m.engine || 'claude') === 'codex' && (m.id.match(/^gpt-[\d.]+-([a-z][a-z0-9-]*)$/) || [])[1];
+  if (codexFam) return `codex:${codexFam}`;
   if (m.custom === 'plugin' && m.plugin) return `plugin:${m.plugin}`;
   return 'other';
 }
@@ -80,7 +82,7 @@ export function splitForPicker(catalog, engine, current = '') {
  *    (effortsOn), or HARNESS_EFFORTS[engine] when no model is picked or the id is not in the catalogue.
  *  more: back row "Models", a separator, the rest (grouped the same way; blocked ones disabled with their hint).
  *  A current id the catalogue does not have is listed first among the primary as "<id> (not in the catalog)". */
-export function pickerItems({ catalog, engine, value = null, clearLabel, decideLabel = '', modelOnly = false, allowEffortOnly = false, pane = 'main' }) {
+export function pickerItems({ catalog, engine, value = null, clearLabel, decideLabel = '', modelOnly = false, allowEffortOnly = false, effortRow = true, pane = 'main' }) {
   const rows = rowsOf(catalog);
   const model = modelOf(value);
   const effort = effortOf(value);
@@ -110,14 +112,17 @@ export function pickerItems({ catalog, engine, value = null, clearLabel, decideL
   const split = splitForPicker(rows, engine, model);
   if (pane === 'more') return [back('Models'), sep(), ...byConnection(split.rest)];
   const decides = isCliDecides(value);
-  const out = [item(str(clearLabel), { tick: !decides && !model && !effort, act: { type: 'clear' } })];
+  // No clearLabel: the caller's value is never empty (the setup guide's "One model for everything").
+  const out = str(clearLabel) ? [item(str(clearLabel), { tick: !decides && !model && !effort, act: { type: 'clear' } })] : [];
   // #1450 "Let Claude Code decide": a role tile on Claude Code or Codex only (the caller passes decideLabel).
   if (str(decideLabel)) out.push(item(str(decideLabel), { tick: decides, act: { type: 'cli' } }));
-  out.push(sep());
+  if (out.length) out.push(sep());
   if (model && !entry) out.push(item(missingText(model), { tick: true, act: { type: 'model', id: model } }));
-  out.push(...byConnection(split.primary), sep());
+  out.push(...byConnection(split.primary));
+  if (effortRow || split.rest.length) out.push(sep());
   const unsupported = modelOnly || !efforts.length;
-  out.push(item('Effort', {
+  // effortRow false: the caller shows the effort itself, beside the model.
+  if (effortRow) out.push(item('Effort', {
     next: true,
     hint: unsupported ? 'not supported' : effort || 'Model default',
     disabled: unsupported || (!model && !allowEffortOnly),
@@ -234,9 +239,9 @@ function itemNode(doc, item, ctx, onAct) {
  *  enabled item. Escape (open-picker.mjs: a window capture listener, stopImmediatePropagation) removes it and focuses the anchor; a
  *  pointerdown outside it and the anchor, or focus moving outside both, removes it without moving focus. The anchor's
  *  aria-expanded follows. → { close() } (a no-op once closed) */
-export function openModelPicker({ doc, win, anchor, catalog, engine, value, clearLabel, decideLabel = '', modelOnly = false, allowEffortOnly = false, onPick }) {
+export function openModelPicker({ doc, win, anchor, catalog, engine, value, clearLabel, decideLabel = '', modelOnly = false, allowEffortOnly = false, effortRow = true, onPick }) {
   const view = win || doc.defaultView;
-  const opts = { catalog, engine, value: value ?? null, clearLabel, decideLabel, modelOnly: !!modelOnly, allowEffortOnly: !!allowEffortOnly };
+  const opts = { catalog, engine, value: value ?? null, clearLabel, decideLabel, modelOnly: !!modelOnly, allowEffortOnly: !!allowEffortOnly, effortRow };
   const ctx = { model: modelOf(value), modelOnly: !!modelOnly };
   const root = make(doc, 'div', 'menu ask-pop ask-pop-model mdl-pick-pop');
   root.setAttribute('role', 'menu');

@@ -43,7 +43,7 @@ function api(rec) {
     if (url === '/api/workspaces') return json({ workspaces: [] });
     if (path === '/api/tag-dimensions') return json({ dims: [{ key: 'team', label: 'Team', values: [], required: true }], enforce: false });
     if (path === '/api/branches') return json({ branches: ['main', 'dev'], current: 'main' });
-    if (path.startsWith(`/api/ask/threads/${TID}/attachments/`)) return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode('hello').buffer, json: async () => ({}) };
+    if (path.startsWith(`/api/ask/threads/${TID}/attachments/`)) return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode(rec.attBody ?? 'hello').buffer, json: async () => ({}) };
     if (url === '/api/run' && method === 'POST') { (rec.runBodies ||= []).push(JSON.parse(opts.body)); return json({ runId: 'run-uuid-1' }); }
     if (/\/cards\/card_/.test(url) && method === 'POST') { (rec.cardBodies ||= []).push(JSON.parse(opts.body)); return json({ ok: true }); }
     if (url.startsWith(`/api/ask/threads/${TID}`) && method === 'GET') return json({ thread: THREAD, messages: [], attachments: [], runLinks: [], inFlight: null });
@@ -267,6 +267,14 @@ test('Start and Decline go through the panel: POST /api/run with the card\'s bod
   for (let i = 0; i < 4; i += 1) await second.ctx.tick();
   assert.deepEqual(second.rec.cardBodies, [{ state: 'dismissed' }]);
   second.ctx.panel.destroy();
+});
+
+test('Start with a 0-byte attached file posts extras [{ name: \'empty.md\', dataBase64: \'\' }]', async () => {
+  let cctx = null;
+  registerChatCard(RUN_PROPOSAL_BUILDER, (block, c) => { cctx = c; return { el: c.doc.createElement('div') }; });
+  const { ctx } = await openWith(CARD, { rec: { attBody: '' } });
+  assert.deepEqual(await cctx.cardExtras([{ id: 'att_00000002', name: 'empty.md', bytes: 0 }]), { extras: [{ name: 'empty.md', dataBase64: '' }] });
+  ctx.panel.destroy();
 });
 
 test('the card ctx\'s 05-2b members', async () => {

@@ -132,7 +132,7 @@ export function createFlags({
     return (_req, res, next) => (enabled(key) ? next() : res.status(404).json({ error: 'not found' }));
   }
 
-  return { events, enabled, list, map, set, check: (patch) => { plan(patch); }, requireFlag };
+  return { events, enabled, list, map, set, plan, check: (patch) => { plan(patch); }, requireFlag };
 }
 
 // The process-wide instance (env WORCA_FLAGS + settings.json).
@@ -142,5 +142,7 @@ export const flagEnabled = (key) => flags.enabled(key);
 export const allFlags = () => flags.map();
 export const listFlags = () => flags.list();
 export const setFlags = (patch) => flags.set(patch);
+/** The stored map a patch would produce (validated, cascaded, defaults dropped), without writing it. */
+export const planFlags = (patch) => flags.plan(patch);
 export const checkFlags = (patch) => flags.check(patch);
 export const requireFlag = (key) => flags.requireFlag(key);

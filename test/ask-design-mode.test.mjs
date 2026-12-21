@@ -44,12 +44,16 @@ test('the Chat lists: a chat with a design is a plain chat everywhere (the exten
   assert.equal(store.countThreads({}), store.listThreads({ limit: 200 }).length);
 });
 
-test('turnHelperFlags: only an event turn or a later message skips the title; only an event turn skips the suggestion', () => {
-  const on = { synthetic: false, userSeq: 1, titleWasAuto: true };
+test('turnHelperFlags: a person\'s turn titles the chat while its title is still automatic, whatever rows came before it; an event turn makes neither call', () => {
+  const on = { synthetic: false, titleWasAuto: true };
   assert.deepEqual(turnHelperFlags(on), { firstTurn: true, suggest: true });
   assert.deepEqual(turnHelperFlags({ ...on, synthetic: true }), { firstTurn: false, suggest: false });
-  assert.deepEqual(turnHelperFlags({ ...on, userSeq: 2 }), { firstTurn: false, suggest: true }, 'only the first message titles');
   assert.deepEqual(turnHelperFlags({ ...on, titleWasAuto: false }), { firstTurn: false, suggest: true }, 'a title the person or the design gave stays');
+  // The row seq is not an input: a link's scope notice before the first message puts that message at seq 2, and a chat
+  // left untitled by it heals on any later message.
+  assert.deepEqual(turnHelperFlags({ ...on, userSeq: 2 }), { firstTurn: true, suggest: true }, 'a notice before the first message changes nothing');
+  assert.deepEqual(turnHelperFlags({ ...on, userSeq: 9 }), { firstTurn: true, suggest: true }, 'an untitled chat is titled on its next message');
+  assert.deepEqual(turnHelperFlags(), { firstTurn: false, suggest: true }, 'no title known to be automatic: no title call');
 });
 
 test('the boot sweep of empty threads keeps a chat with a design (its design points at it)', () => {   // last: it sweeps the file's threads

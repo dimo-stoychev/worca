@@ -193,6 +193,69 @@ test('slice 3: Create PR on a ready user group opens the group dialog; the combi
   assert.equal(ctx.window.location.hash, hash);
 });
 
+// A run sequence that opens no pull request itself: Create PR shows for the runs that kept a branch.
+const seqGroup = (opensItself, mode = 'one') => ({ groups: [{ id: 'seq_0123456789ab', kind: 'sequence', title: 'Team accounts', projectKey: 'acme', sourceBranch: 'release', state: 'done',
+  stop: null, grow: null, pr: { open: 'draft', mode, url: null, opensItself }, createdAt: null, cost: { usd: 0, byPipeline: {} },
+  members: [1, 2, 3, 4].map((i) => ({ ...member(i), skipped: i === 3 ? true : undefined, canPr: i <= 2 })) }] });
+
+test('a ready run sequence: Create PR opens the dialog for the runs that kept a branch, into the source branch, and posts to the chain route', async () => {
+  const hist = [1, 2, 3, 4].map((i) => ({ id: `p${i}`, projectKey: 'acme', title: `Slice ${i}`, status: 'done', mtime: Date.now() }));
+  const posts = [];
+  const ctx = await boot((url, o = {}) => {
+    if (url.startsWith('/api/history')) return json({ pipelines: hist });
+    if (url.startsWith('/api/chains/seq_0123456789ab/ship')) { posts.push({ url, body: JSON.parse(o.body) }); return json({ ok: true, mode: 'stacked', prs: ['u1', 'u2'] }); }
+    if (url.startsWith('/api/run-groups')) return json(seqGroup(false, 'stacked'));
+    return handler(url, o);
+  });
+  await ctx.settle(4);
+  ctx.go('group/seq_0123456789ab');
+  await ctx.settle(6);
+  const slot = pageOf(ctx).querySelectorAll('.gpage-card .rd-pr-slot button');
+  assert.equal(slot.length, 1, 'Create PR shows once');
+  slot[0].click();
+  await ctx.settle(4);
+  const modal = ctx.window.document.getElementById('shipit-modal');
+  assert.equal(modal.querySelector('.shipit-title').textContent, 'Create 2 PRs');
+  assert.equal(modal.querySelector('.shipit-prs-stacked-label').textContent, '2 stacked');
+  assert.match(modal.querySelector('.shipit-base').textContent, /release/);
+  modal.querySelector('.shipit-ok').click();
+  await ctx.settle(4);
+  assert.deepEqual(posts, [{ url: '/api/chains/seq_0123456789ab/ship', body: { mode: 'stacked' } }]);
+});
+
+test('a ready run sequence in mode one opens the dialog on One and posts { mode: one }', async () => {
+  const hist = [1, 2, 3, 4].map((i) => ({ id: `p${i}`, projectKey: 'acme', title: `Slice ${i}`, status: 'done', mtime: Date.now() }));
+  const posts = [];
+  const ctx = await boot((url, o = {}) => {
+    if (url.startsWith('/api/history')) return json({ pipelines: hist });
+    if (url.startsWith('/api/chains/seq_0123456789ab/ship')) { posts.push({ url, body: JSON.parse(o.body) }); return json({ ok: true, mode: 'one', url: 'u1' }); }
+    if (url.startsWith('/api/run-groups')) return json(seqGroup(false, 'one'));
+    return handler(url, o);
+  });
+  await ctx.settle(4);
+  ctx.go('group/seq_0123456789ab');
+  await ctx.settle(6);
+  pageOf(ctx).querySelectorAll('.gpage-card .rd-pr-slot button')[0].click();
+  await ctx.settle(4);
+  const modal = ctx.window.document.getElementById('shipit-modal');
+  assert.equal(modal.querySelector('.shipit-title').textContent, 'Create PR');
+  assert.equal(modal.querySelector('.shipit-prs input[value="one"]').checked, true);
+  modal.querySelector('.shipit-ok').click();
+  await ctx.settle(4);
+  assert.deepEqual(posts, [{ url: '/api/chains/seq_0123456789ab/ship', body: { mode: 'one' } }]);
+});
+
+test('a run sequence that will still open its own PR draws no Create PR and reads Opening its pull request', async () => {
+  const hist = [1, 2, 3, 4].map((i) => ({ id: `p${i}`, projectKey: 'acme', title: `Slice ${i}`, status: 'done', mtime: Date.now() }));
+  const ctx = await boot((url, o = {}) => (url.startsWith('/api/history') ? json({ pipelines: hist }) : url.startsWith('/api/run-groups') ? json(seqGroup(true)) : handler(url, o)));
+  await ctx.settle(4);
+  ctx.go('group/seq_0123456789ab');
+  await ctx.settle(6);
+  const page = pageOf(ctx);
+  assert.equal(page.querySelectorAll('.gpage-card .rd-pr-slot button').length, 0);
+  assert.match(page.textContent, /Opening its pull request/);
+});
+
 test('slice 3: a combine check that fails (500) keeps One off with "Could not check…"; separate stays checked', async () => {
   const hist = [3, 4].map((i) => ({ id: `p${i}`, projectKey: 'acme', title: `Slice ${i}`, status: 'done', mtime: Date.now() }));
   const ctx = await boot((url, o = {}) => {
@@ -285,7 +348,7 @@ test('plan 04 C10: a run sequence lists as one group row; a waiting member opens
   assert.equal(members().length, 3, members().map((m) => m.textContent).join(' | '));
   assert.equal(member(1).querySelector('a.runs-row').getAttribute('href'), '#history/acme/p1');
   for (const n of [2, 3]) {
-    assert.equal(member(n).querySelector('a.runs-row').getAttribute('href'), '#group/seq_0a1b2c3d', `run ${n} opens the sequence, not #schedules/once`);
+    assert.equal(member(n).querySelector('a.runs-row').getAttribute('href'), '#group/seq_0a1b2c3d', `run ${n} opens the sequence, not the Schedules page`);
     assert.equal(member(n).querySelector(':scope > .runs-pick > .status-ring').dataset.form, 'waiting', 'a waiting run wears the dashed ring');
   }
   const menuOf = async (item) => {
@@ -385,7 +448,7 @@ test('chat flow C15: a growing sequence held at open plans: its sentence, Plan a
   assert.deepEqual([...pageOf(ctx).querySelectorAll('.gpage .gruns-num')].map((n) => n.textContent), ['', '1', '2'], 'the build runs count from 1');
 });
 
-test('plan 04 C10: the Schedules feed\'s sequence_stopped item opens its group page, found from the run groups by its member\'s run', async () => {
+test('plan 04 C10: the Schedules page\'s sequence_stopped row in Earlier opens its group page, found from the run groups by its member\'s run', async () => {
   const STOP = { position: 1, title: 'Invites', reason: 'failed', waiting: 1, alsoSkips: [] };
   const SEQ = { id: 'seq_0a1b2c3d', kind: 'sequence', title: 'Onboarding', projectKey: 'acme', planning: null, state: 'stopped', stop: STOP,
     members: [{ position: 1, title: 'Invites', pipelineId: 'p_inv', ticketId: 't_inv', status: 'error', pr: null, ticket: null, after: null, adhoc: false },
@@ -399,14 +462,17 @@ test('plan 04 C10: the Schedules feed\'s sequence_stopped item opens its group p
   const ctx = await boot((url, o) => (url.startsWith('/api/run-groups') ? json({ groups: [SEQ] })
     : url.startsWith('/api/notifications') ? json({ notifications: feed, unread: 0 })
       : url.startsWith('/api/schedules') ? json({ schedules: [], tickets: [], counts: {}, defaults: {} }) : handler(url, o)));
+  // The old Activity tab's link lands on the page, where Done lists the notices.
   ctx.go('schedules/activity');
   await ctx.settle(10);
   const doc = ctx.window.document;
-  const item = (id) => doc.querySelector(`#schedules-feed .sched-feed-item[data-id="${id}"]`);
-  assert.ok(item(3), 'the feed painted');
-  const opens = (id) => [...item(id).querySelectorAll('.sched-feed-open')].map((b) => b.textContent);
-  assert.deepEqual([opens(3), opens(2), opens(1)], [['Open'], ['Open'], []]);
-  item(2).querySelector('.sched-feed-open').click();
+  assert.equal(ctx.window.location.hash, '#schedules');
+  assert.equal(doc.querySelector('#sx-done .sx-part h2').textContent, 'Done');
+  const item = (id) => doc.querySelector(`#sx-done .sx-row[data-key="n:${id}"]`);
+  assert.ok(item(3), 'Done painted the notices');
+  const opens = (id) => (item(id).querySelector('.sx-row-btn') ? item(id).querySelector('.sx-eta').textContent : '');
+  assert.deepEqual([opens(3), opens(2), opens(1)], ['Open', 'Open', ''], 'found by its run, by its ticket; a gone group has no Open');
+  item(2).querySelector('.sx-row-btn').click();
   await ctx.settle(4);
   assert.equal(ctx.window.location.hash, '#group/seq_0a1b2c3d');
 });

@@ -3,7 +3,7 @@
 // (GET /api/pipelines/:id/rerun, POST .../rerun/check).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, unlink } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, unlink, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -198,15 +198,20 @@ test('a file deleted from the run folder is listed as unavailable', async () => 
   assert.deepEqual(j.extras, [{ name: 'keep.md', available: true }, { name: 'lost.md', available: false }]);
 });
 
-test('two attachments with one file name share one extras file and are listed once', async () => {
-  const { createPipeline } = await import('../src/core/artifacts.mjs');
+test('two attachments with one file name each keep their own extras file (spec.md, spec-2.md) and are both listed', async () => {
+  const { createPipeline, runDirForRow } = await import('../src/core/artifacts.mjs');
   const { mkdir } = await import('node:fs/promises');
   const files = [];
   for (const d of ['a', 'b']) { await mkdir(join(scratch, d), { recursive: true }); const f = join(scratch, d, 'spec.md'); await writeFile(f, d); files.push(f); }
   const { id } = await createPipeline(projectDir, { prompt: 'p', title: 't', extras: files });
   db.prepare("UPDATE pipelines SET status = 'done' WHERE id = ?").run(id);
-  assert.equal(rowOf(id).extras_names, '["spec.md"]');
-  assert.deepEqual((await (await get(`/api/pipelines/${id}/rerun`)).json()).extras, [{ name: 'spec.md', available: true }]);
+  assert.equal(rowOf(id).extras_names, '["spec.md","spec-2.md"]');
+  const r = await get(`/api/pipelines/${id}/rerun`);
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).extras, [{ name: 'spec.md', available: true }, { name: 'spec-2.md', available: true }]);
+  const dir = join(await runDirForRow(rowOf(id)), 'extras');
+  assert.equal(await readFile(join(dir, 'spec.md'), 'utf8'), 'a');
+  assert.equal(await readFile(join(dir, 'spec-2.md'), 'utf8'), 'b');
 });
 
 test('an archived run lists its recorded files as unavailable; one archived before extras_names exists says extrasLost', async () => {

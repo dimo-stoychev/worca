@@ -13,7 +13,7 @@ import { buildGroupCard, paintGroupCard } from './group-card.mjs';
 import { paintRunsLine } from './runs-line.mjs';
 import { RUN_STATES } from '../../src/shared/run-model.mjs';
 import { isGrowStop, memberRunNumber } from '../../src/shared/run-sequence-words.mjs';
-import { groupCard, groupClock, memberLine, stageLineOf } from '../../src/shared/run-group-words.mjs';
+import { groupCard, groupClock, groupPrWords, memberLine, stageLineOf } from '../../src/shared/run-group-words.mjs';
 import { answerFieldOpen } from './ask/card-chrome.mjs';
 
 export const GROUP_TABS = Object.freeze([['runs', 'Runs'], ['decisions', 'Decisions'], ['logs', 'Logs']]);
@@ -185,6 +185,35 @@ function setFact(root, key, value) {
   return v;
 }
 
+/** The footer's Pull request: a sequence with a live PR names it (one: its chip, a link; several: the card's words), else its setting. */
+function paintPrFact(root, doc, row, prs, f) {
+  if (row.groupKind !== 'sequence' || !prs.length) {
+    const pr = f.pr || null;
+    const dd = setFact(root, 'pr', row.groupKind !== 'sequence' || !pr ? '' : pr.open === 'none' ? 'none' : pr.mode === 'one' ? 'one, at the end' : pr.mode === 'stacked' ? 'one per run' : '');
+    delete dd.dataset.sig;
+    return;
+  }
+  if (prs.length >= 2) {
+    const dd = setFact(root, 'pr', groupPrWords(prs.length, prs.every((p) => p.merged)));
+    delete dd.dataset.sig;
+    return;
+  }
+  const item = prs[0];
+  const mb = (row.members || []).find((x) => x.model && x.model.pr && x.model.pr.url === item.url);
+  const pr = (mb && mb.model.pr) || (row.model && row.model.pr);
+  if (!pr) {
+    const dd = setFact(root, 'pr', '');
+    delete dd.dataset.sig;
+    return;
+  }
+  const dd = setFact(root, 'pr', 1);
+  const sig = `one\n${item.url}\n${pr.id}\n${pr.word}\n${pr.number}`;
+  if (dd.dataset.sig !== sig) {
+    dd.dataset.sig = sig;
+    dd.replaceChildren(prChip(doc, pr, { link: true, number: true }));
+  }
+}
+
 /**
  * Paint (idempotent). `view`: { row (groupRow output), project, tab, logs:boolean, labels: [] (the members' labels),
  * facts?: { sourceBranch?, pr?: { open, mode }, prBase?, checks?, watch? }, now? }.
@@ -243,7 +272,8 @@ export function paintGroupPage(root, view, deps) {
   const labels = gc.action ? gc.action.labels : {};
   const stopWaiting = row.stop && row.stop.waiting === 0;
   const words = { cancel: labels['seq-cancel'], skip: labels['seq-skip'], retry: labels['seq-retry'], ...(stopWaiting ? { endHere: labels['seq-skip'] } : {}) };
-  const head = groupHead({ state: m.state, prs: groupPrList(row), stop: row.stop || null, owned: row.groupKind === 'sequence', planning: planningStop,
+  const prs = groupPrList(row);
+  const head = groupHead({ state: m.state, prs, stop: row.stop || null, planning: planningStop,
     words: gc.action && !(row.stop && isGrowStop(row.stop)) ? words : null });
   const answer = deps.answerLabel ? deps.answerLabel() : '';
   paintGroupCard(root.querySelector('.gcard'), gc, {
@@ -278,8 +308,7 @@ export function paintGroupPage(root, view, deps) {
   const f = view.facts || {};
   setFact(root, 'project', view.project || '');
   setFact(root, 'from', f.sourceBranch || '');
-  const pr = f.pr || null;
-  setFact(root, 'pr', row.groupKind !== 'sequence' || !pr ? '' : pr.open === 'none' ? 'none' : pr.mode === 'one' ? 'one, at the end' : pr.mode === 'stacked' ? 'one per run' : '');
+  paintPrFact(root, doc, row, prs, f);
   const labelsHost = setFact(root, 'labels', (view.labels || []).length);
   const labelList = view.labels || [];
   if (labelsHost.dataset.sig !== labelList.join('\n')) {

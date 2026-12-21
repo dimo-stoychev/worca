@@ -13,10 +13,10 @@ looping until the review is clean. Each run works on its own git branch, so your
 checkout stays untouched and finished work arrives as a pull request.
 
 Agents run on Claude Code by default, or (beta) on Codex, the GitHub Copilot CLI, Cursor,
-Gemini CLI, Goose, OpenCode or Qwen Code. You drive Worca from a web UI, a CLI, a `/worca`
+Antigravity, Goose, OpenCode or Qwen Code. You drive Worca from a web UI, a CLI, a `/worca`
 skill inside Claude Code, or a chat on Telegram, Slack, Discord or Teams.
 
-[![Worca architecture diagram: you reach Worca through the web UI, the CLI, the /worca skill or chat on Telegram, Slack, Discord and Teams; the Worca host, a dev machine or a server, runs @worca/app with its engine, agents, workflows, guardrails, costs and budgets, and plugins, and drives headless agent harnesses (Claude Code by default, or Codex, Copilot, Cursor, Gemini CLI, Goose, OpenCode or Qwen Code) that talk to a vendor cloud, a gateway or proxy, an air-gapped on-prem or dev-machine endpoint, or Bedrock/Vertex](docs/screenshots/architecture.png)](docs/ARCHITECTURE.md)
+[![Worca architecture diagram: you reach Worca through the web UI, the CLI, the /worca skill or chat on Telegram, Slack, Discord and Teams; the Worca host, a dev machine or a server, runs @worca/app with its engine, agents, workflows, guardrails, costs and budgets, and plugins, and drives headless agent harnesses (Claude Code by default, or Codex, Copilot, Cursor, Antigravity, Goose, OpenCode or Qwen Code) that talk to a vendor cloud, a gateway or proxy, an air-gapped on-prem or dev-machine endpoint, or Bedrock/Vertex](docs/screenshots/architecture.png)](docs/ARCHITECTURE.md)
 
 ## Why Worca
 

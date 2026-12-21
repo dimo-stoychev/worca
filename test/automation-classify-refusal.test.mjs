@@ -15,7 +15,7 @@ useTempHome(after, 'automation-classify-');
 process.env.WORCA_AUTOMATIONS_POLL = '0';
 const JSONH = { 'Content-Type': 'application/json' };
 let srv, base, repo, server, gitInfo, db, config, bin, log;
-const prev = { PATH: process.env.PATH, WORCA_MOCK: process.env.WORCA_MOCK, WORCA_FLAGS: process.env.WORCA_FLAGS, HOME: process.env.HOME,
+const prev = { PATH: process.env.PATH, WORCA_MOCK: process.env.WORCA_MOCK, HOME: process.env.HOME,
   USERPROFILE: process.env.USERPROFILE, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
 let sandboxHome;
 
@@ -24,7 +24,6 @@ before(async () => {
   // settings.json (the Quick jobs role) lives under HOME: HOME sandboxed, the runner's HOME guard lifted.
   sandboxHome = tmpDir('worca-triage-home-');
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
-  process.env.WORCA_FLAGS = 'gitAutomations';
   bin = tmpDir('worca-triage-bin-');
   log = join(bin, 'argv.log');
   // A recording `claude` ahead of the suite's PATH guard: it logs every spawn and answers nothing.

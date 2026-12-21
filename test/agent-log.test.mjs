@@ -555,3 +555,57 @@ test('a limit event records a Claude reading and renders nothing', async () => {
   }
   assert.deepEqual(usageLimits({ now: Date.now() }), { harnesses: [] });
 });
+
+test('thinking: one debug/kind:thinking entry per block, full text, redacted, attributed; text still logs at info', async () => {
+  const body = Array.from({ length: 400 }, (_, i) => `line ${i} of reasoning`).join('\n');
+  const attr = { nodeId: 'n1', stepIndex: 2, cycle: 3, executionId: 'x1' };
+  await checkRows([
+    { name: 'full multi-line text, one entry, no info entry', run: () => {
+      const logs = capture('planner', { type: 'thinking', text: `\n${body}\n`, parentId: null });
+      assert.equal(body.length > 5000, true);
+      assert.equal(logs.length, 1);
+      assert.equal(logs[0].level, 'debug');
+      assert.equal(logs[0].kind, 'thinking');
+      assert.equal(logs[0].text, body);
+    } },
+    { name: 'sub-agent thinking is tagged role ▸ label + sub', run: () => {
+      const logs = captureSeq([
+        ['planner', { type: 'tool', parentId: null, calls: [{ name: 'Task', input: { description: 'research auth' }, toolUseId: 'T1' }] }],
+        ['planner', { type: 'thinking', text: 'deep', parentId: 'T1' }],
+      ]);
+      const l = logs.at(-1);
+      assert.equal(l.kind, 'thinking');
+      assert.equal(l.sub, true);
+      assert.match(l.source, /^planner ▸ /);
+    } },
+    { name: 'redacted thinking logs a note', run: () => {
+      const logs = capture('planner', { type: 'thinking', text: '', parentId: null, redacted: true });
+      assert.deepEqual(logs.map((l) => [l.text, l.kind]), [['[reasoning redacted]', 'thinking']]);
+    } },
+    { name: 'empty/whitespace thinking logs nothing', run: () => {
+      assert.equal(capture('planner', { type: 'thinking', text: '  \n ', parentId: null }).length, 0);
+    } },
+    { name: 'a secret is masked', run: () => {
+      const tok = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+      const logs = capture('planner', { type: 'thinking', text: `use ${tok} here`, parentId: null });
+      assert.equal(logs[0].text.includes(tok), false);
+    } },
+    { name: 'step attribution carried', run: () => {
+      const [l] = capture2(attr);
+      assert.deepEqual([l.nodeId, l.stepIndex, l.cycle, l.executionId], ['n1', 2, 3, 'x1']);
+    } },
+    { name: 'a text event still logs at info without kind', run: () => {
+      const [l] = capture('planner', { type: 'text', text: 'hello', parentId: null, from: 'assistant', blocks: ['hello'] });
+      assert.equal(l.level, 'info');
+      assert.equal('kind' in l, false);
+    } },
+    { name: 'a legacy raw-envelope assistant frame with a thinking block also logs', run: () => {
+      const logs = capture('planner', { type: 'assistant', raw: { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'legacy' }] } } });
+      assert.deepEqual(logs.map((l) => [l.kind, l.text]), [['thinking', 'legacy']]);
+    } },
+  ]);
+});
+
+function capture2(attr) {
+  return captureSeq([['planner', { type: 'thinking', text: 'a', parentId: null }, attr]]);
+}

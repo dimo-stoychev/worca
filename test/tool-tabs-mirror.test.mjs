@@ -88,3 +88,14 @@ test('root out kept; a junk root dropped', () => {
     assert.deepEqual(b.target, { path: 'a.md' }, root);
   }
 });
+
+test('a terminal tab keeps only a valid member as its target; other kinds keep none', async () => {
+  const { cleanTarget } = await import('../src/core/tool-tabs-mirror.mjs');
+  assert.deepEqual(cleanTarget('terminal', { member: 'app-1', path: 'x', line: 3 }), { member: 'app-1' });
+  assert.equal(cleanTarget('terminal', { member: '../x' }), null);
+  assert.equal(cleanTarget('terminal', {}), null);
+  assert.equal(cleanTarget('browser', { member: 'app-1' }), null);
+  assert.deepEqual(cleanTarget('files', { path: '.', dir: true, member: 'app-1' }), { path: '.', dir: true, member: 'app-1' });
+  const t = mirror.add('', 'chat:ask_0000dddd', { kind: 'terminal', target: { member: 'app-1' } });
+  assert.deepEqual(mirror.list('', 'chat:ask_0000dddd').find((x) => x.id === t.id).target, { member: 'app-1' });
+});

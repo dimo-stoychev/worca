@@ -63,6 +63,8 @@ test('readScheduleFlags refuses every bad timed flag with its own message, throu
   assert.ok(at.runAtMs > NOW, 'the positive control: a good --at parses to a future instant');
   await checkRows([
     { name: 'an unreadable --at', run: () => flagsRefused({ at: 'yesterday' }, /cannot read "yesterday"/) },
+    { name: 'an --at on a date that does not exist', run: () => flagsRefused({ at: '2026-02-30 02:00' }, /^--at: "2026-02-30" is not a valid date$/) },
+    { name: 'an --until on a date that does not exist', run: () => flagsRefused({ every: 'day 02:00', until: '2026-02-30' }, /^--until: "2026-02-30" is not a valid date$/) },
     { name: 'an --at in the past', run: () => flagsRefused({ at: '2020-01-01 02:00' }, /^--at: .* is in the past$/) },
     { name: 'a --cron step under 15 minutes', run: () => flagsRefused({ cron: '*/5 * * * *' }, /at least 15 minutes apart: every 5 minutes is too often/) },
     { name: 'a --cron month field the subset cannot express', run: () => flagsRefused({ cron: '0 2 * 6 *' }, /use --every/) },

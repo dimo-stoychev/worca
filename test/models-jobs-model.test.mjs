@@ -289,7 +289,7 @@ test('jobDefaultText: today\'s words by row', () => {
   const factory = { ...SETTINGS, factoryModels: { claude: { helpers: { memoryDefrag: { model: 'claude-sonnet-5' } } } } };
   assert.deepEqual(jobDefaultText('models.claude.memoryDefrag', opts('claude', factory)), { text: 'The default model', effort: '' }, 'no defragment factory pair: it follows Quick jobs');
   assert.deepEqual(jobDefaultText('models.claude.secondOpinion', opts('claude')), { text: 'The default model', effort: '' });
-  assert.deepEqual(jobDefaultText('models.gemini.design.lead', opts('gemini')), { text: "Gemini CLI's default model", effort: '' });
+  assert.deepEqual(jobDefaultText('models.gemini.design.lead', opts('gemini')), { text: "Antigravity (AGY)'s default model", effort: '' });
   // The id names its harness.
   assert.deepEqual(jobDefaultText('models.codex.utility.title', opts('claude')), { text: "OpenAI Codex's default model", effort: '' });
 });

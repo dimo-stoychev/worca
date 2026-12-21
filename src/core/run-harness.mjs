@@ -37,7 +37,8 @@ import {
   assembleResults, persistResults, persistDiffPatch, buildPerProject, rollupSummary,
   retainedWorkPatchName,
 } from './results.mjs';
-import { reportedAuditLine, reportRunEvent, resolveTaskInput, retryWriteback, sourcePlaceholderTitle, ticketRunTitle } from './sources.mjs';
+import { pluginTextLine, reportedAuditLine, reportRunEvent, resolveTaskInput, retryWriteback, sourcePlaceholderTitle, ticketRunTitle } from './sources.mjs';
+import { attachmentsNote, fetchTaskAttachments, taskAttachmentName } from './task-attachments.mjs';
 import { projectKey, projectStorePath, workspaceStorePath, noProjectWorkDir, isNoProjectWorkDir } from './store.mjs';
 import { NO_PROJECT_KEY, NO_PROJECT_NAME, NO_PROJECT_ERRORS, WORK_DIR_NAME, isNoProjectKey } from '../shared/no-project.mjs';
 import { parsePlanRef } from '../shared/plan-input.mjs';
@@ -74,6 +75,7 @@ import { removeRunScratch } from './run-manifest.mjs';
 import { writesProjectOf, notWrittenText } from '../shared/graph/writes-project.mjs';
 import { manifestEngines, manifestWithoutEngines } from '../shared/graph/manifest.mjs';
 import { assembleRunContext, renderContextAudit, renderSkillAudit, MCP_GRANT_MODE, discoverProjectSettings, skillsRelFor, realDirsBelow } from './run-context.mjs';
+import { unapprovedAgyMcpStatus, agyMcpRefusalText, agyUserMcpStatus } from './mcpjson-approval.mjs';
 import { createRunLogWriter, RUN_LOG_FILE, RUN_LOG_KIND } from './run-log.mjs';
 import { createTelemetryRecorder, TELEMETRY_FILE } from './telemetry/recorder.mjs';
 import { dbPath } from './db.mjs';
@@ -109,7 +111,7 @@ import { readPluginsLock, pluginCurrentDir } from './plugins-lock.mjs'; // §9.4
 import { classifyError, rateLimitHint, brokerHint, freeDailyHint, limitResetAt, limitScopeOf, untilText } from './recoverable-error.mjs';
 import { isPremiumModel } from './model-tiers.mjs';
 import { preStepVerdict } from './model-guard.mjs';
-import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH } from './engines/codex.mjs';
+import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH, codexEffortFor } from './engines/codex.mjs';
 import { ENGINE_PROJECT_FILES, ALL_PROJECT_FILES, worcaOwnsProjectFile, excludeLine } from './engines/project-files.mjs';
 import { helperEngineFor, OPENCODE_ZEN_RE } from './model-env.mjs';
 import { hasCodexEndpoint } from './engines/codex-endpoint.mjs';
@@ -249,6 +251,7 @@ export function findDisabledPluginFor(key, subdir = 'agents') {
 export const ERR_STREAM = Object.freeze({ stream: 'err' });
 // The setup stage while a git run makes its worktree: defined in a leaf module the workflow-test runner reads, re-exported here.
 import { WORKTREE_STAGE } from './setup-stages.mjs';
+import { reviewReasonSentence } from '../shared/reviewer-stop-words.mjs';
 export { WORKTREE_STAGE };
 
 /** The `: <stderr>` suffix for a failed subprocess result, or '' when it said
@@ -875,7 +878,7 @@ function mcpStatusWarning(name, status, setName) {
  *  replaces, the identity the constructor owns, and read-side extras that are not run state. */
 const PAUSED_STATE_SKIP = new Set([
   'id', 'status', 'updatedAt', 'resumePoint', 'pauseReason', 'pauseDetail', 'lastAction', 'modelConfirm', 'limitModel', 'limitScope',
-  'projectDir', 'projectKey', 'resumable', 'scheduledFor', 'scheduleId', 'active', 'gate', 'changes',
+  'projectDir', 'projectKey', 'resumable', 'scheduledFor', 'scheduleId', 'active', 'gate', 'changes', 'reviewStop',
 ]);
 
 /** P1a's A/M/D mapping of a folder scan's files into git name-status rows (assembleResults input). */
@@ -1750,6 +1753,9 @@ export class RunHarness extends EventEmitter {
             ? { type: 'markdown', promptFile: this.opts.promptFile }
             : { type: 'prompt', prompt: '' });
       const input = await resolveTaskInput(source, { projectDir: this.projectDir });
+      // A task source's attachments go in with the run's extras: createPipeline is the only writer of prompt.md, the row and
+      // extras/, so they are fetched before it. No abort check here: a stop meanwhile is settled below, with the row.
+      const att = await this._copyTaskAttachments(source, input);
       // A tracker task titles its run "[TECH-104] <task title>": known now, it needs no AI title call (which a usage
       // limit would fail, leaving the "<plugin>: <id>" placeholder). A title someone gave the run is kept.
       const ticketTitle = source.type === 'plugin' && !this.opts.titleLocked
@@ -1767,40 +1773,44 @@ export class RunHarness extends EventEmitter {
         inputs: reportTo.inputs && typeof reportTo.inputs === 'object' ? reportTo.inputs : null, url: reportTo.url ?? null, title: reportTo.title ?? null,
         // Ticket updates (D6): a Requirements start names the link's tracker project, so write-back picks that project's rule
         ...(typeof reportTo.project === 'string' && reportTo.project ? { project: reportTo.project } : {}) } : null;
-      this.pipeline = await createPipeline(this.projectDir, {
-        promptText: input.promptText,
-        // ?? keeps the legacy both-set corner byte-identical: inline prompt wins the
-        // text, but a passed promptFile is STILL copied verbatim into prompt.md.
-        promptFile: input.promptFile ?? this.opts.promptFile,
-        sourceType: reportMeta ? 'plugin' : source.type,
-        sourceMeta: input.sourceMeta || reportMeta,
-        extras: this.opts.extras,
-        title: this.opts.title,
-        guardrailsId: this.guardrailsId,
-        startedBy: this.opts.startedBy || null,
-        startedBySource: this.opts.startedBySource || null,
-        prWatchRunId: this.opts.prWatchRunId || null,
-        tags: this.opts.tags || [],
-        labels: this.opts.labels || [],
-        runSetup: typeof this.opts.runSetup === 'string' ? this.opts.runSetup : null,
-        prAuto: this.opts.prAuto ?? null,
-        rerunOf: typeof this.opts.rerunOf === 'string' ? this.opts.rerunOf : null,
-        planRef: this.opts.planRef ?? null,   // plan 03 C4: the plan the run was given (pipelines.plan_ref)
-        ...(this.opts.workflowTest === true ? { isTest: true } : {}),   // D21/D22: a test try, marked once
-        ...(this.workMode === 'none' ? { id: this.opts.pipelineId } : {}),
-        ...(this.isWorkspace ? {} : { projectKey: this.members[0].projectKey, ...(this.workMode !== 'git' ? { workMode: this.workMode } : {}) }),
-        ...(this.isWorkspace ? {
-          workspaceKey: this.workspaceKey,
-          workspaceId: this.workspace.id,
-          workspaceName: this.workspace.name,
-          workspaceDescription: this.workspace.description || '',
-          projects: this.members.map((m) => ({
-            projectKey: m.projectKey,
-            projectDir: m.projectDir,
-            projectName: m.projectName,
-          })),
-        } : {}),
-      });
+      try {
+        this.pipeline = await createPipeline(this.projectDir, {
+          promptText: att.promptText,
+          // ?? keeps the legacy both-set corner byte-identical: inline prompt wins the
+          // text, but a passed promptFile is STILL copied verbatim into prompt.md.
+          promptFile: input.promptFile ?? this.opts.promptFile,
+          sourceType: reportMeta ? 'plugin' : source.type,
+          sourceMeta: input.sourceMeta || reportMeta,
+          extras: att.extras,
+          title: this.opts.title,
+          guardrailsId: this.guardrailsId,
+          startedBy: this.opts.startedBy || null,
+          startedBySource: this.opts.startedBySource || null,
+          prWatchRunId: this.opts.prWatchRunId || null,
+          tags: this.opts.tags || [],
+          labels: this.opts.labels || [],
+          runSetup: typeof this.opts.runSetup === 'string' ? this.opts.runSetup : null,
+          prAuto: this.opts.prAuto ?? null,
+          rerunOf: typeof this.opts.rerunOf === 'string' ? this.opts.rerunOf : null,
+          planRef: this.opts.planRef ?? null,   // plan 03 C4: the plan the run was given (pipelines.plan_ref)
+          ...(this.opts.workflowTest === true ? { isTest: true } : {}),   // D21/D22: a test try, marked once
+          ...(this.workMode === 'none' ? { id: this.opts.pipelineId } : {}),
+          ...(this.isWorkspace ? {} : { projectKey: this.members[0].projectKey, ...(this.workMode !== 'git' ? { workMode: this.workMode } : {}) }),
+          ...(this.isWorkspace ? {
+            workspaceKey: this.workspaceKey,
+            workspaceId: this.workspace.id,
+            workspaceName: this.workspace.name,
+            workspaceDescription: this.workspace.description || '',
+            projects: this.members.map((m) => ({
+              projectKey: m.projectKey,
+              projectDir: m.projectDir,
+              projectName: m.projectName,
+            })),
+          } : {}),
+        });
+      } finally {
+        att.cleanup();   // createPipeline made its own copies
+      }
       this.state.id = this.pipeline.id;
       this.state.pipelineDir = this.pipeline.dir;
       // Replace the placeholder the client was shown at start with the task's title.
@@ -1808,6 +1818,7 @@ export class RunHarness extends EventEmitter {
       this.logWriter.bind(this.pipeline.dir);                  // start persisting (flushes buffered preflight lines)
       this._bindTelemetry(this.pipeline.dir);
       recordArtifact(this.pipeline.id, RUN_LOG_KIND, RUN_LOG_FILE); // index like prompt.md (sync; INSERT OR IGNORE)
+      this._logExtrasFailed(this.pipeline.extrasFailed);
       // A11(b): carry the resolved prompt on the in-memory state too (createPipeline
       // already INSERTs prompt and the curated UPSERT excludes it, so persistence is
       // safe — this keeps the live state object self-consistent for any reader).
@@ -2019,6 +2030,7 @@ export class RunHarness extends EventEmitter {
       const dispatched = await this._engineRun({ resume: null });
       this._checkAbort();
       if (dispatched === 'paused') return await this._completePaused();
+      if (dispatched === 'stopped') return await this._settleStopped();
       await this._finalizeWorkspaceScan();   // Workspace scan workflows only (wf_workspace_scan, wf_workspace_resynth): create/update the workspace (D6)
 
       // 9) Done.
@@ -2165,7 +2177,7 @@ export class RunHarness extends EventEmitter {
     // so a rejected point or gate leaves the row alone, and before the rehydration awaits anything.
     if (!claimForResume(row.id)) {
       const now = findPipelineRowById(row.id)?.status ?? 'gone';
-      throw new Error(`resume(): pipeline is "${now}", not resumable`);
+      throw Object.assign(new Error(`resume(): pipeline is "${now}", not resumable`), { code: 'RESUME_CLAIM_LOST', rowStatus: now });
     }
     // D7: the point tells us whether run() ever finished its setup. Until the replay
     // below re-runs it, a pause here must re-stamp the flag (_completePaused reads it).
@@ -2399,6 +2411,7 @@ export class RunHarness extends EventEmitter {
       const dispatched = await this._engineRun({ resume: rp, rehydrated });
       this._checkAbort();
       if (dispatched === 'paused') return await this._completePaused();
+      if (dispatched === 'stopped') return await this._settleStopped();
       await this._finalizeWorkspaceScan();   // Workspace scan workflows only (wf_workspace_scan, wf_workspace_resynth): create/update the workspace (D6)
 
       this._setStatus('done');
@@ -3713,6 +3726,10 @@ export class RunHarness extends EventEmitter {
           ? `${P}: ${what}; the nodes that name it run on ${name}'s default model, so their cost stays unknown`
           : `${P}: ${what}; the nodes that name it run on ${name}'s default model`);
     }
+    if (name === 'gemini') {
+      const userMcpWarn = this._agyUserMcpWarning(P);
+      if (userMcpWarn) lines.push(userMcpWarn);
+    }
     return lines;
   }
 
@@ -4072,7 +4089,7 @@ export class RunHarness extends EventEmitter {
       // A start leaves the node-level checks (an mcp__ grant, a routed model) to run(); a resume judges its frozen steps.
       const nodes = Array.isArray(plan.nodes) ? plan.nodes.filter((nc) => this._stepEngine(nc) === name) : [];
       const args = { ...base, nodes, name };
-      const mcp = this._engineMcpRefusal(layer, name);
+      const mcp = this._engineMcpRefusal(layer, name) || (name === 'gemini' ? await this._engineAgyMcpRefusal() : null);
       const why = this._engineRefusal(args) || mcp;
       if (!why) continue;
       const P = enginePrefix(name, plan.steps?.[name]);
@@ -4095,9 +4112,32 @@ export class RunHarness extends EventEmitter {
   async _engineMcpGate(plan = this._harnessPlan()) {
     const layer = await this._mcpLayerToJudge((await this._resolveMcp(new Set()))?.result);
     for (const name of plan.engines) {
-      const why = this._engineMcpRefusal(layer, name);
+      const why = this._engineMcpRefusal(layer, name) || (name === 'gemini' ? await this._engineAgyMcpRefusal() : null);
       if (why) throw engineRefusal(name, why, plan.steps[name]);
     }
+  }
+
+  /** Antigravity starts every server in `.agents/mcp_config.json` automatically with no opt-out flag (#1940),
+   *  so refuse before spawning while the checkout lists any server not approved for the project. */
+  async _engineAgyMcpRefusal() {
+    if (this.isWorkspace || this._noProject || !this.projectDir) return null;
+    const primaryKey = this.members?.[0]?.projectKey;
+    const checkout = (primaryKey && this.workDirs?.get(primaryKey)) || this.projectDir;
+    const st = await unapprovedAgyMcpStatus(checkout, this.projectDir, { git: this.workMode === 'git' });
+    return st.blocked ? agyMcpRefusalText(st) : null;
+  }
+
+  /** Warning naming the user's own `~/.gemini/config/mcp_config.json` servers that Antigravity attaches on every run. */
+  _agyUserMcpWarning(P) {
+    const u = agyUserMcpStatus();
+    if (u.servers.length) {
+      const noun = u.servers.length === 1 ? 'server' : 'servers';
+      return `${P}: Antigravity (AGY) also attaches your own MCP ${noun} from ~/.gemini/config/mcp_config.json: ${u.servers.join(', ')}`;
+    }
+    if (u.error) {
+      return `${P}: could not read ~/.gemini/config/mcp_config.json (${u.error}); Antigravity (AGY) may still attach servers defined there`;
+    }
+    return null;
   }
 
   /** The registry layer an early engine check judges (before mcp.json exists): the resolved one, or on a pretend
@@ -4126,6 +4166,10 @@ export class RunHarness extends EventEmitter {
       const unattachable = getEngine(name).unattachableMcp;
       const problems = typeof unattachable === 'function' ? unattachable(written) : [];
       if (problems.length) out.push(`${P}: MCP servers not attached on ${name}: ${describeUnattachableMcp(name, problems)}`);
+      if (name === 'gemini') {
+        const userMcpWarn = this._agyUserMcpWarning(P);
+        if (userMcpWarn) out.push(userMcpWarn);
+      }
     }
     return out;
   }
@@ -4278,6 +4322,7 @@ export class RunHarness extends EventEmitter {
       if (this.claude.mock || (remote && helperEngineFor(name) !== name) || typeof adapter.preflight !== 'function') continue;
       // The run's bin belongs to the run's engine: a harness only steps reach is checked on its own default binary.
       const r = await adapter.preflight({ ...(name === dflt && this.claude.bin ? { bin: this.claude.bin } : {}), ...(name === 'codex' ? { signIn: this._codexSignIn } : {}),
+        ...(name === 'gemini' ? { models: [...await this._engineSpawnModels('gemini', null)].filter((m) => typeof m === 'string' && m) } : {}),
         ...(name === 'opencode' ? { defaultModel: await this._opencodeOnDefaultModel(), envScrub: !!guardrails?.envScrub,
           envAllowlist: guardrails?.envScrub ? guardrails.envAllowlist : undefined } : {}) });
       if (r?.refusal && !remote) throw engineRefusal(name, r.refusal, plan.steps[name]);
@@ -4335,7 +4380,18 @@ export class RunHarness extends EventEmitter {
     return (model && modelConnection(model, { projectDir: this.projectDir })) || { kind: 'signin', engine };
   }
 
-  _nodeModelPair(nc) {
+  /** The pair a node's step spawns on: _nodeModelPairOf, its effort within the model's own efforts on Codex
+   *  (_onModelEfforts), so the step's records name the effort that runs. */
+  _nodeModelPair(nc) { return this._onModelEfforts(this._stepEngine(nc), this._nodeModelPairOf(nc)); }
+
+  /** A pair on `engine` with its effort as the model takes it: on Codex, engines/codex.mjs codexEffortFor (the spawn
+   *  applies the same rule, so this only makes the records true); other harnesses unchanged. */
+  _onModelEfforts(engine, pair) {
+    if (engine !== 'codex' || !pair?.effort) return pair;
+    return { ...pair, effort: codexEffortFor(pair.model, pair.effort, { cliDefault: pair.cliDefault === true }) || undefined };
+  }
+
+  _nodeModelPairOf(nc) {
     const engine = this._stepEngine(nc);
     if (this._modelForAll) {
       const all = this._engineModel(this.claude.model);
@@ -4383,9 +4439,9 @@ export class RunHarness extends EventEmitter {
     const pick = nc?.roles?.[key];
     const engine = this._stepEngine(nc, key);
     const own = pick?.model ? this._engineModel(pick.model, engine) : undefined;
-    if (own) return { model: own, effort: pick.effort ? (effortOn(pick.effort, engine) || undefined) : undefined };
+    if (own) return this._onModelEfforts(engine, { model: own, effort: pick.effort ? (effortOn(pick.effort, engine) || undefined) : undefined });
     const node = this._nodeModelPair(nc);
-    if (!pick?.model && pick?.effort) return { ...node, effort: effortOn(pick.effort, engine) || undefined };
+    if (!pick?.model && pick?.effort) return this._onModelEfforts(engine, { ...node, effort: effortOn(pick.effort, engine) || undefined });
     return node;
   }
 
@@ -5852,6 +5908,8 @@ export class RunHarness extends EventEmitter {
     const caps = await this._claudeCaps();
     // Workflow tests 3a (D56): a try's hook answers with a structured deny only on a CLI known to read it.
     if (this.opts.workflowTest === true) this._tryGuardStructured = claudeReadsStructuredDeny(caps.version);
+    // The run log's Thinking rows: a pipeline spawn asks for the reasoning's text, on a CLI that takes the flag.
+    this._thinkingDisplay = caps.thinkingDisplay === true ? 'summarized' : null;
     if (caps.version === null) {
       // No `claude --version` at all. The first node fails loudly anyway; when the
       // cause is the Windows npm shim, record the actionable reason NOW so the
@@ -5944,7 +6002,7 @@ export class RunHarness extends EventEmitter {
     }
     if (this.state.tools?.kind !== 'cli') {
       this.toolInstruction = '';
-      this._log('graph', 'info', 'graphify CLI not on PATH; skipping in-worktree graph build');
+      this._log('graph', 'info', 'graphify not found on PATH; skipping in-worktree graph build');
       return;
     }
     if (existsSync(join(this.workDir, GRAPH_DONE))) {
@@ -6008,7 +6066,7 @@ export class RunHarness extends EventEmitter {
       const workDir = this.workDirs.get(m.projectKey);
       if (!workDir || workDir === resolve(m.projectDir)) continue;
       if (toolsByDir.get(resolve(m.projectDir))?.kind !== 'cli') {
-        this._log('graph', 'info', `graphify CLI not on PATH for ${m.projectKey}; skipping graph build`);
+        this._log('graph', 'info', `graphify not found on PATH for ${m.projectKey}; skipping graph build`);
         continue;
       }
       if (existsSync(join(workDir, GRAPH_DONE))) {
@@ -8056,6 +8114,49 @@ export class RunHarness extends EventEmitter {
     return floorUsd;
   }
 
+  /**
+   * The attachments of a plugin source's task (task-attachments.mjs), before the pipeline exists: the prompt text (with a
+   * note naming the files left out) and the extras createPipeline gets, and `cleanup` for the staged copies once it has its
+   * own. A run without any is given exactly what it was. Never fails the run.
+   * @param {object} source  the run's source descriptor
+   * @param {{promptText:string, attachments?:Array}} input  resolveTaskInput's answer
+   * @returns {Promise<{promptText:string, extras:unknown, cleanup:()=>void}>}
+   */
+  async _copyTaskAttachments(source, input) {
+    const asIs = { promptText: input.promptText, extras: this.opts.extras, cleanup: () => {} };
+    const list = input.attachments;
+    if (source.type !== 'plugin' || !list?.length) return asIs;
+    const mine = Array.isArray(this.opts.extras) ? this.opts.extras : [];
+    const withNote = (note) => (note ? `${input.promptText}\n\n${note}` : input.promptText);
+    const prev = this.state.setupStage;
+    this._setupStage("Copying the task's attachments");
+    let got;
+    try {
+      got = await fetchTaskAttachments(source, list, { taken: mine.filter((p) => typeof p === 'string').map((p) => basename(p)) },
+        { aborted: () => this.abort.signal.aborted || this.state.status === 'stopped' });
+    } catch (err) {
+      console.error('task attachments: copying failed:', err?.message || err);
+      this._log('orchestrator', 'error', "Could not copy the task's attachments.");
+      return { ...asIs, promptText: withNote(attachmentsNote(list.map((a) => ({ name: taskAttachmentName(a.name), reason: 'Worca could not store it' })))) };
+    } finally {
+      this._setupStage(prev);
+    }
+    const note = attachmentsNote(got.skipped);
+    if (got.probe === 'failed') {
+      this._log('attachments', 'warn',
+        `Could not ask ${pluginTextLine(source.plugin)} whether to copy the task's attachments (${got.probeKind}); ${list.length} not copied.`);
+    }
+    if (got.optedIn) {
+      this._log('attachments', 'info', `Copied ${got.copied.length} of ${list.length} attachment(s) of ${pluginTextLine(source.taskId)} into the run's files.`);
+      if (note) this._log('attachments', 'warn', note);
+    }
+    return {
+      promptText: withNote(note),
+      extras: got.copied.length ? [...mine, ...got.copied.map((c) => c.path)] : this.opts.extras,   // a new list: opts are the caller's
+      cleanup: got.cleanup,
+    };
+  }
+
   /** List the user's attached files copied into <pipeline>/extras/ (basename + abs
    *  path), sorted for deterministic seeded-file content. Empty when none were
    *  attached or the dir is absent. Under agent isolation they are handed to the
@@ -8356,7 +8457,9 @@ export class RunHarness extends EventEmitter {
     this.state.resumePoint = null;
     if (this.pipeline) {
       await this._persist().catch(() => {});
-      await this._auditAction('stop', 'Pipeline **stopped**').catch(() => {});
+      const rs = this.state.reviewStop;
+      if (rs) await appendAudit(this.pipeline.dir, `Pipeline **stopped** by the reviewer (${rs.nodeId}): ${reviewReasonSentence(rs.reason)}`).catch(() => {});
+      else await this._auditAction('stop', 'Pipeline **stopped**').catch(() => {});
       // The diff artifact must survive a non-done terminal path too: the work done
       // up to this point IS committed onto the kept feature branch by the teardown
       // in the caller's finally, so History has to be able to show it. Safe HERE and
@@ -8855,6 +8958,11 @@ export class RunHarness extends EventEmitter {
     return { posted: parsed.directions.length, applied: parsed.directions.length - pending.length, pending: pending.map((d) => ({ id: d.id, text: d.text })) };
   }
 
+  /** One warn line per attached file createPipeline could not copy: the run still starts, without it. */
+  _logExtrasFailed(failed) {
+    for (const f of failed || []) this._log('orchestrator', 'warn', `Could not copy the attached file "${f.path}" (${f.code}); the run starts without it.`);
+  }
+
   _log(source, level, text, attr = null) {
     const evt = { source, level, text, ts: new Date().toISOString() };
     if (attr) {
@@ -8871,6 +8979,8 @@ export class RunHarness extends EventEmitter {
       if (typeof attr.session === 'string' && attr.session) evt.session = attr.session;
       // A Bash call's own description (#911 slice 3): the web log's Summaries mode shows it; `text` keeps the command.
       if (typeof attr.desc === 'string' && attr.desc) evt.desc = attr.desc;
+      // The row's kind ('thinking': the model's reasoning); the web log renders it collapsed.
+      if (typeof attr.kind === 'string' && attr.kind) evt.kind = attr.kind;
     }
     this._emit('log', evt);
     this.logWriter.push(evt); // persist the full stream (buffered; flushed on a timer)
@@ -8984,6 +9094,7 @@ export class RunHarness extends EventEmitter {
       case 'result': this._onResultEvent(role, e, attr); return;
       case 'subagent': this._onSubAgentEvent(e, attr); return;
       case 'text': this._onTextEvent(role, e, attr); return;
+      case 'thinking': this._onThinkingEvent(role, e, attr); return;
       case 'tool': this._onToolEvent(role, e, attr); return;
       case 'toolResult': this._onToolResultEvent(role, e, attr); return;
       case 'retry': this._onRetryEvent(role, e, attr); return;
@@ -9009,6 +9120,19 @@ export class RunHarness extends EventEmitter {
     // sub-agent line stays pinned to the right pipeline step/cycle in the UI; just
     // add `sub`. {...null} === {}, so attr === null (the clarify pre-step) is safe.
     return { source: `${role} ▸ ${label}`, logAttr: { ...attr, sub: true } };
+  }
+
+  // The model's own reasoning: one debug row per block, full text, redacted like any other
+  // model-quoted text. Never an answer/result text, so it bypasses _onTextEvent.
+  _onThinkingEvent(role, e, attr) {
+    const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
+    const a = { ...(logAttr || {}), kind: 'thinking' };
+    if (e.redacted) { this._log(source, 'debug', '[reasoning redacted]', a); return; }
+    let text = (e.text || '').trim();
+    if (!text) return;
+    text = redactSecrets(text);
+    if (this.mcpLayer?.redact.length) text = createRedactor(this.mcpLayer.redact).text(text);
+    this._log(source, 'debug', text, a);
   }
 
   // Pause/Resume: stamp the claude session id on the step that spawned it, and
@@ -10192,6 +10316,10 @@ export class RunHarness extends EventEmitter {
     // A resume still rehydrating leaves the command pending: stop() and pause() act on a RUNNING
     // run, which this one is only once rehydrated. A later tick executes it.
     if (this._rehydrated === false) return;
+    // Paused in memory: this harness is finishing its last write and owns nothing afterwards. A stop claimed
+    // here would flip a settled pause to stopped under its resume point; it stays pending for the CLI, which
+    // settles the paused row (`worca stop`).
+    if (this.state?.status === 'paused') return;
     const cmd = claimPipelineCommand(this.pipeline.id);
     if (!cmd) return;
     const by = cmd.by || 'local';

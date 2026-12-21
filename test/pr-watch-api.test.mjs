@@ -455,3 +455,33 @@ test('GET /api/pr/checks: a held read answers checks:null with rateLimitedUntil'
     assert.equal(seen.length, asked, 'no request while held');
   } finally { hostLimits.reset(); await rm(dir, { recursive: true, force: true }); }
 });
+
+test('POST /api/pr/resolve: a base that was not fetched is refused in words', async () => {
+  const prevTok = process.env.WORCA_GH_READ_TOKEN; process.env.WORCA_GH_READ_TOKEN = 'read-token';
+  const deps = server.prWatcherDeps;
+  const saved = { git: { ...deps.git }, freeCheckout: deps.freeCheckout, liveOnBranch: deps.liveOnBranch };
+  try {
+    gitInfo.setRunner(async (cmd) => (cmd === 'gh'
+      ? { ok: true, code: 0, stderr: '', stdout: JSON.stringify({ data: { repository: { pullRequest: {
+        url: GH, state: 'OPEN', headRefName: 'worca-cc/watch-me', headRefOid: 'h1', baseRefName: 'main', baseRefOid: 'b1',
+        mergeable: 'CONFLICTING', author: { login: 'me' }, statusCheckRollup: null,
+        reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        reviews: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } }) }
+      : { ok: false, code: 1, stdout: '', stderr: 'no' }));
+    deps.liveOnBranch = async () => false;
+    deps.freeCheckout = async () => ({ released: false });
+    Object.assign(deps.git, {
+      fetch: async () => ({ ok: true }),
+      status: async () => ({ ok: true, hasLocal: true, hasRemote: true, headSha: 'h1', remoteSha: 'h1', ahead: 0, behind: 0, checkedOutElsewhere: [] }),
+      baseRemote: async () => 'upstream',
+      baseContains: async () => ({ ok: true, holds: false }),
+    });
+    const r = await post('/api/pr/resolve', scope());
+    const out = await r.json();
+    assert.deepEqual([r.status, out.code, out.watch.reason], [409, 'NEEDS_PERSON', 'base-not-fetched:upstream/main']);
+    assert.match(out.error, /\(the pull request's base commit is not in upstream\/main: fetch main from its repository\)$/);
+  } finally {
+    Object.assign(deps.git, saved.git); deps.freeCheckout = saved.freeCheckout; deps.liveOnBranch = saved.liveOnBranch;
+    if (prevTok === undefined) delete process.env.WORCA_GH_READ_TOKEN; else process.env.WORCA_GH_READ_TOKEN = prevTok;
+  }
+});

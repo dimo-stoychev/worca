@@ -50,7 +50,7 @@ test('fresh: neither old-Shaper run-group index', () => {
   assert.ok(cols(db, 'run_sequences').length > 0, 'run_sequences');
   assert.deepEqual(seedIds(db), ['wf_build_plan', 'wf_plans']);
   assert.ok(cols(db, 'automation_rules').includes('options'));
-  for (const c of ['due_at', 'activity_at', 'follow_up']) assert.ok(cols(db, 'automation_events').includes(c), c);
+  for (const c of ['due_at', 'activity_at', 'follow_up', 'comment_attempts', 'comment_retry_at', 'comment_stopped']) assert.ok(cols(db, 'automation_events').includes(c), c);
   assert.ok(cols(db, 'automation_posted_comments').length > 0, 'automation_posted_comments');
   // A second migrate runs no v116 rung: only the reconcile could make them, and it never does.
   migrate(db);
@@ -109,6 +109,8 @@ test("a database the branch stamped 116 gains dev's automation columns and table
   migrate(db);
   db.exec(`ALTER TABLE automation_rules DROP COLUMN options; ALTER TABLE automation_events DROP COLUMN due_at;
     ALTER TABLE automation_events DROP COLUMN activity_at; ALTER TABLE automation_events DROP COLUMN follow_up;
+    ALTER TABLE automation_events DROP COLUMN comment_attempts; ALTER TABLE automation_events DROP COLUMN comment_retry_at;
+    ALTER TABLE automation_events DROP COLUMN comment_stopped;
     DROP TABLE automation_posted_comments; DELETE FROM workflows WHERE id = 'wf_plans'`);
   assert.equal(stamp(db), SCHEMA_VERSION);
   migrate(db);

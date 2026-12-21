@@ -99,7 +99,7 @@ run 1 is due now, run k waits **after** run k−1 and starts from its branch. Th
 - While the run before works, asks a question, is paused or was interrupted and can still be resumed, the next run
   waits.
 - When the run before is done, the next run starts on its feature branch.
-- When the run before ends badly (an error, stopped by you, canceled, missed or archived), the runs after it are not
+- When the run before ends badly (an error, stopped by you or by the reviewer because the plan said to stop, canceled, missed or archived), the runs after it are not
   marked missed: they keep waiting, and the sequence reads **stopped**. No notice is sent for each of them.
 
 A member's ticket is changed only from its sequence. Run now, Cancel and Change… on the Schedules page, `worca schedule
@@ -109,16 +109,20 @@ as skipped.
 
 ## When a run fails
 
-A sequence stops when one of its runs fails, is stopped by you, or could not start. Worca finds that stop on its next
+A sequence stops when one of its runs fails, is stopped (by you, or by the reviewer because the plan said to stop), or could not start. Worca finds that stop on its next
 scheduler pass (and right after each answer below) and tells it **once**, in one message:
 
-- **A notice** in the Activity feed, kind `sequence_stopped`, for example "“Invites” failed. 2 runs after it are
-  waiting." (or "was stopped", "could not start"; "It was the last run." when none wait).
+- **A notice** in the Activity feed (Schedules › Needs you), kind `sequence_stopped`, for example "“Invites” failed. 2 runs after it are
+  waiting." (or "was stopped", "could not start"; "It was the last run." when none wait). When the reviewer stopped it, the
+  notice gives the reason: "“Invites” was stopped by the reviewer: the plan said stop. 2 runs after it are waiting." The
+  sequence page, its card, the Activity row and the chat's event give the reviewer's reason the same way.
 - **A card in the chat** the sequence was started from (type `sequence-stop`), when that chat still exists and is not
   archived. It names the run, how many wait after it and, when Skip would leave out more, "Skip also leaves out: …".
-  The chat's list marks it unread.
+  When the reviewer stopped the run, its head reads "“Invites” was stopped by the reviewer: the plan said stop", on one
+  line, with the whole text in its tooltip. The chat's list marks it unread.
 - **On a chat channel** bound to that chat, the card is posted as text that says to choose in Worca, with an
-  **Open in worca** link. A channel that also receives notifications gets the card's post only, not the notice too:
+  **Open in worca** link. When the reviewer stopped the run, the post's head reads the same, with the reason on one line.
+  A channel that also receives notifications gets the card's post only, not the notice too:
   one stop is told once in each place. A channel not bound to the chat gets the notice as usual, labelled "Run
   sequence".
 
@@ -225,10 +229,11 @@ The sequence decides its pull requests, from its `pr` (`open`: `none`, `draft` o
   the run sequence opens one pull request when every run is done." When every run is done or skipped, Worca opens one
   pull request from the branch of the last run that finished (and kept its branch) into the sequence's source branch,
   pushed as the person who started the sequence. Its body has a section per run: the run's last code review summary
-  (at most 600 characters), or "Skipped." for a run that was skipped. The other runs show the same pull request, and
+  (at most 600 characters, without a code block the cut would leave open), or "Skipped." for a run that was skipped. The other runs show the same pull request, and
   Watch PR is turned on for it.
 - **A pull request per run** (`mode: "stacked"`). Each run opens its own pull request as it finishes, based on the run
-  before it until that one merges.
+  before it until that one merges. A run's pull request body is its last code review summary (at most 600
+  characters), or the run's title when it has none.
 - **No pull request** (`open: "none"`). Nothing is opened, and no run logs why.
 
 Every run starts from the branch of the run before it, so the last run's branch holds the work of all of them. When
@@ -241,7 +246,7 @@ does not count. Worca asks the PR's host for that branch once, after it first se
 A run's page reads "From the run sequence" beside the PR setting, and its breadcrumb reads "Runs › {sequence title} ›
 Run {k} of {n}".
 
-When the one pull request is not opened, every finished run says why, and the Activity feed has a notice:
+When the one pull request is not opened, every finished run says why, and the Activity feed (Schedules › Needs you) has a notice:
 
 - A run whose work could not be committed blocks it: "One pull request for “{title}” was not opened: run {k} kept
   uncommitted work, so the last branch does not hold every run's work. Create each run's PR from its page."
@@ -249,17 +254,29 @@ When the one pull request is not opened, every finished run says why, and the Ac
   host refused it: "Pull request not opened for “{title}”: {reason}". Worca does not try again on its own.
 - No run kept a branch with work on it: nothing is opened, and the runs read "the runs committed no work".
 
+The run sequence's page shows the same reason on its card, under **Create PR**: "Pull request not opened: {reason}".
+
 After **Cancel the rest**, one pull request at the end is never opened, also when the run that was working finishes
 well later. With a pull request per run, that run still opens its own when it finishes well.
 
+When the sequence will not open a pull request itself, its page has **Create PR** once every run is done or skipped. That
+is the case for `open: "none"`, for one pull request at the end that was refused or never opened (for example after a
+restart), and for stacked runs whose pull requests were not opened. The dialog offers **One** (the
+branch of the last run that kept one, into the source branch) or **N stacked**, and it counts only the runs that kept a
+branch: a skipped run, or one with no branch, gets no pull request. While the sequence is still opening its own, the page
+reads "Opening its pull request" and has no **Create PR**.
+
+After **Cancel the rest** the group reads stopped, so Create PR is on the last run's page instead.
+
 A lost pull request: if Worca restarts between the moment the last run ends and the moment the one pull request is
-opened, that pull request is not opened later. Create it from the last run's page.
+opened, that pull request is not opened later. Create it from the sequence's **Create PR**. (Why: #1960, a finished
+sequence that opened no pull request showed no way to create one.)
 
 ## In Runs
 
 A sequence is one group row in [the Runs list](runs-list.md) (kind `sequence`), holding the runs that started and the
 ones still waiting. **Add to group** never offers a sequence, and a run of a sequence cannot leave it or join a group of
-your own.
+your own. The group's page has **Create PR** under the conditions in [The pull request](#the-pull-request).
 
 ## Its files
 
