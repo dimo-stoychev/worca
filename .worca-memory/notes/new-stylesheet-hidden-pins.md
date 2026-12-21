@@ -2,7 +2,7 @@
 name: new-stylesheet-hidden-pins
 description: Planning or reviewing CSS, a stylesheet part, an icon, a [hidden] rule or a design-system edit: pins outside the feature's tests, [hidden] and grids
 paths: ui/public/**/*.css, ui/public/parts.json, ui/public/icons.mjs, docs/design-system.md, test/ui-chat-widgets-css.test.mjs, test/ui-chat-run-cards-css.test.mjs
-updated: 2026-12-13T12:51:25.800Z
+updated: 2026-12-21T19:14:50.484Z
 author: Denislav Prinov
 ---
 
@@ -57,9 +57,6 @@ the run list by hand.
   whose title matches one feature's `css` regex in `tools/split-by-feature/feature-map.json` (`Running detail:` for runs/*,
   `Statistics view`), else use a plain `/* … */` (rules join the previous section). Check: `splitCss(readStyleCss(),
   loadMap(root)).problems` (`tools/split-by-feature/css.mjs`, `plan.mjs`).
-- `.rd-stats` rules (`running-detail-bar.css:293`, `:299-310`: `.rd-stats{,> div,b,> div > span}`, `.rd-stat-link`) are the
-  FEATURE page's only tile grid (`statTiles` in `.gpage-tiles`): keep them when removing run-page tile CSS (jsdom stays green;
-  only `verify-overview-card` / `verify-ship-card` CDP measure it).
 
 ## `[hidden]`, grids and part order
 - The first part (`shell/self-hosted.css:4`) hides every `[hidden]:not([hidden="until-found"])` with `!important` (pinned by
@@ -69,6 +66,10 @@ the run list by hand.
   rules above the block.
 - `chat/chat-home.css` (parts :144) loads before `design/design.css` (:166): a two-class home rule loses to a two-class design
   rule; add a class.
+- **Moving rules into a new part** placed BEFORE the source reverses their order against kept rules that sat above. Proof:
+  flatten `readStyleCss()` of checkpoint and tree into top-level rules (keep `@media` heads), compare sorted, then check each
+  flipped pair for equal specificity + shared property + rightmost class (css-what). Test rows reading the old part must
+  read new + old in parts order (`git grep -l <part>.css -- test`).
 
 ## Chat parts (`chat-widgets.css`, `chat-run-cards.css`, …)
 - `ui-chat-home-style` cuts from the `/* ===== Chat P6: home ===== */` banner to END of the sheet, so every later part is under

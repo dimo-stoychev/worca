@@ -1,8 +1,8 @@
 ---
 name: folding-duplicate-css-rules
-description: Folding a class styled in two CSS part files into one rule can change the look of a third selector, with every test green. Read before moving or deleting a rule
+description: Before moving, folding or deleting CSS rules: a fold can restyle a third selector with every test green; how to prove a dead-class cut took only dead rules
 paths: ui/public/**/*.css, ui/public/parts.json
-updated: 2026-12-20T20:01:40.675Z
+updated: 2026-12-21T19:14:50.484Z
 author: Denislav Prinov
 ---
 
@@ -21,3 +21,14 @@ Nothing went red: jsdom loads no stylesheet.
 - Proof: one static page with the real class combinations, styled once with the checkpoint's parts and once with yours;
   compare `getComputedStyle` in headless Chrome, light and dark. A combination the app never draws is noise, so grep for it
   before calling it a regression.
+
+**Deleting dead classes** (2026-12-21, about 100 rules). No test sees a wrong cut or a missed one.
+- Search whole names, `(?<![\w-])name(?![\w-])`, outside CSS, then names built from a prefix (`` `rc-${ ``, `'rc-' +`).
+  An assertion that a class is absent is no user. An `id` or a page name with the same text is none either (`#sync-row`).
+- Search the CSS again after the cut. A dead class also sits in comma groups far away, mostly in `prefers-reduced-motion`
+  and `[hidden]` lists (`.sync-btn.busy svg,.sync-check-now.busy svg`): cut that half only.
+- Proof: `cssRules(readStyleCss())` (`test/helpers/css-rules.mjs`) before and after, compared as lists: the missing rules are
+  exactly the planned ones and the rest keep their order. The same script finds custom properties and `@keyframes` that lost
+  their last reader.
+- A token can have its only reader in a test (`test/ui-theme-tokens.test.mjs` pairs, `ui-shared-controls`): grep `test/` for it.
+- `test/fixtures/contrast-baseline-light.json` is kept sorted; edit it by hand, never `--write-baseline`.
