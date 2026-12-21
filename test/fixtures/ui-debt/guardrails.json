@@ -1,0 +1,8 @@
+{
+ "ui/public/guardrails/guardrails-view.css": {
+  "#plugin-modal-body .grv-editor.card": ["background: none", "border: none", "box-shadow: none"],
+  ".grv-source-name": ["font-size: 13px"],
+  ".grv-source-row": ["border-radius: var(--r-sm)", "border: 1px solid var(--line)", "padding: 10px 12px"],
+  ".grv-source-row:hover": ["background: var(--hover)"]
+ }
+}

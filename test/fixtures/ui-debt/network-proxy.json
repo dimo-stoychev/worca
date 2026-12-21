@@ -1,0 +1,6 @@
+{
+ "ui/public/network-proxy/proxy-settings.css": {
+  "#network-proxy-settings-card .hint": ["color: var(--ink-2)"],
+  "#network-proxy-settings-card .input::placeholder": ["color: var(--ink-2)"]
+ }
+}

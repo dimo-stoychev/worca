@@ -7,12 +7,26 @@
 .page-intro,.topbar .sub{margin:4px 0 0;font-size:var(--fs-body);line-height:var(--lh-body);color:var(--ink-2);max-width:72ch;}
 
 /* One filter chip: a control (28px, 6px corner); selected is a quiet tint, never solid ink. */
-.filter-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line-2);
+.filter-chip{display:inline-flex;align-items:center;gap:6px;height:var(--h-sm);padding:0 10px;border:1px solid var(--line-2);
   border-radius:var(--r-sm);background:transparent;color:var(--ink-2);font:500 var(--fs-meta)/1 var(--sans);white-space:nowrap;cursor:pointer;}
 .filter-chip:hover{border-color:var(--hover-outline);color:var(--ink);}
 .filter-chip:is([aria-pressed="true"],.on){background:var(--field);border-color:var(--ink);color:var(--ink);}
 .filter-chip:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 .filter-chip .n{color:var(--ink-2);font-variant-numeric:tabular-nums;}
+/* .filter-chip-pill: the 40px round chip of a dialog (presets, quick picks): 13px on --panel in --ink, 600 when pressed.
+   .filter-chip-round: one 40px circle (a day of the week). Both set what the base chip lacks and follow its rules. */
+.filter-chip-pill{height:var(--h-lg);padding:0 14px;border-radius:var(--r-pill);background:var(--panel);color:var(--ink);font-size:var(--fs-body);}
+.filter-chip-pill:is([aria-pressed="true"],.on){font-weight:600;}
+.filter-chip-round{justify-content:center;width:40px;padding:0;}
+/* One day cell of a calendar (docs/design-system.md › Calendar day): a 40px button with the number and, under it, room for
+   marks. States: .is-today (a --hover fill), .is-other (a day of the next or last month, in --ink-2) and the picked
+   day, [aria-pressed="true"], a selected filter (--field fill, 1px ink edge), never solid ink. */
+.day-cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:40px;border:0;border-radius:var(--r-lg);
+  background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-body);cursor:pointer;}
+.day-cell.is-today{background:var(--hover);font-weight:600;}
+.day-cell.is-other{color:var(--ink-2);}
+.day-cell[aria-pressed="true"]{border:1px solid var(--ink);background:var(--field);color:var(--ink);font-weight:600;}
+.day-cell:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
 
 /* Divided rows: label and help left, a 240px control right; stacked under 560px of container width. */
 .drows{container:drows / inline-size;}
@@ -78,6 +92,11 @@
   .table td.table-main{display:block;font-weight:500;}
   .table td.table-main::before{content:none;}
 }
+
+/* The top search chip is the one key chip (issue #948): the Keyboard shortcuts sheet's kbd shares it */
+.tsearch-kbd,.kbd{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:20px;height:20px;padding:0 5px;
+  border-radius:var(--r-sm);background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-2);color:var(--ink-3);
+  font:500 11px/1 var(--sans);white-space:nowrap;}
 
 /* ---------- buttons ---------- */
 .actions{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:22px;}

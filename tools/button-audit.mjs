@@ -1,44 +1,46 @@
 // tools/button-audit.mjs (new) — the one-button-style audit (runs-redesign spec §1.2, §5.2; known bug 4).
 // auditButtons, auditSurface, auditSizes and auditType are serialised into the page by the CDP proofs as
 // `(${auditButtons})(…)`, so their bodies must not reference anything outside their own parameters.
+// The specs below take their class lists and numbers from the registry (tools/kit/registry.mjs); what it does not
+// describe (corners, the run page's medium group, the long-label groups, the type scale) stays here.
+import { COMPONENTS, CONTROL_EXCEPTIONS } from './kit/registry.mjs';
+
+const component = (id) => COMPONENTS.find((c) => c.id === id);
+const button = component('button');
+const badge = component('badge');
+/** The classes of a registry group (variants, sizes, shapes, tones), without the default entry. */
+const classesOf = (group) => group.map((e) => e.class).filter(Boolean);
+/** `{ class: value }` of one field of the group's entries that have it; the default entry's class is ''. */
+const byClass = (group, key) => Object.fromEntries(group.filter((e) => e[key] !== undefined).map((e) => [e.class, e[key]]));
+/** Every component's `audit.<kind>` selectors, then the feature exceptions with the verdict. */
+const auditSelectors = (kind, verdict) => [...COMPONENTS.flatMap((c) => c.audit[kind]), ...CONTROL_EXCEPTIONS.filter((e) => e[verdict]).map((e) => e.selector)];
 
 export const BUTTON_SPEC = Object.freeze({
-  sizes: ['btn-sm', 'btn-lg'],                          // none = medium
-  variants: ['btn-primary', 'btn-quiet', 'btn-danger'], // none = secondary
-  heights: { 'btn-sm': 28, '': 32, 'btn-lg': 40 },
-  fontSizes: { 'btn-sm': '12px', '': '13px', 'btn-lg': '13px' },
+  sizes: classesOf(button.sizes),                       // none = medium
+  variants: classesOf(button.variants),                 // none = secondary
+  heights: byClass(button.sizes, 'height'),
+  fontSizes: byClass(button.sizes, 'fontSize'),
   corners: ['6px', '0px'],                              // 0 for the joined halves of a split button
+  // A shape that sets its own size: `.btn-pill` replaces .btn-sm / .btn-lg (40px, the 999px corner, the body size).
+  // A tone sets the weight of every button that wears it.
+  shapes: Object.fromEntries(button.shapes.filter((e) => e.height !== undefined).map(({ class: c, height, corner, fontSize }) => [c, { height, corner, fontSize }])),
+  tones: Object.fromEntries(button.tones.filter((e) => e.weight !== undefined).map(({ class: c, weight }) => [c, { weight }])),
+  // A state that sets its own weight (picked: the held pick reads 600), checked like a tone's.
+  states: Object.fromEntries((button.states ?? []).filter((e) => e.weight !== undefined && e.class).map(({ class: c, weight }) => [c, { weight }])),
   // One control size on the run page bar: its made .btn-sm actions (syncActions, shared with the chat run card) are
   // medium there (style.css `:is(.rd-bar,.hd-bar) .rd-bar-end > …`). The chat head's tool icons are the same joined
   // group (chat/chat-shell.css `.chat-head > .chat-tool-icons > .tool-icon`).
   mediumIn: ['.rd-bar-end', '.chat-tool-icons'],
-  // D10: controls, not §1.2 buttons. They still obey the radius tokens (test/ui-design-language.test.mjs).
-  controls: ['.nav button', '.side-quick-btn', '.seg button', '.tab', '[role="tab"]', '[role="menuitem"]', '[role="menuitemradio"]',
-    '[role="menuitemcheckbox"]', '[role="option"]', '[role="radio"]', '[role="switch"]', '.switch', '.link-btn',
-    '.info-tip', '.act-tile', '.ob-door', '.seg-btn', '.btn-split-menu button', '.rd-tab', '.hd-tab', '.pd-tab', '.tp-tab', '.md-tab', '.af-tab',
-    '.wfl-tab', '.chat-feat-tab', '.hd-cmt-tab', 'button.rd-srow', 'button.tl-tile', 'button.af-gal-card',
-    'button.pd-ov-card', 'button.wd-member', 'button.ask-activity-head', 'button.act-srow-name', 'button.runs-sec-head',
-    'button.gp-row', 'button.rd-fact-act', '.dz-dots button','button.agent-row-head', 'button.hd-tree-file', 'button.hd-tree-dir', 'button.ask-filescard-thumb', 'button.ask-filescard-name', 'button.chat-feat-card',
-    'button.chat-home-plan-open', 'button.release-row-edit',
-    '.row-btn', 'button.xtoggle', 'button.gs-tile', 'button.mk-tile', 'button.mk-facet', 'button.mk-name',
-    '.mk-upd > button.mk-disc', 'button.mdl-hx-t', 'button.mdl-tile', 'button.mdl-pick', 'button.mdl-cols-inherit',
-    'button.aip-preview', 'button.aip-tile', 'button.aip-tile-x',
-    '.cost-bd-btn', 'button.chat-head-meter', 'button.chat-widget-fold', 'button.chat-run-fold', '.linkish', '.hd-dl-more-btn', '.plan-fold', '.plan-persp-edit', '.qopt', '.afb-main',
-    '.afb-folder', '.acct', '.sn-btn', '[class*="chip"]',
-    // The cards beside a chat (docs/design-system.md › Chat widgets): their buttons are 40px pills in the cards' own look.
-    '.chat-widget-btns > .btn', '.chat-run-acts > .chat-run-act',
-    // The Schedules page (docs/design-system.md › Schedules page): the boards' 40px pills and the rows a person opens.
-    '.sx-pill', 'button.sx-row-btn', 'button.sx-cal-day',
-    // A line head's Open run (One after another): the boards' ink link, not a pill.
-    'button.sx-line-open',
-    // The New schedule dialog (› Schedules page › New schedule dialog): its 40px pills, day chips and text buttons.
-    '.sx-ns-close', '.sx-ns-cancel', '.sx-ns-ok', 'button.sx-ns-day', 'button.sx-ns-more', 'button.sx-ns-change',
-    'button.sx-ns-tz-change', 'button.sx-ns-retry',
-    // The setup guide (ui/public/setup-assistant): the step nav, the harness and level tiles, the not-installed chips,
-    // the role model triggers, the model checklist's toggle and a picked model's remove.
-    'button.sg-nav-step', 'button.sg-tile', 'button.sg-missing', 'button.sg-role-pick', 'button.sg-src', 'button.sg-add-tile'],
+  // D10: controls, not §1.2 buttons. They still obey the radius tokens (test/ui-design-language.test.mjs). The components'
+  // own selectors and the feature-specific ones (CONTROL_EXCEPTIONS, each with its reason) are in the registry.
+  controls: auditSelectors('controls', 'control'),
+  // Buttons whose weight a feature class still sets: none since the Schedules cleanup merged `.sx-ns-ok` into `.btn-primary`
+  // (docs/design-system.md › The rule). Kept as a list so a proof can name one if it must.
+  weightExempt: [],
+  // Where the three-word rule does not apply: the labels there come from agents or name a state ("Waiting for your answer").
+  longLabelIn: ['.chat-widget-btns', '.chat-widgets-chip', '.chat-run-acts'],
   // .btn labels that still type "+" instead of icon(doc, 'plus'), exactly as shown; slice 3 emptied this
-  // (docs/design-system.md › Button). The static twin is DEBT.typedPlus in test/fixtures/design-debt.json.
+  // (docs/design-system.md › Button). The static twin is DEBT.typedPlus in test/fixtures/ui-debt/guide-rules.json.
   plusDebt: [],
 });
 
@@ -63,29 +65,32 @@ export function auditButtons(root, spec, env) {
     const cl = el.classList;
     if (!cl.contains('btn')) { bad('not-the-component', [...cl].join(' ') || '(no class)'); continue; }
     const sizes = spec.sizes.filter((c) => cl.contains(c));
+    const shape = spec.shapes[Object.keys(spec.shapes).find((c) => cl.contains(c))];
+    const tone = spec.tones[Object.keys(spec.tones).find((c) => cl.contains(c))];
     const variants = spec.variants.filter((c) => cl.contains(c));
     if (sizes.length > 1) bad('two-sizes', sizes.join(' '));
     if (variants.length > 1) bad('two-variants', variants.join(' '));
     const size = el.closest(spec.mediumIn.join(',')) ? '' : (sizes[0] || '');
     const cs = style(el);
     const h = Math.round(rect(el).height);
-    if (coarse ? h < 40 : h !== spec.heights[size]) bad('height', `${h}px`);
+    if (coarse ? h < 40 : h !== (shape ? shape.height : spec.heights[size])) bad('height', `${h}px`);
     for (const k of ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius']) {
-      if (!spec.corners.includes(cs[k])) bad('corner', `${k} ${cs[k]}`);
+      if (!(shape ? [shape.corner] : spec.corners).includes(cs[k])) bad('corner', `${k} ${cs[k]}`);
     }
     if (cs.backgroundImage && cs.backgroundImage !== 'none') bad('gradient', cs.backgroundImage);
     if (cs.boxShadow && cs.boxShadow !== 'none') bad('shadow-at-rest', cs.boxShadow);
-    if (cs.fontSize !== spec.fontSizes[size]) bad('font-size', cs.fontSize);
-    const weight = variants[0] === 'btn-primary' ? '600' : '500';
-    if (String(cs.fontWeight) !== weight) bad('font-weight', cs.fontWeight);
+    if (cs.fontSize !== (shape ? shape.fontSize : spec.fontSizes[size])) bad('font-size', cs.fontSize);
+    const state = Object.entries(spec.states ?? {}).find(([c]) => el.classList.contains(c))?.[1];
+    const weight = state ? state.weight : tone ? tone.weight : variants[0] === 'btn-primary' ? '600' : '500';
+    if (String(cs.fontWeight) !== weight && !spec.weightExempt.some((x) => el.matches(x))) bad('font-weight', cs.fontWeight);
     // A14: at most 3 words of visible text (the aria-label may be longer); decided exceptions: "Approve with N open
     // issue(s)", the Add marketplace result's "Browse these N plugins" and "N notes from the manifest" (marketplace P7),
     // Add model's "Enter an id instead" (models-menu DESIGN ADD-3/ADD-4), and the Jobs tab's "Default for new runs" and
-    // "Override a helper job" (models-menu DESIGN JOB-1, JOB-6), the Schedules page's "Cancel the N that wait(s)", and the
+    // "Override a helper job" (models-menu DESIGN JOB-1, JOB-6), the Schedules page's "Cancel the N that wait(s)", "Back to all days", "Add a run after this one" and "Start the next anyway", and the
     // setup guide's "Sign in with GitHub", "Share as team setup", "Switch and sign in" and "Sign out and sign in again".
     const shown = (el.textContent || '').replace(/[…]/g, '').trim();
     const words = shown.split(/\s+/).filter((w) => /\w/.test(w));
-    if (words.length > 3 && !/^(?:Approve with \d+ open issues?|Browse these \d+ plugins|\d+ notes? from the manifest|Enter an id instead|Default for new runs|Override a helper job|Cancel the \d+ that waits?|Sign in with GitHub|Share as team setup|Switch and sign in|Sign out and sign in again)$/.test(shown)) bad('long-label', shown.slice(0, 40));
+    if (words.length > 3 && !el.closest(spec.longLabelIn.join(',')) && !/^(?:Approve with \d+ open issues?|Browse these \d+ plugins|\d+ notes? from the manifest|Enter an id instead|Default for new runs|Override a helper job|Cancel the \d+ that waits?|Back to all days|Add a run after this one|Start the next anyway|Sign in with GitHub|Share as team setup|Switch and sign in|Sign out and sign in again)$/.test(shown)) bad('long-label', shown.slice(0, 40));
     if (/^\+ ?[A-Z][a-z]/.test(shown) && !spec.plusDebt.includes(shown)) bad('typed-plus', shown.slice(0, 40));
   }
   // One primary per group of actions (spec §1.3). A .btn-split (main half + caret) is one action (D11).
@@ -105,7 +110,7 @@ export function auditButtons(root, spec, env) {
 }
 
 export const SURFACE_SPEC = Object.freeze({
-  heights: [28, 32, 40],
+  heights: Object.values(byClass(button.sizes, 'height')).sort((a, b) => a - b),   // the button sizes: the three control heights
   infoMin: 28,
   controls: ['.tab', '.seg', '.wfl-folder', '.chat-home-preset', '.chat-feat-tab', '.filter-chip'],
   cards: ['.ask-card', '.chat-rc', '.rd-sheet', '.card', '.rov-card'],
@@ -167,7 +172,7 @@ export function auditSurface(root, spec, env) {
 }
 
 /** Field, segmented and chip sizes (docs/design-system.md › Field, Segmented control, Chips). `spec.debt` holds the
- *  field selectors test/fixtures/design-debt.json still allows their own size; a field they match is skipped. */
+ *  field selectors test/fixtures/ui-debt/guide-rules.json still allows their own size; a field they match is skipped. */
 export const SIZE_SPEC = Object.freeze({
   // .tag-dim-key-small is the borderless key line under a cost tag's name (an editable caption, not a boxed field).
   fields: 'input[type="text"]:not(.tag-dim-key-small),input[type="number"],select,.input:not(.tag-dim-key-small),.select',
@@ -175,7 +180,8 @@ export const SIZE_SPEC = Object.freeze({
   fieldCorner: '6px',
   seg: '.seg button',
   segHeight: 28,
-  chips: '.badge,.flag-chip,.issue-sev,.tp-kind,.sk-kind,.team-chip .kind,.hd-ov-file-kind,.ask-mcard-kind,.wf-log-live,.kind-chip',
+  chips: [...badge.base.filter((b) => b !== 'chip'), ...badge.guests.filter((g) => /^a chip of /.test(g.why)).map((g) => g.class)]
+    .map((c) => `.${c}`).concat('.team-chip .kind').join(','),
   chipHeight: 18,
   debt: [],
 });
@@ -238,14 +244,8 @@ export function auditType(root, spec, env) {
 // Slice 3 (D13): stray clickables. Every visible button under `root` is .btn or one of the shared controls, or one of
 // the rows and tiles a person opens (docs/design-system.md › Cards versus divided rows). Nothing screen-specific.
 export const STRAY_SPEC = Object.freeze({
-  allow: ['.tab', '[role="tab"]', '.seg button', '.seg-btn', '.filter-chip', '.switch', '[role="switch"]', '[role^="menuitem"]',
-    '[role="option"]', '[role="radio"]', '.info-tip', '.row-btn', 'div.wfl-main', 'button.gs-tile',
-    'button.ob-door', 'button.wfc-chip-btn', 'button.mk-tile', 'button.mk-facet', 'button.mk-name', '.mk-upd > button.mk-disc',
-    'button.rd-fact-act', '.dz-dots button', 'button.mdl-hx-t', 'button.mdl-tile', 'button.mdl-pick', 'button.mdl-cols-inherit',
-    'button.chat-widget-fold', 'button.chat-run-fold', 'button.chat-widgets-chip-open',
-    'button.aip-preview', 'button.aip-tile', 'button.aip-tile-x',
-    // Setup guide
-    'button.sg-nav-step', 'button.sg-tile', 'button.sg-missing', 'button.sg-role-pick', 'button.sg-src', 'button.sg-add-tile'],
+  // The components' own selectors and the feature-specific ones that stand without `.btn` (registry CONTROL_EXCEPTIONS).
+  allow: auditSelectors('stray', 'stray'),
   skip: '#wfv-canvas',
 });
 export function auditStray(root, spec, env) {

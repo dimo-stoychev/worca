@@ -3,8 +3,8 @@
    styled in chat/chat-run-cards.css). What stays is the head spacer the command card below uses (ask-command-card.mjs),
    the command card itself, and the dock clearance. Tokens only. */
 .ask-rc-spacer{flex:1 1 auto;}
-/* The progress card's status pill: no card draws it now, but the theme audit's kitchen-sink fixture
-   (test/fixtures/theme-kitchen-sink.html, not this change's file) still holds one peach pill. */
+/* The progress card's status pill: no card draws it now, but the theme audit's kit page
+   (tools/kit/specimens.mjs, not this change's file) still holds one peach pill. */
 .ask-rc-pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:var(--r-xs);font-family:var(--mono);font-size:11px;font-weight:700;white-space:nowrap;}
 .ask-rc-pill.st-peach{background:var(--peach-bg);color:var(--h-peach-ink);}
 

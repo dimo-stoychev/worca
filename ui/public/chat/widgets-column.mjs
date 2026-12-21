@@ -280,7 +280,7 @@ export function createChatWidgets({ fetch, storage = null, now = () => Date.now(
         return;
       }
       if (!parts.btn) {
-        parts.btn = make(doc, 'button', 'btn btn-sm');
+        parts.btn = make(doc, 'button', 'btn btn-pill btn-soft');
         parts.btn.type = 'button';
         parts.btn.addEventListener('click', () => {
           const v = parts.view;
@@ -290,7 +290,7 @@ export function createChatWidgets({ fetch, storage = null, now = () => Date.now(
       }
       parts.view = view;
       if (parts.btn.parentNode !== chip || chip.lastElementChild !== parts.btn) chip.append(parts.btn);
-      const cls = (button.state || 'ready') === 'ready' ? 'btn btn-sm btn-primary' : 'btn btn-sm';
+      const cls = (button.state || 'ready') === 'ready' ? 'btn btn-primary btn-pill btn-accent' : 'btn btn-pill btn-soft';
       if (parts.btn.className !== cls) parts.btn.className = cls;
       paintButtonFace(doc, parts.btn, button);
     }

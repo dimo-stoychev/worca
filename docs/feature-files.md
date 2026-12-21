@@ -16,11 +16,11 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/shell/responsive-nav.css` | 52 |
 | `ui/public/shell/scrollbars.css` | 27 |
 | `ui/public/shell/search-and-shortcuts.css` | 43 |
-| `ui/public/shell/self-hosted.css` | 201 |
+| `ui/public/shell/self-hosted.css` | 278 |
 | `ui/public/shell/sidebar.css` | 128 |
 | `ui/public/shell/sidebar.html` | 208 |
-| `ui/public/shell/top-bar.css` | 85 |
-| `ui/public/shell/views.css` | 64 |
+| `ui/public/shell/top-bar.css` | 79 |
+| `ui/public/shell/views.css` | 18 |
 | `ui/routes/shell/app-update.mjs` | 141 |
 | `ui/routes/shell/health-and-folders.mjs` | 80 |
 
@@ -29,13 +29,22 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | File | Lines |
 |---|---|
 | `ui/public/design-system/action-feedback.css` | 64 |
-| `ui/public/design-system/buttons-component.css` | 79 |
+| `ui/public/design-system/badges.css` | 36 |
+| `ui/public/design-system/buttons-component.css` | 118 |
 | `ui/public/design-system/card-lists.css` | 37 |
+| `ui/public/design-system/cards.css` | 5 |
 | `ui/public/design-system/confirm.html` | 26 |
-| `ui/public/design-system/design-system.css` | 79 |
-| `ui/public/design-system/dialog-anatomy.css` | 66 |
-| `ui/public/design-system/native-control.css` | 150 |
+| `ui/public/design-system/design-system.css` | 108 |
+| `ui/public/design-system/dialog-anatomy.css` | 83 |
+| `ui/public/design-system/fields.css` | 49 |
+| `ui/public/design-system/info-tip.css` | 24 |
+| `ui/public/design-system/link-button.css` | 11 |
+| `ui/public/design-system/native-control.css` | 153 |
 | `ui/public/design-system/scan-loader.css` | 20 |
+| `ui/public/design-system/split-button.css` | 18 |
+| `ui/public/design-system/status-mark.css` | 52 |
+| `ui/public/design-system/switch.css` | 24 |
+| `ui/public/design-system/tabs.css` | 20 |
 | `ui/public/design-system/viewer-modal.css` | 40 |
 
 ## chat ([chat.md](chat.md))
@@ -54,10 +63,10 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/chat/chat-home.css` | 126 |
 | `ui/public/chat/chat-pinpoint.css` | 160 |
 | `ui/public/chat/chat-run-card.css` | 73 |
-| `ui/public/chat/chat-run-cards.css` | 94 |
+| `ui/public/chat/chat-run-cards.css` | 165 |
 | `ui/public/chat/chat-scope.css` | 41 |
 | `ui/public/chat/chat-shell.css` | 149 |
-| `ui/public/chat/chat-widgets.css` | 86 |
+| `ui/public/chat/chat-widgets.css` | 191 |
 | `ui/public/chat/chat.html` | 3 |
 | `ui/public/chat/group-dialog.css` | 6 |
 | `ui/public/chat/metrics-card.css` | 58 |
@@ -110,19 +119,19 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/runs/run-facts.css` | 21 |
 | `ui/public/runs/run-flow-decor.css` | 35 |
 | `ui/public/runs/run-graph.css` | 112 |
-| `ui/public/runs/run-page-gate.css` | 60 |
+| `ui/public/runs/run-page-gate.css` | 49 |
 | `ui/public/runs/run-page-sessions.css` | 47 |
 | `ui/public/runs/run-telemetry.css` | 20 |
 | `ui/public/runs/running-detail-bar.css` | 387 |
 | `ui/public/runs/running-detail-header.css` | 43 |
 | `ui/public/runs/running-detail-live.css` | 63 |
 | `ui/public/runs/running-detail-question.css` | 63 |
-| `ui/public/runs/running-detail-tab.css` | 145 |
-| `ui/public/runs/running-redesign.css` | 193 |
+| `ui/public/runs/running-detail-tab.css` | 143 |
+| `ui/public/runs/running-redesign.css` | 266 |
 | `ui/public/runs/runs.html` | 391 |
-| `ui/public/runs/smart-naming.css` | 19 |
+| `ui/public/runs/smart-naming.css` | 18 |
 | `ui/public/runs/step-log-drawer.css` | 42 |
-| `ui/public/runs/tags-and-labels.css` | 68 |
+| `ui/public/runs/tags-and-labels.css` | 78 |
 | `ui/public/runs/welcome.html` | 103 |
 | `ui/public/runs/workflow-question.css` | 70 |
 | `ui/routes/runs/artifacts.mjs` | 184 |
@@ -167,7 +176,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/settings/agent-memory.css` | 73 |
 | `ui/public/settings/away-screensaver.css` | 27 |
 | `ui/public/settings/budget-readout.css` | 8 |
-| `ui/public/settings/info-tooltips.css` | 180 |
+| `ui/public/settings/info-tooltips.css` | 170 |
 | `ui/public/settings/settings-cards.css` | 36 |
 | `ui/public/settings/settings.html` | 1003 |
 | `ui/public/settings/update.html` | 50 |
@@ -259,7 +268,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/marketplace/marketplace-ticket.css` | 84 |
 | `ui/public/marketplace/marketplace.html` | 8 |
 | `ui/public/marketplace/marketplaces-tab.css` | 44 |
-| `ui/public/marketplace/plugin-icons.css` | 141 |
+| `ui/public/marketplace/plugin-icons.css` | 139 |
 | `ui/public/marketplace/plugin-provenance.css` | 5 |
 | `ui/public/marketplace/plugin-sheet.css` | 55 |
 | `ui/public/marketplace/plugin.html` | 18 |
@@ -271,7 +280,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | File | Lines |
 |---|---|
 | `ui/public/guardrails/guardrail-rows.css` | 8 |
-| `ui/public/guardrails/guardrails-view.css` | 40 |
+| `ui/public/guardrails/guardrails-view.css` | 39 |
 | `ui/routes/guardrails/guardrails.mjs` | 108 |
 
 ## statistics ([statistics.md](statistics.md))
@@ -288,7 +297,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | File | Lines |
 |---|---|
 | `ui/public/team-metrics/cost-heat-grid.css` | 11 |
-| `ui/public/team-metrics/team-metrics.css` | 291 |
+| `ui/public/team-metrics/team-metrics.css` | 286 |
 | `ui/public/team-metrics/team-metrics.html` | 34 |
 | `ui/routes/team-metrics/team-metrics.mjs` | 120 |
 
@@ -359,13 +368,13 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/scheduled-runs/run-rows.css` | 28 |
 | `ui/public/scheduled-runs/schedule-calendar.mjs` | 108 |
 | `ui/public/scheduled-runs/schedule-dialog-words.mjs` | 193 |
-| `ui/public/scheduled-runs/schedule-dialog.css` | 88 |
-| `ui/public/scheduled-runs/schedule-dialog.mjs` | 625 |
+| `ui/public/scheduled-runs/schedule-dialog.css` | 63 |
+| `ui/public/scheduled-runs/schedule-dialog.mjs` | 690 |
 | `ui/public/scheduled-runs/schedule-links.mjs` | 34 |
 | `ui/public/scheduled-runs/schedule-model.mjs` | 544 |
 | `ui/public/scheduled-runs/schedule-words.mjs` | 307 |
-| `ui/public/scheduled-runs/scheduled-runs.css` | 89 |
-| `ui/public/scheduled-runs/schedules-page.css` | 156 |
+| `ui/public/scheduled-runs/scheduled-runs.css` | 61 |
+| `ui/public/scheduled-runs/schedules-page.css` | 164 |
 | `ui/public/scheduled-runs/schedules.html` | 24 |
 | `ui/routes/scheduled-runs/schedule-page.mjs` | 88 |
 | `ui/routes/scheduled-runs/schedules.mjs` | 280 |
@@ -374,7 +383,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 
 | File | Lines |
 |---|---|
-| `ui/public/ui-levels/interface-mode.css` | 177 |
+| `ui/public/ui-levels/interface-mode.css` | 166 |
 | `ui/public/ui-levels/mode.html` | 25 |
 
 ## feature-flags ([feature-flags.md](feature-flags.md))

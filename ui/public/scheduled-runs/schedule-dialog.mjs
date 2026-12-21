@@ -180,7 +180,7 @@ export function openScheduleDialog({
 
     // ── build: head ──────────────────────────────────────────────────────────
     const title = h('h1', { id: 'sx-ns-title', class: 'sx-ns-title', text: heading || HEADINGS[mode] });
-    const closeBtn = h('button', { type: 'button', class: 'btn btn-quiet btn-icon btn-lg sx-ns-close', 'aria-label': 'Close' }, icon(document, 'x', 18));
+    const closeBtn = h('button', { type: 'button', class: 'btn btn-quiet btn-pill btn-icon sx-ns-close', 'aria-label': 'Close' }, icon(document, 'x', 18));
 
     // ── step: What should run? ───────────────────────────────────────────────
     let num = 0;
@@ -188,7 +188,7 @@ export function openScheduleDialog({
     let taskIn = null; let projectSel = null; let workflowSel = null; let whatSec = null;
     let scopeRow = null; let scopeBox = null; let scopeHint = null;
     if (isNew) {
-      taskIn = h('textarea', { id: 'sx-ns-task', class: 'sx-ns-task', 'aria-labelledby': 'sx-ns-q-what', rows: '3' });
+      taskIn = h('textarea', { id: 'sx-ns-task', class: 'textarea textarea-lg sx-ns-task', 'aria-labelledby': 'sx-ns-q-what', rows: '3' });
       taskIn.value = st.task;
       projectSel = h('select', { id: 'sx-ns-project', class: 'select' });
       const projects = targetList.filter((t) => t.kind !== 'workspace');
@@ -204,7 +204,7 @@ export function openScheduleDialog({
       // A scoped workflow (Memory defragment) asks for its memory scope in place of the task.
       scopeBox = h('div', { class: 'sx-ns-scopes', role: 'group', 'aria-labelledby': 'sx-ns-scope-lab' },
         [['global', 'Global'], ['project', 'This project']].map(([key, label]) =>
-          h('button', { type: 'button', class: 'sx-ns-chip', 'aria-pressed': 'false', 'data-scope': key, text: label })));
+          h('button', { type: 'button', class: 'filter-chip filter-chip-pill sx-ns-chip', 'aria-pressed': 'false', 'data-scope': key, text: label })));
       scopeHint = h('p', { class: 'sx-ns-hint sx-ns-scope-hint' });
       scopeRow = h('div', { class: 'sx-ns-scope', hidden: true },
         h('span', { id: 'sx-ns-scope-lab', class: 'sx-ns-scope-lab', text: 'Memory' }), scopeBox, scopeHint);
@@ -221,14 +221,15 @@ export function openScheduleDialog({
 
     // ── step: When? ──────────────────────────────────────────────────────────
     const presetBox = h('div', { class: 'sx-ns-presets', role: 'group', 'aria-label': 'When' },
-      presets.map(([key, label]) => h('button', { type: 'button', class: 'sx-ns-chip', 'aria-pressed': 'false', 'data-preset': key, text: label })));
+      presets.map(([key, label]) => h('button', { type: 'button', class: 'filter-chip filter-chip-pill sx-ns-chip', 'aria-pressed': 'false', 'data-preset': key, text: label })));
 
     const daysBox = h('div', { class: 'sx-ns-days', role: 'group', 'aria-label': 'Days of the week' },
-      Object.entries(DAY_NAMES).map(([d, name]) => h('button', { type: 'button', class: 'sx-ns-day', 'aria-pressed': 'false', 'aria-label': name, 'data-day': d, text: name.slice(0, 2) })));
+      Object.entries(DAY_NAMES).map(([d, name]) => h('button', { type: 'button', class: 'filter-chip filter-chip-pill filter-chip-round sx-ns-day', 'aria-pressed': 'false', 'aria-label': name, 'data-day': d, text: name.slice(0, 2) })));
     const monthOpts = MONTH_DAYS.some(([v]) => v === st.monthDay) ? MONTH_DAYS : [...MONTH_DAYS, [st.monthDay, monthDayWords(st.monthDay)]];
     const mdaySel = selectEl('sx-ns-mday', monthOpts, st.monthDay, 'Day of the month');
+    mdaySel.classList.add('select-strong');
     const mdayLine = h('div', { class: 'sx-ns-line' }, h('label', { for: 'sx-ns-mday', text: 'On' }), wrap(mdaySel));
-    const atIn = h('input', { type: 'time', id: 'sx-ns-at', class: 'input' });
+    const atIn = h('input', { type: 'time', id: 'sx-ns-at', class: 'input input-strong' });
     const atRow = h('div', { class: 'sx-ns-line sx-ns-at-row' }, h('label', { for: 'sx-ns-at', text: 'At' }), atIn);
 
     const planSel = selectEl('sx-ns-plan', [['times', 'At set times'], ['step', 'Every few minutes or hours']], st.plan, 'How often');
@@ -245,14 +246,14 @@ export function openScheduleDialog({
       h('label', { class: 'sx-ns-between', for: 'sx-ns-between' }, betweenIn, h('span', { text: 'Only between' })), fromIn, rangeDash, toIn);
     const subBox = h('div', { class: 'sx-ns-sub' },
       h('div', { class: 'sx-ns-line' }, h('label', { for: 'sx-ns-plan', text: 'How often' }), wrap(planSel)), timesLine, stepLine, rangeBox);
-    const moreBtn = h('button', { type: 'button', class: 'sx-ns-more', text: 'More than once a day' });
+    const moreBtn = h('button', { type: 'button', class: 'link-btn link-btn-quiet link-btn-tall sx-ns-more', text: 'More than once a day' });
     const repeatBox = h('div', { class: 'sx-ns-repeat' }, daysBox, mdayLine, atRow, subBox, moreBtn);
 
     const quickBox = h('div', { class: 'sx-ns-quick', role: 'group', 'aria-label': 'Quick picks' });
-    const drawPicks = () => quickBox.replaceChildren(...picks.map((p) => h('button', { type: 'button', class: 'sx-ns-chip', 'aria-pressed': 'false', 'data-quick': p.id, text: p.label })));
+    const drawPicks = () => quickBox.replaceChildren(...picks.map((p) => h('button', { type: 'button', class: 'filter-chip filter-chip-pill sx-ns-chip', 'aria-pressed': 'false', 'data-quick': p.id, text: p.label })));
     drawPicks();
     const dateIn = h('input', { type: 'date', id: 'sx-ns-date', class: 'input' });
-    const dateTimeIn = h('input', { type: 'time', id: 'sx-ns-date-time', class: 'input' });
+    const dateTimeIn = h('input', { type: 'time', id: 'sx-ns-date-time', class: 'input input-strong' });
     const onceBox = h('div', { class: 'sx-ns-once' }, quickBox,
       h('div', { class: 'sx-ns-line' }, h('label', { for: 'sx-ns-date', text: 'On' }), dateIn, h('label', { for: 'sx-ns-date-time', text: 'at' }), dateTimeIn));
 
@@ -271,7 +272,7 @@ export function openScheduleDialog({
     const sentence = h('p', { class: 'sx-ns-sentence' }, 'Worca will run this ', sentenceB, '.');
     const nextBox = h('div', { class: 'sx-ns-next' });
     const fineText = h('span', { class: 'sx-ns-fine-text' });
-    const changeBtn = h('button', { type: 'button', class: 'sx-ns-change', 'aria-expanded': 'false', 'aria-controls': 'sx-ns-rules', text: 'Change' });
+    const changeBtn = h('button', { type: 'button', class: 'link-btn link-btn-ink link-btn-tall sx-ns-change', 'aria-expanded': 'false', 'aria-controls': 'sx-ns-rules', text: 'Change' });
 
     const missedSel = selectEl('sx-ns-missed', [['run', 'Start it late'], ['skip', 'Skip it']], st.ifMissed, 'If Worca is not running at that time');
     const graceChoices = GRACE_CHOICES.some(([m]) => m === st.graceMin) ? GRACE_CHOICES : [...GRACE_CHOICES, [st.graceMin, `${st.graceMin} minutes`]];
@@ -330,11 +331,11 @@ export function openScheduleDialog({
 
     const warnEl = warning ? h('p', { class: 'sx-ns-warn', text: warning }) : null;
     const err = h('p', { class: 'sx-ns-err', role: 'alert', hidden: true });
-    const cancelBtn = h('button', { type: 'button', class: 'btn btn-lg sx-ns-cancel', text: 'Cancel' });
+    const cancelBtn = h('button', { type: 'button', class: 'btn btn-pill sx-ns-cancel', text: 'Cancel' });
     const confirm = confirmLabel || CONFIRMS[mode];
-    const okBtn = h('button', { type: 'button', class: 'btn btn-primary btn-lg sx-ns-ok', text: confirm });
+    const okBtn = h('button', { type: 'button', class: 'btn btn-primary btn-pill sx-ns-ok', text: confirm });
 
-    const card = h('div', { class: 'card sx-ns' }, title, closeBtn, whatSec, whenSec, checkSec, warnEl, err, cancelBtn, okBtn);
+    const card = h('div', { class: 'card sx-ns dlg-sheet' }, title, closeBtn, whatSec, whenSec, checkSec, warnEl, err, cancelBtn, okBtn);
     layoutDialog(card, { head: [title, closeBtn], foot: [cancelBtn, okBtn] });
     const modal = h('div', { id: 'schedule-dialog', class: 'viewer-modal sx-ns-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sx-ns-title' }, card);
 
@@ -425,7 +426,7 @@ export function openScheduleDialog({
       const msg = st.optsLoading ? 'loading' : st.optsError ? 'error' : st.optsList && !all.length ? 'empty' : '';
       if (msg !== msgKey) {
         msgKey = msg;
-        if (msg === 'error') optsMsg.replaceChildren(st.optsError, ' ', h('button', { type: 'button', class: 'sx-ns-retry', text: 'Try again' }));
+        if (msg === 'error') optsMsg.replaceChildren(st.optsError, ' ', h('button', { type: 'button', class: 'link-btn link-btn-ink link-btn-tall sx-ns-retry', text: 'Try again' }));
         else optsMsg.textContent = msg === 'loading' ? 'Loading the runs…' : msg === 'empty' ? 'Nothing is running or scheduled for this project.' : '';
         optsMsg.hidden = !msg;
       }
@@ -477,7 +478,7 @@ export function openScheduleDialog({
       repeatRules.hidden = !repeat; policyRow.hidden = !after;
       untilIn.hidden = st.endType !== 'until'; countIn.hidden = st.endType !== 'count';
       tzLine.replaceChildren(h('span', { text: `${tz} time` }), ' ',
-        h('button', { type: 'button', class: 'sx-ns-tz-change', text: tzIn.hidden ? 'Change' : 'Done' }));
+        h('button', { type: 'button', class: 'link-btn link-btn-ink link-btn-tall sx-ns-tz-change', text: tzIn.hidden ? 'Change' : 'Done' }));
       rules.hidden = !st.rulesOpen;
       changeBtn.setAttribute('aria-expanded', String(st.rulesOpen));
 
@@ -502,7 +503,7 @@ export function openScheduleDialog({
       sentenceB.textContent = words;
       nextBox.hidden = starts.length !== 3;
       nextBox.replaceChildren(...(starts.length === 3 ? [h('span', { class: 'sx-ns-next-lab', text: 'First starts' }),
-        ...starts.map((s, i) => h('span', { class: `sx-ns-pill${i === 0 ? ' is-first' : ''}`, text: s }))] : []));
+        ...starts.map((s, i) => h('span', { class: `time-pill on-field sx-ns-pill${i === 0 ? ' is-first is-next' : ''}`, text: s }))] : []));
       fineText.textContent = fineWords({ kind: after ? 'after' : once ? 'once' : 'repeat', ifMissed: st.ifMissed, graceMin: st.graceMin, afterPolicy: st.policy });
 
       const shownErr = st.err || problem;

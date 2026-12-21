@@ -90,12 +90,8 @@ body.side-resizing{cursor:col-resize;user-select:none;}
    out of the band. Their badges ride the square's corner as on the rail; Runs and Schedules show one badge each. */
 .side-quick{flex:none;display:flex;align-items:center;gap:4px;height:36px;padding:0 10px;border-bottom:1px solid var(--line);box-sizing:border-box;}
 .side-quick[hidden]{display:none;}
-.side-quick-btn{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:40px;height:28px;padding:0;
-  border:0;border-radius:var(--r-sm);background:transparent;color:var(--side-ink);cursor:pointer;}
+.side-quick-btn{position:relative;flex:0 0 auto;width:40px;}
 .side-quick-btn svg{width:16px;height:16px;stroke-width:2;}
-.side-quick-btn:hover{background:var(--field);color:var(--ink);}
-.side-quick-btn.active{background:var(--side-sel-bg);color:var(--side-sel-ink);}
-.side-quick-btn:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
 .side-quick-btn .nav-count{position:absolute;top:1px;right:1px;margin:0;font-size:var(--fs-caption);}
 .side-quick-btn .nav-count.n-grey:has(~ .nav-count.n-amber:not([hidden])){display:none;}
 .side-quick-btn > .nav-dot{top:3px;right:7px;}
@@ -109,7 +105,7 @@ body.side-resizing{cursor:col-resize;user-select:none;}
 .side-chats .side-chats-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:flex-start;gap:2px;height:36px;
   padding:0 0 0 9px;box-sizing:border-box;background:var(--side-bg);}
 .side-chats-head .runs-head-title{flex:1 1 auto;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);font-weight:600;color:var(--ink-2);}
-.side-chats-head .btn{flex:none;padding-inline:6px;}
+.side-chats-head .btn{flex:none;}
 .side-chats-qrow{position:sticky;top:36px;z-index:1;padding:0 0 6px;background:var(--side-bg);}
 .side-chats-q{width:100%;box-sizing:border-box;}
 .side-chats .runs-view-chip{margin:0 0 4px;}

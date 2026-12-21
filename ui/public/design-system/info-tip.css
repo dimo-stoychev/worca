@@ -1,0 +1,24 @@
+/* ---------- Info tooltips (settings) ---------- */
+/* Label + ⓘ ride together; the row replaces the label's own bottom margin. */
+.label-row{display:flex;align-items:center;gap:7px;margin-bottom:8px;}
+.label-row > label{display:inline-block;font-weight:600;font-size:13px;margin-bottom:0;}
+/* `.card h2` (later in the file) wins its tie with `.card-head h2` and re-adds an
+   18px bottom margin; centered flex would sink the ⓘ below the heading text. */
+.label-row > h2{margin:0;}
+.card-head .label-row{margin-bottom:0;}
+.info-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:0 0 28px;
+  padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--ink-2);font:700 var(--fs-caption)/1 var(--sans);cursor:help;transition:color .15s,background-color .15s;}
+/* Info tip (review A5): 28px hit target (the .btn-sm.btn-icon square), 16px drawn ring. */
+.info-tip::before{content:"";position:absolute;inset:6px;border:1.5px solid var(--ink-2);border-radius:var(--r-sm);transition:border-color .15s;}
+.info-tip:hover{color:var(--ink);background:var(--hover);}
+.info-tip:hover::before{border-color:var(--hover-outline);}
+.info-tip:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+/* The shared floating bubble (created once by app.js, filled per icon). */
+.info-bubble{position:fixed;z-index:70;background:var(--ink);color:var(--on-ink);border-radius:var(--r-card);
+  padding:10px 13px;font-size:12px;line-height:1.5;max-width:340px;box-shadow:var(--shadow-pop);
+  pointer-events:none;}
+.info-bubble code{font-family:var(--mono);font-size:11px;background:var(--on-ink-code);
+  border-radius:var(--r-sm);padding:1px 4px;}
+.info-bubble .tip-desc{display:block;}
+.info-bubble .tip-line{display:block;margin-top:6px;font-family:var(--mono);font-size:11px;letter-spacing:.02em;opacity:.75;}
+

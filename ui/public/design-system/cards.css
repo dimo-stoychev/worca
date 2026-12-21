@@ -1,0 +1,5 @@
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:var(--pad-card);}
+.card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;}
+.card-head h2{font-size:var(--fs-section);line-height:var(--lh-title);font-weight:600;letter-spacing:-.01em;margin:0;}
+.card h2{font-size:var(--fs-section);line-height:var(--lh-title);font-weight:600;letter-spacing:-.01em;margin:0 0 18px;}
+

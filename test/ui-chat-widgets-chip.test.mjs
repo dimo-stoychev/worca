@@ -226,11 +226,11 @@ test('chip: the button\'s face is the card button\'s: its words in a span, data-
   assert.equal(first.type, 'button');
   assert.equal(first.dataset.button, 'start');
   assert.equal(r.chip.lastElementChild, first, 'after the chip\'s left part');
-  assert.deepEqual(face(), { cls: 'btn btn-sm btn-primary', state: 'ready', parts: ['chat-widget-btn-label'], label: 'Start', text: 'Start',
+  assert.deepEqual(face(), { cls: 'btn btn-primary btn-pill btn-accent', state: 'ready', parts: ['chat-widget-btn-label'], label: 'Start', text: 'Start',
     off: null, busy: null }, 'ready: its own label, primary');
   // Its press is out: three dots after the words, and it cannot be pressed again. It stays ready and primary.
   r.press(first);
-  assert.deepEqual(face(), { cls: 'btn btn-sm btn-primary', state: 'ready', parts: ['chat-widget-btn-label', 'chat-widget-btn-dots'],
+  assert.deepEqual(face(), { cls: 'btn btn-primary btn-pill btn-accent', state: 'ready', parts: ['chat-widget-btn-label', 'chat-widget-btn-dots'],
     label: 'Start', text: 'Start', off: 'true', busy: 'true' }, 'busy');
   const dots = btn().querySelector(':scope > .chat-widget-btn-dots');
   assert.equal(dots.getAttribute('aria-hidden'), 'true', 'the dots are not read');
@@ -238,7 +238,7 @@ test('chip: the button\'s face is the card button\'s: its words in a span, data-
   assert.equal(btn(), first, 'the same button, repainted');
   gate.release(json(200, {}));
   await settle();
-  assert.deepEqual(face(), { cls: 'btn btn-sm btn-primary', state: 'ready', parts: ['chat-widget-btn-label'], label: 'Start', text: 'Start',
+  assert.deepEqual(face(), { cls: 'btn btn-primary btn-pill btn-accent', state: 'ready', parts: ['chat-widget-btn-label'], label: 'Start', text: 'Start',
     off: null, busy: null }, 'answered: ready again, the dots gone');
   // The hold comes with the next signal: each held state has its words, and is no longer primary.
   const hold = async (state, rev) => {
@@ -247,12 +247,12 @@ test('chip: the button\'s face is the card button\'s: its words in a span, data-
     await settle();
     return face();
   };
-  assert.deepEqual(await hold('starting', 2), { cls: 'btn btn-sm', state: 'starting', parts: ['chat-widget-btn-label', 'chat-widget-btn-dots'],
+  assert.deepEqual(await hold('starting', 2), { cls: 'btn btn-pill btn-soft', state: 'starting', parts: ['chat-widget-btn-label', 'chat-widget-btn-dots'],
     label: 'Starting', text: 'Starting', off: 'true', busy: null }, 'starting: the dots say it moves, no "…" in the words');
-  assert.deepEqual(await hold('scheduled', 3), { cls: 'btn btn-sm', state: 'scheduled', parts: ['chat-widget-btn-ic', 'chat-widget-btn-label'],
+  assert.deepEqual(await hold('scheduled', 3), { cls: 'btn btn-pill btn-soft', state: 'scheduled', parts: ['chat-widget-btn-ic', 'chat-widget-btn-label'],
     label: 'Scheduled', text: 'Scheduled', off: 'true', busy: null }, 'scheduled: a clock before the words');
   assert.ok(btn().querySelector(':scope > .chat-widget-btn-ic svg'), 'the clock is an icon');
-  assert.deepEqual(await hold('waiting', 4), { cls: 'btn btn-sm', state: 'waiting', parts: ['chat-widget-btn-label'],
+  assert.deepEqual(await hold('waiting', 4), { cls: 'btn btn-pill btn-soft', state: 'waiting', parts: ['chat-widget-btn-label'],
     label: 'Waiting for your answer', text: 'Waiting for your answer', off: 'true', busy: null }, 'waiting: words alone');
   // A held button posts nothing.
   const posts = () => r.calls.filter((c) => c.method === 'POST').length;
@@ -260,7 +260,7 @@ test('chip: the button\'s face is the card button\'s: its words in a span, data-
   r.press(btn());
   await settle();
   assert.equal(posts(), before, 'held: no press is posted');
-  assert.deepEqual(await hold(null, 5), { cls: 'btn btn-sm btn-primary', state: 'ready', parts: ['chat-widget-btn-label'], label: 'Start', text: 'Start',
+  assert.deepEqual(await hold(null, 5), { cls: 'btn btn-primary btn-pill btn-accent', state: 'ready', parts: ['chat-widget-btn-label'], label: 'Start', text: 'Start',
     off: null, busy: null }, 'the hold gone: ready and primary again');
   assert.equal(btn(), first, 'one button through every state');
   // The card's own first button reads the same (one face for both), and it is drawn last in its row.

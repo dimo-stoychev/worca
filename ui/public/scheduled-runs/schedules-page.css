@@ -8,10 +8,6 @@
 .sx-head{flex:1 1 280px;min-width:0;}
 .sx-headline{margin:0;font-size:var(--fs-display);line-height:var(--lh-title);font-weight:600;letter-spacing:-0.01em;color:var(--ink);overflow-wrap:anywhere;}
 .sx-headline:focus{outline:none;}
-.sx-pill{border-radius:var(--r-pill);padding-inline:16px;gap:8px;}
-.sx-new{padding-inline:20px;}
-.sx-day-btn[data-picked]{background:var(--ink);border-color:var(--ink);color:var(--on-ink);}
-.sx-pill svg{flex:none;}
 
 /* Body and Needs you */
 .sx-body{position:relative;display:flex;flex-wrap:wrap;align-items:flex-start;gap:28px;padding-bottom:16px;}
@@ -24,7 +20,6 @@
 .sx-need-title{font-size:var(--fs-section);font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
 .sx-need-why{margin-top:2px;font-size:var(--fs-body);color:var(--ink-2);}
 .sx-need-acts{display:flex;flex-wrap:wrap;gap:8px;}
-.sx-need-acts > .btn:not(.btn-primary){border-color:var(--amber-ring);background:transparent;}
 
 /* Empty state */
 /* Compact: one 40px line per example, the title and its sub-line side by side (they wrap at a phone width). */
@@ -63,9 +58,8 @@
 .sx-line-title{margin:0;font-size:var(--fs-body);line-height:20px;font-weight:600;min-width:0;overflow-wrap:anywhere;}
 .sx-line-state{font-size:var(--fs-body);line-height:20px;color:var(--ink-2);}
 .sx-line-state.is-warn{color:var(--amber-ink-strong);}
-/* A link-look button: 24px to press, pulled back into the head's 20px line. */
-.sx-line-open{min-height:24px;margin-block:-2px;padding:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-body);font-weight:500;text-decoration:underline;cursor:pointer;}
-.sx-line-open:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+/* Open run is a library .link-btn.link-btn-line (24px to press): pulled back into the head's 20px line. */
+.sx-line-open{margin-block:-2px;}
 .sx-line-mark{position:absolute;pointer-events:none;}
 .sx-line-mark svg{display:block;}
 /* Running: a ring on the rail whose halo pulses while the run works (still under reduced motion, below). */
@@ -88,7 +82,6 @@
 .sx-add-end{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-body);font-weight:600;color:var(--ink);text-decoration:none;}
 .sx-add-end svg{width:12px;height:12px;}
 .sx-gap{flex:1 1 8px;}
-.sx-danger{color:var(--red-ink-strong);}
 
 /* Row card and rail */
 .sx-row{position:relative;border-radius:var(--r-lg);background:var(--panel);}
@@ -98,10 +91,8 @@
 .sx-rail-dot{position:absolute;left:-15px;top:29px;box-sizing:border-box;width:10px;height:10px;border:2px solid var(--group-line);border-radius:50%;background:var(--panel);box-shadow:0 0 0 2px var(--bg);pointer-events:none;}
 .sx-row.is-next .sx-rail-dot{border-color:var(--ink);background:var(--ink);}
 
-/* Row toggle and its columns */
-.sx-row-btn{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;width:100%;min-height:68px;padding:12px 18px;border:0;border-radius:var(--r-lg);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
-.sx-row-btn:hover{background:var(--hover);}
-.sx-row-btn:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
+/* Row toggle and its columns: the library's .row-btn.row-btn-card draws the button; this lays out its columns. */
+.sx-row-btn{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;}
 /* A past or note row with no target */
 .sx-row-static{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;min-height:68px;padding:12px 18px;}
 .sx-time{flex:0 0 64px;display:flex;flex-direction:column;}
@@ -135,8 +126,6 @@
 .sx-label{margin-bottom:4px;font-size:var(--fs-meta);font-weight:500;color:var(--ink-2);}
 .sx-sentence{font-size:var(--fs-page);line-height:var(--lh-title);font-weight:600;letter-spacing:-0.01em;}
 .sx-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
-.sx-chip{padding:4px 12px;border-radius:var(--r-pill);background:var(--bg);color:var(--ink);font-size:var(--fs-meta);font-weight:500;}
-.sx-chip:first-child{background:var(--ink);color:var(--on-ink);}
 .sx-last-line{font-size:var(--fs-body);color:var(--ink-2);}
 .sx-rules{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:2px 16px;font-size:var(--fs-body);color:var(--ink-2);}
 
@@ -156,12 +145,6 @@
 .sx-cal h2{margin:0;padding:0 6px 12px;font-size:var(--fs-section);font-weight:600;}
 .sx-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;}
 .sx-cal-wd{padding-bottom:4px;font-size:var(--fs-caption);color:var(--ink-2);}
-.sx-cal-day{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:40px;border:0;border-radius:var(--r-lg);background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-body);cursor:pointer;}
-.sx-cal-day.is-today{background:var(--hover);font-weight:600;}
-.sx-cal-day.is-other{color:var(--ink-2);}
-/* The picked day is a selected filter (docs/design-system.md › Filter chips): never a solid ink fill. */
-.sx-cal-day[aria-pressed="true"]{border:1px solid var(--ink);background:var(--field);color:var(--ink);font-weight:600;}
-.sx-cal-day:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
 .sx-cal-dots{display:flex;align-items:center;gap:2px;height:5px;}
 .sx-cal-dots > .is-done{width:5px;height:5px;border-radius:50%;background:var(--green);}
 .sx-cal-dots > .is-bad{width:9px;height:4px;border-radius:var(--r-xs);background:var(--red-ink);}

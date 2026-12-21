@@ -139,7 +139,7 @@ test('CSS: the .dlg card is a clipping column, the body is the one scroller, sea
   assert.ok(ALL.some((r) => /^\.dlg-head > :nth-last-child\(1 of/.test(r.sel) && /margin-bottom:0;/.test(r.body)), 'head/body trailing margins zeroed');
   assert.ok(has('.dlg-head::after,.dlg-foot::before', /background:var\(--line\);opacity:0;/));
   assert.ok(has('.dlg[data-under-head] > .dlg-head::after,.dlg[data-under-foot] > .dlg-foot::before', /opacity:1;/));
-  assert.ok(!ALL.some((r) => /\.dlg/.test(r.sel) && /box-shadow/.test(r.body)), 'the divider is not a resting shadow');
+  assert.ok(!ALL.some((r) => /\.dlg/.test(r.sel) && !/\.dlg-sheet/.test(r.sel) && /box-shadow/.test(r.body)), 'the divider is not a resting shadow (a .dlg-sheet floats on --shadow-sheet)');
   assert.ok(has('.viewer-modal .shipit-card.dlg', /--dlg-gap-head:0px;--dlg-gap-foot:14px;/), 'Create PR: the zones carry the spacing');
   assert.ok(has('.viewer-modal .shipit-card.dlg', /max-height:calc\(100dvh - 48px\);/), 'Create PR: may fill the modal padding box, so its usual content fits at ~820px');
   assert.ok(has('.shipit-card.dlg > .dlg-head::after,.shipit-card.dlg > .dlg-foot::before', /display:none;/), 'its title and footer rules are the dividers');

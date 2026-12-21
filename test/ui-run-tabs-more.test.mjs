@@ -395,7 +395,7 @@ test('the run headers have no box and sit on the body\'s edges; .pd-header keeps
   assert.doesNotMatch(css('history/detail-header.css'), /\.hd-header,\s*\.pd-header/, 'the shared box rule is split');
   const pd = rule('history/detail-header.css', '.pd-header');
   assert.deepEqual([pd.background, pd.border, pd['border-radius'], pd.padding], ['var(--panel)', '1px solid var(--line)', 'var(--r-card)', '20px 24px 18px']);
-  assert.equal(rule('runs/running-detail-tab.css', '.tabs > .tab[data-overflow]:not(.active)').display, 'none');
+  assert.equal(rule('design-system/tabs.css', '.tabs > .tab[data-overflow]:not(.active)').display, 'none');
   // The run pages' line never scrolls; the group and feature pages wear .rd-tabs too and never fold, so they keep theirs.
   assert.equal(rule('runs/running-detail-tab.css', '.tabs:is(.rd-tabs,.hd-tabs):not(.gpage-tabs)')['overflow-x'], 'hidden');
 });

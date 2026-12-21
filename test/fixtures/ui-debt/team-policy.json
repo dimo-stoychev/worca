@@ -1,0 +1,18 @@
+{
+ "ui/public/team-policy/team-policy.css": {
+  ".mcp-runs-row.is-problem .hint": ["color: var(--amber-ink)"],
+  ".person-chip": ["background: var(--panel)", "border-radius: var(--r-xs)", "border: 1px solid var(--line)", "color: var(--ink-2)", "font-size: 13px", "font-weight: 500", "padding: 4px 11px 4px 5px"],
+  ".team-chip": ["background: var(--blue-bg)", "border-radius: var(--r-xs)", "color: var(--blue-ink)", "font-size: 11px", "font-weight: 600", "padding: 3px 9px"],
+  ".team-readout-row .badge.blue": ["font-family: var(--mono)", "font-weight: 600", "letter-spacing: 0", "text-transform: none"],
+  ".tp-cat-field .input": ["border-radius: var(--r-sm)", "font-size: 13px", "padding: 0 12px"],
+  ".tp-chip": ["padding-block: 0", "padding-right: 0"],
+  ".tp-edit-row .input": ["background: var(--surface)", "border-color: var(--line-2)", "border-radius: var(--r-sm)", "font-size: 13px", "padding: 0 13px"],
+  ".tp-edit-row .seg button:disabled": ["opacity: .4"],
+  ".tp-edit-row .select": ["background: var(--surface)", "border-color: var(--line-2)", "border-radius: var(--r-sm)", "font-size: 13px", "padding-right: 36px", "padding: 0 13px"],
+  ".tp-editor > .tp-edit-tabs": ["padding: 0 0 4px"],
+  ".tp-head-status .linkish": ["font-size: 12px"],
+  ".tp-onbreach .select": ["border-radius: var(--r-sm)", "font-size: 12px", "padding: 6px 30px 6px 10px"],
+  ".tp-tab-badge": ["background: var(--field)", "color: var(--ink-2)", "padding: 0 6px"],
+  ".tp-tab.active .tp-tab-badge": ["background: var(--line-2)", "color: var(--ink)"]
+ }
+}

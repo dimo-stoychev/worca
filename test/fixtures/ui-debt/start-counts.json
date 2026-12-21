@@ -1,0 +1,267 @@
+{
+ "commit": "130b7e78890917b953484d2cbc211d0f096f5d2e",
+ "start": {
+  "_root": {
+   "outside": 0,
+   "local": 36
+  },
+  "actions": {
+   "outside": 14,
+   "local": 65
+  },
+  "ask": {
+   "outside": 0,
+   "local": 7
+  },
+  "chat": {
+   "outside": 79,
+   "local": 662
+  },
+  "design": {
+   "outside": 47,
+   "local": 69
+  },
+  "feature-flags": {
+   "outside": 14,
+   "local": 2
+  },
+  "feature-pull": {
+   "outside": 2,
+   "local": 21
+  },
+  "getting-started": {
+   "outside": 9,
+   "local": 31
+  },
+  "git-automations": {
+   "outside": 0,
+   "local": 1
+  },
+  "guardrails": {
+   "outside": 5,
+   "local": 5
+  },
+  "history": {
+   "outside": 29,
+   "local": 186
+  },
+  "how-it-works": {
+   "outside": 0,
+   "local": 1
+  },
+  "marketplace": {
+   "outside": 42,
+   "local": 96
+  },
+  "mcp-servers": {
+   "outside": 1,
+   "local": 2
+  },
+  "models": {
+   "outside": 27,
+   "local": 114
+  },
+  "network-proxy": {
+   "outside": 1,
+   "local": 1
+  },
+  "new-run": {
+   "outside": 29,
+   "local": 14
+  },
+  "projects": {
+   "outside": 6,
+   "local": 55
+  },
+  "requirements": {
+   "outside": 40,
+   "local": 114
+  },
+  "run-presets": {
+   "outside": 0,
+   "local": 5
+  },
+  "runs": {
+   "outside": 125,
+   "local": 448
+  },
+  "scheduled-runs": {
+   "outside": 20,
+   "local": 175
+  },
+  "scripts": {
+   "outside": 6,
+   "local": 205
+  },
+  "settings": {
+   "outside": 97,
+   "local": 57
+  },
+  "setup-assistant": {
+   "outside": 3,
+   "local": 81
+  },
+  "shell": {
+   "outside": 161,
+   "local": 81
+  },
+  "statistics": {
+   "outside": 0,
+   "local": 10
+  },
+  "team-metrics": {
+   "outside": 17,
+   "local": 47
+  },
+  "team-policy": {
+   "outside": 23,
+   "local": 22
+  },
+  "terminal": {
+   "outside": 12,
+   "local": 140
+  },
+  "ui-levels": {
+   "outside": 11,
+   "local": 47
+  },
+  "workflows": {
+   "outside": 88,
+   "local": 224
+  },
+  "workspace-map": {
+   "outside": 14,
+   "local": 22
+  }
+ },
+ "counts": {
+  "_root": {
+   "outside": 0,
+   "local": 36
+  },
+  "actions": {
+   "outside": 14,
+   "local": 65
+  },
+  "ask": {
+   "outside": 0,
+   "local": 7
+  },
+  "chat": {
+   "outside": 48,
+   "local": 649
+  },
+  "design": {
+   "outside": 47,
+   "local": 69
+  },
+  "feature-flags": {
+   "outside": 14,
+   "local": 2
+  },
+  "feature-pull": {
+   "outside": 2,
+   "local": 21
+  },
+  "getting-started": {
+   "outside": 9,
+   "local": 31
+  },
+  "git-automations": {
+   "outside": 0,
+   "local": 1
+  },
+  "guardrails": {
+   "outside": 3,
+   "local": 5
+  },
+  "history": {
+   "outside": 29,
+   "local": 186
+  },
+  "how-it-works": {
+   "outside": 0,
+   "local": 1
+  },
+  "marketplace": {
+   "outside": 41,
+   "local": 96
+  },
+  "mcp-servers": {
+   "outside": 1,
+   "local": 2
+  },
+  "models": {
+   "outside": 27,
+   "local": 114
+  },
+  "network-proxy": {
+   "outside": 1,
+   "local": 1
+  },
+  "new-run": {
+   "outside": 29,
+   "local": 14
+  },
+  "projects": {
+   "outside": 6,
+   "local": 55
+  },
+  "requirements": {
+   "outside": 40,
+   "local": 114
+  },
+  "run-presets": {
+   "outside": 0,
+   "local": 5
+  },
+  "runs": {
+   "outside": 66,
+   "local": 447
+  },
+  "scripts": {
+   "outside": 6,
+   "local": 205
+  },
+  "settings": {
+   "outside": 16,
+   "local": 57
+  },
+  "setup-assistant": {
+   "outside": 3,
+   "local": 81
+  },
+  "shell": {
+   "outside": 20,
+   "local": 75
+  },
+  "statistics": {
+   "outside": 0,
+   "local": 10
+  },
+  "team-metrics": {
+   "outside": 7,
+   "local": 47
+  },
+  "team-policy": {
+   "outside": 23,
+   "local": 22
+  },
+  "terminal": {
+   "outside": 12,
+   "local": 140
+  },
+  "ui-levels": {
+   "outside": 0,
+   "local": 47
+  },
+  "workflows": {
+   "outside": 88,
+   "local": 224
+  },
+  "workspace-map": {
+   "outside": 14,
+   "local": 22
+  }
+ }
+}

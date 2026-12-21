@@ -219,7 +219,7 @@ test('the theme proof measures the slice-3 pages (the Models tabs too), intros a
 });
 
 test('the typed-plus ratchet lost the four slice-3 files', () => {
-  const debt = JSON.parse(read('test/fixtures/design-debt.json'));
+  const debt = JSON.parse(read('test/fixtures/ui-debt/guide-rules.json'));
   for (const f of ['mcp-view.mjs', 'mcp-definition-form.mjs', 'team-policy-view.mjs', 'script-bench-view.mjs'])
     assert.ok(!debt.typedPlus.includes(`ui/public/${f}`), f);
   for (const s of ['.mv-filter.on', '.wfl-chip[aria-pressed="true"]']) assert.ok(!debt.solidPressed.includes(s), s);

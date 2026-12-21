@@ -56,9 +56,6 @@ body.view-workspaces .level-banner{margin:12px 32px 0;flex:0 0 auto;}
   font-size:12px;line-height:1.5;color:var(--ink-2);}
 .level-hidden-note[hidden]{display:none;}
 .level-hidden-note b{color:var(--ink);font-weight:600;}
-.link-btn{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--blue-ink-strong);cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
-.link-btn:hover{color:var(--ink);}
-.link-btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:var(--r-sm);}
 
 /* Settings › General › Interface mode. */
 .mode-current{display:flex;align-items:center;gap:14px;}

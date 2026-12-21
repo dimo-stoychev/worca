@@ -3,26 +3,7 @@
    with the amber items that need a decision. Missed is amber; a schedule that paused itself too. */
 .rc-sic.st-grey{background:var(--field);color:var(--ink-2);}
 .rc-status-word.st-grey{color:var(--ink-2);}
-.badge.blue{background:var(--blue-bg);color:var(--blue-ink);}
 
-/* The split button (D11): one action, two joined halves of the same .btn. The caret may be
-   [hidden] (Resume splits) or hidden by the UI level (Start run in Simple), so the main half joins only when a
-   visible .btn follows it. */
-.btn-split{display:inline-flex;align-items:stretch;position:relative;}
-.btn-split > .btn:first-child:has(+ .btn:not([hidden])){border-radius:var(--r-sm) 0 0 var(--r-sm);}
-.btn-split > .btn + .btn{border-radius:0 var(--r-sm) var(--r-sm) 0;margin-left:1px;}
-:root[data-level="simple"] .btn-split > .btn:first-child:not(:has(~ [data-level-keep])){border-radius:var(--r-sm);}
-/* Never wider than 340px (or the viewport): a long engine note wraps instead of pushing the menu off screen. */
-.btn-split-menu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:20;min-width:230px;max-width:min(340px,calc(100vw - 32px));}
-.btn-split-menu[hidden]{display:none;}
-.btn-split-menu .menu-item{flex-direction:column;align-items:flex-start;gap:2px;padding-block:6px;}
-.btn-split-menu b{font-weight:600;font-size:var(--fs-body);}
-.btn-split-menu small{font-size:var(--fs-meta);color:var(--ink-2);white-space:normal;line-height:1.4;}
-/* Start run now: the run icon takes a leading slot beside the label; label and note stay stacked. */
-.btn-split-menu .menu-item:has(> .run-ic){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;}
-.btn-split-menu .menu-item > .run-ic{grid-column:1;grid-row:1;align-self:center;}
-.btn-split-menu .menu-item > .run-ic ~ *{grid-column:2;}
-.btn-split.mini .btn-split-menu{bottom:auto;top:calc(100% + 8px);}
 /* Resume split (run card, run page, History detail): ONE control like #start-split, medium secondary halves.
    Each caret is Advanced-only, so Simple closes the Resume back up. The [hidden] guards outrank the author
    display rules (same footgun as .btn-resume). */
@@ -43,10 +24,6 @@
 /* paint() hides the After block by the `hidden` PROPERTY. `.sched-after` (display:grid) is an AUTHOR
    display rule and outranks the UA [hidden]{display:none} — the .sched-quick[hidden] footgun above. Restate it. */
 .sched-after[hidden]{display:none;}
-.sched-chip{border:1.5px solid transparent;cursor:pointer;font-family:inherit;transition:background .14s,border-color .14s;}
-.sched-chip:hover{border-color:var(--hover-outline);}
-.sched-chip.on{background:var(--surface);border-color:var(--ink);color:var(--ink);}
-.sched-chip:focus-visible,.sched-tz-change:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 .sched-card .field-grid-2[hidden],.sched-card .field[hidden]{display:none;}
 .sched-sentence{margin:4px 0 8px;padding:13px 15px;border-radius:var(--r-ctrl);background:var(--blue-wash);
   border:1px solid var(--blue-bg);font-size:13px;line-height:1.45;}
@@ -54,11 +31,9 @@
 .sched-sentence.bad{background:var(--field);border-color:var(--line);}
 .sched-next{margin-top:3px;color:var(--ink-2);font-size:12px;font-variant-numeric:tabular-nums;min-height:18px;}
 .sched-tz{margin:0 0 16px;color:var(--ink-3);font-size:12px;}
-.sched-tz-change{background:none;border:none;padding:0;font:600 12px var(--sans);color:var(--blue-ink-strong);cursor:pointer;text-decoration:underline;}
 #sched-tz{margin:-8px 0 16px;}
 #sched-tz[hidden]{display:none;}
 .sched-note{margin-top:2px;}
-.sched-warn{margin-top:10px;padding:10px 13px;border-radius:var(--r-sm);background:var(--amber-wash);border:1px solid var(--amber-line);}
 .sched-err{margin-top:10px;}
 .sched-err[hidden]{display:none;}
 
@@ -71,19 +46,8 @@
 /* New pipeline: the time picked before the task, left of the Start / Schedule button */
 .new-sched{margin-right:auto;padding:9px 12px;border-radius:var(--r-sm);background:var(--canvas-2);border:1px solid var(--line);}
 .new-sched[hidden]{display:none;}
-.new-sched .link-btn{font-size:12px;}
 .reuse-task{margin:8px 0 0;}
-.reuse-task .link-btn{font-size:12px;}
 #start-btn-clock[hidden],#start-btn-play[hidden]{display:none;}
-/* a run card whose task is a tracker task (propose_run source): the reference instead of the brief */
-.ask-card-task{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:11px 13px;border:1px solid var(--line);border-radius:var(--r-ctrl);background:var(--canvas-2);font-size:13px;}
-.ask-card-task .badge{letter-spacing:0;text-transform:none;font-family:var(--mono);font-size:11px;font-weight:600;color:var(--ink-2);}
-.ask-card-task-title{flex:1 1 200px;min-width:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere;}
-a.ask-card-task-title{text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;}
-a.ask-card-task-title:hover{text-decoration-color:currentColor;}
-.ask-card-task-meta{font-size:12px;color:var(--ink-3);}
-.ask-card-task-warn{margin-top:8px;padding:9px 12px;border-radius:var(--r-sm);background:var(--amber-wash);border:1px solid var(--amber-line);font-size:12px;color:var(--ink-2);}
-
 /* History detail: the scheduled-run provenance link in the header meta */
 .hd-sched{color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;}
 .hd-sched:hover{color:var(--ink);}

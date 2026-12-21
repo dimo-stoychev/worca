@@ -19,6 +19,7 @@ import { browserTimeZone } from './schedule-sheet.mjs';
 import { splitMessage } from './feedback.mjs';
 import { actionError, httpError } from './action-errors.mjs';
 import { setRunButton } from './icons.mjs';
+import { makeButton } from './button.mjs';
 import { pageModel, calendarRange } from './scheduled-runs/schedule-model.mjs';
 import { inWords, dayTitle, timeOf, headline, runningWords, SCHEDULE_EXAMPLES } from './scheduled-runs/schedule-words.mjs';
 import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
@@ -361,7 +362,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
       sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle({ detail: 0, currentTarget: sw }); } });
       return h('label', { class: 'sx-onoff' }, sw, h('span', { text: paused ? 'Off' : 'On' }));
     }
-    const cls = a.tone === 'primary' ? 'btn btn-lg btn-primary sx-pill' : a.tone === 'danger' ? 'btn btn-lg btn-quiet sx-danger' : 'btn btn-lg sx-pill';
+    const cls = a.tone === 'primary' ? 'btn btn-primary btn-pill' : a.tone === 'danger' ? 'btn btn-lg btn-quiet is-danger' : 'btn btn-pill';
     if (a.act === 'run') {
       const runNow = h('button', { type: 'button', class: cls, 'data-act': 'run', disabled: held, 'aria-busy': busy.has(key) ? 'true' : null,
         title: row.kind === 'series' ? 'Start one extra run now. The schedule itself does not shift' : null });
@@ -378,14 +379,15 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     const o = row.open;
     const when = h('div', { class: 'sx-col-when' },
       h('div', {}, h('div', { class: 'sx-label', text: 'When' }), h('div', { class: 'sx-sentence', text: o.sentence }),
-        o.chips && o.chips.length ? h('div', { class: 'sx-chips' }, o.chips.map((c) => h('span', { class: 'sx-chip', text: c }))) : null));
+        o.chips && o.chips.length ? h('div', { class: 'sx-chips' }, o.chips.map((c, i) => h('span', { class: `time-pill sx-chip${i === 0 ? ' is-next' : ''}`, text: c }))) : null));
     const facts = h('div', { class: 'sx-col-facts' },
       o.lastLine ? h('div', {}, h('div', { class: 'sx-label', text: 'Last run' }), h('div', { class: 'sx-last-line', text: o.lastLine })) : null,
       o.rules && o.rules.length ? h('div', {}, h('div', { class: 'sx-label', text: 'Rules' }), h('ul', { class: 'sx-rules' }, o.rules.map((r) => h('li', { text: r })))) : null);
     const kvOpen = ui.details.has(row.key);
     const kvs = h('div', { class: 'sx-kvs', hidden: !kvOpen },
       (o.details || []).map(([k, v]) => h('div', { class: 'sx-kv' }, h('span', { class: 'sx-k', text: k }), h('span', { class: 'sx-v', text: v }))));
-    const more = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-details-btn', 'aria-expanded': kvOpen ? 'true' : 'false', 'data-act': 'details', text: 'Details' });
+    const more = makeButton(document, { label: 'Details', variant: 'quiet', size: 'small', hook: 'sx-details-btn', data: { act: 'details' } });
+    more.setAttribute('aria-expanded', kvOpen ? 'true' : 'false');
     more.addEventListener('click', () => {
       kvs.hidden = !kvs.hidden;
       more.setAttribute('aria-expanded', kvs.hidden ? 'false' : 'true');
@@ -436,7 +438,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     if (rail) node.append(h('span', { class: 'sx-rail-dot', 'aria-hidden': 'true' }));
     if (row.kind === 'past' || row.kind === 'note') {
       if (row.target) {
-        const b = h('button', { type: 'button', class: 'sx-row-btn', 'data-act': 'open-past' }, rowInner(row, { chevron: false }));
+        const b = h('button', { type: 'button', class: 'row-btn row-btn-card sx-row-btn', 'data-act': 'open-past' }, rowInner(row, { chevron: false }));
         b.addEventListener('click', () => pastClick(row));
         node.append(b);
       } else node.append(h('div', { class: 'sx-row-static' }, rowInner(row, { chevron: false })));
@@ -447,7 +449,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
       return node;
     }
     const isOpen = ui.openKey === row.key;
-    const b = h('button', { type: 'button', class: 'sx-row-btn', 'aria-expanded': isOpen ? 'true' : 'false', 'aria-controls': `sx-open-${row.key}`, 'data-act': 'toggle' },
+    const b = h('button', { type: 'button', class: 'row-btn row-btn-card sx-row-btn', 'aria-expanded': isOpen ? 'true' : 'false', 'aria-controls': `sx-open-${row.key}`, 'data-act': 'toggle' },
       rowInner(row, { chevron: row.chevron !== false }));
     b.addEventListener('click', () => toggleRow(row));
     node.append(b);
@@ -459,7 +461,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     const acts = h('div', { class: 'sx-need-acts' });
     for (const spec of card.buttons) {
       const key = holdKey(spec.act, card.key);
-      const cls = `btn btn-lg sx-pill${spec.primary ? ' btn-primary' : ''}`;
+      const cls = `btn btn-pill${spec.primary ? ' btn-primary' : ''}`;
       const b = h('button', { type: 'button', class: cls, 'data-act': spec.act, disabled: itemBusy(card.key), 'aria-busy': busy.has(key) ? 'true' : null,
         text: spec.act === 'run' || spec.act === 'run-series' ? null : spec.label });
       if (spec.act === 'run' || spec.act === 'run-series') setRunButton(b, 'Run now');
@@ -477,8 +479,8 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     if (m.dismissAll) {
       const key = holdKey('dismiss-all', 'needs');
       const ids = m.dismissAll.noticeIds.map(Number);
-      const b = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-dismiss-all', 'data-act': 'dismiss-all', disabled: busy.has(key),
-        'aria-busy': busy.has(key) ? 'true' : null, text: 'Dismiss all' });
+      const b = makeButton(document, { label: 'Dismiss all', variant: 'quiet', size: 'small', hook: 'sx-dismiss-all', disabled: busy.has(key), data: { act: 'dismiss-all' } });
+      if (busy.has(key)) b.setAttribute('aria-busy', 'true');
       b.addEventListener('click', (e) => holdAct(e, key, () => act(() => api('POST', '/api/notifications/resolve', { ids }), '', 'dismiss them')));
       head.append(b);
     }
@@ -506,7 +508,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
   function doneNode(m) {
     const head = h('div', { class: 'sx-part sx-done-head' }, h('h2', { tabindex: '-1', text: PARTS.done }));
     if (m.done.unread > 0) {
-      const mark = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-mark-read', 'data-act': 'read-all', text: 'Mark all read' });
+      const mark = makeButton(document, { label: 'Mark all read', variant: 'quiet', size: 'small', hook: 'sx-mark-read', data: { act: 'read-all' } });
       mark.addEventListener('click', async () => {
         try { await api('POST', '/api/notifications/read-all', {}); } catch (err) { say(err.message, 'err'); }
         await load();
@@ -516,7 +518,8 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     const node = h('div', { id: 'sx-done', class: 'sx-done' }, head, m.done.rows.map(rowNode));
     const reading = busy.has(MORE_KEY);
     if (m.done.more || reading) {
-      const more = h('button', { type: 'button', class: 'btn btn-lg sx-pill sx-more', 'data-act': 'more', disabled: reading, 'aria-busy': reading ? 'true' : null, text: 'Load more' });
+      const more = makeButton(document, { label: 'Load more', shape: 'pill', hook: 'sx-more', disabled: reading, data: { act: 'more' } });
+      if (reading) more.setAttribute('aria-busy', 'true');
       more.addEventListener('click', loadMore);
       node.append(more);
     }
@@ -532,7 +535,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
       h('span', { class: `sx-line-state${head.tone === 'warn' ? ' is-warn' : ''}`, 'data-since': head.since != null ? String(head.since) : null, text: head.text }),
       h('span', { class: 'sx-gap' }));
     if (head.open) {
-      const b = h('button', { type: 'button', class: 'sx-line-open', 'data-act': 'open-run', 'aria-label': `Open run ‘${head.title}’`, text: 'Open run' });
+      const b = h('button', { type: 'button', class: 'link-btn link-btn-ink link-btn-line sx-line-open', 'data-act': 'open-run', 'aria-label': `Open run ‘${head.title}’`, text: 'Open run' });
       b.addEventListener('click', () => { if (deps.openRun) deps.openRun(head.open); });
       node.append(b);
     }
@@ -548,8 +551,8 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
       f.append(h('span', { class: 'sx-gap' }));
       if (foot.cancelLabel) {
         const key = holdKey('cancel-waiting', g.key);
-        const b = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-danger sx-cancel-waiting', 'data-act': 'cancel-waiting',
-          disabled: itemBusy(g.key), 'aria-busy': busy.has(key) ? 'true' : null, text: foot.cancelLabel });
+        const b = makeButton(document, { label: foot.cancelLabel, variant: 'quiet', size: 'small', danger: true, hook: 'sx-cancel-waiting', disabled: itemBusy(g.key), data: { act: 'cancel-waiting' } });
+        if (busy.has(key)) b.setAttribute('aria-busy', 'true');
         b.addEventListener('click', (e) => holdAct(e, key, async () => {
           const ref = g.ref || {};
           if (ref.ticketId) {
@@ -569,7 +572,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
   }
 
   function dayHeadNode(dv) {
-    const back = h('button', { type: 'button', class: 'btn btn-lg sx-pill sx-back-days', 'data-act': 'back-days', text: 'Back to all days' });
+    const back = makeButton(document, { label: 'Back to all days', shape: 'pill', hook: 'sx-back-days', data: { act: 'back-days' } });
     back.addEventListener('click', () => { ui.day = null; paint(); if (dayBtn) dayBtn.focus(); });
     return h('div', { class: 'sx-dayhead' }, h('h2', { tabindex: '-1', text: dv.title }), h('span', { class: 'sx-dayhead-sub', text: dv.sub }), back);
   }
@@ -610,6 +613,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
       const text = m.dayView ? m.dayView.title : 'Any day';
       if (label) label.textContent = text; else dayBtn.textContent = text;
       if (m.dayView) dayBtn.setAttribute('data-picked', ''); else dayBtn.removeAttribute('data-picked');
+      dayBtn.classList.toggle('is-picked', Boolean(m.dayView));
       dayBtn.setAttribute('aria-expanded', ui.calOpen ? 'true' : 'false');
     }
   }

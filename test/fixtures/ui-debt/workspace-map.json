@@ -1,0 +1,26 @@
+{
+ "ui/public/workspace-map/create-wizard.css": {
+  ".opt-row.wiz-import-row[data-status=\"problem\"]": ["opacity: 1"],
+  ".wiz-import-paste": ["font-family: var(--mono)", "font-size: 12px", "min-height: 58px"],
+  ".wiz-import-paste::placeholder": ["color: var(--ink-2)"],
+  ".wiz-proj": ["border-radius: var(--r-sm)", "color: var(--ink)", "font-size: 13px", "padding: 9px 11px"],
+  ".wiz-proj.missing": ["color: var(--ink-3)"],
+  ".wiz-proj:hover": ["background: var(--hover-on-field)"]
+ },
+ "ui/public/workspace-map/workspace-pages.css": {
+  ".wiz-proj.opt-row .opt-sub": ["color: var(--ink-2)"],
+  ".wm-add-form .input": ["font-size: 12px", "padding: 0 12px"],
+  ".wm-add-form .select": ["font-size: 12px", "padding: 0 34px 0 12px"],
+  ".wm-chip": ["background: var(--field)", "border-radius: var(--r-xs)", "border: 1.5px solid transparent", "color: var(--ink)", "font-size: 12px", "font: inherit", "padding: 5px 11px"],
+  ".wm-chip.is-active": ["background: var(--surface)", "border-color: var(--ink)"],
+  ".wm-chip:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".wm-chip:hover": ["border-color: var(--hover-outline)"],
+  ".wm-filters .select": ["font-size: 12px", "padding: 0 34px 0 12px"],
+  ".wm-row.is-rejected .badge": ["opacity: .6"],
+  "button.wd-member:focus-visible": ["outline-offset: -2px", "outline: 2px solid var(--ink)"]
+ },
+ "ui/public/workspace-map/workspaces-shell.css": {
+  "button.pd-ov-card": ["color: inherit", "font: inherit"],
+  "button.pd-ov-card:hover": ["border-color: var(--ink-3)"]
+ }
+}

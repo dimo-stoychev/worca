@@ -157,7 +157,7 @@ test('needs you: the wait block asks and holds no button now; Answer is the card
   assert.equal(row.dataset.act, 'answer');
   assert.deepEqual(acts(el), [false, true, false], 'the main action alone');
   const btn = q(row, 'button.chat-run-act-main');
-  assert.equal(btn.className, 'btn btn-primary chat-run-act chat-run-act-main');
+  assert.equal(btn.className, 'btn btn-primary btn-pill btn-accent chat-run-act chat-run-act-main');
   assert.equal(btn.type, 'button');
   assert.equal(q(btn, '.chat-run-act-label').textContent, 'Answer');
   assert.equal(btn.textContent, 'Answer', 'the arrow is a picture, not a word');
@@ -224,7 +224,7 @@ test('failed: "!" in the wait mark, the word names its tone (ink, not red: the c
   assert.equal(q(el, '.chat-run-acts').dataset.act, 'open');
   assert.deepEqual(acts(el), [true, false, false], 'Open alone');
   const open = q(el, 'button.chat-run-act-open');
-  assert.equal(open.className, 'btn chat-run-act chat-run-act-open');
+  assert.equal(open.className, 'btn btn-pill btn-soft chat-run-act chat-run-act-open');
   assert.equal(open.type, 'button');
   assert.equal(open.textContent, 'Open');
   click(m, open);
@@ -245,7 +245,7 @@ test('done: the actions row links the pull request and holds nothing else; viewP
   assert.ok(!el.textContent.includes('Opened pull request'), 'the result\'s words are never painted');
   assert.deepEqual(acts(el), [false, false, true], 'the link alone: Open only beside an Advanced action');
   const a = q(row, 'a.chat-run-act-link');
-  assert.equal(a.className, 'btn chat-run-act chat-run-act-link');
+  assert.equal(a.className, 'btn btn-pill btn-soft chat-run-act chat-run-act-link');
   assert.deepEqual([a.hidden, a.getAttribute('href'), a.target, a.rel, a.textContent],
     [false, URL_PR, '_blank', 'noopener noreferrer', 'View PR']);
   assert.equal(q(a, '.chat-run-act-label').textContent, 'View PR');
@@ -273,7 +273,7 @@ test('Create PR and Fix conflicts are Advanced, with Open beside them at every l
   const open = q(el, '.chat-run-act-open');
   assert.equal(row.dataset.act, 'create-pr');
   assert.deepEqual([btn.hidden, q(btn, '.chat-run-act-label').textContent, btn.dataset.minLevel], [false, 'Create PR', 'advanced']);
-  assert.equal(btn.className, 'btn btn-primary chat-run-act chat-run-act-main');
+  assert.equal(btn.className, 'btn btn-primary btn-pill btn-accent chat-run-act chat-run-act-main');
   assert.equal(shown(btn, '.chat-run-act-go'), false, 'no arrow: it is Answer\'s');
   // O6: at Simple the Advanced action is not drawn, so the row still ends in an action for every level.
   assert.equal(open.hidden, false);

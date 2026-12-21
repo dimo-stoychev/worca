@@ -4,6 +4,76 @@ The one reference for how Worca looks. Every screen follows it; `test/ui-design-
 `tools/button-audit.mjs` enforce the rules marked (checked). When the guide and the code disagree, fix one of them in
 the same commit.
 
+## The rule (checked)
+
+Feature CSS may place a library component; it may not change how it looks. A feature stylesheet may set where a
+button, field, chip or card sits and how it flows (margin, flex, grid, width in a layout, `min-width`, position, display
+for layout). It may not set its height, padding, corner, colour, border, font or shadow. When a component needs a look it
+lacks, add the variant, size, shape or tone to the library (the `worca-ui` skill lists the steps), not to the feature.
+
+`test/ui-library-look.test.mjs` reads every stylesheet in `ui/public/parts.json` and every place that builds markup, and
+fails the build on a new violation. `tools/kit/registry.mjs` is the one description of the library the check reads.
+
+**Detection rules** (what the check reads; the code is `tools/kit/look-rules.mjs`):
+1. Library files are `design-system/*.css` and `shell/self-hosted.css` (tokens and element reset). Every other part is feature CSS.
+2. The **subject** is the last compound of a selector. `:is()` and `:where()` are expanded, `:not()` and `:has()` are
+   ignored, and a state or pseudo-element counts as its element. A class attribute selector names classes too:
+   `[class~="btn"]` is `.btn`, and a part match (`[class*="btn-pri"]`, `^=`, `$=`, `|=`) names every library class it can
+   match. `@media` is not part of an entry's identity, but the value is: the same property with another value under
+   `@media` is its own entry. In a
+   selector list each selector is its own entry, with spaces normalised. A subject with only shared state words (rule 5),
+   or a bare `svg`, `span` or `*`, stands for the compound to its left when that one is a library control, field or
+   chip: `.seg .on{background}` and `.x .btn svg{color}` are overrides.
+3. **Outside override:** the subject holds a library class, or is a bare native control (`button`, `select`, `textarea`, `input`).
+4. **Local look**, for a subject with no library class, when one of its classes is:
+   - `beside`: in one class string with a library control, field or chip class;
+   - `control`: on a `<button>`, `<select>`, `<textarea>`, `<input>`, `<summary>`, or `role="button|tab|option|switch|menuitem"`;
+   - `named`: the last word of the class is `btn`, `button`, `badge`, `pill` or `chip`.
+5. Shared state and utility words never make a class local: `is-*`, `has-*`, `on`, `active`, `open`, `sel`, `hidden`, `mono`, `muted`.
+6. **Token override:** feature CSS may not redefine `--r-*` or `--h-*`. Without this, `.run-head{--h-md:36px}` would
+   resize every button there.
+7. **A link drawn as a button:** a class on an `<a>` or a `<label>` (`link`) whose rule gives a control's shape: a fixed
+   height from 24 to 44px (or such a min-height with no vertical padding), padding at the sides, a fill or a whole edge,
+   and a corner. A row or an option card, whose height comes from its vertical padding, is not a button.
+8. **Inline paint:** a fixed colour, fill, edge, font, shadow or outline in an inline style: `style="…"`, `style: '…'`,
+   `el.style.color = '…'`, `style.setProperty('color', '…')`, `style.cssText`. An inline style may size and place an
+   element (a computed height, an icon's px) and may carry a colour that comes from data (a chart series, a user's pick).
+9. **Focus rings are looks.** A feature's own `:focus-visible` outline is a look like any other: the library component's
+   ring is the one to use. The rings that features drew before the check sit on the list as debt.
+
+The look properties are height, min-height, padding, corner, colour, background, border, font, shadow and the like;
+`height`, `min-height` and `padding` count only on controls, fields and chips, not on surfaces (card, dialog, table,
+row), which keep the card-padding check. Placement properties never count.
+
+**Reading markup.** A *class string* is read only in a class context, never from any string (`open`, `tab`, `card` and
+`switch` are also words): `class="…"` in HTML or a template string; `className`, `class:` or `cls:`;
+`classList.add/toggle`; `setAttribute('class', …)`; a string argument after a tag name. A class name held in a string
+constant of the same file (`const GO = 'btn go'`) is read where a class context names the constant. Every literal of a ternary or
+template counts, and only names that some stylesheet rule uses. For `control`, the JS shapes are: a tag literal as the
+first or second argument of **any** call, with the class in a later string or options object; `createElement('button')`
+with `.className =` on the same variable within 8 lines, or inside `Object.assign`; and a local `btn(…)` / `button(…)`
+wrapper, in any argument order. Nested CSS (a style rule inside a style rule) is not supported: the check throws on it
+instead of skipping it.
+
+**Known misses** (the check does not see these, so a review must): a link that looks like a button by other means than
+rule 7 (no corner, or a height from its padding), styling by id alone, class names built at run time from parts or held in
+another file, a colour computed in script, CSS inside JS (shadow DOM), and a look inherited from a parent.
+
+**How to run the checks.** A violation message names the file, the selector and the property, and says which library
+class to use instead. Run `node --test test/ui-library-look.test.mjs` for the check, `node --test
+test/ui-design-language.test.mjs` for the guide's tables and `node --test test/button-audit.test.mjs` for the button
+rules. Selectors that broke the rule before the check existed sit on a list that only shrinks
+(`test/fixtures/ui-debt/`, one file per feature, each entry with its value). The same folder holds the guide's own
+shrink-only lists (`guide-rules.json`: field size overrides, solid pressed toggles, the type scale), which
+`test/ui-design-language.test.mjs` reads; there is no other debt list. On a pull request the check also compares the
+lists with the base branch's: an entry that is new there (added by hand, swapped in for a fixed one, or with its value
+changed) fails, so the lists can only lose entries. `npm run ui:debt` prints the counts per feature, `npm run ui:debt --
+--prune` drops entries whose code is gone and lowers that feature's ceiling to what is left (a cleared feature cannot grow back), and `npm run ui:debt -- --move <old.css> <new.css>` follows a moved
+stylesheet. Never add an entry by hand and never regenerate the list to make a run pass; fix the CSS. A stale entry
+fails the test too, so a cleanup that removes a violation also removes its line. `npm run verify:styles` compares the
+computed styles of the pages before and after a stylesheet change (`--base <git ref>`; `--pairs <file>` for markup
+pairs), and is the proof that a library change did not move a look.
+
 ## Foundations
 
 ### Colour (checked)
@@ -51,7 +121,7 @@ One scale, no half sizes. Use the tokens; never type a px size that is not a ste
 | `--fs-clock` | 64px | 1.1 | a chat widget card's clock, and nothing else |
 `--lh-body` is 1.5 and `--lh-title` is 1.25. A subsection or field label is 13px / 600. Relative sizes are allowed
 only for code inside text (`.92em`) and the workflow graph's zoom (`calc(… * var(--gv-scale))`). Drift that later
-slices remove is listed in `test/fixtures/design-debt.json` under `typeScale`; that list only shrinks.
+slices remove is listed in `test/fixtures/ui-debt/guide-rules.json` under `typeScale`; that list only shrinks.
 Sentence case everywhere: no UPPERCASE kickers (checked). Mono only for code, branches and diffs (ids only in
 tooltips), never for plain values such as "On · 356 runs" or "Synced 9 min ago".
 
@@ -80,9 +150,11 @@ corner is the chat widget cards' own (› Chat widgets), by exact selector and n
 chat (`.chat-run-group`) has no corner: it draws no outline. Dots, avatars, spinners, radios and switch
 knobs may be round; the switch track is a pill. The run page's status line
 (`.rl-`) also draws its track, fills, bubble, task cells and round chip as pills (an open question for the owner), and
-the chat widget cards draw their buttons, bars, round marks, a folded run and the chip as pills (a
-selector that starts with a class of the widget column's own). The Schedules page draws its pills and 12-20px cards
-the same way, on selectors that start with its own `.sx-` class (› Schedules page). A
+the chat widget cards draw their bars, round marks, a folded run and the chip as pills (a
+selector that starts with a class of the widget column's own). A button is never drawn that way by feature CSS: the
+pill button is the library's `.btn-pill` (› Button), on the cards beside a chat and the Schedules page alike. The
+Schedules page draws its other pills and 12-20px cards on selectors that start with its own `.sx-` class
+(› Schedules page). A
 highlighted list row (selected, Needs you) takes the 6px corner and drops its own divider, like a sidebar nav item.
 
 ### Sizes (checked)
@@ -91,6 +163,11 @@ highlighted list row (selected, Needs you) takes the 6px corner and drops its ow
 | small | 28px | `.btn-sm`, `.input-sm`, `.select-sm`, segmented buttons, filter chips, list-row actions |
 | medium | 32px | `.btn`, fields, tabs, page and dialog actions |
 | large | 40px | `.btn-lg`: at most one per view (Start run) |
+The three heights are tokens in `:root` (`ui/public/shell/self-hosted.css`): `--h-sm` 28px, `--h-md` 32px, `--h-lg` 40px.
+The library rules for `.btn` and its sizes, `.btn-pill`, `.tab`, `.seg button`, `.filter-chip` and the fields use them; the
+touch floor (`min-height:40px`) stays a literal. Feature CSS may not redefine them.
+A fourth height, the pill, is a shape and not a size: `.btn-pill` is 40px and fully round, and it takes the place of
+`.btn-sm` / `.btn-lg` on that button (› Button).
 Touch screens raise every button to 40px. Fields stay 32px on touch screens; Settings stacks them under 560px of container width.
 
 ### Shadows (checked)
@@ -116,12 +193,29 @@ nothing that runs without a state change; under reduced motion it stops. The nam
 ## Components
 ### Button (checked)
 `.btn` + one size (`.btn-sm`, `.btn-lg`) + one variant (`.btn-primary`, `.btn-quiet`, `.btn-danger`); `.btn-icon` is
-square. One primary per group. Labels of 1–3 words, verb first. Icons come from `icon(doc, 'plus')`
+square. One primary per group.
+Labels of 1–3 words, verb first. Icons come from `icon(doc, 'plus')`
 (`ui/public/icons.mjs`), never a typed "+", "×" or "▾" (checked). The `eye` glyph is used only by the View PR ▾ menu's
 Watch item and the route's idle `Watching` button. `.info-tip` is a 28px square like `.btn-sm.btn-icon`; a
 button outside `.btn` must be a shared control or a row a person opens (checked by the stray audit). The composer's
 disabled Save keeps its ink fill at 70% opacity, not the 45% grey of other disabled buttons, so it still reads as the
 primary.
+The pill: `.btn.btn-pill` is 40px high, fully round (`--r-pill`), 13px, and replaces the size (no `.btn-sm` or
+`.btn-lg` beside it; `.btn-pill.btn-icon` is a 40px circle). Its padding is 16px with an
+8px gap, on every pill: there is no other step. Two tones colour a pill for the
+cards beside a chat and the Schedules page: `.btn-soft` (the raised grey, `--cwg-fill`) and `.btn-accent` (the accent,
+`--cwg-accent`); both have no border and weigh 600. `.btn-primary` stays beside `.btn-accent`, so the toast and the
+one-primary rule still see the main action. A tone has two states of its own: held (`aria-disabled="true"`, never
+`disabled`, so the focus stays) and starting (`data-state="starting"` or `aria-busy="true"`, the accent's tint). Neither
+has a hover look. Feature CSS may place a pill (flex, `min-width`, margin), not paint it: no height, padding, corner,
+colour or weight of its own.
+A quiet button that opens the page you are on carries `aria-current="page"` and wears the sidebar's selection look (`--side-sel-bg` fill, `--side-sel-ink` text), the same as the main menu's open row.
+Two states. `.btn-quiet.is-danger` is a quiet button in `--red-ink-strong` that stays red on hover. `.btn.is-picked` is a
+button that holds a pick (the Any day button while a day is picked). It wears the house's pressed look, as a pressed filter
+chip does: `--field` fill, an ink edge, ink text, 600. Solid ink stays the primary's. The Needs you cards' buttons are plain
+pills (`.btn.btn-pill`, one `.btn-primary`): there is no tone for a button on an amber card.
+Add a variant, size, shape or tone to the library itself, never to a feature's CSS: the CSS in `design-system/`, the
+component's entry in `tools/kit/registry.mjs`, this section and a test, in one change (the `worca-ui` skill lists them).
 ### Copy button (checked)
 Every button that puts text on the clipboard is the one copy button, built by `copyButton(doc, { name, label?, title?,
 cls? })` in `ui/public/copy-button.mjs` (static markup: `.btn.btn-sm.btn-quiet.copy-btn` with `copyIconsHtml()`'s three
@@ -198,6 +292,10 @@ pull request row. Runs list PR chips (`.runs-pr`) are chips, not PR controls.
 instead of 240px, for short fixed choices such as "Start after"; it stays right-aligned with the switches and segmented
 controls above it. A textarea grows; it keeps the same fill, corner and padding sides. Search, url, email,
 password and date inputs follow the same field; each joins the base rule when its screen moves.
+`.textarea-lg` is a task box (84px, 12px 14px, the 12px card corner, a `--line-2` edge: the field's own edge is clear in light). It
+follows the textarea's `min-height` at the same specificity; the focus rule is higher, so the ink edge needs nothing restated.
+`.input-strong` (15px / 600) and `.select-strong` (600) are for a value read at a glance, a clock time or a day of the month.
+`.hint-box` turns a `.hint.warn` into an amber box (`--amber-wash` fill, `--amber-line` edge, 6px corner).
 ### Switch (checked)
 One switch, `.switch`: a 32×18 `--r-pill` track and a 14px round knob that is always visible. Off is `--switch-off` with
 the `--knob` knob; on is `--ink` with the `--on-ink` knob, never green. Disabled or locked: no opacity fade; the track
@@ -243,6 +341,16 @@ The group page's tabs (Runs, Decisions, Logs; Logs at Expert) do not fold.
 `.filter-chip` (`aria-pressed`): 28px, 12px / 500, 1px `--line-2` border, 6px corner. Selected: `--field` fill, ink
 border, ink text. Never a solid ink fill. A count sits in `.n`. It is the only filter chip: `mv-filter`, `wfl-chip`,
 `proj-fchip` and `mcp-chip` are gone (checked).
+`.filter-chip-pill` is the dialog's chip: 40px, 13px on `--panel` in `--ink`, 14px sides, the pill corner, 600 when pressed.
+`.filter-chip-round` makes it a 40px circle (a day of the week). Both set what the base chip lacks and nothing else.
+### Calendar day
+`.day-cell`: one 40px day of a calendar, a button holding the number and, under it, a row of marks. States: `.is-today` (a
+`--hover` fill, 600), `.is-other` (a day of the last or next month, `--ink-2`) and the picked day, `aria-pressed="true"`: a
+selected filter (`--field` fill, a 1px ink edge, 600), never solid ink. The keyboard ring is inset. The page keeps its own
+layout class (`.sx-cal-day`) for scripts.
+### Time pill
+`.time-pill`: a start time as a round chip, 12px / 500, 4px 12px, on the page colour. `.on-field` is for one on a `--field` box
+(it takes the `--panel` fill); `.is-next` is the first start, solid ink. `.is-next` follows `.on-field` at the same specificity.
 ### Chips and badges
 One chip: 18px, 11px / 500 sans, 4px corner, filled, no border (checked). The Labs (violet) and Beta (blue) flag chips are
 the reference size. Colour carries meaning only. The "Suggested" chip on the New run form's title and branch (`.sn-chip`, Smart run naming) is a permitted Labs-violet use: the whole feature is a Labs feature. Tag chips (`.tag-chip`), the Projects sync pill (`.ps-pill`), the
@@ -255,6 +363,12 @@ Agent readiness (`ui/public/readiness-chip.mjs`) uses the same chip: the project
 "Not used"). Amber and red take the `-ink-strong` text shade, and a not-ready chip ends in a solid count of open problems
 (`.rd-n`). A failing check leads with `.issue-sev` (Must fix red, Should fix amber, Advice blue), never a dot: a dot is a
 state. The passed and ignored boxes are `.disclosure` with the `check` and `none` icons.
+Badge tones (`ui/public/design-system/badges.css`): `.badge.grey` (the default), `.slate`, `.green`, `.amber`, `.red`,
+`.blue`, `.peach`, `.violet`. The state names are aliases of them: `.done` is green, `.running` peach, `.error` and
+`.stopped` red, `.waiting` and `.paused` amber. `.peach` is new as a name; it is what `.running` has always drawn.
+`.is-strong` (beside a tone) swaps the text to that tone's `-ink-strong` shade for small text; the fill stays.
+`.badge.violet` draws the slate fill and ink, not the Labs violet, and keeps doing so (changing it would be a
+redesign). No existing tone changed colour.
 ### Status dot and symbols (checked)
 A dot is the state: peach working (pulses), grey paused or waiting, green ready, violet merged. Needs you is an amber
 "?" only when Worca asks; a PR problem is a plain amber dot with the reason in the PR chip; failed is a red "!".
@@ -584,7 +698,8 @@ The Requirements pages build their header and file menus as `.menu.hd-menu` and 
 ### Row button
 `.row-btn`: a whole divided-list row that a person opens (a Library folder, a Memory row, a keyed project row): full
 width, `--hover` fill and `--r-sm` corner on hover, an inset ring on keyboard focus. Each list keeps its own grid and
-padding. A chevron inside a row is a `.btn-icon` quiet button, not a row.
+padding. A chevron inside a row is a `.btn-icon` quiet button, not a row. `.row-btn-card` is for a row that is a card's whole
+face (the Schedules page): 68px, 12px 18px, the 12px card corner.
 ### Cards versus divided rows
 Prefer divided rows (`.drows` / `.drow`): rows split by one `--line`, no box per item. A card (`.card`, 8px corner,
 24px padding) frames one thing you act on; never a card inside a card (checked). A page list may sit on one card
@@ -781,7 +896,7 @@ button's hover reaching 8px past the text; a 15px file glyph in a 20px slot, the
 middle, its head cut and its last part whole, "10-12-26-tracker-runs-chat-outside" + "-review.md", "+N" and a chevron;
 the newest document the run wrote, else its newest file, never what the run was started with (its prompt, a
 workspace's description, its plan, the files handed to it) nor Worca's own records of it; no file row when another
-card of the group opens the run's files) and its one action as a 40px pill (13px / 600), as a widget's buttons are
+card of the group opens the run's files) and its one action as a 40px pill (13px / 600, `.btn.btn-pill` with the tone), as a widget's buttons are
 (`.chat-run-acts`, 6px under the block above, 8px under the file row): Answer (the accent, its arrow after the label),
 Resume (the accent), Open (`--cwg-fill`; `--ink` on a failed run), View PR (a link that opens the pull request in a new
 tab, with the external glyph), and Create PR and Fix conflicts (the accent, Advanced) beside an Open that shows at
@@ -849,9 +964,11 @@ Keyboard: the groups and cards top to bottom; in a group the run card's top row 
 its actions, then its docked cards; in a card its fold button, its ×, its rows that open, then its buttons. A hide moves
 the focus to the next card's fold button, else to its group's run card's, else to the composer.
 Buttons (C12): a card's buttons are one row of 40px pills at its foot (`.chat-widget-btns`, 6px apart, 10px under the
-rows or a folded card's head, 14px in), drawn while the card is folded too. The view's first button is the main one, `.btn.btn-primary.btn-block`: it is the accent
+rows or a folded card's head, 14px in), drawn while the card is folded too. Each is a library button, `.btn.btn-pill`
+(› Button); the card's CSS only places it (flex ratios, `min-width:0`, the waiting stack), and flex alone sets its width
+(no `.btn-block`). The view's first button is the main one, `.btn.btn-primary.btn-accent`: it is the accent
 (`--cwg-accent`, `--cwg-on-accent`), 600 at 13px, and stands last in the row, at the right, a little wider (flex 1.35);
-the second is `.btn.btn-block` in the raised grey (`--cwg-fill`), at its left. Each keeps its class in every state and
+the second is `.btn.btn-soft` in the raised grey (`--cwg-fill`), at its left. Each keeps its class in every state and
 says its state in `data-state`: ready (its own label), waiting ("Waiting for your answer", grey; the two buttons
 then stand one over the other in their own order, the main one last, so the tab order is the order on screen), starting ("Starting" and three breathing dots,
 `.chat-widget-btn-dots`, on the accent's tint `--cwg-accent-bg` in `--cwg-accent-text`) and scheduled (a clock, then
@@ -861,8 +978,8 @@ stays on it and it keeps its held look under the pointer (every hover rule of th
 `aria-disabled`); a press in flight adds `aria-busy="true"` and draws the dots after the button's own label. A button
 that goes or comes does so at the row's front, so the main button keeps its element and the focus on it. One guard per
 chat and button refuses a second press, from the
-card or the chip alike. On the chip, the first card's first button is a `.btn.btn-sm` drawn as a 40px pill at the chip's
-right edge, `.btn-primary` (the accent) while ready, the tint while it starts and the raised grey while it is held. One painter draws a button's face on the card and on the chip
+card or the chip alike. On the chip, the first card's first button is a `.btn.btn-pill` (40px, no `.btn-sm`) at the chip's
+right edge, `.btn-primary.btn-accent` (the accent) while ready, the tint while it starts and the raised grey while it is held. One painter draws a button's face on the card and on the chip
 (`paintButtonFace`, `ui/public/chat/widget-card.mjs`).
 Screen reader (C13): the column says "Shown beside the chat: {title}" the first time a card or a run group shows in a
 chat (nothing when it only moves), and
@@ -914,8 +1031,9 @@ part, listed right after `scheduled-runs/scheduled-runs.css`; the old tabbed pag
 boards' padding).
 
 **The `.sx-` widening.** The boards draw pills (the day and New schedule buttons, the next-start chips) and 12-20px cards.
-`test/ui-design-language.test.mjs` allows `--r-pill` and `--r-lg` on a selector that STARTS with an `.sx-` class
-(`sxPart`, as the chat widgets' `wgPart`), so `.card .sx-row` does not pass. Nothing outside the page may use it.
+`test/ui-design-language.test.mjs` allows `--r-lg` on a selector that STARTS with an `.sx-` class (`sxPart`, as the chat widgets'
+`wgPart`), so `.card .sx-row` does not pass, and `--r-pill` only on the step number (`.sx-ns-num`). Nothing outside the page may use
+them. Every other pill is the library's (› Button, Filter chip, Time pill) and the library selectors are listed there by exact name.
 
 **Snapped to the house.** Controls are 40px (`.btn-lg`, the strips, the calendar cells), not the boards' 44; the switch is
 the shared `.switch`; type follows the scale; cards rest flat, and only the calendar pop-over floats
@@ -946,7 +1064,7 @@ The page adds no `[hidden]` rule (the global one hides its parts) and no colour 
 | `#E0C48E` | `--amber-ring` |
 | `#E9F4E7` | `--green-bg` |
 | `#24602C` | `--green-ink-strong` |
-| radius 999 | `--r-pill` (`.sx-` selectors only) |
+| radius 999 | `--r-pill` (the library's pills, and `.sx-ns-num` on this page) |
 | radius 20/16/14/12 | `--r-lg` (`.sx-` selectors only) |
 | radius 3/2 | `--r-xs` |
 | round dots | `50%` (class names hold `dot`) |
@@ -957,7 +1075,7 @@ The page adds no `[hidden]` rule (the global one hides its parts) and no colour 
 | type 13 | `--fs-body` |
 | type 12 | `--fs-meta` |
 | type 11 | `--fs-caption` |
-| controls 44 px | `.btn-lg` 40 px |
+| controls 44 px | `.btn-pill` 40 px (a pill button) or `.btn-lg` 40 px |
 | strips and calendar cells 44 px | 40 px |
 | rows | keep 68 px |
 | example cards 64 px, two lines | one 40px line: time, title, then the sub-line in `--ink-2` |
@@ -973,7 +1091,7 @@ over its waiting cards. The head's mark sits on the rail 18px left of the cards:
 `--group-line` edge). The head's own rail (`.has-rail::before`, `--sess-line`) runs from under the mark to the first
 card's rail, so the line reads as one. The state text is `--ink-2`, or `--amber-ink-strong` for every warn state (ended with an error, was stopped, did not
 start, paused, interrupted); *Open
-run* is an underlined text button (`button.sx-line-open`, listed in `BUTTON_SPEC.controls`). The live mark's halo
+run* is a Link button (`.link-btn.link-btn-ink.link-btn-line`: ink, 600, underlined, 24px to press). The live mark's halo
 (`sx-live-halo`, 2s) is the page's one animation and is off under reduced motion. Under 760px the page keeps 26px to the
 cards' left edge, so the marks stay on screen.
 
@@ -982,30 +1100,34 @@ cards' left edge, so the marks stay on screen.
 in their own part, listed right after `scheduled-runs/schedules-page.css`. It is a `.viewer-modal` (the app's backdrop and
 centring) with a `.dlg` card whose regions carry their own padding (the card sets `--pad-card:0`, so the regions do not
 bleed). Pressed chips and day chips are a selected filter, as the picked calendar day: solid ink stays the primary
-button's and the first of the three next-start pills'. Close, Cancel and Schedule are 40px pills, and they, the day chips
-and the More and Change text buttons are listed in `BUTTON_SPEC.controls` (`tools/button-audit.mjs`). At 560px and below
+button's and the first of the three next-start pills'. The task is a `.textarea.textarea-lg`, the presets, quick picks and days are
+`.filter-chip.filter-chip-pill` (a day adds `.filter-chip-round`), the start pills are `.time-pill.on-field`, More is `.link-btn.link-btn-quiet.link-btn-tall` (grey, the text's weight) and Change, Change
+of the timezone and Try again are `.link-btn.link-btn-ink.link-btn-tall`. Close, Cancel and Schedule are library pills (`.btn.btn-pill`:
+Close is `.btn-quiet.btn-icon`, Schedule is `.btn-primary`) and obey every rule of
+the button audit; the chips and the text buttons are library controls (`.filter-chip`, `.link-btn`). Schedule is a plain
+`.btn-primary.btn-pill` (16px sides, weight 600). The card is `.dlg.dlg-sheet`. At 560px and below
 the dialog fills the screen (no corner, no shadow) and Cancel and Schedule share the foot's width; at 720px, the boards'
 width, it stays the drawn card. Reduced motion drops its rise.
 
 | Board | Part |
 |---|---|
-| card max-width 640, radius 24, shadow `0 16px 48px` | `width:min(640px,100%)`, `--r-lg`, `--shadow-sheet`, `wr-rise` |
+| card max-width 640, radius 24, shadow `0 16px 48px` | `.dlg-sheet` (`--r-lg`, `--shadow-sheet`, `wr-rise`) and `width:min(640px,100%)` |
 | head padding 20 28 4, body 12 28 24 (gap 26), foot 16 28 24 | the same, on `.dlg-head`, `.dlg-body`, `.dlg-foot` |
 | title 22/600 | `--fs-page` |
-| close 44×44 round | `.btn-lg.btn-icon` 40×40, `--r-pill`, `--ink-2` |
+| close 44×44 round | `.btn.btn-quiet.btn-pill.btn-icon` 40×40, `--ink-2` |
 | step 15/600, number 24×24 round | `--fs-section`; `--r-pill`, `--ink` fill, `--on-ink`, `--fs-meta` |
-| task min-height 84, radius 14, `#F6F6F4` | 84px (two classes beat the global textarea's 120), `--r-lg`, `--field` |
+| task min-height 84, radius 14, `#F6F6F4` | `.textarea-lg`: 84px (after the global textarea's 120), `--r-lg`, `--field` |
 | selects and date/time fields 44, radius 12 | the house 32px field |
-| chips and day chips 44, radius 999 | 40px, `--r-pill`, `--line-2` edge, `--panel`; hover `--hover-outline` |
+| chips and day chips 44, radius 999 | `.filter-chip-pill` (+ `.filter-chip-round`): 40px, `--r-pill`, `--line-2` edge, `--panel`; hover `--hover-outline` |
 | pressed chip or day, solid ink | `--field` fill, `1px solid var(--ink)`, ink text, 600 |
 | option row 56, radius 14; on: ink line, `#F6F6F4` | 56px, `--r-lg`; `is-on`: `--ink` edge, `--field` |
 | check panel radius 16, `#F6F6F4` | `--r-lg`, `--field` |
 | sentence 17 | `--fs-subpage` (18) |
-| next-start pills, first in ink | `--r-pill`, `--panel`; the first `--ink` fill, `--on-ink` |
-| More and Change 44 | 40px, underlined, no border |
+| next-start pills, first in ink | `.time-pill.on-field`; the first `.is-next` |
+| More and Change 44 | `.link-btn.link-btn-tall`, More `.link-btn-quiet`, Change `.link-btn-ink`: 40px, underlined, no border |
 | warning | `--amber-wash`, `1px solid var(--amber-line)`, `--r-sm` |
 | error | `--red-ink` |
-| Cancel and Schedule 44, radius 999 | `.btn-lg` 40px, `--r-pill` |
+| Cancel and Schedule 44, radius 999 | `.btn.btn-pill` 40px |
 
 ### Composer bar
 The chat composer's row is compact (`.ask-composer-row[data-bar="compact"]`): project, Requirements and Sets are
@@ -1050,6 +1172,9 @@ The title is at most 6 static words ("Could not open the workflow"). Names, ids 
 goes in `detail` too, never in the title, and behind a Details action when it is long. The one named exception is Add
 to group's "Added to Auth rework": the group's name is the title, the item (or "3 runs") the detail (Group picker).
 ### Modals
+`.dlg.dlg-sheet` is a sheet: the card sets no padding and each region carries its own (head 20px 28px 4px, body 12px 28px 24px with a
+26px gap, foot 16px 28px 24px over a `--line` rule), on `--panel`, the 12px corner and `--shadow-sheet`, with the `wr-rise`
+entrance. At 560px and below it fills the screen. The card sets its own width. The New schedule dialog is one.
 `confirmModal({ title, message, confirmLabel, danger })` (`ui/public/app.js`): a destructive confirm names what goes;
 only inside a confirm is `.btn-danger` solid red. Footer actions and the head Close are 32px `.btn`; inline field
 buttons stay 28px; the card keeps the shared 24px padding (checked by the theme proof's `dialog-sizes`).
@@ -1346,6 +1471,70 @@ The Design page's stage (`ui/public/design/`) shows real agents at work, so it m
 - **HUD:** always dark, on any page or artifact. Its 2px line is `--blue`. A dot grows on hover.
 - **Mono:** size tags (`p 500×58`) are mono: they name an element and its measure.
 - **Decks and video:** while a deck or a video builds, every slide or scene is a tile carrying its number and job (`2 Problem`), its size tags read slide pixels, and a video also shows its timeline. A finished deck gets the rail and a finished video the transport.
+
+## The registry (checked)
+
+`tools/kit/registry.mjs` is the one list of library components: plain data, JSON-safe, no imports, under 1,000 lines.
+Each entry has an `id`, a `name` that matches its guide heading, a `kind` (`control`, `field`, `chip`, `surface`, `text`,
+`mark`), the owner stylesheets (`css`), its base class names, and its `variants`, `sizes`, `shapes`, `tones`, `states`,
+`parts`, `guests`, an `example` template (or fixed `examples`), its `builder` (a function in `ui/public`, or `null`) and
+the selectors it adds to the button audit. A **guest** is a feature class or id that an owner file still names, with the
+reason; it is not a library class. `PATTERNS` lists the guide headings that are feature-owned or composed (run header,
+chat widgets, side panel and so on), so no heading under Components is missing from the registry.
+
+Three things read it: the look check (rule 3 above), the button audit (`tools/button-audit.mjs`) and `/kit`. A component
+that is not in the registry is invisible to all three. `test/ui-registry.test.mjs` checks it in both directions: every
+class it names has a rule in an owner file, and every class or id in a `design-system/*.css` file is one it names, so a
+feature look moved into the library folder cannot hide there. Every `###` heading under Components is a component
+name or a `PATTERNS` entry. The builders in `ui/public` (`button.mjs`, `badge.mjs`, `field.mjs`) ship with the app and
+cannot import the registry, so each exports its own frozen vocabulary and `test/ui-builders.test.mjs` requires it to
+equal the registry's.
+
+To add a variant, size, shape or tone: the CSS in the owner file, the registry entry, this guide and a test, in one change.
+
+## The kit (`/kit`)
+
+A page that draws every registry entry, in light and dark, side by side, with every variant, size, shape, tone and state
+labelled. One tab shows one entry: a row of group tabs (Controls, Fields, Chips and badges, Marks, Text, Surfaces,
+Feature surfaces) picks the row of item tabs under it, and the hash names the open tab (`/kit/#kit-button`), so a reload
+or a link opens it again. The name filter searches every tab at once. It is made from the registry and the real `/style.css`, so it cannot drift from the library.
+Hover, focus and active are shown by mirroring the real rules in the browser (`:hover` becomes `.kit-hover`, same
+specificity), not by copied CSS. Each theme is its own same-origin document (two iframes), because a `color-scheme`
+wrapper flips the `light-dark()` tokens but not the checkbox ticks or inherited colour. Feature surfaces that are not
+library components (log levels, diff lines, graph nodes) are drawn from `tools/kit/specimens.mjs`; the theme proof
+(`npm run verify:theme`) injects the same page in place of the old fixture.
+
+It is off by default. Set `WORCA_KIT=1` before `npm start` (see CONTRIBUTING). Unset, empty, `0` and `false` are off;
+anything else is on. The variable is read once at server start. With it off, `/kit` is an unknown route: the same 200 with
+the app shell as any other path, and `?jig=1` does nothing. The kit's code lives in `tools/kit/`, which the npm package and
+the published image do not contain, so a hosted install cannot serve it even with the variable set. Its pages are read-only,
+hold no user data, sit behind the same host, origin and session checks as the app, and send their own headers (the shell's
+policy, except that the two panes may frame each other).
+
+## The jig (`?jig=1`)
+
+With the kit on, add `?jig=1` to any page (`/?jig=1#runs`) to load one module, `tools/kit/jig.mjs`, ahead of the app.
+Routing uses the hash only, so the query survives navigation.
+
+- **Inspector.** Hold Shift and move the pointer: the library component under it is outlined (the element itself or the nearest
+  one around it, so the label of a button names the button) and the panel names its component, variant, size, shape,
+  tone and owner file, or says "not in the library" behind an orange warning sign. A line says what it measures: text size, weight and font, box
+  height and corner. It then lists every feature rule whose selector matches the component or the element under the
+  pointer and sets a look property, as `property: value`, file and line. `@media` conditions are evaluated;
+  `@container` conditions are shown as text. It says "set by", not "wins": the list is the rules that match, not the
+  cascade's answer. While armed, it swallows the page's pointer, mouse and click events, so a click inspects and never acts.
+  Shift up, any other key, a blur, a tab switch, or a pointer event without Shift disarms it. It does not arm over the text
+  field that has the focus.
+- **Token dock.** Sliders for `--r-xs`, `--r-sm`, `--r-md`, `--r-lg`, `--h-sm`, `--h-md` and `--h-lg` try a change on the live page.
+  Values go to the root element's inline style and are never stored; a reload or Reset removes them. Copy puts a
+  `:root{…}` block with only the changed tokens on the clipboard, to paste into `shell/self-hosted.css`.
+  The button in its header collapses it to one line, which still says how many tokens are changed; the browser
+  remembers a collapsed dock across reloads (only that choice, never a token value).
+
+**Known gaps.** The jig and `/kit` read `/style.css`, so the extension sidebar's own stylesheet
+(`extension/src/sidebar/sidebar.css`) is outside both. A fullscreen element (a fullscreen artifact) sits in the browser's top layer
+and hides the jig until it exits. The jig shows rules, not the cascade, and it sees only the look check's properties.
+The check's own misses are listed under "The rule".
 
 ## Do and don't
 | Do | Don't | Why |

@@ -1,0 +1,30 @@
+{
+ "ui/public/new-run/advanced-disclosure.css": {
+  ".step-config select": ["background: var(--surface)", "border-color: var(--line-2)", "border-radius: var(--r-sm)", "font-size: var(--fs-meta)", "padding: 0 30px 0 11px"],
+  ".step-config select:disabled": ["opacity: .6"]
+ },
+ "ui/public/new-run/field-rows.css": {
+  ".field-compact .hint": ["font-size: var(--fs-meta)"],
+  ".field-compact .input": ["font-size: var(--fs-body)"],
+  ".field-compact .select": ["font-size: var(--fs-body)", "padding-right: 30px"],
+  ".wf-engine-hints .hint": ["font-size: var(--fs-meta)"]
+ },
+ "ui/public/new-run/new.html": {
+  "inline style": ["color: var(--red-ink)"]
+ },
+ "ui/public/new-run/pipeline-config.css": {
+  ".agent-origin": ["color: var(--ink-3)", "font-size: var(--fs-meta)"],
+  ".agent-row-body .select": ["background: var(--surface)", "border-color: var(--line-2)", "border-radius: var(--r-sm)", "font-size: var(--fs-body)", "padding: 0 36px 0 13px"],
+  ".agent-row-body input:disabled": ["opacity: .55"],
+  ".agent-row-body select:disabled": ["opacity: .55"],
+  ".agent-row-head": ["background: none", "border: none", "color: inherit", "font-family: inherit", "font-size: 13px", "padding: 10px 14px"],
+  ".agent-row-head:focus-visible": ["outline-offset: -2px", "outline: 2px solid var(--ink)"],
+  ".agent-row-head:hover": ["background: var(--hover)"]
+ },
+ "ui/public/new-run/target-branches.css": {
+  ".bt-row select[disabled]": ["opacity: .55"],
+  ".field-compact .bt-row .select": ["font-family: var(--mono)", "font-size: var(--fs-meta)"],
+  ".ws-members .chip": ["background: var(--field)", "border-radius: var(--r-xs)", "border: 1px solid var(--line)", "color: var(--ink-2)", "font-size: 12px", "font-weight: 600", "padding: 6px 12px"],
+  ".ws-members .chip.missing": ["background: var(--red-bg)", "border-color: var(--red)", "color: var(--red-ink)"]
+ }
+}

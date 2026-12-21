@@ -65,8 +65,6 @@ body:has(> .mk-layer:not(.hidden)) > .wfv-menu{z-index:58;}
 .wfv-menu-ic{color:var(--ink-2);}
 .wfv-menu-item.is-danger{color:var(--red-ink-strong);}
 .wfv-menu-item.is-danger .wfv-menu-ic{color:inherit;}
-/* A gated danger item (Archive behind a local copy or kept work) reads disabled, as any other disabled item. */
-.menu-item.is-danger:is(:disabled,[aria-disabled="true"]){color:var(--ink-3);}
 @media (max-width:600px){.mk-sheet-head,.mk-sheet-body,.mk-sheet-foot{padding-left:16px;padding-right:16px;}}
 
 /* Page shell (CONTRACT §5): the tabs are the header (no page intro, L18); counts in tabs and section heads. */

@@ -1,0 +1,18 @@
+/* The split button (D11): one action, two joined halves of the same .btn. The caret may be
+   [hidden] (Resume splits) or hidden by the UI level (Start run in Simple), so the main half joins only when a
+   visible .btn follows it. */
+.btn-split{display:inline-flex;align-items:stretch;position:relative;}
+.btn-split > .btn:first-child:has(+ .btn:not([hidden])){border-radius:var(--r-sm) 0 0 var(--r-sm);}
+.btn-split > .btn + .btn{border-radius:0 var(--r-sm) var(--r-sm) 0;margin-left:1px;}
+:root[data-level="simple"] .btn-split > .btn:first-child:not(:has(~ [data-level-keep])){border-radius:var(--r-sm);}
+/* Never wider than 340px (or the viewport): a long engine note wraps instead of pushing the menu off screen. */
+.btn-split-menu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:20;min-width:230px;max-width:min(340px,calc(100vw - 32px));}
+.btn-split-menu[hidden]{display:none;}
+.btn-split-menu .menu-item{flex-direction:column;align-items:flex-start;gap:2px;padding-block:6px;}
+.btn-split-menu b{font-weight:600;font-size:var(--fs-body);}
+.btn-split-menu small{font-size:var(--fs-meta);color:var(--ink-2);white-space:normal;line-height:1.4;}
+/* Start run now: the run icon takes a leading slot beside the label; label and note stay stacked. */
+.btn-split-menu .menu-item:has(> .run-ic){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;}
+.btn-split-menu .menu-item > .run-ic{grid-column:1;grid-row:1;align-self:center;}
+.btn-split-menu .menu-item > .run-ic ~ *{grid-column:2;}
+.btn-split.mini .btn-split-menu{bottom:auto;top:calc(100% + 8px);}

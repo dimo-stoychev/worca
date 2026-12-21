@@ -1,7 +1,7 @@
 // ui/public/status-ring.mjs — the status ring: a run's state on a list row (the Chats list, the Runs list), a ring
 // that fills as the workflow's real steps finish. One drawing per form of src/shared/run-ring.mjs, on a 16-unit box
 // (the row sets the size: 16px on a top row, 14px on a nested run). The colours are the stylesheet's (`.status-ring`
-// in runs/running-detail-bar.css). Idempotent: a repaint keeps the arc's node, so its length glides.
+// in design-system/status-mark.css). Idempotent: a repaint keeps the arc's node, so its length glides.
 const R = 6;
 const AROUND = 2 * Math.PI * R;
 /** The arc's two round ends reach half the stroke past its length, each. */

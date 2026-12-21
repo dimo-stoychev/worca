@@ -56,7 +56,8 @@ test('the quick strip: a hidden toolbar of Chat, Runs, Schedules and Workflows w
   assert.equal(strip.querySelectorAll('[id]').length, 0, 'no copied ids');
   assert.match(ruleBody('.side-quick'), /flex:none;display:flex;align-items:center;gap:4px;height:36px;/);
   assert.match(ruleBody('.side-quick'), /border-bottom:1px solid var\(--line\);/);
-  assert.match(ruleBody('.side-quick-btn'), /width:40px;height:28px;/, 'a 28px control on the size scale');
+  assert.match(ruleBody('.side-quick-btn'), /width:40px;/, 'a 40px-wide strip button');
+  assert.ok(btns.every((b) => b.classList.contains('btn') && b.classList.contains('btn-sm')), 'the library Button sets the 28px height');
 });
 
 test('the main menu is exactly chat, runs, schedules, workflows after the project block (projects, workspaces, a hairline); no group labels', () => {
@@ -181,6 +182,14 @@ test('the open page is a soft grey fill and hover the lighter field grey; nothin
   assert.equal(ruleBody('.nav button:hover'), 'background:var(--field);color:var(--ink);');
   assert.equal(ruleBody('.nav button.active svg'), null, 'no --on-ink stroke: there is no dark fill to sit on');
   assert.equal(ruleBody('.nav button.active .nav-count'), null, 'no white-on-wash count: the fill is light now');
+});
+
+test('the quick strip\'s open page wears the menu\'s selection look, never the sidebar or field fill', () => {
+  const lib = readFileSync(new URL('../ui/public/design-system/buttons-component.css', import.meta.url), 'utf8');
+  const m = lib.match(/\.btn-quiet\[aria-current="page"\]\s*\{([^}]*)\}/);
+  assert.ok(m, 'the library has the aria-current quiet rule');
+  assert.equal(m[1].replace(/\s+/g, ''), 'background-color:var(--side-sel-bg);color:var(--side-sel-ink);');
+  assert.doesNotMatch(m[1], /--side-bg|--field/);
 });
 
 test('Projects leads the nav, then Workspaces; Chat leads the main menu, then Runs; there is no Design row', () => {

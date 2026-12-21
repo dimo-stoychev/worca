@@ -1,0 +1,17 @@
+{
+ "ui/public/getting-started/getting-started.css": {
+  ".gs-tile": ["background: var(--surface)", "border-radius: var(--r-ctrl)", "border: 1.5px solid var(--line)", "color: var(--ink)", "font-size: 13px", "font: inherit", "line-height: 1.35", "padding: 12px 14px 13px"],
+  ".gs-tile:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".gs-tile:hover": ["border-color: var(--blue)"],
+  ".nav button.gs-pill": ["border: 1.5px solid var(--blue)", "color: var(--blue-ink-strong)", "font-weight: 500", "padding: 0 6.5px 0 7.5px"],
+  ".nav button.gs-pill.active": ["background: var(--blue-bg)", "border-color: var(--blue)", "color: var(--blue-ink-strong)"],
+  ".nav button.gs-pill:hover": ["background: var(--blue-bg)", "color: var(--blue-ink-strong)"],
+  ".ob-door": ["background: var(--surface)", "border-radius: var(--r-ctrl)", "border: 1.5px solid var(--line-2)", "color: var(--ink)", "font-size: 13px", "font-weight: 600", "font: inherit", "min-height: 44px", "padding: 12px 14px"],
+  ".ob-door:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".ob-door:hover": ["border-color: var(--hover-outline)"]
+ },
+ "ui/public/getting-started/spotlight-guide.css": {
+  ".guide-skip": ["background: none", "border: 0", "color: var(--ink-2)", "font-size: 12px", "font: inherit", "padding: 0", "text-decoration: underline"],
+  ".guide-skip:hover": ["color: var(--ink)"]
+ }
+}

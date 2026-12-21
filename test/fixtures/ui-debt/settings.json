@@ -1,0 +1,36 @@
+{
+ "ui/public/settings/agent-memory.css": {
+  ".mem-editor .mem-text": ["min-height: 260px"]
+ },
+ "ui/public/settings/info-tooltips.css": {
+  ".extra-pill": ["background: var(--field)", "border-radius: var(--r-xs)", "border: 1px solid var(--line-2)", "color: var(--ink-2)", "font-size: 12px", "font-weight: 600", "padding: 4px 6px 4px 12px"],
+  ".extra-pill-x": ["background: transparent", "border-radius: var(--r-xs)", "border: 0", "color: var(--ink-3)", "font-family: inherit", "font-size: var(--fs-body)", "line-height: 1", "padding: 3px 6px"],
+  ".extra-pill-x:hover": ["background: var(--red-bg)", "color: var(--red-ink)"],
+  ".mention-item": ["background: transparent", "border-radius: var(--r-sm)", "border: 0", "color: var(--ink-2)", "font-family: inherit", "font-size: var(--fs-meta)", "font-weight: 500", "padding: 7px 10px"],
+  ".mention-item.sel": ["background: var(--field)", "color: var(--ink)"],
+  ".mention-item:hover": ["background: var(--hover)"],
+  ".settings-tabs .tab > svg": ["color: var(--ink-3)", "height: 16px"],
+  ".settings-tabs .tab:is(:hover,.on) > svg": ["color: var(--ink)"],
+  ".ta-hl > textarea.textarea": ["background: Canvas", "background: transparent", "color: CanvasText", "color: transparent"],
+  ".ta-hl > textarea.textarea::selection": ["background: var(--selection)"],
+  ".ta-hl > textarea.textarea:focus": ["background: Canvas", "background: transparent", "color: CanvasText", "color: transparent"],
+  "[data-view=\"settings\"] > .settings-tabs": ["background: var(--bg)", "box-shadow: inset 1px 0 0 var(--line)", "padding-top: 8px", "padding: 14px var(--main-pad-x) 0"],
+  "[data-view=\"settings\"] > .settings-tabs .tab": ["padding: 0 12px"],
+  "[data-view=\"settings\"] > .settings-tabs .tab:is(.on,.active,[aria-selected=\"true\"])::after": ["height: auto"],
+  "[data-view=\"settings\"] > .settings-tabs::after": ["background: linear-gradient(to left,var(--bg) 55%,transparent)", "color: var(--ink-2)", "font: 500 18px/1 var(--sans)", "opacity: 0", "padding-right: 10px"],
+  "[data-view=\"settings\"] > .settings-tabs::before": ["background: linear-gradient(to right,var(--bg) 55%,transparent)", "color: var(--ink-2)", "font: 500 18px/1 var(--sans)", "opacity: 0", "padding-left: 10px"],
+  "[data-view=\"settings\"] > .settings-tabs[data-more~=\"left\"]::before": ["opacity: 1"],
+  "[data-view=\"settings\"] > .settings-tabs[data-more~=\"right\"]::after": ["opacity: 1"]
+ },
+ "ui/public/settings/secret-vault.css": {
+  "#secret-vault-card .badge.amber.sv-badge": ["color: var(--amber-ink-strong)"]
+ },
+ "ui/public/settings/settings-cards.css": {
+  ".cred-chip": ["border-radius: var(--r-xs)", "font-size: 12px", "font-weight: 600", "padding: 3px 9px"],
+  ".cred-chip.tone-blue": ["background: var(--blue-bg)", "color: var(--blue-ink)"],
+  ".cred-chip.tone-green": ["background: var(--green-bg)", "color: var(--green-ink)"],
+  ".cred-chip.tone-red": ["background: var(--red-bg)", "color: var(--red-ink)"],
+  ".cred-chip.tone-slate": ["background: var(--slate-bg)", "color: var(--slate-ink)"],
+  ":is(.view[data-view=\"models\"] .mdl-panel > .card, .mv-pv-card, .cx-row, .mdl-row).is-found": ["box-shadow: 0 0 0 3px var(--amber-ring)"]
+ }
+}

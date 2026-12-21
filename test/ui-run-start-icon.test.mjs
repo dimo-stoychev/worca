@@ -129,7 +129,7 @@ test('shell new-run/new.html: the "Start run now" menu row leads with it; Schedu
 
 // jsdom lays nothing out, so the two rules that would break "the same size and place" are read from the CSS.
 test('css: the Start run now row puts its icon beside the label, not above it', () => {
-  const css = read('scheduled-runs/scheduled-runs.css');
+  const css = read('design-system/split-button.css');
   assert.match(css, /\.btn-split-menu \.menu-item:has\(> \.run-ic\)\{display:grid;grid-template-columns:auto minmax\(0,1fr\);/);
   assert.match(css, /\.btn-split-menu \.menu-item > \.run-ic ~ \*\{grid-column:2;\}/);
 });

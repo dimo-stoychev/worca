@@ -97,17 +97,13 @@ button.chat-widget-more{padding-left:38px;}
 .chat-widget-row.is-child > .chat-widget-mark > .status-dot:not(.is-peach){width:18px;height:18px;}
 .chat-widget-row.is-child > .chat-widget-mark > .status-dot.has-sym > svg{width:18px;height:18px;}
 /* The buttons: one row of 40px pills at the card's foot (10px under the rows, or under a folded card's head), the main
-   one at the right in the accent, the second in the raised grey. A pressed or starting button is the accent's tint with
-   three breathing dots; a held one is grey. */
+   one at the right in the accent, the second in the raised grey. Their look is the library's (.btn-pill, .btn-soft,
+   .btn-accent: design-system/buttons-component.css, which also draws a held button grey and a pressed or starting one
+   in the accent's tint, with three breathing dots); here is the row's layout only: the flex ratios. */
 .chat-widget-btns{display:flex;gap:6px;margin-top:10px;}
-.chat-widget-btns > .btn{flex:1 1 0;min-width:0;height:40px;padding:0 14px;gap:6px;border:0;border-radius:var(--r-pill);background:var(--cwg-fill);color:var(--ink);font-size:var(--fs-body);font-weight:600;}
-.chat-widget-btns > .btn-primary{flex:1.35 1 0;background:var(--cwg-accent);color:var(--cwg-on-accent);}
-/* A button that cannot be pressed (aria-disabled, never disabled) keeps its held look under the pointer too. */
-.chat-widget-btns > .btn:hover:not(:disabled):not([aria-disabled="true"]){background-color:var(--line-2);}
-.chat-widget-btns > .btn-primary:hover:not(:disabled):not([aria-disabled="true"]){background-color:var(--cwg-accent);opacity:.9;}
+.chat-widget-btns > .btn{flex:1 1 0;min-width:0;}
+.chat-widget-btns > .btn-primary{flex:1.35 1 0;}
 .chat-widget-btn-label{min-width:0;overflow:hidden;text-overflow:ellipsis;}
-:is(.chat-widget-btns,.chat-widgets-chip) > .btn[aria-disabled="true"]{background:var(--cwg-fill);color:var(--cwg-ink-3);opacity:1;cursor:default;}
-:is(.chat-widget-btns,.chat-widgets-chip) > .btn:is([data-state="starting"],[aria-busy="true"]){background:var(--cwg-accent-bg);color:var(--cwg-accent-text);opacity:1;}
 /* A held button's words (Waiting for your answer) do not fit half a row: the two buttons then stand one over the other,
    in their own order (the main one last), so the tab order is still the order on screen. */
 .chat-widget-btns:has(> .btn[data-state="waiting"]){flex-direction:column;}
@@ -167,7 +163,7 @@ button.chat-widget-more{padding-left:38px;}
 /* The chip (C11, D13): one 52px pill in the dock above the queue, capped at the text column as the queue and the composer
    box are; a direct child of .ask-composer, so it rides the dock's pointer rule (chat-shell.css). It is a card's kin:
    --panel with the 1px --line-2 line: the first card's mark, its title, "+N" and, at its
-   right edge, the first card's button as a 40px pill, as a card's buttons are. */
+   right edge, the first card's button as a 40px pill (.btn-pill), as a card's buttons are. */
 .chat-widgets-chip{width:100%;max-width:var(--ask-col-max);margin:0 auto 6px;box-sizing:border-box;display:flex;align-items:center;gap:8px;min-height:52px;padding:0 5px;border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--panel);}
 .chat-widgets-chip-open{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;min-height:40px;padding:0 12px;box-sizing:border-box;border:0;border-radius:var(--r-pill);background:none;color:var(--ink);font:inherit;font-size:var(--fs-body);line-height:20px;text-align:left;cursor:pointer;}
 .chat-widgets-chip-open:hover{background:var(--hover);}
@@ -176,9 +172,7 @@ button.chat-widget-more{padding-left:38px;}
 .chat-widgets-chip-mark:empty{display:none;}
 .chat-widgets-chip-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
 .chat-widgets-chip-more{flex:none;margin-left:auto;font-size:var(--fs-meta);font-weight:500;color:var(--cwg-ink-3);font-variant-numeric:tabular-nums;}
-.chat-widgets-chip > .btn{flex:none;height:40px;padding:0 16px;gap:8px;border:0;border-radius:var(--r-pill);background:var(--cwg-fill);color:var(--ink);font-size:var(--fs-body);font-weight:600;}
-.chat-widgets-chip > .btn-primary{background:var(--cwg-accent);color:var(--cwg-on-accent);}
-.chat-widgets-chip > .btn-primary:hover:not(:disabled):not([aria-disabled="true"]){background-color:var(--cwg-accent);opacity:.9;}
+.chat-widgets-chip > .btn{flex:none;}
 /* The chat head's Widgets button (C11) sits in its own slot between the meter and the tools; empty, the slot is no box.
    Its icon is four squares in ink: outlines while the widgets are hidden, filled while they show (the column or the
    sheet; the button is then pressed). */

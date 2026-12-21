@@ -1,0 +1,36 @@
+/* status badge — shared family colors (the tones below), used by
+   guardrails-view.mjs, models-view.mjs and the chat-connection state pill */
+.badge{display:inline-flex;align-items:center;padding:0 6px;flex:0 0 auto;white-space:nowrap;
+  background:var(--field);color:var(--ink-2);}
+/* Tones: grey, slate, green, amber, red, blue, peach, violet. The state names are aliases of them:
+   done = green, running = peach, error and stopped = red, waiting and paused = amber. */
+.badge.green,.badge.done{background:var(--green-bg);color:var(--green-ink);}
+.badge.peach,.badge.running{background:var(--peach-bg);color:var(--peach-ink);}
+.badge.red,.badge.error,.badge.stopped{background:var(--red-bg);color:var(--red-ink);}
+.badge.amber,.badge.waiting,.badge.paused{background:var(--amber-bg);color:var(--amber-ink);}
+.badge.grey{background:var(--field);color:var(--ink-2);}
+.badge.slate{background:var(--slate-bg);color:var(--slate-ink);}
+.badge.blue{background:var(--blue-bg);color:var(--blue-ink);}
+/* .badge.violet draws the slate pair, as it always has: the Labs violet is the flag chip's, not a badge tone.
+   Changing it would be a redesign (the guide records it). */
+.badge.violet{background:var(--slate-bg);color:var(--slate-ink);}
+/* .is-strong: the -ink-strong text shade (4.5:1 or more on the tone's fill) for small text. Fill and weight stay. */
+.badge.green.is-strong,.badge.done.is-strong{color:var(--green-ink-strong);}
+.badge.peach.is-strong,.badge.running.is-strong{color:var(--peach-ink-strong);}
+.badge.red.is-strong,.badge.error.is-strong,.badge.stopped.is-strong{color:var(--red-ink-strong);}
+.badge.amber.is-strong,.badge.waiting.is-strong,.badge.paused.is-strong{color:var(--amber-ink-strong);}
+.badge.slate.is-strong,.badge.violet.is-strong{color:var(--slate-ink-strong);}
+.badge.blue.is-strong{color:var(--blue-ink-strong);}
+/* An engine still in beta (src/shared/engine-switch.mjs BETA_ENGINES), beside its name. */
+.badge.beta-badge{margin-left:6px;vertical-align:middle;}
+/* Run tags (runs/tags-and-labels.css) wear the badge look; a missing required key is the dashed one. */
+.tag-chip{gap:2px;max-width:240px;padding:0 6px;background:var(--field);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;}
+.tag-chip.tag-missing{background:transparent;border:1px dashed var(--amber);color:var(--amber-ink);}
+.tag-x{display:inline-grid;place-items:center;width:14px;height:14px;margin-right:-3px;padding:0;border:0;border-radius:var(--r-xs);
+  background:none;color:var(--ink-2);cursor:pointer;}
+.tag-x:hover{color:var(--ink);background:var(--hover);}
+/* Time pill (docs/design-system.md › Time pill): a start time as a round 12px chip on the page colour. .on-field sits on
+   a --field box (--panel fill); .is-next, the first start, is solid ink. .is-next follows .on-field: equal specificity. */
+.time-pill{padding:4px 12px;border-radius:var(--r-pill);background:var(--bg);color:var(--ink);font-size:var(--fs-meta);font-weight:500;}
+.time-pill.on-field{background:var(--panel);}
+.time-pill.is-next{background:var(--ink);color:var(--on-ink);}

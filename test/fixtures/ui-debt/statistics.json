@@ -1,0 +1,9 @@
+{
+ "ui/public/statistics/stat-charts.css": {
+  ".cr-pick-row": ["background: none", "border-radius: var(--r-sm)", "border: 0", "color: var(--ink)", "font: inherit", "padding: 6px"],
+  ".cr-pick-row:focus-visible": ["background: var(--hover)"],
+  ".cr-pick-row:hover": ["background: var(--hover)"],
+  ".cr-pick-row[aria-selected=\"true\"]": ["background: var(--hover)"],
+  ".stat-tile": ["padding: var(--pad-tile)"]
+ }
+}

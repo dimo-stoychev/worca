@@ -79,7 +79,7 @@ test('colour: a color-mix() recipe used twice is a named token', () => {
     }
   }
   assert.deepEqual([...seen].filter(([, lines]) => lines.length > 1).map(([k, l]) => `${k} @ ${l.join(',')}`), []);
-  for (const t of ['--btn-hover', '--quiet-hover', '--danger-hover', '--amber-ring', '--red-ring', '--red-tint', '--blue-glow',
+  for (const t of ['--btn-hover', '--ink-hover', '--quiet-hover', '--danger-hover', '--amber-ring', '--red-ring', '--red-tint', '--blue-glow',
     '--blue-glow-strong', '--blue-ring', '--blue-clear', '--blue-sheen', '--panel-veil', '--red-ink-soft']) {
     assert.match(ROOT_RULE.body, new RegExp(`${t}:color-mix\\(`), `${t} is a token`);
   }
@@ -493,8 +493,8 @@ const SHARED_DEBT = ['.ask-pop-effort .ask-effort-pill.on', '.wz .tog.on', '.ac-
   '.ask-pop-subgroup → 11.5px', '.ask-rp-ctl → 11.5px', '.info-tip → 10px', '.ins-tog-t → 12.5px', '.ps-pill → 12.5px', '.tl-toggle → 12.5px',
   '.tp-tab-badge → 10.5px', '.wfl-filter-input → 14px', '.wfl-title → 13.5px', '.wfv-menu → 12.5px', '.wiz-import-deep → 12.5px',
   '.wiz-select-all → 12.5px', '.wz-routing → 12.5px', 'input.wfv-name → 13.5px'];
-test('design debt: no shared-control entry is left in test/fixtures/design-debt.json', () => {
-  const debt = JSON.parse(read('test/fixtures/design-debt.json'));
+test('design debt: no shared-control entry is left in test/fixtures/ui-debt/guide-rules.json', () => {
+  const debt = JSON.parse(read('test/fixtures/ui-debt/guide-rules.json'));
   const all = Object.values(debt).filter(Array.isArray).flat();
   assert.deepEqual(SHARED_DEBT.filter((e) => all.includes(e)), []);
   const CONTROL = /switch|\.tog\b|ask-rp-(?:sw|knob|ctl)|fanout-toggle|nav-fly|ask-pop|btn-split-menu|wfv-menu|tag-chip|ps-pill|ask-cmd-pill|tp-tab-badge|check-row|info-tip|row-btn/;
@@ -506,7 +506,7 @@ test('the theme proof requires every shared-control check', () => {
   for (const w of ['switch', 'checkbox ink', 'menu', 'badge slate', 'no ring on load', 'labels table', 'chip', 'card padding', 'scope label']) {
     assert.ok(proof.includes(`'${w}'`), `${w} is in the required list`);
   }
-  assert.match(read('test/fixtures/theme-kitchen-sink.html'), /class="sw-input"[^>]*disabled/);
+  assert.match(read('tools/kit/specimens.mjs'), /class="sw-input"[^>]*disabled/);
 });
 
 test('openMenu: a pick and Escape focus the anchor by default, and `returnFocus` when one is given and connected', async () => {
