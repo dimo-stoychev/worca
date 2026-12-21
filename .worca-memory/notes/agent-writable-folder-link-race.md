@@ -2,7 +2,7 @@
 name: agent-writable-folder-link-race
 description: Before server code reads, writes or removes a path an agent can swap for a link (memory copies, run cwd), or when testing such a guard
 paths: src/core/regular-file.mjs, src/core/real-folder.mjs, src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/run-manifest.mjs, src/core/fs-atomic.mjs, src/core/workspace-map/graph.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, docker/entrypoint.sh, test/memory-sync.test.mjs, test/folder-run.test.mjs, test/orchestrator-no-project-resume.test.mjs, test/orchestrator-memory.test.mjs
-updated: 2026-12-21T03:50:56.415Z
+updated: 2026-12-21T04:29:32.141Z
 author: Denislav Prinov
 ---
 
@@ -57,6 +57,11 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   `test/run-log-tail.test.mjs` scans `src/` and `ui/` for a plain `readFile` on the `*_FILE` names. A copy with
   `dereference: true` out of an agent folder is the same leak: use `verbatimSymlinks`. Still open (2026-12-21): the
   engine's own reads of a step's output (`graph/*`, `protocol.mjs`, `orchestrator.mjs`) follow a link.
+- **A search for unsafe writers must also match `writeFileSync`, `appendFileSync`, `mkdirSync`, `openSync` and `rm(`**
+  (review cycle 3): one for `writeFile(` and `mkdir(` missed the `.git/info/exclude` append (a pipe there stops the
+  server) and chat attachments. A fixed file name is no safer than a random one: a link planted at `live-log.ndjson` sent
+  the log into settings.json. `existsSync` calls a dangling link absent. A removal in the checkout (`removeInjectedPaths`)
+  needs the parent's real path recorded in memory at mount time, since a project may itself link `.claude`.
 
 **Memory-sync specifics** (`memory-sync.mjs`: `syncBack`, `restoreRulesCopy`)
 - Baseline values are read only in memory-sync.mjs, four forms: a plain hash; `rejected:<mount>:<store>`;
@@ -76,14 +81,10 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   under the path walk.
 - Race probe (deterministic rows alone passed while the race was open): a python loop `symlink(victim, p);
   sleep(0.0005); unlink(p); sleep(0.0005)` while node runs the guard + write in a loop for 15 s, re-seeding the victim.
-- Equivalent mutants in `restoreRulesCopy`'s `check`: the `folders()` non-folder throw and the `assertReal(rel)` re-check
-  each survive alone; revert both together: red.
 - A guard in front of a call that writes into the run cwd (`_folderCopyIntact()`, `realDirsBelow(cwd, MEMORY_RULES_REL)`)
   is pinned only when the swapped-in link TARGET holds the folder that call would write into; otherwise the call fails by
-  itself and deleting the guard stays green. C9 (`_putBackRulesCopy` -> `restoreRulesCopy`): the `test/folder-run.test.mjs`
-  row "POSIX: an agent that swaps its copy folder (or repos/) for a link" planted only `secret.txt`, `restoreRulesCopy`
-  threw "not a folder" on the missing target and the Folder-guard mutant passed; `plant()` now also writes
-  `.claude/rules/worca/mine.md`. The no-project guard is pinned in `test/orchestrator-no-project-resume.test.mjs`.
+  itself and deleting the guard stays green. A canary holding
+  only `secret.txt` let the mutant pass; `plant()` in `test/folder-run.test.mjs` also writes `.claude/rules/worca/mine.md`.
   - For a new step that writes into or removes from the cwd behind such a guard: check the canary holds that step's
     target folder and a file, delete the guard, run the row. Put the link at `.claude/rules` and at the writable copy's
     root, not only a scope folder. A mock `wf_quick-fix` producer swapping `.claude/rules` in the first implementer
