@@ -2,7 +2,7 @@
 name: route-error-rule
 description: How a thrown route error becomes the HTTP answer (expose rule), and how to make an in-process route throw a chosen error in a test
 paths: ui/routes/**, ui/server.mjs, src/core/**/*.mjs
-updated: 2026-12-20T23:55:34.628Z
+updated: 2026-12-21T00:38:32.044Z
 author: Denislav Prinov
 ---
 
@@ -20,6 +20,12 @@ to the handler in `ui/server.mjs`, which calls `sendError` (`ui/routes/http.mjs`
   `sendError(res, err)`, or a fixed text, or `scrubGitText(...)` of a value. Never `res.status(500).json({ error:
   errText(err) })`, `err.message`, `String(err)` or a child's `.stderr`: the text skips the scrub and the syscall rule.
   `test/route-errors.test.mjs` scans every `.status(500).json(` in `ui/server.mjs` and `ui/routes` for that.
+- **That scan sees only the LITERAL `.status(500)`.** A mapper that computes the status (`res.status(status).json`,
+  `err?.status || 500`, `out = { status: 500, body: { error: errText(e) } }`, `workspaceErrorStatus`) is invisible
+  to it, so its 500 arm can still send raw text (review cycle 1, 2026-12-21: ~15 such mappers, e.g. `sendPolicyError`,
+  `sendCheckoutError`, `projectAddFail`, `sendPluginError`, `sendBaseError`, while the done note claimed "every route
+  500 is scrubbed"). Find them with `git grep -nE "status\((status|code|s|out\.status|[a-z]+\?\.status \|\| 500)" --
+  ui/server.mjs ui/routes`, and route the 500 arm through `errorResponse` or `scrubGitText`.
 
 **Making a real in-process route throw (no ES-module stubbing).** Patch `node:sqlite`
 `StatementSync.prototype.all`, keyed on the statement's `this.sourceSQL`. Make it one-shot ("armed"), and restore
