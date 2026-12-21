@@ -1,8 +1,8 @@
 ---
 name: agent-writable-folder-link-race
 description: Before server code reads, writes or removes a path an agent can swap for a link (memory copies, run cwd), or when testing such a guard
-paths: src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/run-manifest.mjs, src/core/fs-atomic.mjs, src/core/workspace-map/graph.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, docker/entrypoint.sh, test/memory-sync.test.mjs, test/folder-run.test.mjs, test/orchestrator-no-project-resume.test.mjs, test/orchestrator-memory.test.mjs
-updated: 2026-12-21T00:38:32.044Z
+paths: src/core/regular-file.mjs, src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/run-manifest.mjs, src/core/fs-atomic.mjs, src/core/workspace-map/graph.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, docker/entrypoint.sh, test/memory-sync.test.mjs, test/folder-run.test.mjs, test/orchestrator-no-project-resume.test.mjs, test/orchestrator-memory.test.mjs
+updated: 2026-12-21T01:38:29.760Z
 author: Denislav Prinov
 ---
 
@@ -48,9 +48,13 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   baseline lets the copy keep the run's bytes). A re-read after a listing uses `readRegularText` (lstat + O_NOFOLLOW +
   O_NONBLOCK + `isFile`); a write goes to a `wx` temp file, then a rename.
 - A random `wx` temp stops only a link planted BEFORE: the agent can list the folder and swap the temp after it is made,
-  so never reopen or read it back by path (`graphWriter`'s `createReadStream(tmpLinks)` copied a swapped-in link's target
-  into the graph; probed 2026-12-21). A read-merge-write is the same hole: `updateRunManifest` reads run.json with a plain
-  `readFile`, so a run.json linked to any JSON file lands merged in the agent-readable run.json. Read with O_NOFOLLOW.
+  so never reopen or read it back by path (`graphWriter` now opens `wx+` and reads through its handle). A read-merge-write
+  is the same hole (run.json linked to any JSON file landed merged in the agent-readable run.json).
+- `src/core/regular-file.mjs` has the safe calls: `readRegularText`, `readRegularBytes` (`maxBytes`), `copyRegularFile`. Any
+  read of a file by a fixed name in a run or pipeline folder uses them, also for text that goes to a model or a page;
+  `test/run-log-tail.test.mjs` scans `src/` and `ui/` for a plain `readFile` on the `*_FILE` names. A copy with
+  `dereference: true` out of an agent folder is the same leak: use `verbatimSymlinks`. Still open (2026-12-21): the
+  engine's own reads of a step's output (`graph/*`, `protocol.mjs`, `orchestrator.mjs`) follow a link.
 
 **Memory-sync specifics** (`memory-sync.mjs`: `syncBack`, `restoreRulesCopy`)
 - Baseline values are read only in memory-sync.mjs, four forms: a plain hash; `rejected:<mount>:<store>`;
@@ -69,8 +73,7 @@ Depth caps, FIFOs, failed listings and folders an agent moves in: [[agent-folder
   early (`checkRows` has no `skip`). Prove a row bites by deleting the early return in a scratch copy: it must go red
   under the path walk.
 - Race probe (deterministic rows alone passed while the race was open): a python loop `symlink(victim, p);
-  sleep(0.0005); unlink(p); sleep(0.0005)` (rename a re-made real folder away first, unique name each time) while node
-  runs the guard + write in a loop for 15 s, re-seeding the victim each round. No sleep keeps the link up too briefly.
+  sleep(0.0005); unlink(p); sleep(0.0005)` while node runs the guard + write in a loop for 15 s, re-seeding the victim.
 - Equivalent mutants in `restoreRulesCopy`'s `check`: the `folders()` non-folder throw and the `assertReal(rel)` re-check
   each survive alone; revert both together: red.
 - A guard in front of a call that writes into the run cwd (`_folderCopyIntact()`, `realDirsBelow(cwd, MEMORY_RULES_REL)`)
