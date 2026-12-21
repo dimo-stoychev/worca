@@ -2,7 +2,7 @@
 name: test-tidy-plan-traps
 description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers
 paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
-updated: 2026-12-21T14:39:34.504Z
+updated: 2026-12-21T15:41:58.330Z
 author: Denislav Prinov
 ---
 
@@ -11,8 +11,9 @@ Checked 2026-12-21 at `54aa2362a` (cleanup plan 2 of 4, refine). Each line below
 **A new key in `test/suite-guard-offenders.json`.**
 - The shrink check reads `base.list.<key> ?? []` (`tools/suite-guard.mjs` `checkSuite`). A base ref that has the file but not
   the key then reports every seeded entry as "was added", so the first PR fails. A new key needs "base lacks the key = skip".
-- `test/suite-guard.test.mjs` deepEquals the key set (`['about','perTestBoot']`).
-- `readRepo` parses only test files that name `app.js` or a booting helper; a check about anything else must parse all files.
+- `test/suite-guard.test.mjs` deepEquals the key set.
+- `seams` must EQUAL the count: a task that deletes or adds a `_testing` member, an `_…` export or a `…ForTest(s)` export turns
+  the guard red until the number is set to what it prints. Two branches lowering it alike merge clean to a wrong number.
 
 **"Stamp version N, migrate, expect the fresh shape" pins no migration rung.** `migrate()` ends in `reconcileSchema` /
 `repairSchemaGaps`, which re-add every incremental column and table whatever the stamp (also at the current version).

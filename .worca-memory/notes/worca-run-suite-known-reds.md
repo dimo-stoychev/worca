@@ -1,7 +1,7 @@
 ---
 name: worca-run-suite-known-reds
 description: Before blaming a red test in a worca run, changing package.json dependencies, installing a run worktree, or running a mutation sweep
-updated: 2026-12-21T13:55:07.392Z
+updated: 2026-12-21T15:41:58.330Z
 author: Denislav Prinov
 ---
 
@@ -23,6 +23,9 @@ and macOS `/tmp` is a symlink to `/private/tmp`. Red before any change:
 - Exit 1 with `ℹ fail 0` and "test spawn(s) reached the real-claude guard": a chat turn's async job outlived a file's
   `after()` (seen from `test/ask-api-run-question.test.mjs`, full suite only). Map a spawn to its file by the temp-home
   prefix in its cwd (`git grep -l "<prefix>" -- test`).
+- **Green with rows missing:** under load a scoped run can print fewer tests than the file has, `ℹ fail 0` and `exit=0`, with
+  `warning: … held the process open after its tests: SimpleWriteWrap`. `forceExit` closed the file's process with rows still
+  unwritten (2026-12-21: 79 of 123). Compare `ℹ tests` with the count you expect, and rerun the file alone.
 - A full run is ~29-31k tests, ~1200-1500 s. Attribute by NAMES against a `git clone` at the checkpoint (a `git archive`
   copy has no `.git` and reds more). For any other red, run the file alone, then on the checkpoint copy
   ([[test-suite-known-failures]]). Do not "fix" these in an unrelated change.
