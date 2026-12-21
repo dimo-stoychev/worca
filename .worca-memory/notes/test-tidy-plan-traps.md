@@ -2,7 +2,7 @@
 name: test-tidy-plan-traps
 description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers, turning
 paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/db-shape.mjs, test/helpers/*-boot.mjs, test/helpers/wait.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
-updated: 2026-12-21T18:05:15.258Z
+updated: 2026-12-21T21:28:26.837Z
 author: Denislav Prinov
 ---
 
@@ -28,6 +28,10 @@ The rung pins are the checks that DROP a table or column first, then stamp and m
 only when a close hangs. It misses waits written with a constant (`BUTTON_DONE_MS + 20`).
 - A fixed sleep was also an upper bound. `waitFor`'s 10 s default drops it, and a break that makes the product slower stays
   green: pass a `timeout` just over the product's own limit.
+- Before moving a wait onto mocked timers, shorten it in a scratch copy: if still green it guarded nothing; delete it. A wait
+  for a `withButton` "Saved" state is one (`ui/public/feedback.mjs`: a press while done proceeds, only `busy` refuses).
+- A scan for `await`ed sleeps also hits child-program and fixture TEXT (`cli-control`, `stream-handle-gc`, `cdp-lib`, …):
+  those are not the test's own wait.
 
 **Converting a file to `useSharedApp`.** app.js then loads once per file, so a behaviour check through it cannot join a file
 that still boots per test. Load-time state (`url`, `html`, `setup`, `matchMedia`, `innerWidth`, answers to import-time
