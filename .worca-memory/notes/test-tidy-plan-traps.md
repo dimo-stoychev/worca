@@ -1,8 +1,8 @@
 ---
 name: test-tidy-plan-traps
 description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers, turning
-paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
-updated: 2026-12-21T16:45:13.352Z
+paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/db-shape.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
+updated: 2026-12-21T17:13:24.765Z
 author: Denislav Prinov
 ---
 
@@ -19,6 +19,10 @@ Checked 2026-12-21 at `54aa2362a` (cleanup plan 2 of 4, refine). Each line below
 `repairSchemaGaps`, which re-add every incremental column and table whatever the stamp (also at the current version).
 The rung pins are the checks that DROP a table or column first, then stamp and migrate: keep those when a plan removes
 "exact column lists". There are no per-version schema fixtures (only `test/fixtures/upgrade-snapshot/dev-v60.json`).
+- Drop-first cases compare with `FRESH` (`test/helpers/db-shape.mjs`); a new rung edits no old migration test (the team note's
+  "`ask-db-schema` pins the exact `ask_threads` columns" is stale). `FRESH` is blind to a column missing from the `CREATE TABLE`.
+
+**`node tools/test.mjs` with an empty file list runs the FULL suite.** A script that picks files by pattern must refuse `[]`.
 
 **Counting sleeps.** A grep for `setTimeout(r, N>=500)` in `test/` is mostly close caps in `after()`
 (`Promise.race([srv.close, timer])`, about 125 of 184): they wait only when a close hangs. About 47 are awaited sleeps.
