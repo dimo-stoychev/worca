@@ -1,8 +1,8 @@
 ---
 name: agent-folder-walk-traps
 description: Before server code lists, walks, mirrors or removes an agent-written folder: depth caps, FIFOs under a lock, failed listings, folders moved in
-paths: src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs
-updated: 2026-12-21T08:31:47.678Z
+paths: src/core/memory-sync.mjs, src/core/memory-store.mjs, src/core/folder-copy.mjs, src/core/agent-user.mjs, src/core/run-harness.mjs, src/core/run-plan.mjs, src/core/plugin-subagents.mjs, src/core/ask/turn.mjs, src/core/real-folder.mjs, src/core/worktree.mjs
+updated: 2026-12-21T13:55:07.392Z
 author: Denislav Prinov
 ---
 
@@ -80,5 +80,8 @@ then a `realpath(root)` per `injectedPaths` entry; a swap after the first entry 
 **7. A time limit on a sync git call is not an answer.** `SYNC_GIT_LIMIT` kills git after 10 s; `projectKey` cached the
 fallback key, `trackedSkillNames` read "nothing tracked". A non-number `err.status` is "unknown": no cache, no write.
 
-Review tip: run each probe against the checkpoint code too. Traps 3 and 4 were new only because direct writes (D1) moved
-ordinary runs from `captureProposals` (listed outside the lock, only proposed deletions) onto `syncBack`.
+**8. A hand-written removal must take a missing name as done, at every step** (2026-12-21, major). `rm -rf` of a tool that is
+ending runs beside it: ENOENT from `readdir`, `open` or the identity check of a sub-folder must skip that name only. A
+`catch` for ENOENT around the whole sync walk ended it half way and hid it. Try `rmdir` before listing (an empty folder of
+the agent's user cannot be read). Pin: `rm -rf` a sub-tree during each form. Search removals by their constants too
+(`rm(dir, RM)`), and never `realpath` a path before the check for links: the real path always looks fine.

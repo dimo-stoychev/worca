@@ -1,7 +1,7 @@
 ---
 name: worca-run-suite-known-reds
 description: Before blaming a red test in a worca run, changing package.json dependencies, installing a run worktree, or running a mutation sweep
-updated: 2026-12-20T22:01:56.894Z
+updated: 2026-12-21T13:55:07.392Z
 author: Denislav Prinov
 ---
 
@@ -26,6 +26,9 @@ and macOS `/tmp` is a symlink to `/private/tmp`. Red before any change:
 - A full run is ~29-31k tests, ~1200-1500 s. Attribute by NAMES against a `git clone` at the checkpoint (a `git archive`
   copy has no `.git` and reds more). For any other red, run the file alone, then on the checkpoint copy
   ([[test-suite-known-failures]]). Do not "fix" these in an unrelated change.
+
+- **Green on a Mac, red in CI:** a row that orders two writes by file or folder time. Linux keeps those times in kernel clock
+  steps (1 to 4 ms), so writes 1 ms apart tie. Probe: hook `fs.promises.stat` and round `mtimeNs` down to 4 ms.
 
 ## Dependencies
 **The repo tracks `npm-shrinkwrap.json`** (also in `package.json` `files`); the team note [[run-worktree-needs-npm-ci]]
