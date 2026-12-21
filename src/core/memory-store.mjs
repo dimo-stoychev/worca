@@ -505,6 +505,26 @@ export function renderMemoryBlock(sections, { engine = 'claude', teamDir = null,
 // ── health (§8) ──────────────────────────────────────────────────────────────
 export const MEMORY_LEVELS = Object.freeze(['fresh', 'ok', 'due', 'overdue', 'failing']);
 const DEFAULT_DEFRAG = Object.freeze({ writes: 10, files: 30, bytesPct: 60, alwaysOnBytes: 16384 });
+/** A note loads into EVERY agent only when it has neither `paths` nor `roles`. */
+const isAlwaysOn = (e) => !(Array.isArray(e?.paths) && e.paths.length) && !(Array.isArray(e?.roles) && e.roles.length);
+
+/**
+ * Pure. What every agent loads at launch, over ALL the scopes it mounts: `groups` is `{ global, project, team }`, each a
+ * list of `{ name, bytes, paths, roles }` (listMemory rows, or team notes shaped alike). The defragment budget is judged
+ * on this total, not per scope: a scope that shrinks while another grows leaves it flat.
+ * @returns {{ total:number, files:number, byScope:Record<string,{bytes:number,files:number}> }}
+ */
+export function alwaysOnTotals(groups) {
+  const byScope = {};
+  let total = 0, files = 0;
+  for (const label of ['global', 'project', 'team']) {
+    const on = (Array.isArray(groups?.[label]) ? groups[label] : []).filter(isAlwaysOn);
+    const bytes = on.reduce((n, e) => n + (Number(e.bytes) || 0), 0);
+    byScope[label] = { bytes, files: on.length };
+    total += bytes; files += on.length;
+  }
+  return { total, files, byScope };
+}
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const names = (list) => `${list.slice(0, 3).map((e) => `${e.name}.md`).join(', ')}${list.length > 3 ? ', …' : ''}`;
 
@@ -536,7 +556,7 @@ export function memoryHealth(entries, state, caps) {
   const overHard = list.filter((e) => size(e) > hard);
   const invalid = list.filter((e) => e.hasFrontmatter === false);
   // A note with `roles` loads into those roles' prompts only, never into every agent: not always-on either.
-  const alwaysOn = list.filter((e) => !(Array.isArray(e.paths) && e.paths.length) && !(Array.isArray(e.roles) && e.roles.length));
+  const alwaysOn = list.filter(isAlwaysOn);
   const alwaysOnBytes = alwaysOn.reduce((n, e) => n + size(e), 0);
   const budget = maxFiles * soft;
   // Spec §8's threshold is `bytes ≥ bytesPct % of budget`: compare integers, never a rounded
@@ -587,19 +607,24 @@ export const DEFRAG_BRIEF_HEADING = '## Memory health';
  * Pure. The section a Memory defragment run appends to its task document: WHY the scope is
  * flagged (memoryHealth's own reasons, verbatim — the same lines Settings → Memory shows) and the
  * budgets a finished defragment has to meet. Without it the agent tidies topics and leaves the
- * scope exactly as `due` as it found it: the always-on budget is a property of the whole scope,
+ * scope exactly as `due` as it found it: the per-scope always-on budget is a property of the whole scope,
  * which no single file shows. A healthy scope still gets the budgets, so a defragment never
  * breaks one. Thresholds resolve exactly as memoryHealth resolves them; byte-stable.
+ * `loaded` (alwaysOnTotals) is what every agent of the project loads across global, project and team: the
+ * brief names each scope's share and, over the limit, says so as context (never a finishing reason: one scope is editable).
+ * Without it the per-scope figure is used.
  * @param {ReturnType<typeof memoryHealth>} health
  * @param {object} [caps] memoryCaps()
+ * @param {ReturnType<typeof alwaysOnTotals>} [loaded]
  */
-export function renderDefragBrief(health, caps) {
+export function renderDefragBrief(health, caps, loaded) {
   const h = health && typeof health === 'object' ? health : memoryHealth([], null, caps);
   const T = { ...DEFAULT_DEFRAG, ...(caps?.defrag && typeof caps.defrag === 'object' ? caps.defrag : {}) };
   const soft = caps?.softBytesPerFile ?? 8192;
   const hard = caps?.hardBytesPerFile ?? 32768;
   const maxFiles = caps?.maxFilesPerScope ?? 50;
   const reasons = Array.isArray(h.reasons) ? h.reasons : [];
+  const share = (k) => `${loaded?.byScope?.[k]?.bytes ?? 0} ${k}`;
   const lines = ['', DEFRAG_BRIEF_HEADING, ''];
   if (reasons.length) {
     lines.push(`Level: ${h.level}. worca flags this scope for the reasons below — the defragment is finished only when none of them still holds ` +
@@ -608,9 +633,22 @@ export function renderDefragBrief(health, caps) {
   } else {
     lines.push(`Level: ${h.level}. No threshold is crossed — keep it that way.`);
   }
+  const alwaysOnLine = loaded
+    ? `Budgets: always-on memory across ALL scopes — global, project and team notes WITHOUT \`paths\` or \`roles\`, loaded into every agent's context — ` +
+      `under ${T.alwaysOnBytes} bytes in total — now ${loaded.total} in ${plural(loaded.files, 'file')} (${share('global')}, ${share('project')}, ${share('team')}). ` +
+      `This scope holds ${h.alwaysOnBytes} of it in ${plural(h.alwaysOnFiles, 'file')}; shrinking only this scope is not enough while the total stays over. ` +
+      `You can edit only this scope, so cut it as far as the rules allow. A note of a team-shared project is shared again when you change it, and removed from the team when you empty it; ` +
+      `the team copy keeps \`paths\` but not \`roles\`. ` +
+      `Per scope: fewer`
+    : `Budgets for this scope: always-on memory (files WITHOUT \`paths\` or \`roles\` — loaded into every agent's context) under ${T.alwaysOnBytes} bytes — ` +
+      `now ${h.alwaysOnBytes} in ${plural(h.alwaysOnFiles, 'file')}; fewer`;
+  if (loaded && loaded.total >= T.alwaysOnBytes) {
+    // Context, never a finish condition: this run edits one scope, so it cannot clear what the others hold.
+    lines.push('', `Context (not a condition for finishing): ${loaded.total} bytes load into every agent across all scopes (${share('global')}, ${share('project')}, ${share('team')}), ` +
+      `over the ${T.alwaysOnBytes} limit. Cut this scope's share as far as the rules allow; the other scopes are not yours to edit.`);
+  }
   lines.push('',
-    `Budgets for this scope: always-on memory (files WITHOUT \`paths\` — loaded into every agent's context) under ${T.alwaysOnBytes} bytes — ` +
-    `now ${h.alwaysOnBytes} in ${plural(h.alwaysOnFiles, 'file')}; fewer than ${T.files} files — now ${h.files}; ` +
+    `${alwaysOnLine} than ${T.files} files — now ${h.files}; ` +
     `each file under ${soft} bytes (hard cap ${hard}); all files together under ${T.bytesPct}% of ${maxFiles} × ${soft} bytes — now ${h.bytes}.`);
   return `${lines.join('\n')}\n`;
 }

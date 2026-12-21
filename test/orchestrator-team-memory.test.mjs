@@ -130,19 +130,25 @@ test('team notes only ("only"): the plain local notes stay out of both copies, t
   assert.ok(await readMemory(memoryRoot(), projectScope(key), 'private'), 'the notes that do not load stay in the store');
 });
 
-test('a defragment run mounts no team folder; an opted-out project fetches and mounts nothing', { skip, timeout: 120000 }, async () => {
+test('a defragment run mounts no team folder, shares its merge and removes the note it merged away from the team; an opted-out project fetches and mounts nothing', { skip, timeout: 120000 }, async () => {
   const { bare, dir, key } = await project('billing');
   pushTeamNotes(bare, { 'billing-trap': note('Read before invoicing', 'Round half-even.') });
-  await writeMemory(memoryRoot(), projectScope(key), 'a', note('A', 'Rule A.'), { source: 'user', now: NOW });
-  await writeMemory(memoryRoot(), projectScope(key), 'b', note('B', 'Rule B.'), { source: 'user', now: NOW });
+  await writeMemory(memoryRoot(), projectScope(key), 'a-keep', note('A', 'Rule A.'), { source: 'user', now: NOW });
+  await writeMemory(memoryRoot(), projectScope(key), 'b-drop', note('B', 'Rule B.'), { source: 'user', now: NOW });
+  await queueTeamChanges(key, ['b-drop'], { flush: false });
+  assert.equal((await flushTeamMemory(key, { projectDir: dir })).ok, true);
+  const teamNames = () => branchFiles(bare, TEAM_MEMORY_BRANCH).filter((f) => f.startsWith(`${TEAM_NOTES_REL}/`)).sort();
+  assert.ok(teamNames().includes(`${TEAM_NOTES_REL}/b-drop.md`), 'precondition: b-drop is on the team');
   let rules = null;
   const defrag = createOrchestrator({ projectDir: dir, workflowId: 'wf_memory_defrag', memoryScope: 'project', prompt: 'Defragment.', claude: { mock: true }, auto: true,
     runners: { producer: async (ctx) => { if (ctx.node.key === 'memoryDefragmenter') rules = (await readdir(ctx.memoryRules)).sort(); return runAgentExecution(ctx); } } });
   assert.equal((await defrag.run()).status, 'done');
   assert.deepEqual(rules, ['.gitignore', 'project']);
   await drainTeamMemoryFlushes();
-  assert.deepEqual(branchFiles(bare, TEAM_MEMORY_BRANCH).filter((f) => f.startsWith(`${TEAM_NOTES_REL}/`)), [`${TEAM_NOTES_REL}/billing-trap.md`],
-    'a defragment run shares nothing (D15): its merge and its emptied file stay on this machine');
+  assert.equal(await readMemory(memoryRoot(), projectScope(key), 'b-drop'), null, 'the mock defragmenter merged b-drop away');
+  const names = teamNames();
+  assert.ok(!names.includes(`${TEAM_NOTES_REL}/b-drop.md`), `the merged-away note left the team: ${names}`);
+  assert.ok(names.includes(`${TEAM_NOTES_REL}/a-keep.md`), `the merge target is shared: ${names}`);
   const off = await project('edge', { team: false });
   pushTeamNotes(off.bare, { 'edge-trap': note('x', 'y') });
   let offTeam = null;
@@ -283,4 +289,21 @@ test('a shared note edited in one node can be deleted in a later one: the later 
   await drainTeamMemoryFlushes();
   assert.equal(await readMemory(memoryRoot(), projectScope(key), 'ci-trap'), null, 'the run\'s deletion is applied');
   assert.ok(!branchFiles(bare, TEAM_MEMORY_BRANCH).includes(`${TEAM_NOTES_REL}/ci-trap.md`), 'and it reaches the team');
+});
+
+test('a defragment brief counts the team notes that load into every agent: the always-on one, not the roles or paths ones', { skip, timeout: 120000 }, async () => {
+  const { bare, dir, key } = await project('tally');
+  const on = note('Always', 'Everyone reads this.');
+  pushTeamNotes(bare, { 'mate-on': on, 'mate-role': `---\nname: x\ndescription: d\nroles: reviewer\n---\nOnly the reviewer.\n`,
+    'mate-paths': `---\nname: x\ndescription: d\npaths: src/**\n---\nOnly src.\n` });
+  await writeMemory(memoryRoot(), projectScope(key), 'mine', note('Mine', 'Local.'), { source: 'user', now: NOW });
+  await refreshTeamLayer(key, { projectDir: dir }).catch(() => null);
+  let task = null;
+  const defrag = createOrchestrator({ projectDir: dir, workflowId: 'wf_memory_defrag', memoryScope: 'project', prompt: 'Defragment.', claude: { mock: true }, auto: true,
+    runners: { producer: async (ctx) => { if (ctx.node.key === 'memoryDefragmenter') task = await readFile(ctx.bindings.task.path, 'utf8'); return runAgentExecution(ctx); } } });
+  assert.equal((await defrag.run()).status, 'done');
+  const onBytes = Buffer.byteLength(on.replace('name: x', 'name: mate-on'), 'utf8');
+  const m = /across ALL scopes[^\n]*\((\d+) global, (\d+) project, (\d+) team\)/.exec(task);
+  assert.ok(m, task);
+  assert.ok(Number(m[3]) >= onBytes && Number(m[3]) < onBytes + 40, `the team share is the always-on note only (${m[3]} vs ${onBytes})`);
 });

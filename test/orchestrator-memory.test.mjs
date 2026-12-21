@@ -733,7 +733,8 @@ test('a defragment run hands the agent the scope health it was started for: the 
   assert.match(task, /\n## Memory health\n/);
   assert.match(task, /Level: overdue\./);
   assert.match(task, /- 99 memory writes since the last defragment/);
-  assert.match(task, /files WITHOUT `paths`[^\n]*— now \d+ in 2 files/);
+  assert.match(task, /WITHOUT `paths` or `roles`[^\n]*This scope holds \d+ of it in 2 files/);
+  assert.match(task, /across ALL scopes[^\n]*in total — now \d+ in 2 files \(\d+ global, 0 project, 0 team\)/, 'the budget is the total over every scope');
   // An ordinary run's task document never carries the section.
   let plain = null;
   const o2 = createOrchestrator({ projectDir: gitDir('mem'), workflowId: 'wf_default', prompt: 'demo task', claude: { mock: true }, auto: true,

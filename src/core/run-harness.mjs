@@ -63,8 +63,8 @@ import { secretPathsFor } from './secret-paths.mjs';
 import { mountDirs, mountMemory, refreshMount, syncBack, memoryTotals, validateMemoryScope, withStoreLock, memoryRulesPath, memoryWorkPath, MEMORY_RULES_REL, MEMORY_INJECTED_ENTRY, memoryLoadedPath, readFrozenSet, frozenManifest, writeFrozenCopies, renderRoleNotes, restoreRulesCopy } from './memory-sync.mjs';
 import { captureProposals } from './memory-proposals.mjs';
 import { createUsageTally, drainMemoryLoads, memoryLoadLogPath, noteOfMemoryRel, recordMemoryUsage, rulesHaveScopedNote } from './memory-usage.mjs';
-import { memoryRoot, listMemory, renderMemoryBlock, bumpScopeState, readScopeState, memoryScopeReport, renderDefragBrief, SANDBOX_SOURCE_PREFIX, isHeldSource } from './memory-store.mjs';
-import { isTeamMemoryOn, refreshTeamLayerWithin, mountTeamLayer, queueTeamChanges, teamChangesFromSync, teamClientText, memoryLoadPlans, loadFilteredDirs } from './memory-team.mjs';
+import { memoryRoot, listMemory, renderMemoryBlock, bumpScopeState, readScopeState, memoryScopeReport, renderDefragBrief, alwaysOnTotals, GLOBAL_SCOPE, projectScope, parseMemoryFile, rolesOf, SANDBOX_SOURCE_PREFIX, isHeldSource } from './memory-store.mjs';
+import { isTeamMemoryOn, refreshTeamLayerWithin, mountTeamLayer, queueTeamChanges, teamChangesFromSync, teamClientText, memoryLoadPlans, loadFilteredDirs, teamMountNotes } from './memory-team.mjs';
 import { readCostCapOverride, totalWindowSpendUsd, costWindowStart, recordCostDelta } from './cost-budget.mjs';
 import {
   writeRunManifest, readRunManifest, updateRunManifest, rmGuarded, rescueModifiedMounts,
@@ -5640,9 +5640,9 @@ export class RunHarness extends EventEmitter {
       // The sync's own dirs: the resume sync runs before this.memory is set.
       await this._recordFailedWrites([...failed, ...refused], now, dirs);
     }
-    // Never a defragment run's result (D15). A project note this sync stored is queued for the team, one it emptied as a
-    // removal (D2): the push needs no person.
-    if (res.total && !this.memoryScope) await this._queueTeamMemory(res, dirs);
+    // A project note this sync stored is queued for the team, one it emptied as a removal (D2): the push needs no person.
+    // A defragment run's too: a note merged away must leave the team, or its old copy loads again as an always-on team note.
+    if (res.total) await this._queueTeamMemory(res, dirs);
     // A defragment run's rules copy carries what this sync stored, for its next execution (I6). Non-destructive and
     // per-file atomic, so a Task sub-agent spawning right now never reads a torn file; never touches the sentinel. An
     // ordinary run's rules copy keeps the frozen set (I2): a refresh would load the run's own notes, every role note and
@@ -5833,11 +5833,26 @@ export class RunHarness extends EventEmitter {
     try {
       const caps = memoryCaps(this._settingsScope());
       const { health } = await memoryScopeReport(memoryRoot(), this.memory.dirs[0].scope, caps, { onError: (p, err) => this._memoryReadWarn(p, err) });
-      return renderDefragBrief(health, caps);
+      return renderDefragBrief(health, caps, await this._alwaysOnLoaded());
     } catch (err) {
       this._log('memory', 'warn', `memory: the defragment brief could not be built: ${err?.message || err}`);
       return '';
     }
+  }
+
+  /** What every agent of this project loads across global, project and team memory (the defragment's size budget is
+   *  judged on the total). Best-effort per part: an unreadable part counts as empty, never fails the brief. */
+  async _alwaysOnLoaded() {
+    const root = memoryRoot();
+    const onError = (p, err) => this._memoryReadWarn(p, err);
+    const key = this.opts.projectKey ?? this.members?.[0]?.projectKey;
+    const keyed = key && key !== NO_PROJECT_KEY;
+    const team = keyed && isTeamMemoryOn(key) ? await teamMountNotes(key).catch(() => []) : [];
+    return alwaysOnTotals({
+      global: await listMemory(root, GLOBAL_SCOPE, { onError }).catch(() => []),
+      project: keyed ? await listMemory(root, projectScope(key), { onError }).catch(() => []) : [],
+      team: team.map((n) => { const { meta } = parseMemoryFile(n.text); return { bytes: Buffer.byteLength(n.text, 'utf8'), paths: meta.paths, roles: rolesOf(meta) }; }),
+    });
   }
 
   /** A finished defragment run resets the scope's counters (spec §5, §7): called on the `done`

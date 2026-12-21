@@ -5,7 +5,7 @@ import { rm, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   memoryHealth, memoryScopeReport, GLOBAL_SCOPE, projectScope, scopeDir,
-  writeMemory, bumpScopeState, readScopeState, renderDefragBrief, DEFRAG_BRIEF_HEADING,
+  writeMemory, bumpScopeState, readScopeState, renderDefragBrief, DEFRAG_BRIEF_HEADING, alwaysOnTotals,
 } from '../src/core/memory-store.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
@@ -181,4 +181,41 @@ test('renderDefragBrief: every reason is a bullet, the always-on budget carries 
   assert.match(brief, /fewer than 5 files — now 5/);
   assert.match(brief, /each file under 100 bytes/);
   assert.equal(renderDefragBrief(h, CAPS), brief);
+});
+
+// ── always-on bytes are judged across scopes, roles count as scoped, the prompt prefers roles/paths ──
+test('alwaysOnTotals: sums path-less and role-less notes over global, project and team', () => {
+  const t = alwaysOnTotals({
+    global: [file('g1', 100), file('g2', 50, { roles: ['implementer'] })],
+    project: [file('p1', 30), file('p2', 40, { paths: ['src/**'] })],
+    team: [file('t1', 200), file('t2', 10, { roles: ['reviewer'], paths: ['x/**'] })],
+  });
+  assert.deepEqual(t, { total: 330, files: 3, byScope: { global: { bytes: 100, files: 1 }, project: { bytes: 30, files: 1 }, team: { bytes: 200, files: 1 } } });
+  assert.equal(alwaysOnTotals(null).total, 0);
+});
+
+test('renderDefragBrief with loaded totals: the budget is the total, the reason is added over it and named per scope', () => {
+  const h = memoryHealth([file('a', 10)], STATE, CAPS);
+  assert.equal(h.level, 'ok');
+  const over = alwaysOnTotals({ global: [file('g', 100)], project: [file('a', 10)], team: [file('t', 250)] });
+  const brief = renderDefragBrief(h, CAPS, over);
+  assert.doesNotMatch(brief, /^- 360 bytes/m, 'the total is context, never a reason the agent must clear');
+  assert.match(brief, /No threshold is crossed/);
+  assert.match(brief, /Context \(not a condition for finishing\): 360 bytes load into every agent across all scopes \(100 global, 10 project, 250 team\), over the 300 limit/);
+  assert.match(brief, /across ALL scopes[^\n]*under 300 bytes in total — now 360 in 3 files \(100 global, 10 project, 250 team\)/);
+  assert.match(brief, /This scope holds 10 of it in 1 file/);
+  assert.match(brief, /WITHOUT `paths` or `roles`/);
+  const under = renderDefragBrief(h, CAPS, alwaysOnTotals({ project: [file('a', 10)] }));
+  assert.match(under, /No threshold is crossed/);
+  assert.doesNotMatch(under, /Context \(not a condition/);
+  assert.equal(renderDefragBrief(h, CAPS, over), brief);
+});
+
+test('the defragmenter prompt prefers roles and paths to always-on and warns about team copies', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const md = await readFile(new URL('../agents/worca-cc-memory-defragmenter.md', import.meta.url), 'utf8');
+  assert.match(md, /TOTAL across global, project AND team/);
+  assert.match(md, /give `roles` to every file that matters to only some agents/);
+  assert.ok(md.indexOf('(a) give `roles`') < md.indexOf('(d) condense'), 'roles first, condensing last');
+  assert.match(md, /Team copies follow/);
 });

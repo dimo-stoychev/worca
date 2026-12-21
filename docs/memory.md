@@ -141,6 +141,24 @@ memory yet**, **Healthy**, **Defragment due**, **Defragment overdue** or
 defragment. Click **Defragment** to merge duplicate topics, split overgrown
 files, drop stale rules and tighten the one-line descriptions.
 
+A defragment looks at the size of always-on memory over every scope an agent
+loads: Global, the project's notes and its team notes together. A note counts
+as always-on when it has neither `paths` nor `roles`. The run's brief gives the
+total and each scope's share; over the limit it says so as context, not as a
+reason to finish, because a defragment edits only one scope. The **Memory
+defragment due at always-on size** setting is that limit for the total in the
+brief. The **Defragment due** badge and the "bytes always loaded" line still
+judge each scope on its own. The total is approximate: it counts every local
+note of the project (also held ones, and local notes that "team notes only"
+mode does not load), and a Global defragment measures it for the project that
+launched it. The defragmenter prefers adding `roles` (for a note that matters
+to some agents) or `paths` (for a note about particular files) over keeping a
+note always-on, then splits the part that is specific, then condenses what is
+left. When team memory is on, a defragment shares the project notes it changed
+and removes the ones it merged away or emptied from the team. The team copy
+keeps `paths` but not `roles`, so a note that matters to only some files gets
+`paths` to be scoped for teammates too.
+
 A defragment is an ordinary run, so it shows in your runs list. The previous
 files stay in **History**. While one is live, the button reads **Open run** and
 takes you to it. A global defragment needs a registered project to run in: the
