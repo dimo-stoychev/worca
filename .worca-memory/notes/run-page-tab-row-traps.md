@@ -1,110 +1,89 @@
 ---
 name: run-page-tab-row-traps
-description: Adding or changing a Details tab (RD_TABS / HD_TABS), its badge or its count on the run pages — facts that contradicted the run page restyle 11 request.
-paths: ui/public/app.js, ui/public/runs/running-detail-tab.css, ui/public/tab-fold.mjs, ui/public/results-view.mjs
-updated: 2026-12-01T13:25:02.827Z
+description: Changing a Details tab (RD_TABS / HD_TABS), its badge or count, how run pages repaint their facts, or a test sending pipelines-changed (History reload)
+paths: ui/public/app.js, ui/public/runs/running-detail-tab.css, ui/public/tab-fold.mjs, ui/public/results-view.mjs, ui/public/run-overview.mjs, test/ui-run-overview-page.test.mjs, test/helpers/shared-app-boot.mjs, test/helpers/history-detail-boot.mjs, test/ui-history-reload.test.mjs
+updated: 2026-12-21T16:24:52.294Z
 author: Denislav Prinov
 ---
 
-Checked at `269e8c48b` (run page restyle 11, the Memory tab, 2026-12-01).
+## A new Details tab key
+- It joins `RUN_PAGE_PARTS` and `RUN_PAGE_LABEL` (`src/core/ask/prompt.mjs`) and `RUN_PART_LABELS`
+  (`src/shared/ask-where.mjs`): the open key rides every chat message and an unknown one is a 400. `RUN_PAGE_LABEL` isn't
+  exported and a key without a label is dropped silently: pin through the header (`test/ask-prompt.test.mjs` "every Details
+  tab...").
+- `test/ui-levels.test.mjs` counts `key:` against `level:` literals up to the first `\n];`, and
+  `tools/parity/crawl-routes.mjs` stops at the first `];`: one `key:`, one `level:` and no `];` per entry.
+- Every live `RD_TABS` entry has an `icon`. A saved-page builder is reachable in jsdom only through `window.__np`. Exact
+  tab-list pins stay green only while `visible` needs real data.
 
-**A new Details tab key**
-- It must join `RUN_PAGE_PARTS` and `RUN_PAGE_LABEL` (`src/core/ask/prompt.mjs:578`) and `RUN_PART_LABELS`
-  (`src/shared/ask-where.mjs:33`).
-  - `runPagePart` sends the open tab key with every chat message, and an unknown key is a 400.
-  - `task` was still missing there at this commit.
-- `test/ui-levels.test.mjs:83` counts `key: '…'` against `level: '…'` literals in the table body, up to the first
-  `\n];`. `tools/parity/crawl-routes.mjs:43` also stops at the first `];`. So an entry holds one `key:` and one
-  `level:` and no `];`.
-- Every live `RD_TABS` entry has an `icon`. A new `ICONS` glyph goes before `briefcase`:
-  `test/models-page-tabs.test.mjs:94` pins the last two keys.
-- A saved-page builder is reachable in jsdom only through `window.__np` (`app.js:4468` block).
-- Exact tab-list pins stay green only while `visible` needs real data. They live in ui-running-detail `:549`,
-  ui-run-tabs-more `:130`, ui-history-detail `:493` and ui-folder-run-history.
+## The tab engine (`initDetailTabs`, `ensureRdTabs`)
+- `ensureRdTabs` deletes `screen.dataset.wantTab` at the first build, applied or not, so a deep link to a tab a later frame
+  reveals is lost; it keeps the open tab only through `wantTab`, and not in mode `none`. A rebuild closes More, empties bar
+  and sections (focus drops to `<body>`). `relayout` keeps focus on a tab, on More, or on the open tab when More goes.
+- Badges are drawn by `initDetailTabs` (once) and `rdPaintTabBadges` (every frame, live only; not after the `rdLoadData`
+  rebuild, so a class set only there is lost). More shows badge text as `hint`, never classes. Live `qa` badge is
+  `() => null`; `questionCount(pq)` counts.
+- `foldTabs` folds from the right: a "focused tab folds on rebuild" row needs a tab that leaves the bar (Diff, `workMode:
+  'none'`).
+- CSS: `.row-btn` is `width:100%` (with `margin:0 -8px` add `width:calc(100% + 16px)`); `.rov-count` wraps only with
+  `flex:0 1 auto`; `.rd-tab.active .rd-tab-badge` (0,3,0) beats `.rd-tab-badge.<x>`; amber text on `--amber-bg` is
+  `--amber-ink-strong` (`verify:theme`).
 
-**The tab engine (`initDetailTabs`, `ensureRdTabs`)**
-- `ensureRdTabs` deletes `screen.dataset.wantTab` at the first build, whether it applied or not. The first build
-  after a hello cannot see fields `makeRun` drops. So a deep link to a tab a later frame reveals is lost.
-- A rebuild closes More and empties the bar and the sections, so the focus drops to `<body>` and the open tab's body
-  is built again. Nothing restores the focus.
-- A More pick calls `btn.click()`, which reaches the `.rd-tabs` click handler.
-- Badges are drawn in two places: `initDetailTabs` (once) and `rdPaintTabBadges` (every frame, live only). After the
-  rebuild that runs when `rdLoadData` lands, `rdPaintTabBadges` does not run, so a class set only there is lost.
-- More's rows show a badge's text as `hint`, never its classes.
-- The live `qa` badge is `() => null`. `questionCount(pq)` (`app.js:36326`) already counts questions, else a gate's
-  issues, else 1.
+## State frames and the memory ledger (harness side: [[memory-code-contract-traps]])
+- No `state` frame follows the run-end or error-pause memory sync before `done`, and those syncs and the resume one all
+  write `executionId: null`: key a row by the ledger index.
+- Agent text in a per-frame client path must be total: a ledger name holding a lone surrogate makes
+  `encodeURIComponent` throw in `memoryRoute`, and the page stops repainting.
 
-**Badge colours**
-- `.rd-tab.active .rd-tab-badge` (0,3,0, `running-detail-tab.css:20`) makes every open count blue, not neutral. It
-  beats any `.rd-tab-badge.<x>` rule.
-- `--amber-ink` on `--amber-bg` is 3.90:1 in light (`DARK_ONLY` in `test/ui-theme-tokens.test.mjs`). `verify:theme`
-  Phase A audits a live run held at its clarify question, so amber text there must be `--amber-ink-strong`.
+## Saved-page facts
+- `lastAction` never says who stopped (only `pause`); saved state has no `pendingQuestion` (`hdLiveRun`); History rows lack
+  `watch` (`prStatusCache` is page-only); `data.awayAnswers` is in the payload.
+- `data.state.status` goes stale while the head doesn't. A saved-page card reads as `paintHdCards` does:
+  `hdPipelineRun(record)` when it has rows, status `hdShownStatus(tabRun, record.status || st.status)`, question
+  `hdLiveRun`. Only `pipelines-changed` → `refreshHdFromRow` → `paintHdGlance` repaints cards.
 
-**Harness state frames**
-- `getState()` deep-copies, so each frame is a snapshot.
-- These syncs have no `state` frame after them before `done`:
-  - the run-end sync in `_buildResults`;
-  - the error-pause sync in `_completePaused`.
-- `resume()` emits its first frames BEFORE `_mountMemory({ resume: true })`.
-- A field set after an await can ride a sibling execution's frame half-updated. Set it synchronously right after
-  the change.
-  - Frame rows cannot pin that order, because they read frames after the sync ends. In the review of 2026-12-01,
-    moving `state.memory = …` after `appendAudit` stayed green in both push sites.
-  - What pins it: `orch.on('log')` on the sync's head line (`Memory: +N …`, `Memory: N proposal(s)`), reading
-    `orch.getState().memory` there. `_log` emits synchronously, before the sync's first await.
-- Agent text in a per-frame client path must be total, strings included. A ledger name holding a lone surrogate (U+D800
-  as a JSON escape) survives the restore, and `memoryRoute`'s `encodeURIComponent` throws `URIError`. `ensureRdTabs`
-  runs first in `paintRunDetail`, so the run's page stops repainting (review cycle 1). Pin with that name.
-- D24 filters only the harness restore. `readMemoryLedger` (`artifacts.mjs`) still calls `memoryTotals` on the raw
-  `memory.json` and throws on a `null` entry. Its callers are the History detail (500), `get_run` (caught) and
-  `archivePipeline` via `readPipelineByKey`. This was already open at `269e8c48b`.
+## Repaint paths
+- Level change needs a dispatched `worca:level` (setting `dataset.level` repaints nothing). The 20 s PR poll runs only while
+  checks pend (never in jsdom): use `pipelines-changed` / `pr-watch-changed`. Saved frames reach `paintHdLive` only.
+- The head paints 2-3x per non-log frame of ANY run: fetches (`featureHomeFor`) need an in-flight mark, and `custom` needs
+  skip on an unchanged signature.
+- **Never drop a shared cache entry to force a re-read; mark it stale** (`refreshRdPrStatus` keeps `{...last, at:0}`;
+  deleting flipped rows and double-POSTed `/api/pr/resolve`). An unreadable-gh answer can still drop facts (second resolve
+  is 409 `BUSY`).
+- `runStepLabel().name` is `Running` when paused; `paintRunHead`'s `screen` is the glance; `resumeRunFromCard` ignores
+  non-`paused` (parked includes `pausing`, `interrupted`); `BAR_STATES` lacks `failed`; `openChat({threadId})` drops
+  non-`ask_<8hex>`; `auditStray`'s allow list lacks `.link-btn`.
 
-**Found in refine cycle 2 (same checkpoint): each turned a reviewed contract wrong**
-- **The restored ledger is unchecked per entry.** `_checkedMemoryLedger` keeps `changes` whole, and `memoryTotals`
-  and `memoryChangesRows` throw on a `null` entry (or a `null` ref, or a non-array kind list in the client helper).
-  Anything that computes from the ledger after a restore (harness) or on every frame (a tab signature) must filter
-  or be total first; a throw after the restore skips the resume sync and the stop's final sync.
-- **Row keys.** The run-end, error-pause and resume syncs all write `executionId: null`: key a row by the entry's
-  ledger index, not its execution.
-- **`.row-btn` sets `width:100%`** (`buttons-component.css:89`): a row with `margin:0 -8px` also needs
-  `width:calc(100% + 16px)`, as `.rov-row` does. `.rov-count` is `flex:none;white-space:nowrap`: to wrap it, also
-  give it `flex:0 1 auto`.
-- **jsdom drops the focus when a focused node is moved** (`appendChild` elsewhere gives `<body>`, as Chrome does), so a
-  "the parked run card keeps its focus across a rebuild" row is a real pin. The file click helpers send a plain
-  `Event`, which jsdom does not follow on an `<a href>`: assert `getAttribute('href')`.
-- **`ensureRdTabs` keeps the open tab only through `wantTab`**, and not on a run whose mode is `none`. `relayout`
-  (`app.js:30161`) is the house rule for keeping the focus on a tab, on More, or on the open tab when More goes.
-- **`RUN_PAGE_LABEL` is not exported**, and `buildContextHeader` drops the line silently for a key with no label
-  (`prompt.mjs:709`). Pin labels through the header (`test/ask-prompt.test.mjs` "every Details tab…").
+## Test rigs
+- `ui-running-detail` shares ONE app and `routeRunDetail` bounces a link to an unknown run: "a link before the hello" needs
+  `bootApp()` + `ctx.go(link)` + `helloRun()` (`test/helpers/run-page-boot.mjs`). A row needing projects with store keys arms
+  `/api/projects`, sends `projects-changed`, restores after.
+- The live page reads saved detail from the glance only for a TERMINAL run: use a finished run with no History row.
+- `test/ui-git-hide-set.test.mjs` drives the git-off run pages (closed Diff and Actions, the More list, a deep link before the
+  hello) in the app; it no longer counts `needsGit` lines (2026-12-21).
+- Two `ensureRdTabs` guards survive happy paths (kill in `ui-run-tabs-more`): `tabs.cells.has(open)` (Memory open on a
+  finished run, then a `memory: null` done frame) and `!(tabs && tabs.cells.has(want))` (Simple, `.../details/logs`,
+  `worca:level` to Advanced, a rebuilding frame).
+- Check `activeElement` after `focus()`: nodes under `[hidden]` refuse focus; the run card parked at screen level refuses
+  only in Chrome (no jsdom pin); jsdom does drop focus on a moved node. Click helpers send a plain `Event`: assert
+  `getAttribute('href')`. Equivalent: `qa`'s `attn: () => true`, `isConnected` on More.
+- One orchestrator row by name: `WORCA_GIT=1` (else mock runs pause), scratch HOME/USERPROFILE/WORCA_HOME,
+  `test/helpers/no-real-claude` first on PATH, `node --test --test-name-pattern=...`.
 
-**Rigs that cost a cycle implementing run 11 (2026-12-01)**
-- `test/ui-running-detail.test.mjs` runs ONE shared app, and every `fresh()` sends a hello. `routeRunDetail` then
-  bounces a link to an unknown run to `#runs` (`helloSeeded`), so "a link before the hello" cannot happen there. Use a
-  per-test app: `bootApp()` + `ctx.go(link)` + `helloRun()` (`test/helpers/run-page-boot.mjs`, as `ui-run-tabs-more`).
-- That shared app read `/api/projects` once, at its first boot, without store keys. A row that needs
-  `state.projects` with keys arms `/api/projects` and sends `{ type: 'projects-changed' }` (it reloads quietly off the
-  Projects page); put the file's list back the same way afterwards.
-- The live page reads the saved detail (`rdLoadData`) from the glance only for a TERMINAL run (`paintRdGlance`). A
-  "hello-only run reads its saved detail" row needs a finished run with no saved History row (it stays on the page).
-- `foldTabs` folds from the right end, so adding a tab never folds one to its left. A "the focused tab folds on the
-  rebuild" row needs a tab that leaves the bar (Diff, on a `workMode: 'none'` frame).
-- `test/ui-git-hide-set.test.mjs:170` counts the gated `… needsGit)) tabs.activate(want);` line verbatim (2 copies):
-  keep that exact line in `ensureRdTabs` and put new logic on lines of its own.
-- Two `ensureRdTabs` guards survive every happy-path row (review cycle 1). Inputs that kill them
-  (`ui-run-tabs-more`):
-  - `tabs.cells.has(open)`: Memory open on a finished run read from its saved detail, then
-    `{ type: 'state', status: 'done', memory: null }`. Without the guard no tab is selected and no section shows.
-  - the keep line's `!(tabs && tabs.cells.has(want))`: Simple, `…/details/logs` (refused), `worca:level` to Advanced,
-    then a frame that rebuilds the bar.
-- A connected node can refuse the focus. Check `activeElement` after `focus()` before giving up on the other arms.
-  - The run card inside a HIDDEN Overview section takes none, in jsdom too: jsdom 30's `focus()` refuses any node
-    under a `[hidden]` ancestor (`helpers/focusing.js` walks computed `display`; its UA sheet hides `[hidden]`).
-  - The card PARKED at the screen's top level takes none in Chrome only (`:is(.rd,.hd) > .rd-glance{display:none}`,
-    `runs/run-card.css:7`). App boots load no style.css, so jsdom focuses it and no jsdom row can pin that arm. It
-    happens when the rebuild never builds Overview: a no-project run (`initial` Artifacts) with a waiting deep link,
-    or a frame that turns `workMode: 'none'`.
-- Equivalent, do not chase: `qa`'s `attn: () => true` (its badge exists only while a question waits) and an
-  `isConnected` check on More found by `querySelector` inside the bar.
-- One orchestrator row by name (`tools/test.mjs` takes no name filter): `WORCA_GIT=1`, scratch HOME/USERPROFILE/
-  WORCA_HOME, `test/helpers/no-real-claude` first on PATH, `node --test --test-name-pattern=…`. Without
-  `WORCA_GIT=1` every mock run pauses and the rows fail for the wrong reason.
+## History reload window (`pipelines-changed` on the Runs page)
+Since cleanup plan 1 (2026-12-21), `pipelines-changed` on the Runs page reloads History at once and then opens a 400 ms
+window (`historyChanged` / `openHistoryReloadWindow` in `ui/public/app.js`, delay hook `historyReloadDelayMs`): changes
+inside the window only mark a reload owed, done once when it ends.
+- **Test helpers hide the window on purpose.** `useSharedApp`'s `recv()` (`test/helpers/shared-app-boot.mjs`) and
+  `deliverRows()` (`test/helpers/history-detail-boot.mjs`) call `window.__np.resetHistoryReload()` before each list
+  change, so a test frame stands for a change AFTER the window (six rows in five files send a second change within
+  400 ms and expect an immediate reload). `fresh()` resets too. A test OF the window must send on the raw socket:
+  `app.wsBox.ws.dispatch('message', { data: JSON.stringify({ type: 'pipelines-changed' }) })`.
+- **A loaded Archived feed masks `historyFresh` guards.** `savedRunStanding` answers 'unknown' whenever the feed is
+  non-null but stale, so a row about "a stale History answer decides nothing" stays green with the guard deleted if any
+  earlier row in the shared app loaded the feed. Run such rows BEFORE any row picks Archived (the feed must be null: the
+  check then asks for the feed, and its fresh answer lets the mutant decide). `ui-runs-view`, `ui-runs-states` and
+  `ui-chat-open-run` pin none of the reload guards; `test/ui-history-reload.test.mjs` does.
+- **Counting Archived reads on a return to Runs:** a null feed is asked by the list paint without an in-flight check
+  (app.js `if (archivedView && state.historyArchived === null) loadHistoryArchived();`), and `loadHistoryArchived`
+  queues one more read when one is out, so a return reads it 1 or 2 times: assert `> 0` against a hop-alone control of 0.

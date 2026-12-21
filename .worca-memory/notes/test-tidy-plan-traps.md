@@ -2,7 +2,7 @@
 name: test-tidy-plan-traps
 description: Planning or reviewing test-suite tidy work: a new suite-guard list key, shared boot conversions, sleep counts, migration shape tests, CLI flag parsers, turning
 paths: tools/suite-guard.mjs, test/suite-guard*, test/db-migrate-*.test.mjs, test/helpers/*-boot.mjs, src/cli/*.mjs, tools/verify-*-cdp.mjs, tools/extension-css.mjs, test/planted-links.test.mjs
-updated: 2026-12-21T16:10:31.010Z
+updated: 2026-12-21T16:24:52.294Z
 author: Denislav Prinov
 ---
 
@@ -69,3 +69,10 @@ test counts a sibling only then, and the guard refuses a listed file with fewer 
   (`window.__np.gsHops`), and assert at the end that none was never shown (`test/ui-guide-hops.test.mjs`). A selector the app does not
   OFFER in any walked state is not checked: mutate one per branch.
 - Never `assert.equal` two DOM nodes: the red prints the whole jsdom tree. Compare a dataset value.
+- A saved run's PR row shows **Fix conflicts** only when `/api/pr/checks` answers with `watch: { watching: false, status: 'idle' }`,
+  the detail has no `baseCheck`, and `deliverRows(ctx, [row])` ran before the page opened (the shared app keeps the old row).
+- A group row reaches the Runs list only after a `run-groups-changed` frame sent BEFORE the route to `#runs`.
+- A mostly pure file that needs one app test: `useSharedApp({ before, beforeEach: () => {}, after }, …)`, and the test routes
+  itself. The real `beforeEach` resets the app before each of the pure tests too (about 28 ms each).
+- "Scan app.js for X" that must stay a scan: walk `ui/public` and count over all files (exactly one dynamic import, at most 7
+  native dialogs). It survives a move out of app.js and is not a `sourceText` reader.
