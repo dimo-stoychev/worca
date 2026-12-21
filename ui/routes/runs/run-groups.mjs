@@ -9,7 +9,7 @@ import { PR_BODY_MAX } from '../../../src/core/pr-description.mjs';
 import { RunGroupError, addRunsToGroup, createRunGroup, listRunGroups, removeFromGroup, restoreRunGroups, skipError } from '../../../src/core/run-groups.mjs';
 import { rememberUndo, takeUndo } from '../../../src/core/undo-tokens.mjs';
 import { suggestBranchName } from '../../../src/core/worktree.mjs';
-import { NO_PR_HOST, PR_TITLE_MAX, badRequest, createRunPr, emitChanged, isFinishingRun, livePr, liveAskOf, openMemberPr, prTargetFor, runGroupIds, settleShipped, shipChainNow } from '../../server.mjs';
+import { NO_PR_HOST, PR_TITLE_MAX, badRequest, createRunPr, emitChanged, isFinishingRun, livePr, liveAskOf, openMemberPr, prTargetFor, runGroupIds, sequencePrProbes, settleShipped, shipChainNow } from '../../server.mjs';
 
 export function register(app) {
 app.post('/api/chains/:id/ship', async (req, res) => {
@@ -145,7 +145,7 @@ app.post('/api/run-groups/:id/ship', async (req, res) => {
 const groupError = (res, err) => (err instanceof RunGroupError ? res.status(err.status).json({ error: err.message, code: err.code }) : res.status(500).json({ error: String(err.message || err) }));
 app.get('/api/run-groups', (req, res) => {
   try {
-    const groups = listRunGroups({ live: liveAskOf, finishing: isFinishingRun });
+    const groups = listRunGroups({ live: liveAskOf, finishing: isFinishingRun, ...sequencePrProbes() });
     res.json({ groups });
     // A run sequence whose last run's PR is merged: its base says whether the whole sequence landed (pr-base.mjs).
     // Read after the answer, once per PR; the list is sent again when a base was written.

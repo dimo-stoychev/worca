@@ -1818,6 +1818,7 @@ export class RunHarness extends EventEmitter {
       this.logWriter.bind(this.pipeline.dir);                  // start persisting (flushes buffered preflight lines)
       this._bindTelemetry(this.pipeline.dir);
       recordArtifact(this.pipeline.id, RUN_LOG_KIND, RUN_LOG_FILE); // index like prompt.md (sync; INSERT OR IGNORE)
+      this._logExtrasFailed(this.pipeline.extrasFailed);
       // A11(b): carry the resolved prompt on the in-memory state too (createPipeline
       // already INSERTs prompt and the curated UPSERT excludes it, so persistence is
       // safe — this keeps the live state object self-consistent for any reader).
@@ -8957,6 +8958,11 @@ export class RunHarness extends EventEmitter {
     return { posted: parsed.directions.length, applied: parsed.directions.length - pending.length, pending: pending.map((d) => ({ id: d.id, text: d.text })) };
   }
 
+  /** One warn line per attached file createPipeline could not copy: the run still starts, without it. */
+  _logExtrasFailed(failed) {
+    for (const f of failed || []) this._log('orchestrator', 'warn', `Could not copy the attached file "${f.path}" (${f.code}); the run starts without it.`);
+  }
+
   _log(source, level, text, attr = null) {
     const evt = { source, level, text, ts: new Date().toISOString() };
     if (attr) {
@@ -10310,6 +10316,10 @@ export class RunHarness extends EventEmitter {
     // A resume still rehydrating leaves the command pending: stop() and pause() act on a RUNNING
     // run, which this one is only once rehydrated. A later tick executes it.
     if (this._rehydrated === false) return;
+    // Paused in memory: this harness is finishing its last write and owns nothing afterwards. A stop claimed
+    // here would flip a settled pause to stopped under its resume point; it stays pending for the CLI, which
+    // settles the paused row (`worca stop`).
+    if (this.state?.status === 'paused') return;
     const cmd = claimPipelineCommand(this.pipeline.id);
     if (!cmd) return;
     const by = cmd.by || 'local';

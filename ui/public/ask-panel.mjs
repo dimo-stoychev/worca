@@ -9,6 +9,7 @@ import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
 import { chooseSyncRefusal } from './branch-sync.mjs';
 import { formatInstant } from '../../src/shared/schedule/recurrence.mjs';
 import { createThreadModel } from './ask-model.mjs';
+import { fmtBytes } from './run-telemetry-view.mjs';
 import { credentialBadge } from './credential-badges.mjs';
 import { createMarkdownRenderer } from './ask-markdown.mjs';
 import { createRefChips } from './ask-ref-chips.mjs';
@@ -26,7 +27,8 @@ import { parseMcpToolName } from '../../src/shared/mcp-tool-name.mjs';
 import { mcpSkipView, mcpCopyNote, skillSkipView } from './mcp-run-picker.mjs';
 import { engineOfEntry, chatEngineOf, chatSpawnsAgents, pickerGroups, engineNotReady, SET_UP_HARNESS, needsHarness, moreHarnesses, notInstalledHarnesses, ASK_CHAT_ENGINES, isEngineSetupNotice, engineSwitchConfirm, readEnginePicks, rememberEnginePick, engineLead, switchEffort, pickerEngineName, pickerEngineLabel, engineRefusalText, unavailableModels } from './ask-engine.mjs';
 import { formatQuotedMessage, parseQuotedMessage } from './pinpoint-model.mjs';
-import { ATTACH_MAX_MESSAGE_BYTES, bytesToBase64 as attachBase64, carriesFiles, checkAttachment, createPasteNamer, pastedFiles } from './attach-files.mjs';
+import { ATTACH_MAX_MESSAGE_BYTES, bytesToBase64 as attachBase64, canReadFile, carriesFiles, checkAttachment, createPasteNamer, pastedFiles, sameFile } from './attach-files.mjs';
+import { addedExtrasName } from '../../src/shared/extras-names.mjs';
 import { notify, dismissSubject, chatSubject } from './feedback.mjs';
 import { DESIGN_GONE } from './tool-design.mjs';
 import { currentLevel, levelShows } from './ui-level.mjs';
@@ -672,7 +674,9 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
         img.src = `data:${f.mime};base64,${f.dataBase64}`;
         chip.appendChild(img);
       }
-      chip.appendChild(make('span', 'ask-chip-name', f.name));
+      const nameEl = make('span', 'ask-chip-name', f.name);
+      nameEl.title = `${f.name} · ${fmtBytes(f.bytes) || '0 B'}`;   // New run's tooltip, same formatter
+      chip.appendChild(nameEl);
       const x = make('button', 'ask-chip-x');
       x.append(icon(doc, 'x', 12));
       x.type = 'button';
@@ -741,14 +745,29 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     const gone = () => goneChats.has(owner) || (wipes !== allGone && !!owner && owner !== NEW_CHAT);
     for (const f of [...(fileList || [])]) {
       // Type, D16 (a Codex chat refuses PDFs), size, count, message total — in that order, with those messages.
-      const v = checkAttachment(f, { pending: held(), engine: pickerEngine() });
+      // A re-pick replaces its earlier chip: the same file, or one of that name the browser can no longer read (edited on disk).
+      let target = held().find((p) => sameFile(p, f)) || null;
+      if (!target) {
+        for (const p of held()) {
+          if (p.file && p.pickedName === f.name && !(await canReadFile(p.file))) { target = p; break; }
+        }
+      }
+      const v = checkAttachment(f, { pending: held().filter((p) => p !== target), engine: pickerEngine() });
       if (!v.ok) { setComposerMsg(v.error); continue; }
       let dataBase64 = '';
       try {
         dataBase64 = bytesToBase64(new Uint8Array(await f.arrayBuffer()));
       } catch { setComposerMsg(`could not read ${v.name}`); continue; }
       if (gone()) return;                        // its chat was deleted during the read: no draft takes the file
-      const files = [...held().filter((p) => p.name !== v.name), { name: v.name, bytes: f.size, dataBase64, attKind: v.attKind, mime: v.mime }];
+      // The shown name is fixed here, against the chips held now: a replaced chip's name stays, a new file gets a free one.
+      const replaced = held().filter((p) => p === target || sameFile(p, f));
+      const rest = held().filter((p) => !replaced.includes(p));
+      const name = replaced.length ? replaced[0].name : addedExtrasName(rest.map((p) => p.name), v.name);
+      const item = { name, pickedName: f.name, file: f, bytes: f.size, lastModified: f.lastModified, dataBase64, attKind: v.attKind, mime: v.mime };
+      // A re-pick keeps its chip's place: the new item takes the first replaced chip's index, the other replaced ones go.
+      const at = replaced.length ? held().indexOf(replaced[0]) : -1;
+      const files = at === -1 ? [...rest, item] : [...held().slice(0, at).filter((p) => !replaced.includes(p)), item,
+        ...held().slice(at + 1).filter((p) => !replaced.includes(p))];
       if (here()) st.pendingFiles = files;
       else drafts.put(owner, { ...drafts.get(owner), files });
     }

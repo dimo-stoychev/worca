@@ -1330,8 +1330,16 @@ test('Preferences: in the hardened box: the posture instead of a choice', async 
   }
 });
 
-test('Preferences: limits and helpers: empty is null; Smart run names writes both keys', async () => {
-  let h = await openPrefs();
+test('load: the guide keeps the flag rows of GET /api/flags, and an empty list when the call fails', async () => {
+  const row = { key: 'smartRunNaming', on: true, locked: true, source: 'env' };
+  let h = await open({ entry: 'rerun', routes: { '/api/flags': reply({ flags: [row] }) } });
+  try { assert.deepEqual(h.state().saved.flags, [row]); } finally { h.close(); }
+  h = await open({ entry: 'rerun' });
+  try { assert.deepEqual(h.state().saved.flags, []); } finally { h.close(); }
+});
+
+test('Preferences: limits and helpers: empty is null; Smart run names sets the flag and both suggestions', async () => {
+  let h = await openPrefs({ settings: { ...SETTINGS, flags: { smartRunNaming: true } } });
   try {
     assert.equal(prefSection(h, 'limits').querySelector('.sg-pref-title').textContent, 'Spending limits');
     const perRun = h.field('work.pipelineCostLimitUsd'); const total = h.field('work.totalCostLimitUsd');
@@ -1361,10 +1369,11 @@ test('Preferences: limits and helpers: empty is null; Smart run names writes bot
     await h.toggle('.sg-body input.sg-pr-desc');
     assert.equal(h.state().answers.work.autoGeneratePrDescription, false);
     await h.toggle('.sg-body input.sg-smart-naming');
-    assert.deepEqual(h.state().answers.work.smartNaming, { suggestTitle: false, suggestBranch: false });
+    assert.equal(h.state().answers.flags.smartRunNaming, false);
     assert.equal(h.$('.sg-body input.sg-smart-naming').checked, false);
     assert.deepEqual(await applyPrefs(h), { pipelineCostLimitUsd: null, totalCostLimitUsd: 12.5, costLimitResetPeriod: 'weekly',
-      autoGeneratePrDescription: false, smartNaming: { suggestTitle: false, suggestBranch: false } });
+      autoGeneratePrDescription: false });
+    assert.deepEqual(bodyOf(h.applies().at(-1)).flags, { smartRunNaming: false });
   } finally { h.close(); }
   // No limit is one line until a limit is asked for; the fields then stay, empty or not.
   h = await openPrefs({ settings: { ...SETTINGS, pipelineCostLimitUsd: null } });
@@ -1378,7 +1387,7 @@ test('Preferences: limits and helpers: empty is null; Smart run names writes bot
     assert.deepEqual(h.footButtons(), ['Cancel', 'Back', 'Continue'], 'opening them changes nothing');
   } finally { h.close(); }
   // One of the two naming keys off reads as off; turning it on writes both on.
-  h = await openPrefs({ settings: { ...SETTINGS, smartNaming: { suggestTitle: true, suggestBranch: false } } });
+  h = await openPrefs({ settings: { ...SETTINGS, flags: { smartRunNaming: true }, smartNaming: { suggestTitle: true, suggestBranch: false } } });
   try {
     assert.equal(h.$('.sg-body input.sg-smart-naming').checked, false);
     await h.toggle('.sg-body input.sg-smart-naming');

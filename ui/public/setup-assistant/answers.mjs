@@ -360,6 +360,8 @@ function answersFrom(saved, detect, entry, step) {
     },
     models: { modelRoles: structuredClone(s.modelRoles || {}), askModel: structuredClone(s.askModels?.[askEngineOf(s)] ?? null), testRoles: true },
     work: Object.fromEntries(WORK_KEYS.map((k) => [k, structuredClone(s[k] ?? null)])),
+    // The Labs flag behind Smart run names (GET /api/settings resolves it); the guide sets it through the flag service.
+    flags: { smartRunNaming: s.flags?.smartRunNaming === true },
     // Not an answer: what detection found (A22). Kept out of the diff by buildApplyBody.
     found: { proxy: found, claude: entry === 'first' && checkOf(detect, 'claude')?.state === 'ok' },
   };
@@ -452,7 +454,19 @@ export function buildApplyBody(saved, answers) {
   for (const k of WORK_KEYS) {
     if (!same(answers.work[k], saved.settings?.[k] ?? null)) (body.work ||= {})[k] = answers.work[k];
   }
+  const flagOn = answers.flags?.smartRunNaming === true;
+  if (flagOn !== (saved.settings?.flags?.smartRunNaming === true)) body.flags = { smartRunNaming: flagOn };
   return body;
+}
+
+/** Smart run names reads on only when the Labs flag and both suggestions are on: one rule for the switch and the Review line. */
+export function smartNamesOn(answers) {
+  const naming = answers.work?.smartNaming || {};
+  return answers.flags?.smartRunNaming === true && naming.suggestTitle !== false && naming.suggestBranch !== false;
+}
+/** Why the Smart run names switch cannot change (the Labs wording), or null. `saved.flags` is the GET /api/flags list. */
+export function smartNamingLock(saved) {
+  return (saved?.flags || []).find((f) => f.key === 'smartRunNaming')?.locked ? 'Locked by WORCA_FLAGS' : null;
 }
 
 // ── Roles: the three choices ──
@@ -534,7 +548,6 @@ export function diffRows(saved, answers, { detect = null, catalog, copilotModels
   const chatLine = { role: 'Chat', model: answers.models.askModel?.model || null, fallback: chatFallbackText };
   const pictures = saved.providers?.images?.configured ? 'on' : 'off';
 
-  const naming = w.smartNaming || {};
   const place = EXEC_ENV_CHOICES.find((c) => c.name === (w.execEnv || 'local'))?.label || w.execEnv;
   const mode = rolesMode(answers, saved);
   const roleValue = mode === 'worca' ? (hasWorcaPicks(run, saved) ? 'Worca’s picks' : `${harnessShort(run)} decides`)
@@ -558,9 +571,9 @@ export function diffRows(saved, answers, { detect = null, catalog, copilotModels
       value: roleValue, line: roleLine,
       lines: [...MODEL_ROLES.map((r) => ({ role: ROLE_LABELS[r], model: roles[r]?.model || null, ...(defaulted(r) ? { defaulted: true } : {}),
         ...(isCliDecides(roles[r]) ? { fallback: decides } : {}) })), chatLine] },
-    { step: 'prefs', group: 'work', label: 'Preferences', changed: workSent.some((k) => k !== 'runEngine'), team: team.some((k) => k.startsWith('work.') && k !== 'work.runEngine'),
+    { step: 'prefs', group: 'work', label: 'Preferences', changed: workSent.some((k) => k !== 'runEngine') || !!body.flags, team: team.some((k) => k.startsWith('work.') && k !== 'work.runEngine'),
       value: `${LEVEL_INFO[w.uiLevel || 'simple']?.label || 'Simple'} interface, ${limitWords(w)}`,
-      line: `Agents run in ${place}, PR descriptions ${w.autoGeneratePrDescription === false ? 'off' : 'on'}, run names ${naming.suggestTitle !== false && naming.suggestBranch !== false ? 'on' : 'off'}` },
+      line: `Agents run in ${place}, PR descriptions ${w.autoGeneratePrDescription === false ? 'off' : 'on'}, run names ${smartNamesOn(answers) ? 'on' : 'off'}` },
   ];
 }
 
@@ -638,7 +651,7 @@ export function stepOfField(field) {
   const f = String(field || '');
   const group = f.split('.')[0];
   if (group === 'work') return f === 'work.runEngine' || f.startsWith('work.runEngine.') ? 'harness' : 'prefs';
-  return ({ network: 'network', access: 'models', models: 'roles' })[group] || 'review';
+  return ({ network: 'network', access: 'models', models: 'roles', flags: 'prefs' })[group] || 'review';
 }
 
 /** A sign-in button (its data-provider) → the guide step that signs it in, or null when no step does (A17). */
@@ -728,7 +741,7 @@ export function resetStep(step, answers, base, { pending, openaiModels = [] } = 
     if (kept.length && !answers.access.openai) Object.assign(answers.access, { openai: true, openaiUrl: prev.openaiUrl, openaiKey: prev.openaiKey });
     if (keptCopilot.length) Object.assign(answers.access, { copilot: true, importModels: keptCopilot });   // syncImports keeps them without a pending list
   } else if (step === 'roles') answers.models = clone(base.models);
-  else if (step === 'prefs') for (const k of PREF_KEYS) answers.work[k] = clone(base.work[k]);
+  else if (step === 'prefs') { for (const k of PREF_KEYS) answers.work[k] = clone(base.work[k]); answers.flags = clone(base.flags); }
   return syncImports(answers, pending);
 }
 

@@ -142,3 +142,14 @@ test('_artifact persists nothing for a kind no one can open', async () => {
   h._artifact('live-log', join(dir, 'live-log.ndjson'), {});
   assert.deepEqual(pushed, []);
 });
+
+test('a failed extra copy logs one warn line per file, naming it', () => {
+  const h = Object.create(RunHarness.prototype);
+  const lines = [];
+  h._log = (source, level, text) => lines.push({ source, level, text });
+  h._logExtrasFailed([]);
+  h._logExtrasFailed(undefined);
+  assert.deepEqual(lines, []);
+  h._logExtrasFailed([{ path: '/x/gone.md', code: 'ENOENT' }]);
+  assert.deepEqual(lines, [{ source: 'orchestrator', level: 'warn', text: 'Could not copy the attached file "/x/gone.md" (ENOENT); the run starts without it.' }]);
+});

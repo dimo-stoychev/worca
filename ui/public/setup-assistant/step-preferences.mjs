@@ -9,6 +9,7 @@ import { docsLink } from '../docs-links.mjs';
 import { postureBadge } from '../security-status-view.mjs';
 import { LEVEL_INFO, UI_LEVELS } from '../ui-level.mjs';
 import { el as make, button as makeButton, badge } from './ui.mjs';
+import { smartNamesOn, smartNamingLock } from './answers.mjs';
 
 /**
  * Where agents run (docs/choose-a-setup.md): the default execution environment (the user setting execEnv). `label` is
@@ -128,16 +129,20 @@ export function paintPreferences(ctx) {
     grid.append(section('limits', 'scale', 'Spending limits', pair, resetRow));
   }
 
-  const naming = w.smartNaming || {};
-  const sw = (label, checked, cls, onValue) => {
-    const { row, input } = makeSwitch(doc, { label, checked, inputClass: cls, rowClass: 'sg-pref-switch' });
-    input.addEventListener('change', () => ctx.edit((a) => onValue(a.work, input.checked), { repaint: false }));
+  const sw = (label, checked, cls, onValue, locked = null) => {
+    const { row, input } = makeSwitch(doc, { label, checked, inputClass: cls, rowClass: 'sg-pref-switch', locked });
+    input.addEventListener('change', () => ctx.edit((a) => onValue(a, input.checked), { repaint: false }));
+    // A locked row's note goes under its label (setup-wizard.css).
+    if (locked) row.querySelector('.switch-why')?.classList.add('sg-pref-lock');
     return row;
   };
   grid.append(section('helpers', 'brain', 'AI helpers',
-    sw('Smart run names', naming.suggestTitle !== false && naming.suggestBranch !== false, 'sg-smart-naming',
-      (x, on) => { x.smartNaming = { ...(x.smartNaming || {}), suggestTitle: on, suggestBranch: on }; }),
-    sw('AI-written PR descriptions', w.autoGeneratePrDescription !== false, 'sg-pr-desc', (x, on) => { x.autoGeneratePrDescription = on; }),
+    // On turns the flag and both suggestions on; off turns the flag off and puts the suggestions back as the guide opened with them.
+    sw('Smart run names', smartNamesOn(S.answers), 'sg-smart-naming', (a, on) => {
+      a.flags = { ...a.flags, smartRunNaming: on };
+      a.work.smartNaming = on ? { ...(a.work.smartNaming || {}), suggestTitle: true, suggestBranch: true } : structuredClone(JSON.parse(S.opened).work.smartNaming ?? null);
+    }, smartNamingLock(S.saved)),
+    sw('AI-written PR descriptions', w.autoGeneratePrDescription !== false, 'sg-pr-desc', (a, on) => { a.work.autoGeneratePrDescription = on; }),
     hint('Short calls on the Quick jobs model.')));
   out.append(grid);
   return out;

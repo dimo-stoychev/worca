@@ -9,7 +9,7 @@ import { getDb } from '../src/core/db.mjs';
 import {
   validateRule, normalizeLimits, createRule, listRules, getRule, setAutoHandle, autoHandleState, pollTargets, listEvents, getEvent,
   issueEvent, prEvent, subjectFor, memberForEvent, fixComment, buildTask, createAutomationEngine,
-  DEFAULT_WORKSPACE_LIMITS, workspaceOwnerKey, limitsError,
+  DEFAULT_WORKSPACE_LIMITS, workspaceOwnerKey, limitsError, getCursor,
 } from '../src/core/automations.mjs';
 import { azureWebhookItems } from '../src/core/automation-azure.mjs';
 
@@ -291,4 +291,42 @@ test('limitsError: a value outside its range is named; empty or absent values ke
   assert.match(limitsError({ maxConcurrent: 11 }), /Runs at a time must be between 1 and 10/);
   assert.equal(limitsError([]), 'limits must be an object');
   assert.match(validateRule({ event: 'issue.opened', action: 'fix', limits: { dailyRuns: 999 } }).error, /Runs per day/);
+});
+
+test('a workspace member\'s first poll reads from the workspace rule\'s enabledAt under its own cursor', async () => {
+  const h = harness();
+  wsRule();
+  h.host.items.set('o/web', [issue('o/web', 9, { created_at: iso(T0 + 30_000), updated_at: iso(T0 + 30_000) })]);
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 1);
+  assert.ok(getCursor(`${WSKEY}@o/web`, 'issues')?.since);
+  assert.equal(getCursor(WSKEY, 'issues'), null);
+});
+
+test('a repository added to a polled workspace starts nothing for an older issue and runs a new one', async () => {
+  const members = [MEMBERS[0]];
+  const h = harness({ members });
+  wsRule();
+  await h.engine.tick({ force: true });            // api is read: its cursor is stored
+  members.push(MEMBERS[1]);
+  h.host.items.set('o/web', [issue('o/web', 9, { created_at: iso(T0 + 30_000), updated_at: iso(T0 + 30_000) })]);
+  h.clock.t += 60_000;
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 0, 'an issue from before the repository joined is not started');
+  assert.equal(listEvents().length, 0);
+  assert.equal(getCursor(`${WSKEY}@o/web`, 'issues')?.since, iso(h.clock.t));
+  h.clock.t += 60_000;
+  h.host.items.set('o/web', [issue('o/web', 10, { created_at: iso(h.clock.t), updated_at: iso(h.clock.t) })]);
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 1);
+  assert.equal(listEvents()[0].number, 10);
+});
+
+test('a new workspace\'s first tick reads back for both members', async () => {
+  const h = harness();
+  wsRule({ limits: normalizeLimits({ maxConcurrent: 5, dailyRuns: 5 }, DEFAULT_WORKSPACE_LIMITS) });
+  h.host.items.set('o/api', [issue('o/api', 8, { created_at: iso(T0 + 30_000), updated_at: iso(T0 + 30_000) })]);
+  h.host.items.set('o/web', [issue('o/web', 9, { created_at: iso(T0 + 30_000), updated_at: iso(T0 + 30_000) })]);
+  await h.engine.tick({ force: true });
+  assert.deepEqual(listEvents().map((e) => e.number).sort(), [8, 9]);
 });

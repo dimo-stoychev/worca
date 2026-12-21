@@ -26,3 +26,11 @@ test('legacyBranchHint is today\'s name without the id; mockSuggestion spawns no
   const m = mockSuggestion('Safari SSO redirect loop', { types: ['feat', 'fix'], pattern: '{type}/{slug}', addRunId: false });
   assert.equal(m.source, 'model'); assert.match(m.branch, /^feat\//);
 });
+
+test('uniqueBranch: an 80-character colliding name still gets the short id', async () => {
+  const name = 'a'.repeat(80);
+  const out = await uniqueBranch('/x', name, 'a1b2c3d4e5', async () => [name]);
+  assert.notEqual(out, name);
+  assert.ok(out.length <= 80);
+  assert.ok(out.endsWith('-a1b2c3d4'));
+});

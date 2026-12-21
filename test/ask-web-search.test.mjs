@@ -26,6 +26,12 @@ test('builds the request from the template, sends the key header, marks fetchabl
   assert.deepEqual(r.results.map((x) => x.fetchable), [true, false]);
 });
 
+test('search sends the plain worca agent, not the browser-style page agent', async () => {
+  let seen;
+  await createWebSearcher({ search: { url: 'https://search.example/api?q={query}', keyHeader: '', keyPrefix: '' }, transport: async (req) => (seen = req, json({ results: [] })) }).search('q');
+  assert.equal(seen.headers['user-agent'], 'worca-ask/1 (+https://github.com/worca-org/worca)');
+});
+
 test('query caps and data rule; missing key; endpoint SSRF rules', async () => {
   const base = { search: { url: 'https://search.example/?q={query}', keyHeader: '', keyPrefix: '' }, key: '', allowedDomains: [], transport: async () => json({ results: [] }) };
   await assert.rejects(createWebSearcher(base).search('x'.repeat(201)), /longer than 200/);

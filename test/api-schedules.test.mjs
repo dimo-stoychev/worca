@@ -89,6 +89,7 @@ test('scheduledFor is validated before anything is stored', async () => {
   };
   await bad({ scheduledFor: '2026-09-19T02:00:00' }, /offset/);
   await bad({ scheduledFor: 'tomorrow' }, /ISO 8601/);
+  await bad({ scheduledFor: '2027-02-29T02:00:00Z' }, /not a valid date/);
   await bad({ scheduledFor: '2020-01-01T00:00:00Z' }, /in the past/);
   await bad({ scheduledFor: inFuture(3600_000), ifMissed: 'maybe' }, /ifMissed/);
   await bad({ scheduledFor: inFuture(3600_000), graceMin: -1 }, /graceMin/);
@@ -280,6 +281,24 @@ test('sub-daily: preview, the 15-minute floor, and a timed branch per occurrence
   const ownRow = getDb().prepare('SELECT branch FROM pipelines WHERE id = ?').get(own.pipelineId);
   assert.match(JSON.parse(ownRow.branch).feature, /^poll-\d{8}-\d{4}$/, 'an occurrence keeps its slot\'s date-HHMM branch');
   assert.equal((await get(`/api/schedules/${made.scheduleId}`)).item.runsCount, 1, 'an occurrence counts');
+  await call('DELETE', `/api/schedules/${made.scheduleId}`);
+});
+
+test('a series with a 75-character branch keeps each occurrence\'s full stamp', async () => {
+  const rule = { freq: 'weekly', weekdays: ['mo', 'tu', 'we', 'th', 'fr'], step: { minutes: 15, from: '09:00', to: '18:00' }, tz: 'Europe/Berlin' };
+  const r = await post('/api/run', { projectDir: dir, prompt: 'Long', title: 'Long', mock: true, featureBranch: 'a'.repeat(75), repeat: { rule } });
+  assert.equal(r.status, 202);
+  const made = await r.json();
+  const early = await (await post(`/api/schedules/${made.runId}/run-now`)).json();
+  const own = await untilSettled(early.runId);
+  const now = await (await post(`/api/schedules/${made.scheduleId}/run-now`)).json();
+  const extra = await untilSettled(now.runId);
+  const feat = (e) => JSON.parse(getDb().prepare('SELECT branch FROM pipelines WHERE id = ?').get(e.pipelineId).branch).feature;
+  const [a, b] = [feat(own), feat(extra)];
+  assert.notEqual(a, b);
+  assert.match(a, /-\d{8}-\d{4}$/);
+  assert.match(b, /-\d{8}-\d{6}$/);
+  assert.ok(a.length <= 80 && b.length <= 80);
   await call('DELETE', `/api/schedules/${made.scheduleId}`);
 });
 

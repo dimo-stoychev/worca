@@ -35,7 +35,7 @@ Run-after chain and its runs, show up in the list the same way.
 A [run sequence](run-sequences.md) shows the same way: its runs in order, the waiting ones too. A waiting run reads
 "starts after run N" and opens the sequence's page. Its **⋯** has no **Start now** or **Cancel**, and a run of a
 sequence never joins or leaves a group: the sequence starts, retries and skips its runs itself, and it opens its own
-pull request, so its row has no **Create PR**.
+pull request unless it is set to none. **Create PR** shows on its page only when it will not open one.
 
 ### Create PR for a group
 
@@ -48,6 +48,9 @@ pull requests, it becomes **View PR** or **View PRs ▾**. The dialog's **Pull r
   groups, when the group has one run ("A group of one run ships as its own PR"), while Worca checks whether the runs
   combine, or when that check says they don't.
 - **N separate** (or **N stacked** for a chain): one pull request per run.
+
+For a run sequence, **One** is the branch of the last run that kept one, into the sequence's source branch. Runs that kept
+no branch, and skipped runs, get no pull request and are not counted. The fork / loose greying does not apply.
 
 Under **One** you write the title and description. With several PRs, each takes its own run's summary. The button
 reads **Create PR**, or **Create 3 PRs** for three.

@@ -232,3 +232,29 @@ test('a hostile file name cannot inject markup into the backdrop', async () => {
   assert.deepEqual(tags, ['span']);
   assert.deepEqual(blues(window), [`@${evil}`]);
 });
+
+test('same-name files: @notes-2.md is highlighted, the list offers it, and removing the first keeps the prompt text', async () => {
+  const { window } = await boot();
+  clearPills(window);
+  const input = window.document.querySelector('#extras');
+  const pick = (body, t) => {
+    Object.defineProperty(input, 'files', { value: [new window.File([body], 'notes.md', { lastModified: t })], configurable: true });
+    input.dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+  pick('A', 1); pick('BB', 2);
+  await flush(); await flush();
+  const text = 'see @notes-2.md and @notes.md';
+  typeIn(window, '#prompt', text);
+  await flush();
+  assert.deepEqual(blues(window), ['@notes-2.md', '@notes.md']);
+  const ta = typeIn(window, '#prompt', '@notes-');
+  await flush();
+  const items = [...window.document.querySelectorAll('#mention-popup .mention-item')].map((n) => n.textContent);
+  assert.ok(items.some((t) => /notes-2\.md/.test(t)), items.join('|'));
+  typeIn(window, '#prompt', text);
+  await flush();
+  window.document.querySelector('#extrasPills .extra-pill-x').click();
+  await flush();
+  assert.deepEqual(blues(window), ['@notes-2.md'], 'the first file is gone; @notes-2.md still names the second');
+  assert.equal(ta.value, text);
+});

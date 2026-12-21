@@ -2,7 +2,7 @@
 // opens a PR, when it does not and why, the account preflight, and a run sequence's member and its one pull request.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPrAutoFinisher, accountCheck } from '../src/core/pr-auto-finish.mjs';
+import { createPrAutoFinisher, accountCheck, commitFailedReason, noWorkReason, uncommittedMember } from '../src/core/pr-auto-finish.mjs';
 import { PR_SEQUENCE_WAITING } from '../src/shared/pr-auto.mjs';
 import { sequencePrBody } from '../src/core/run-sequence-pr.mjs';
 
@@ -337,6 +337,59 @@ test('sequence, one: each member records waiting; the ended event opens one PR f
   assert.ok(w.changed.includes('pipelines-changed'));
 });
 
+test('isOpeningSequence is true only while onSequenceEnded works', async () => {
+  const w = seqWorld();
+  let release;
+  const held = new Promise((r) => { release = r; });
+  w.deps.openSequencePr = async () => { await held; return { ok: true, url: 'https://github.com/o/r/pull/77', newDraft: true }; };
+  w.fin = createPrAutoFinisher(w.deps);
+  for (const k of [1, 2, 3, 4]) await w.fin.afterSettled(member(k));
+  assert.equal(w.fin.isOpeningSequence(SEQ), false);
+  assert.equal(w.fin.isOpeningSequence('seq_unknown00000'), false);
+  const p = w.fin.onSequenceEnded(SEQ);
+  assert.equal(w.fin.isOpeningSequence(SEQ), true, 'set before the first await');
+  release();
+  await p;
+  assert.equal(w.fin.isOpeningSequence(SEQ), false);
+});
+
+test('isSettlingRun is true only while afterSettled works on that run', async () => {
+  const w = seqWorld({ mode: 'stacked' });
+  let release;
+  const held = new Promise((r) => { release = r; });
+  w.deps.openMemberPr = async () => { await held; return { ok: true, pr: { url: 'https://github.com/o/r/pull/5' } }; };
+  w.fin = createPrAutoFinisher(w.deps);
+  assert.equal(w.fin.isSettlingRun('m1'), false);
+  const p = w.fin.afterSettled(member(1));
+  assert.equal(w.fin.isSettlingRun('m1'), true, 'set before the first await');
+  assert.equal(w.fin.isSettlingRun('m2'), false);
+  release();
+  await p;
+  assert.equal(w.fin.isSettlingRun('m1'), false);
+});
+
+test('commitFailedReason and noWorkReason return the reasons gate records', async () => {
+  const failed = st({ branch: { feature: 'f', source: 'main', commitFailed: { code: 'commit_failed', step: 'commit' } } });
+  assert.equal(commitFailedReason(failed), 'the run kept uncommitted work (commit failed at git commit)');
+  assert.equal(commitFailedReason(st({ branch: { feature: 'f', source: 'main', commitFailed: { code: 'not_written' } } })), null);
+  assert.equal(commitFailedReason(null), null);
+  const deps = (n, exists = true) => ({ branchExists: async () => exists, commitsAhead: async () => n });
+  const ok = st({ branch: { feature: 'f', source: 'main' } });
+  assert.equal(await noWorkReason({ ...ok, target: 'workspace' }, deps(0)), null);
+  assert.equal(await noWorkReason(ok, deps(0)), 'the run committed no work on f');
+  assert.equal(await noWorkReason(ok, deps(1)), null);
+  assert.equal(await noWorkReason(ok, deps(1, false)), 'the run committed no work on f');
+});
+
+test('uncommittedMember reads every done member that is not a planning run', () => {
+  const bad = { branch: { commitFailed: { code: 'commit_failed' } } };
+  const read = (run) => (run === 'ok' ? { branch: {} } : bad);
+  const m = (run, over = {}) => ({ run, state: 'done', ...over });
+  assert.equal(uncommittedMember([m('ok'), m('x')], read).run, 'x');
+  assert.equal(uncommittedMember([m('x', { plans: true }), m('y', { state: 'skipped' }), m(null)], read), null);
+  assert.equal(uncommittedMember([m('ok')], read), null);
+});
+
 test('sequence, one: a member that did not end well records skipped, not final, and still reads the states', async () => {
   const w = seqWorld({ states: ['done', 'failed', 'waiting', 'waiting'] });
   await w.fin.afterSettled(member(2, { status: 'error' }));
@@ -575,4 +628,37 @@ test('a growing sequence: the planning run\'s end opens no pull request while it
   assert.equal(s.runs.m1.pa.outcome.reason, 'the planning run of a run sequence opens no pull request');
   await s.fin.afterSettled(member(2));
   assert.deepEqual(s.members.map((m) => m.id), ['m2'], 'a build run still opens its own');
+});
+
+// An attempt that ended without a PR tells the group page once, after the finisher is no longer busy.
+const watchChanged = (w) => { w.rgc = []; const push = w.changed.push.bind(w.changed);
+  w.changed.push = (k) => { if (k === 'run-groups-changed') w.rgc.push(w.fin.isOpeningSequence(SEQ)); return push(k); }; };
+
+test('sequence, one: a refused or an uncommitted attempt sends run-groups-changed once, after the busy flag clears', async () => {
+  const w = seqWorld();
+  watchChanged(w);
+  w.seqResult = () => ({ ok: false, error: 'host refused' });
+  for (const k of [1, 2, 3, 4]) await w.fin.afterSettled(member(k));
+  await w.fin.onSequenceEnded(SEQ);
+  assert.deepEqual(w.rgc, [false]);
+  const kept = seqWorld();
+  watchChanged(kept);
+  kept.states.m2 = st({ id: 'm2', branch: { feature: 'feat/m2', source: 'main', commitFailed: { step: 'commit' } } });
+  for (const k of [1, 2, 3, 4]) await kept.fin.afterSettled(member(k));
+  await kept.fin.onSequenceEnded(SEQ);
+  assert.deepEqual(kept.rgc, [false]);
+});
+
+test('sequence, one: an opened PR keeps its two broadcasts; none, not finished and a canceled sequence send no extra run-groups-changed', async () => {
+  const opened = seqWorld();
+  for (const k of [1, 2, 3, 4]) await opened.fin.afterSettled(member(k));
+  await opened.fin.onSequenceEnded(SEQ);
+  assert.deepEqual(opened.changed.filter((k) => k === 'run-groups-changed'), ['run-groups-changed']);
+  const none = seqWorld({ open: 'none' });
+  await none.fin.onSequenceEnded(SEQ);
+  const early = seqWorld({ states: ['done', 'working', 'waiting', 'waiting'] });
+  await early.fin.onSequenceEnded(SEQ);
+  const canceled = seqWorld({ canceledAt: '2026-01-02T00:00:00.000Z' });
+  await canceled.fin.onSequenceEnded(SEQ);
+  for (const w of [none, early, canceled]) assert.ok(!w.changed.includes('run-groups-changed'));
 });

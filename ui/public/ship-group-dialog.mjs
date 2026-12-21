@@ -18,9 +18,10 @@ const ownsPr = (pr) => !!(pr && pr.url && pr.state !== 'CLOSED');
  * view: { kind: 'chain'|'user', members: [{ position, pr: { url, state? } | null, stacks? }] }: a chain member with
  *   `stacks: false` did not start from the previous run's branch, so One would ship only the last run's work.
  * check: a user group's combine check ({ oneOff, line }) or null while it has not answered (slice 3).
+ * suggested: 'one' | 'stacked' | null, the mode a run sequence opens on; One still waits when `oneOff` is set.
  * → { n: members that still need a PR, oneOff: '' or why One is disabled, mode: the default pick }
  */
-export function groupShipChoice({ kind, members, check = null }) {
+export function groupShipChoice({ kind, members, check = null, suggested = null }) {
   const owned = members.filter((m) => ownsPr(m.pr));
   const loose = kind === 'chain' && members.some((m, i) => i > 0 && m.stacks === false);
   const oneOff = owned.length ? ONE_OFF_REASON
@@ -28,7 +29,7 @@ export function groupShipChoice({ kind, members, check = null }) {
     : kind !== 'user' ? ''
     : members.length < 2 ? ONE_RUN_GROUP
     : !check ? CHECKING_COMBINE : check.oneOff || '';
-  return { n: members.length - owned.length, oneOff, mode: 'stacked' };
+  return { n: members.length - owned.length, oneOff, mode: suggested === 'one' && !oneOff ? 'one' : 'stacked' };
 }
 
 /** The single-run and workspace openers call this first: no Pull requests zone, the description and Generate back. */

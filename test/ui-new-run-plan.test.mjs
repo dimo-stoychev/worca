@@ -28,7 +28,9 @@ const ARTS = {
 function makePane({ arts = () => ARTS } = {}) {
   const window = paneDoc();
   const asked = [];
+  const changes = { n: 0 };
   const pane = createPlanPane(window.document, {
+    onListChange: () => { changes.n++; },
     fetchJson: async () => { throw new Error('the pane reads a run\'s files through artifactsOf'); },
     artifactsOf: async (id) => { asked.push(id); return arts(id); },
   });
@@ -36,7 +38,7 @@ function makePane({ arts = () => ARTS } = {}) {
   const q = (s) => pane.el.querySelector(s);
   const mode = (m) => q(`[data-plan-src="${m}"]`).click();
   const type = (sel, v) => { const i = q(sel); i.value = v; i.dispatchEvent(new window.Event('input', { bubbles: true })); };
-  return { window, pane, q, mode, type, asked };
+  return { window, pane, q, mode, type, asked, changes };
 }
 
 test('the pane gives each of the three forms, and the request apart', async () => {
@@ -165,6 +167,49 @@ test('set(): each form, the name and where it came from, and a note; the wanted 
   assert.match(q('[data-plan-note]').textContent, /Choose a plan before you start/);
 });
 
+const NOTES_PLAN = { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' }, files: ['notes.md'] };
+
+test('set() of a run plan whose list lacks a wanted file: value() drops the file and onListChange runs once', async () => {
+  const { pane, changes } = makePane({ arts: () => ({ artifacts: [{ kind: 'plan', relPath: 'p1t1-plan.md' }] }) });
+  pane.set(NOTES_PLAN);
+  await settle();
+  assert.deepEqual(pane.value(), { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } });
+  assert.equal(changes.n, 1);
+});
+
+test('a list that holds the wanted file keeps it ticked and stays quiet', async () => {
+  const { pane, changes } = makePane();
+  pane.set(NOTES_PLAN);
+  await settle();
+  assert.deepEqual(pane.value().files, ['notes.md']);
+  assert.equal(changes.n, 0);
+});
+
+test('a list that cannot be read keeps the wanted plan and stays quiet', async () => {
+  for (const arts of [() => null, () => { throw new Error('down'); }]) {
+    const { pane, q, changes } = makePane({ arts });
+    pane.set(NOTES_PLAN);
+    await settle();
+    assert.deepEqual(pane.value(), NOTES_PLAN);
+    assert.match(q('.plan-part .hint:not([hidden])').textContent, /Could not list the files of run 3f9a1c2e\./);
+    assert.equal(changes.n, 0);
+  }
+});
+
+test('a late list for an earlier run id changes nothing and calls nothing', async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const { pane, q, type, changes } = makePane({ arts: (id) => (id === 'aaaaaaaa' ? held.then(() => ({ artifacts: [{ kind: 'plan', relPath: 'old.md' }] })) : ARTS) });
+  type('[data-plan-run]', 'aaaaaaaa');
+  pane.set({ artifact: { run: 'bbbbbbbb', path: 'p1t1-plan.md' }, files: ['notes.md'] });
+  await settle();
+  const after = changes.n;
+  release();
+  await settle();
+  assert.equal(changes.n, after);
+  assert.deepEqual([...q('[data-plan-path]').options].filter((o) => o.value).map((o) => o.value), ['p1t1-plan.md', 'review/cycle1.md']);
+});
+
 // ---- the form around the pane (the real app) -------------------------------------------------------------------
 
 const PROJECTS = [{ name: 'shop', path: '/a/shop', exists: true, key: 'shop-1234abcd' }];
@@ -184,9 +229,10 @@ const formApi = (u) => {
 };
 const app = useSharedApp({ before, beforeEach, after }, { fetchHandler: formApi });
 
-async function openForm({ attached = null, flags = '' } = {}) {
+async function openForm({ attached = null, flags = '', arts = null } = {}) {
   const posts = [];
   const fetchHandler = (u, opts) => {
+    if (arts && /\/api\/runs\/[0-9a-f]{8}\/artifacts/.test(u)) return arts();
     if (u.endsWith('/api/run') && opts && opts.method === 'POST') { posts.push(JSON.parse(opts.body)); return json({ runId: `run-${posts.length}` }); }
     return null;
   };
@@ -359,4 +405,49 @@ test('an older workflow check never paints over a newer one', async () => {
   await settle(14);
   assert.equal(ctx.doc.querySelector('#planWorkflowNote').hidden, true, 'Auto is picked: the late Lean answer says nothing');
   assert.equal(ctx.doc.querySelector('#start-btn').disabled, false);
+});
+
+// A prefilled plan that brings notes.md, with an attached notes.md: the pill follows what the run's list says.
+async function prefilledNotes(listAnswer) {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const ctx = await openForm({ arts: () => held.then(() => { const a = listAnswer(); return a ? json(a) : json({}, 500); }) });
+  ctx.window.__np.openNewPipeline({
+    target: 'project', projectDir: '/a/shop', plan: NOTES_PLAN, extras: [{ name: 'notes.md', dataBase64: 'eA==' }],
+  });
+  await settle(30);
+  type(ctx, '#prompt', '@notes.md @notes-2.md');
+  await settle();
+  const pill = () => ctx.doc.querySelector('#extrasPills .extra-pill-name').textContent;
+  const label = () => ctx.doc.querySelector('#extrasPills .extra-pill-x').getAttribute('aria-label');
+  const mentions = () => [...ctx.doc.querySelector('#prompt').parentNode.querySelector('.ta-hl-back').querySelectorAll('.mention-ok')].map((n) => n.textContent);
+  assert.equal(pill(), 'notes-2.md', 'before the list lands the plan reserves notes.md');
+  const events = [];
+  const planEl = ctx.doc.querySelector('#plan-pane');
+  for (const t of ['input', 'change']) planEl.addEventListener(t, () => events.push(t));
+  release();
+  await settle(30);
+  return { ctx, pill, label, mentions, events };
+}
+
+test('a prefilled plan whose run list lacks notes.md: the pill, its remove label and the @mention read notes.md once the list lands', async () => {
+  const r = await prefilledNotes(() => ({ artifacts: [{ kind: 'plan', relPath: 'p1t1-plan.md' }] }));
+  assert.equal(r.pill(), 'notes.md');
+  assert.equal(r.label(), 'Remove notes.md');
+  assert.deepEqual(r.mentions(), ['@notes.md']);
+  assert.deepEqual(r.events, []);
+  assert.deepEqual(r.ctx.posts, []);
+});
+
+test('a prefilled plan whose run list has notes.md keeps the pill at notes-2.md', async () => {
+  const r = await prefilledNotes(() => ARTS);
+  assert.equal(r.pill(), 'notes-2.md');
+  assert.equal(r.label(), 'Remove notes-2.md');
+  assert.deepEqual(r.mentions(), ['@notes-2.md']);
+});
+
+test('a prefilled plan whose run list cannot be read keeps notes-2.md and says so in the pane', async () => {
+  const r = await prefilledNotes(() => null);
+  assert.equal(r.pill(), 'notes-2.md');
+  assert.match(r.ctx.doc.querySelector('#plan-pane').textContent, /Could not list the files of run 3f9a1c2e\./);
 });

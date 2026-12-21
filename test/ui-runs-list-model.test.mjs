@@ -342,10 +342,17 @@ test('a sequence group row folds its runs and its waiting tickets, and a waiting
     ['#running/r1', 'starting', 'Starting', ['stop']],
     ['#group/seq_1', 'waiting', 'Waiting · starts after run 1', []],
     ['#group/seq_1', 'waiting', 'Waiting · starts after run 2', []]]);
-  // Plan 04 C11: the sequence opens its own PR, so a finished sequence row offers no Create PR (a chain does).
+  // A finished sequence that will not open its own PR offers Create PR, as a chain does; one that will reads Opening.
   const done = (n) => ({ position: n, title: `Run ${n}`, pipelineId: `p${n}`, kind: 'hist', run: { status: 'done' } });
   const finished = { id: 'seq_2', groupKind: 'sequence', title: 'Done', members: [done(1), done(2)] };
-  assert.deepEqual([groupRow(finished, { now: NOW }).model.state, groupRow(finished, { now: NOW }).model.actions], ['ready', []]);
+  assert.deepEqual([groupRow(finished, { now: NOW }).model.state, groupRow(finished, { now: NOW }).model.actions], ['ready', ['ship']]);
+  const opening = groupRow({ ...finished, opens: { mode: 'one', opensItself: true } }, { now: NOW }).model;
+  assert.deepEqual([opening.state, opening.line, opening.actions], ['working', 'Opening its pull request', []]);
+  // A skipped run is settled: [done, skipped, done] reads ready, "2 of 3 done".
+  const skipped = { id: 'seq_3', groupKind: 'sequence', title: 'Skip', source: 'main',
+    members: [done(1), { ...done(2), run: { status: 'failed' }, skipped: true, canPr: false }, done(3)] };
+  const sk = groupRow(skipped, { now: NOW });
+  assert.deepEqual([sk.model.state, sk.model.line, sk.source], ['ready', 'Ready to ship · 2 of 3 done', 'main']);
   assert.deepEqual(groupRow({ ...finished, groupKind: 'chain' }, { now: NOW }).model.actions, ['ship']);
 });
 

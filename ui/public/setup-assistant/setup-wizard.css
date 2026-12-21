@@ -374,6 +374,9 @@
 .setup-card .sg-pref-label{color:var(--ink-2);}
 .setup-card .sg-pref-row > .seg{flex:none;}
 .setup-card .sg-pref-switch{min-height:28px;}
+/* A locked switch: the track and label share a line, the lock note sits under the label (as Labs' lock line does). */
+.setup-card .sg-pref-switch:has(> .sg-pref-lock){display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 8px;}
+.setup-card .sg-pref-lock{grid-column:2;}
 /* In a box: the posture rows, a rule between them, the label column then its chip and line. */
 .setup-card .sg-posture{display:flex;flex-direction:column;min-width:0;}
 .setup-card .sg-posture-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:28px;padding:6px 0;border-top:1px solid var(--line);}

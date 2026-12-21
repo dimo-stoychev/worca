@@ -112,7 +112,7 @@ function llamaModels(list, props) {
       servedContext: num(meta.n_ctx),
       trainedContext: num(meta.n_ctx_train),
       toolCalls: caps.supports_tools === true || caps.supports_tool_calls === true,
-      vision: modal.vision === true,
+      vision: typeof modal.vision === 'boolean' ? modal.vision : null,
       reasoning: caps.supports_reasoning_effort === true,
       loaded: true,
       detail: [meta.ftype, meta.n_params ? `${(meta.n_params / 1e9).toFixed(0)}B` : null, slots > 1 ? `${slots} slots` : null].filter(Boolean).join(' · ') || null,
@@ -133,7 +133,7 @@ function ollamaModels(tags, ps) {
       servedContext: loaded.get(id) ?? null,
       trainedContext: num(d.context_length),
       toolCalls: has(caps, 'tools'),
-      vision: has(caps, 'vision'),
+      vision: Array.isArray(caps) ? caps.includes('vision') : null,
       reasoning: has(caps, 'thinking'),
       loaded: loaded.has(id),
       detail: [d.parameter_size, d.quantization_level, GB(m.size)].filter(Boolean).join(' · ') || null,
@@ -153,7 +153,8 @@ function lmStudioModels(list) {
       // LM Studio does not report tool support; its LLMs generally take tools, and a model that
       // cannot is refused at the first call rather than silently mis-flagged here.
       toolCalls: type === 'llm' || type === 'vlm',
-      vision: type === 'vlm',
+      // `type` is LM Studio's own report of image input; an embeddings or unknown type says nothing.
+      vision: type === 'vlm' ? true : type === 'llm' ? false : null,
       reasoning: false,
       loaded: m.state === 'loaded',
       detail: [m.quantization, m.arch, m.publisher].filter(Boolean).join(' · ') || null,
@@ -242,7 +243,7 @@ function openRouterModels(list) {
       trainedContext: null,
       maxOutputTokens: num(top.max_completion_tokens),
       toolCalls: params.includes('tools'),
-      vision: has(arch.input_modalities, 'image'),
+      vision: Array.isArray(arch.input_modalities) ? arch.input_modalities.includes('image') : null,
       reasoning: params.includes('reasoning') || params.includes('reasoning_effort'),
       loaded: null,
       pricing,
@@ -339,7 +340,7 @@ export async function listEndpointModels(baseUrl, { apiKey = '', fetch: f = glob
     if (!models.length) {
       const n = num(props0.default_generation_settings && props0.default_generation_settings.n_ctx);
       const id = String(props0.model_alias || props0.model_path || '').split(/[\\/]/).pop();
-      if (id) models = [{ id, name: id, kind: 'llm', servedContext: n, trainedContext: null, toolCalls: props0.chat_template_caps?.supports_tools === true, vision: props0.modalities?.vision === true, reasoning: false, loaded: true, detail: null }];
+      if (id) models = [{ id, name: id, kind: 'llm', servedContext: n, trainedContext: null, toolCalls: props0.chat_template_caps?.supports_tools === true, vision: typeof props0.modalities?.vision === 'boolean' ? props0.modalities.vision : null, reasoning: false, loaded: true, detail: null }];
     }
   }
   if (!models.length) {
@@ -383,7 +384,7 @@ export function catalogEntryForEndpointModel(m, { server = 'openai-compatible', 
   const outCap = num(m.maxOutputTokens);
   const capabilities = {
     ...(m.toolCalls === true || m.toolCalls === false ? { toolCalls: m.toolCalls } : {}),
-    ...(m.vision === true ? { vision: true } : {}),
+    ...(m.vision === true || m.vision === false ? { vision: m.vision } : {}),
     ...(m.reasoning === true ? { reasoning: true } : {}),
     ...(window ? { maxPromptTokens: window } : {}),
     ...(outCap && window && outCap <= window / 2 ? { maxOutputTokens: outCap } : {}),

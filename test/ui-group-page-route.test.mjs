@@ -193,6 +193,69 @@ test('slice 3: Create PR on a ready user group opens the group dialog; the combi
   assert.equal(ctx.window.location.hash, hash);
 });
 
+// A run sequence that opens no pull request itself: Create PR shows for the runs that kept a branch.
+const seqGroup = (opensItself, mode = 'one') => ({ groups: [{ id: 'seq_0123456789ab', kind: 'sequence', title: 'Team accounts', projectKey: 'acme', sourceBranch: 'release', state: 'done',
+  stop: null, grow: null, pr: { open: 'draft', mode, url: null, opensItself }, createdAt: null, cost: { usd: 0, byPipeline: {} },
+  members: [1, 2, 3, 4].map((i) => ({ ...member(i), skipped: i === 3 ? true : undefined, canPr: i <= 2 })) }] });
+
+test('a ready run sequence: Create PR opens the dialog for the runs that kept a branch, into the source branch, and posts to the chain route', async () => {
+  const hist = [1, 2, 3, 4].map((i) => ({ id: `p${i}`, projectKey: 'acme', title: `Slice ${i}`, status: 'done', mtime: Date.now() }));
+  const posts = [];
+  const ctx = await boot((url, o = {}) => {
+    if (url.startsWith('/api/history')) return json({ pipelines: hist });
+    if (url.startsWith('/api/chains/seq_0123456789ab/ship')) { posts.push({ url, body: JSON.parse(o.body) }); return json({ ok: true, mode: 'stacked', prs: ['u1', 'u2'] }); }
+    if (url.startsWith('/api/run-groups')) return json(seqGroup(false, 'stacked'));
+    return handler(url, o);
+  });
+  await ctx.settle(4);
+  ctx.go('group/seq_0123456789ab');
+  await ctx.settle(6);
+  const slot = pageOf(ctx).querySelectorAll('.gpage-card .rd-pr-slot button');
+  assert.equal(slot.length, 1, 'Create PR shows once');
+  slot[0].click();
+  await ctx.settle(4);
+  const modal = ctx.window.document.getElementById('shipit-modal');
+  assert.equal(modal.querySelector('.shipit-title').textContent, 'Create 2 PRs');
+  assert.equal(modal.querySelector('.shipit-prs-stacked-label').textContent, '2 stacked');
+  assert.match(modal.querySelector('.shipit-base').textContent, /release/);
+  modal.querySelector('.shipit-ok').click();
+  await ctx.settle(4);
+  assert.deepEqual(posts, [{ url: '/api/chains/seq_0123456789ab/ship', body: { mode: 'stacked' } }]);
+});
+
+test('a ready run sequence in mode one opens the dialog on One and posts { mode: one }', async () => {
+  const hist = [1, 2, 3, 4].map((i) => ({ id: `p${i}`, projectKey: 'acme', title: `Slice ${i}`, status: 'done', mtime: Date.now() }));
+  const posts = [];
+  const ctx = await boot((url, o = {}) => {
+    if (url.startsWith('/api/history')) return json({ pipelines: hist });
+    if (url.startsWith('/api/chains/seq_0123456789ab/ship')) { posts.push({ url, body: JSON.parse(o.body) }); return json({ ok: true, mode: 'one', url: 'u1' }); }
+    if (url.startsWith('/api/run-groups')) return json(seqGroup(false, 'one'));
+    return handler(url, o);
+  });
+  await ctx.settle(4);
+  ctx.go('group/seq_0123456789ab');
+  await ctx.settle(6);
+  pageOf(ctx).querySelectorAll('.gpage-card .rd-pr-slot button')[0].click();
+  await ctx.settle(4);
+  const modal = ctx.window.document.getElementById('shipit-modal');
+  assert.equal(modal.querySelector('.shipit-title').textContent, 'Create PR');
+  assert.equal(modal.querySelector('.shipit-prs input[value="one"]').checked, true);
+  modal.querySelector('.shipit-ok').click();
+  await ctx.settle(4);
+  assert.deepEqual(posts, [{ url: '/api/chains/seq_0123456789ab/ship', body: { mode: 'one' } }]);
+});
+
+test('a run sequence that will still open its own PR draws no Create PR and reads Opening its pull request', async () => {
+  const hist = [1, 2, 3, 4].map((i) => ({ id: `p${i}`, projectKey: 'acme', title: `Slice ${i}`, status: 'done', mtime: Date.now() }));
+  const ctx = await boot((url, o = {}) => (url.startsWith('/api/history') ? json({ pipelines: hist }) : url.startsWith('/api/run-groups') ? json(seqGroup(true)) : handler(url, o)));
+  await ctx.settle(4);
+  ctx.go('group/seq_0123456789ab');
+  await ctx.settle(6);
+  const page = pageOf(ctx);
+  assert.equal(page.querySelectorAll('.gpage-card .rd-pr-slot button').length, 0);
+  assert.match(page.textContent, /Opening its pull request/);
+});
+
 test('slice 3: a combine check that fails (500) keeps One off with "Could not check…"; separate stays checked', async () => {
   const hist = [3, 4].map((i) => ({ id: `p${i}`, projectKey: 'acme', title: `Slice ${i}`, status: 'done', mtime: Date.now() }));
   const ctx = await boot((url, o = {}) => {

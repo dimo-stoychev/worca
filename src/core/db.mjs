@@ -954,7 +954,10 @@ const INCREMENTAL_COLUMNS = {
   // Issue comments as an automation event, no version of their own; reconcileSchema adds them (the base DDL carries them)
   automation_rules:       { options: 'TEXT' },   // JSON { comments, debounceMinutes }; NULL = none (no comment rounds, no debounce)
   automation_events:      { due_at: 'TEXT', activity_at: 'TEXT',   // debounce: when a quiet item starts; the newest activity it accounts for
-                            follow_up: 'INTEGER NOT NULL DEFAULT 0' },   // 1 = one more round is owed after the run in progress
+                            follow_up: 'INTEGER NOT NULL DEFAULT 0',   // 1 = one more round is owed after the run in progress
+                            comment_attempts: 'INTEGER NOT NULL DEFAULT 0',   // triage comment: attempts made, the first post included
+                            comment_retry_at: 'TEXT',   // triage comment: when the next attempt is due; NULL = due now
+                            comment_stopped: 'TEXT' },   // triage comment: NULL while retrying; the refusal's HTTP status, or 'attempts'
   tool_tabs:              { target: 'TEXT' },   // #1064 chat links: a Files tab's target — heals a tool_tabs table an earlier numbering (v84, v87) made without it
   run_sequences:          { grow: 'TEXT' },   // v117 (chat flow C15): JSON Grow — a sequence whose planning run's plans become its runs; NULL = a plain sequence
 };
@@ -1240,6 +1243,9 @@ CREATE TABLE IF NOT EXISTS automation_events (
   due_at      TEXT,                                  -- status debouncing: when the item has been quiet long enough to start
   activity_at TEXT,                                  -- the newest activity (opened, trusted comment, start) this row accounts for
   follow_up   INTEGER NOT NULL DEFAULT 0,            -- 1 = a trusted comment came in during the run: one more round after it
+  comment_attempts INTEGER NOT NULL DEFAULT 0,       -- triage comment: attempts made, the first post included
+  comment_retry_at TEXT,                             -- triage comment: when the next attempt is due (NULL = due now)
+  comment_stopped  TEXT,                             -- triage comment: NULL while retrying; the refusal's HTTP status, or 'attempts'
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL,
   UNIQUE (rule_id, subject)

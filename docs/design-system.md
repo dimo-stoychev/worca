@@ -1237,7 +1237,8 @@ a coloured word for a state.
     never both) and ⋯ at its right; the title with its one status line under it (a status dot, the state word, the
     project, when the group started or finished; the kind reads in the breadcrumb's tooltip, there is no kind chip);
     the card; the tabs Runs · Decisions · Logs (Logs at Expert); then the Runs rail and a facts footer (Project, Starts
-    from, Pull request one or one per run, Tags; the footer is read-only).
+    from, Pull request, Tags; the footer is read-only. Pull request reads the sequence's setting, one or one per run, until
+    there is one; then it is the PR's link, or "2 pull requests in review").
   - **The group card** (`.gcard`, 12px corner, `--panel`, a 1px `--line` hairline) has a headline that says where the
     chain is (`Run 3 of 5`, `Run 2 needs you`), a sub line, one help sentence, Time and Cost top right (under the
     headline at 390px), the line of runs (see Line of runs), and the action row (`.gcard-act`). The action row holds the

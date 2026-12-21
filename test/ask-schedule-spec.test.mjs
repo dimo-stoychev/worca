@@ -32,6 +32,8 @@ test('when / every in the user\'s zone (refusals, policies, Settings defaults) a
       assert.match(past.errors[0], /^when: Fri Sep 18, 11:00 \(Europe\/Berlin\) is in the past$/);
       assert.match(resolveScheduleSpec({ when: '2028-01-01 00:00' }, { nowMs: NOW, timeZone: 'UTC' }).errors[0], /more than a year ahead/);
       assert.ok(MAX_AHEAD_MS > 365 * 86_400_000);
+      assert.deepEqual(resolveScheduleSpec({ when: '2027-02-29 02:00' }, { nowMs: NOW, timeZone: 'UTC' }).errors, ['when: "2027-02-29" is not a valid date']);
+      assert.deepEqual(resolveScheduleSpec({ every: 'day 02:00', until: '2027-02-29' }, { nowMs: NOW, timeZone: 'UTC' }).errors, ['until: "2027-02-29" is not a valid date']);
       assert.match(resolveScheduleSpec({ when: 'next tuesday' }, { nowMs: NOW, timeZone: 'UTC' }).errors[0], /^when: cannot read "next tuesday"/, 'the CLI flag name is not leaked');
       assert.match(resolveScheduleSpec({ when: '+1h', count: 3 }, { nowMs: NOW }).errors[0], /count only apply with every/);
       assert.match(resolveScheduleSpec({ when: '+1h', every: 'day 02:00' }, { nowMs: NOW }).errors[0], /not both/);

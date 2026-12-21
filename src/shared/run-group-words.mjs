@@ -89,8 +89,10 @@ export function runsLineOf(row) {
   const state = row.model.state;
   if (SETTLED.has(state)) {
     const tone = state === 'ready' ? 'done' : state === 'in-review' ? 'review' : 'merged';
-    const aria = tone === 'done' ? `All ${total} runs are done.` : tone === 'review' ? `All ${total} runs are done. The pull request is open.`
-      : `All ${total} runs are done and merged.`;
+    const ran = runs.filter((r) => !r.skipped).length;
+    const all = ran === 2 ? 'Both runs are' : `All ${ran} runs are`;
+    const aria = tone === 'done' ? `${all} done.` : tone === 'review' ? `${all} done. The pull request is open.`
+      : `${all} done and merged.`;
     return { total, current: 0, tone, name: '', word: '', aria };
   }
   const cur = currentMember(row);
@@ -185,7 +187,11 @@ export function groupHeadline(row) {
   const cur = currentMember(row);
   const k = cur && !cur.plans ? runs.indexOf(cur) + 1 : 0;
   const state = m.state;
-  const doneN = `${total} run${total === 1 ? '' : 's'} done`;
+  const ran = runs.filter((r) => !r.skipped).length;
+  const doneN = `${ran} run${ran === 1 ? '' : 's'} done`;
+  // A settled sequence that will still open its own pull request: no current run, so never "Run 0 of N".
+  if (m.opening) return { headline: m.line, sub: doneN };
+  if (m.noShip) return { headline: 'Nothing to ship', sub: doneN };
   if (SETTLED.has(state)) {
     if (m.prUnknown) return { headline: 'PR status unknown', sub: doneN };
     return { headline: state === 'ready' ? 'Ready to ship' : state === 'in-review' ? 'In review' : 'Merged', sub: doneN };
@@ -222,10 +228,20 @@ export function groupHeadline(row) {
 
 const PRIMARY_NOTE = 'branch of run';
 
+/** "both runs" for two, "all three runs" from three up (one run keeps "all one run"). */
+const allRunsWord = (n) => (n === 2 ? 'both runs' : `all ${countWord(n)} run${n === 1 ? '' : 's'}`);
+
 function stackWords(row, runs) {
   const n = runs.length;
   if (row.groupKind === 'user') return "Each run's work is on its own branch.";
-  return `The work of all ${countWord(n)} run${n === 1 ? '' : 's'} is on the branch of run ${n}.`;
+  if (row.groupKind === 'sequence') {
+    let last = 0;
+    runs.forEach((r, i) => { if (r.canPr) last = i + 1; });
+    if (!last) return 'No run kept a branch to ship.';
+    const counted = runs.filter((r) => !r.skipped).length;
+    return `The work of ${allRunsWord(counted)} is on the branch of run ${last}.`;
+  }
+  return `The work of ${allRunsWord(n)} is on the branch of run ${n}.`;
 }
 
 function retryHelp(k, facts) {
@@ -276,14 +292,15 @@ export function groupCard(row, ctx = {}) {
   }
 
   if (SETTLED.has(state)) {
-    const owns = kind === 'sequence';
     if (m.prUnknown) { card.help = ''; return card; }
     if (state === 'ready') {
-      act('done', 'No pull request yet', stackWords(row, runs), owns ? [] : ['ship'], { ship: 'Create PR' });
+      act('done', 'No pull request yet', stackWords(row, runs), ['ship'], { ship: 'Create PR' });
+      const why = facts.pr && facts.pr.notOpened;
+      if (kind === 'sequence' && typeof why === 'string' && why) card.action.why = `Pull request not opened: ${why}`;
     } else if (m.landed) {
       // The last run's PR went into the branch the first run started from (groupModel `landed`): it held every run's work.
       const num = m.landed.number != null ? `PR #${m.landed.number}` : 'The pull request';
-      act('merged', `${num} merged into ${m.landed.base}`, total > 1 ? `It held the work of all ${countWord(total)} runs.` : '', ['open-pr'], { 'open-pr': 'View PR' });
+      act('merged', `${num} merged into ${m.landed.base}`, total > 1 ? `It held the work of ${allRunsWord(total)}.` : '', ['open-pr'], { 'open-pr': 'View PR' });
     } else {
       const prs = m.prCount || 1;
       // The number comes from the members' PRs (a /api/run-groups group carries none of its own): one distinct PR, one number.
@@ -293,7 +310,7 @@ export function groupCard(row, ctx = {}) {
       const num = number != null ? `PR #${number}` : 'The pull request';
       const base = facts.pr && facts.pr.base ? ` into ${facts.pr.base}` : '';
       const merged = state === 'merged';
-      const title = prs >= 2 ? `${prs} pull requests ${merged ? 'merged' : 'in review'}` : `${num}${merged ? ' merged' : ''}${base}`;
+      const title = prs >= 2 ? groupPrWords(prs, merged) : `${num}${merged ? ' merged' : ''}${base}`;
       const checks = facts.pr && facts.pr.checks ? `Checks ${facts.pr.checks}` : '';
       const watch = facts.pr && facts.pr.watch ? 'Watch is on' : '';
       act(merged ? 'merged' : 'review', title, merged ? '' : [checks, watch].filter(Boolean).join(' · '), ['open-pr'],
@@ -420,4 +437,9 @@ export function memberLine(row, mb, ctx = {}) {
       if (mb.canceled) return { ...base, mark: 'canceled', status: 'Canceled', muted: true };
       return { ...base, mark: 'done', status: 'Done' };
   }
+}
+
+/** The words for several pull requests of one group: "2 pull requests in review" / "3 pull requests merged". */
+export function groupPrWords(count, merged) {
+  return `${count} pull requests ${merged ? 'merged' : 'in review'}`;
 }

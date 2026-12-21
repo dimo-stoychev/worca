@@ -10,7 +10,7 @@
 import { basename } from 'node:path';
 import {
   parseAt, parseEvery, normalizeRule, previewOccurrences, describeRule, formatInstant, localDate,
-  isValidTimeZone, zonedParts, OVERLAP_POLICIES,
+  isValidTimeZone, zonedParts, isRealDate, OVERLAP_POLICIES,
 } from '../../shared/schedule/recurrence.mjs';
 import { ASK_LIMITS } from './limits.mjs';
 
@@ -50,6 +50,8 @@ function endOf(input, errors) {
   if (until && hasCount) { errors.push('give until OR count, not both'); return null; }
   if (until) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) { errors.push('until must be a date, YYYY-MM-DD'); return null; }
+    const [y, m, d] = until.split('-').map(Number);
+    if (!isRealDate(y, m, d)) { errors.push(`until: "${until}" is not a valid date`); return null; }
     return { type: 'until', until };
   }
   if (hasCount) {

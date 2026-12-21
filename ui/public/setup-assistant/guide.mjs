@@ -504,12 +504,13 @@ export function openSetupAssistant({ doc = globalThis.document, fetchJson = guid
   async function load({ keepAnswers = false } = {}) {
     S.provSeq++;
     S.loadError = ''; if (!keepAnswers) S.error = ''; paint();   // a successful Try again leaves no stale error (ux-2-1)
-    const [settings, proxy, providers, cfg, detect, teamRes, posture] = await Promise.all(['/api/settings', '/api/proxy/status', '/api/providers', '/api/config', '/api/setup/detect', '/api/setup/team', '/api/security/posture'].map((u) => call(u)));
+    const [settings, proxy, providers, cfg, detect, teamRes, posture, flagsRes] = await Promise.all(['/api/settings', '/api/proxy/status', '/api/providers', '/api/config', '/api/setup/detect', '/api/setup/team', '/api/security/posture', '/api/flags'].map((u) => call(u)));
     if (closed) return;
     S.posture = posture.ok ? posture.data : null;   // Preferences › Where agents run: a box shows its posture instead of the choice
     const bad = [settings, proxy, providers].find((r) => !r.ok);
     if (bad) { S.loadError = "Couldn't load your settings."; S.error = `${S.loadError} ${bad.data?.error || `HTTP ${bad.status}`}`; paint(); return; }
-    S.saved = { settings: settings.data, proxy: proxy.data, providers: providers.data, catalog: Array.isArray(cfg.data?.models) ? cfg.data.models : [] };
+    S.saved = { settings: settings.data, proxy: proxy.data, providers: providers.data, catalog: Array.isArray(cfg.data?.models) ? cfg.data.models : [],
+      flags: flagsRes.ok && Array.isArray(flagsRes.data?.flags) ? flagsRes.data.flags : [] };
     S.detect = detect.ok ? detect.data : null;
     // 'team': the home the notice named (null when it is gone); any other entry: a valid team setup file.
     const t = teamRes.ok ? teamRes.data : null;

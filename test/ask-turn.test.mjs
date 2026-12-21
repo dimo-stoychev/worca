@@ -2689,3 +2689,17 @@ test('widgets: the switch and the origin reach the MCP config and the relay; a c
     } },
   ]);
 });
+
+test('an image note opens the reply as a notice line', async () => {
+  const note = 'M cannot view shot.png: it gets only the name.';
+  const run = async (over) => {
+    const s = seed();
+    const { turn } = makeTurn(s, over, {
+      runClaudeImpl: async (opts) => { say(opts.onEvent, 'msg_1', 'ok'); push(opts.onEvent, RESULT()); return { text: 'ok', exitCode: 0 }; },
+    });
+    await turn.run();
+    return (getMessage(s.asst.id).blocks || []).filter((b) => b.kind === 'notice').map((b) => b.text);
+  };
+  assert.deepEqual(await run({ imageNote: note }), [note]);
+  assert.deepEqual(await run({}), []);
+});

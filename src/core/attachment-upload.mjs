@@ -5,7 +5,7 @@
 // text type is proven by UTF-8 decoding with no NUL bytes, a listed image/PDF type by its magic number. Anything
 // else (an unlisted or missing extension, or bytes that contradict the listed one) is stored as text/plain when it
 // decodes as UTF-8 without NUL, otherwise as generic binary (application/octet-stream). The remaining refusals are the
-// list shape, its length, the engine's `refuse` (listed extensions only), an empty file and the caps. Ask's messages
+// list shape, its length, the engine's `refuse` (listed extensions only), an empty file (unless the caller allows it) and the caps. Ask's messages
 // are the defaults, byte for byte, and Ask's order holds: the list, its length, each file in turn, then the total.
 // A file is hashed (sha256) only once it has passed every check, and not at all with `hash: false` (Ask).
 import { createHash } from 'node:crypto';
@@ -25,9 +25,12 @@ const nameOf = (a) => (a && typeof a.name === 'string' ? a.name : '');
  *  (see the header). {ok:true, file} | {ok:false, status, error}. Shared by the upload list below and the chat files
  *  the host downloads (chat/inbound-context.mjs). */
 export function validateAttachmentBuffer(name, buf, { maxBytesPerFile, maxBytesPerBinaryFile, refuse = () => null,
-  messages = {} } = {}) {
+  messages = {}, allowEmpty = false } = {}) {
   const m = { ...ASK_MESSAGES, ...messages };
   const no = (status, error) => ({ ok: false, status, error });
+  if (allowEmpty && Buffer.isBuffer(buf) && !buf.length) {
+    return { ok: true, file: { name, kind: 'text', mime: 'text/plain', data: buf, text: '', bytes: 0 } };
+  }
   const dot = name.lastIndexOf('.');
   const ext = dot === -1 ? '' : name.slice(dot).toLowerCase();
   const listed = classifyExtension(ext);
@@ -50,7 +53,7 @@ export function validateAttachmentBuffer(name, buf, { maxBytesPerFile, maxBytesP
 }
 
 export function validateAttachmentUploads(list, { maxFiles, maxBytesPerFile, maxBytesPerBinaryFile, maxBytesTotal,
-  refuse = () => null, messages = {}, hash = true } = {}) {
+  refuse = () => null, messages = {}, hash = true, allowEmpty = false } = {}) {
   const m = { ...ASK_MESSAGES, ...messages };
   const no = (status, error) => ({ ok: false, status, error });
   if (!Array.isArray(list)) return no(400, m.notArray());
@@ -60,7 +63,7 @@ export function validateAttachmentUploads(list, { maxFiles, maxBytesPerFile, max
   for (const a of list) {
     const raw = a && typeof a.dataBase64 === 'string' ? a.dataBase64 : '';
     const v = validateAttachmentBuffer(nameOf(a), raw ? Buffer.from(raw, 'base64') : Buffer.alloc(0),
-      { maxBytesPerFile, maxBytesPerBinaryFile, refuse, messages });
+      { maxBytesPerFile, maxBytesPerBinaryFile, refuse, messages, allowEmpty: allowEmpty && a?.dataBase64 === '' });
     if (!v.ok) return v;
     files.push({ ...v.file, ...digest(v.file.data) });
   }

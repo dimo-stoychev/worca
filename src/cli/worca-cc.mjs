@@ -45,7 +45,7 @@ import { kindLabel } from '../shared/away-mode/labels.mjs';
 import { pauseExitCode, describePauseReason, promptOptions, REASON } from '../core/failure-policy.mjs';
 import { sigtermGraceMs } from '../core/drain.mjs';
 import { effectiveDebugSpawn, migrateCorporateProxyFlag, migrateSecretVaultFlag, readinessIgnore, tightenSettingsFileMode } from '../core/settings.mjs';
-import { SCHEDULE_VALUE_FLAGS, wantsSchedule, readScheduleFlags, createFromFlags, waitAndRun, cmdSchedule, resolveAfterId } from './schedule.mjs';
+import { SCHEDULE_VALUE_FLAGS, wantsSchedule, readScheduleFlags, createFromFlags, waitAndRun, cmdSchedule, resolveAfterId, assertExtrasReadable } from './schedule.mjs';
 import { applyTagRules } from '../core/tag-dimensions.mjs';
 import { inheritedTagsAtCreation } from '../core/scheduler.mjs';
 import { cmdRuns } from './runs.mjs';
@@ -4029,6 +4029,8 @@ async function main() {
   const planKey = cliMode.projectKey ?? projectKey(projectDir);
   // Resolve extras against the shell cwd so relative paths are unambiguous.
   const extras = (flags.extras || []).map((p) => resolve(process.cwd(), p));
+  // Each --extras path must be a readable file before anything is asked, checked or created.
+  assertExtrasReadable(extras, fail);
 
   // Never create a run that the orchestrator would immediately pause on the total
   // budget: refuse up front (mock runs included — WORCA_MOCK is already set above).

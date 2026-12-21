@@ -126,6 +126,7 @@ import { sweepAllBackends } from '../src/core/exec-env/sweep.mjs';
 import { markServerProcess } from '../src/core/exec-env/build.mjs';
 import { chatCardBranchGate, fixedBranchRef } from '../src/core/chat-source-branch-gate.mjs';
 import { SOURCE_BRANCH_TEXT } from '../src/shared/chat-source-branch.mjs';
+import { extrasUploadName, uniqueExtrasNames } from '../src/shared/extras-names.mjs';
 import { resolveNightConfig, validateNightPatch } from '../src/core/night/config.mjs';
 import { effectiveNightConfig, nightLayers } from '../src/core/night/effective.mjs';
 import { readNightDecisions, nightAnsweredSince } from '../src/core/night/store.mjs';
@@ -302,12 +303,12 @@ import {
   readProjectActions, writeProjectActions, readActionsMeta, writeActionsMeta, writeTeamRepo,
 } from '../src/core/config.mjs';
 import { listGlobalModels, addGlobalModel, updateGlobalModel, readSettings } from '../src/core/settings.mjs';
-import { modelEnvRef, maskModelEnvValue, SUBAGENT_MODEL_VALUES, subagentModelIssue, UPSTREAM_PROVIDERS, MODEL_ENGINES, HELPER_ENGINES, CURSOR_EFFORTS, COPILOT_EFFORTS, GOOSE_EFFORTS, OPENCODE_EFFORTS, helperEngineFor, ASK_ENGINES, lockedChatEngine } from '../src/core/model-env.mjs';
-import { engineLabel, ENGINE_NAMES, engineRefusalFor, ENGINES, chatAttachRefusal, chatSwitchChanges } from '../src/shared/engine-switch.mjs';
+import { modelEnvRef, maskModelEnvValue, SUBAGENT_MODEL_VALUES, subagentModelIssue, UPSTREAM_PROVIDERS, MODEL_ENGINES, HELPER_ENGINES, CURSOR_EFFORTS, COPILOT_EFFORTS, GOOSE_EFFORTS, OPENCODE_EFFORTS, helperEngineFor, ASK_ENGINES, lockedChatEngine, isTranslatedApi } from '../src/core/model-env.mjs';
+import { engineLabel, ENGINE_NAMES, engineRefusalFor, ENGINES, chatAttachRefusal, chatSwitchChanges, modelImageNotice } from '../src/shared/engine-switch.mjs';
 import { engineReadiness, engineLocks } from '../src/core/engines/readiness.mjs';
 import { chatDescriptor, chatEngineGate } from '../src/core/engines/chat.mjs';   // #943: the switch route runs the turn's gate
 import { chatModelRates } from '../src/core/ask/chat-price.mjs';
-import { providerReadiness } from '../src/core/bridge/registry.mjs';
+import { providerReadiness, findBridgedEntry } from '../src/core/bridge/registry.mjs';
 import { canonicaliseModelIds, checkAskModelsPatch } from '../src/core/setup/slot-checks.mjs';
 import { startBridge } from '../src/core/bridge/server.mjs';
 import {
@@ -411,7 +412,7 @@ import { loadScriptRegistry } from '../src/core/script-registry.mjs';
 import { probePython, pythonRuntimeState } from '../src/core/graph/python-probe.mjs';
 import {
   listLocalBranches, currentBranch, isValidSourceRef, sweepRunRoots, sweepLegacyWorktreesAll, resolveDefaultBranch, worktreePathForBranch,
-  sanitizeBranchName, suggestBranchName,
+  sanitizeBranchName, suggestBranchName, branchWithSuffix,
 } from '../src/core/worktree.mjs';
 import {
   fetchRemote, remoteInfo, syncStatus, fastForward, resolveSourceRef, commitsBetween, isSafeBranchName, isSafeRemoteName, scrubGitText,
@@ -445,7 +446,10 @@ import { ensureAutomationTemplate, listAutomationTemplates, TEMPLATE_FOR_ACTION 
 import { createAzureAutomationHost, azureWebhookItems } from '../src/core/automation-azure.mjs';
 import { workItemIdFromSourceRef, prSummary, workItemSummaries } from '../src/core/pr/azure.mjs';
 import { checkRunPrBody, resolveRunPr } from '../src/core/pr-auto.mjs';
-import { createPrAutoFinisher, setPrAutoFinisher, prAutoFinisher } from '../src/core/pr-auto-finish.mjs';
+import { runSummary } from '../src/core/run-sequence-pr.mjs';
+import { createPrAutoFinisher, setPrAutoFinisher, prAutoFinisher, commitFailedReason, noWorkReason, uncommittedMember, NO_WORK } from '../src/core/pr-auto-finish.mjs';
+import { SEQUENCE_ID_RE, readRunSequence } from '../src/core/run-sequences.mjs';
+import { memberRunNumber } from '../src/shared/run-sequence-words.mjs';
 import { workspaceMembers as prStateMembers, memberPrTarget, relatedPrsBlock, withRelatedPrsBlock, openWorkspaceRunPrs, createPrWithDraftRetry } from '../src/core/workspace-prs.mjs';
 import { isSyntacticRef, cardGuardrails, cardEngineRefusal } from '../src/core/ask/proposal.mjs';
 import { createRefResolver } from '../src/core/ask/refs.mjs';
@@ -493,6 +497,7 @@ import { generateOverview } from '../src/core/overview-agent.mjs';
 import { generatePrDescription, resolvePrDescriptionModel } from '../src/core/pr-description.mjs';
 import { triagePrComment } from '../src/core/pr-comment-triage.mjs';
 import { projectKey, PROJECT_KEY_RE } from '../src/core/store.mjs';
+import { planCopyName } from '../src/shared/plan-input.mjs';
 import { planAtStart, stagePlanForTicket } from '../src/core/run-plan-start.mjs';   // plan 03 C7: `plan` at the run's doors
 import { noteSequenceStatesNow, noteSequenceTick, openSequencePr, sequenceNoticeSkip, sequenceRunKnown, sequenceTicketRefused, SEQUENCE_TICKET_REFUSAL, startSequenceFromCard } from './routes/runs/run-sequences.mjs';   // plan 04 C5
 import { createAutoStarter, cardRequirements, turnStartDeps } from '../src/core/ask/auto-start.mjs';   // chat flow C5
@@ -3136,7 +3141,7 @@ const startRunHandler = async (req, res) => {
     const handed = Array.isArray(req._extrasPaths) ? req._extrasPaths.filter((x) => typeof x === 'string' && fs.existsSync(x)) : null;
     const extras = [...(internal
       ? (Array.isArray(stored.extrasPaths) ? stored.extrasPaths.filter((x) => typeof x === 'string' && fs.existsSync(x)) : [])
-      : (sched ? [] : handed || await writeExtras(runId, body.extras))), ...(planStart.plan?.extras ?? [])];   // the plan's copy last
+      : (sched ? [] : handed || await writeExtras(runId, body.extras, null, (planStart.plan?.extras ?? []).map((x) => path.basename(x))))), ...(planStart.plan?.extras ?? [])];   // the plan's copy last
 
     // #620 Resolve in a pipeline: the run it resolves. Set in-process by /resolve-pipeline only, never from HTTP.
     const resolveOf = req._resolveOf && typeof req._resolveOf === 'object' && typeof req._resolveOf.runId === 'string' ? req._resolveOf : null;
@@ -3892,7 +3897,14 @@ async function storedRequestOf(body, stageId, projectDir, startedBy = null, pres
     const promptText = await readPromptFile(projectDir, request.source.promptFile);
     request.source = { type: 'markdown', promptText };
   }
-  const extrasPaths = await writeExtras(stageId, body.extras, path.join(scheduleStageDir(stageId), 'extras'));
+  let extrasPaths;
+  try {
+    const reserved = plan ? [...(Array.isArray(plan.files) ? plan.files.map((f) => f.name) : []), planCopyName(plan.sha256)] : [];
+    extrasPaths = await writeExtras(stageId, body.extras, path.join(scheduleStageDir(stageId), 'extras'), reserved);
+  } catch (e) {
+    fs.rmSync(scheduleStageDir(stageId), { recursive: true, force: true });
+    throw e;
+  }
   // The preset a ticket follows is named in `internal` for messages and read by its owner (D3).
   request.internal = { extrasPaths, ...(startedBy ? { startedBy, ...(startedBySource ? { startedBySource } : {}) } : {}),
     ...(preset ? { presetName: preset.name, ...(typeof preset.owner === 'string' && preset.owner ? { presetOwner: preset.owner } : {}),
@@ -4182,7 +4194,7 @@ async function fireTicket(ticket) {
   if (ticket.scheduleId && body.sameAsSource !== true && typeof body.featureBranch === 'string' && body.featureBranch.trim()) {
     const s = getSchedule(ticket.scheduleId);
     const stamp = occurrenceStamp(Date.parse(ticket.runAt), s && s.rule && s.tz ? s.rule : { tz: 'UTC' }, { extra: !!ticket.extraRun });
-    body.featureBranch = `${body.featureBranch.trim()}-${stamp}`;
+    body.featureBranch = branchWithSuffix(body.featureBranch.trim(), stamp);
   }
   // A "Run now" click names its clicker for this one firing (scheduleVerb records it).
   const { by: runNowBy = null, source: runNowBySource = null } = RUN_NOW_BY.get(ticket.id) || {}; RUN_NOW_BY.delete(ticket.id);
@@ -5065,6 +5077,7 @@ function settleShipped(opened, watch, actor) {
 /** One ship flow (D6, D7): a Run-after chain ships as one PR per run (stacked) or one PR from its last run. → { status, body } */
 async function shipChainNow(chainId, mode, { actor = null, title = null, body = '', draft = false, watch = false } = {}) {
   if (!SHIP_MODES.includes(mode)) return { status: 400, body: { error: 'mode must be stacked or one' } };
+  if (SEQUENCE_ID_RE.test(chainId)) return shipSequenceNow(chainId, mode, { actor, title, body, draft, watch });
   const chain = runChains({ keepDone: 'all' }).find((c) => c.id === chainId);
   if (!chain) return { status: 404, body: { error: 'unknown chain' } };
   if (!chain.members.every((m) => m.state === 'done' && m.pipelineId)) return { status: 409, body: { error: 'every run in the chain must be done before it ships' } };
@@ -5117,6 +5130,71 @@ async function shipChainNow(chainId, mode, { actor = null, title = null, body = 
   } finally { CHAIN_SHIPPING.delete(chainId); }
 }
    // user group ids with a ship in flight
+
+/** The finisher's two probes a sequence group reads: its one PR is being opened, and a run's own settle is still working. */
+export function sequencePrProbes() {
+  return {
+    prOpening: (sid) => !!prAutoFinisher()?.isOpeningSequence?.(sid),
+    prSettling: (rid) => !!prAutoFinisher()?.isSettlingRun?.(rid),
+  };
+}
+
+/**
+ * A run sequence that will not open its own pull request ships through the chain route: one PR per run that kept a branch
+ * (stacked, as the finisher's own stacked path) or one PR from the last kept branch into the source branch. Every refusal
+ * writes nothing. → { status, body }
+ */
+async function shipSequenceNow(id, mode, { actor, title, body, draft, watch }) {
+  const group = listRunGroups({ live: liveAskOf, finishing: isFinishingRun, ...sequencePrProbes() }).find((g) => g.id === id && g.kind === 'sequence');
+  const view = readRunSequence(id, { live: liveAskOf, isLive: isFinishingRun });
+  if (!group || !view) return { status: 404, body: { error: 'unknown chain' } };
+  if (view.members.some((m) => !['done', 'skipped', 'canceled'].includes(m.state))) {
+    return { status: 409, body: { error: 'every run in the sequence must be done or skipped before it ships' } };
+  }
+  if (group.pr.opensItself) return { status: 409, body: { error: 'this run sequence opens its own pull request' } };
+  const kept = group.members.filter((m) => m.canPr);
+  if (!kept.length) return { status: 409, body: { error: 'no run kept a branch to ship' } };
+  const todo = kept.filter((m) => !livePr(m.pipelineId));
+  if (!todo.length) return { status: 409, body: { error: 'every run in the chain already has a PR' } };
+  const numberOf = (pid) => { const vm = view.members.find((m) => m.run === pid); return vm ? memberRunNumber(view, vm) ?? vm.position : '?'; };
+  if (mode === 'one') {
+    if (todo.length !== kept.length) return { status: 409, body: { error: 'a run in this chain already has a PR: create one PR per run' } };
+    const dirty = uncommittedMember(view.members, readPipelineStateById);
+    if (dirty) return { status: 409, body: { error: `run ${numberOf(dirty.run)} kept uncommitted work, so the last branch does not hold every run's work: create one PR per run` } };
+  }
+  if (mode === 'stacked') {
+    // The finisher's own gate (commit failed, no commits), before any PR: a refusal never leaves a half-shipped stack.
+    for (const m of todo) {
+      const st = readPipelineStateById(m.pipelineId);
+      const reason = commitFailedReason(st) || await noWorkReason(st);
+      if (reason) return { status: 409, body: { error: `run ${numberOf(m.pipelineId)} cannot get a pull request: ${reason}. Create its PR from its own page.` } };
+    }
+  }
+  if (!(await anyPrHost())) return { status: 409, body: { error: NO_PR_HOST } };
+  if (CHAIN_SHIPPING.has(id)) return { status: 409, body: { error: 'this chain is already shipping' } };
+  CHAIN_SHIPPING.add(id);
+  try {
+    const opened = [];
+    if (mode === 'stacked') {
+      for (const m of todo) {
+        const r = await openMemberPr(m.pipelineId, { actor });
+        if (!r.ok) {
+          settleShipped(opened, watch, actor);
+          return { status: r.status || 500, body: { error: `could not create run ${numberOf(m.pipelineId)}'s PR: ${r.error}. Create PR again to continue.`, prs: opened.map((p) => p.url) } };
+        }
+        opened.push({ url: r.pr.url, pipelineId: m.pipelineId, pushRemote: r.pushRemote || 'origin' });
+      }
+      settleShipped(opened, watch, actor);
+    } else {
+      // Watch PR is set here, not by the opener: the opener's own watch is the finisher's, this one is the person's choice.
+      const r = await openSequencePr(view, { actor, draft, title: title || '', description: body || '', watch });
+      if (!r.ok) return { status: r.error === NO_WORK ? 409 : 500, body: { error: r.error } };
+      opened.push({ url: r.url });
+      emitChanged('pipelines-changed', 'updated');
+    }
+    return { status: 200, body: { ok: true, mode, prs: opened.map((p) => p.url) } };
+  } finally { CHAIN_SHIPPING.delete(id); }
+}
 
 /** The draft release pass, at boot and on the hourly until-pr timer (it polls the forge itself). */
 function releasesPass() {
@@ -7085,7 +7163,8 @@ async function openMemberPr(pipelineId, { actor = null, draft = false, onDraftFa
   if (target.error || !target.repoDir || !target.feature) return { ok: false, status: 409, error: target.error || 'the run has no branch to ship' };
   const base = stackedBaseFor(pipelineId, target);
   if (!base) return { ok: false, status: 409, error: 'the run has no base branch' };
-  const out = await createPrWithDraftRetry(createRunPr, { id: pipelineId, state, target, base, actor, draft }, onDraftFallback);
+  const summary = runSummary(readPipelineExtras, pipelineId);
+  const out = await createPrWithDraftRetry(createRunPr, { id: pipelineId, state, target, base, actor, draft, ...(summary ? { description: summary } : {}) }, onDraftFallback);
   if (!out.ok) appendAuditById(pipelineId, `Could not create the run's PR: ${out.error}`);
   return out;
 }
@@ -9473,11 +9552,16 @@ async function startAskTurn({ threadId: id, thread, ctx, model, effort, text, fi
     const origin = turnOrigin || (synthetic ? 'event' : 'person');
     // An event turn makes no title call and no suggestion call; a title the person or a design gave is never replaced.
     const helpers = turnHelperFlags({ synthetic: !!synthetic, titleWasAuto });   // the row seq is no input: a notice may come first
+    // A translated-API model stored without vision gets only an image's name (an Anthropic passthrough sends the image): say so at the top of the reply.
+    const noVisionEntry = findBridgedEntry(model);
+    const imageNote = isTranslatedApi(noVisionEntry?.upstream?.api) && noVisionEntry.upstream.capabilities?.vision === false
+      ? modelImageNotice({ label: noVisionEntry.label || noVisionEntry.id, names: attRows.filter((a) => a.kind === 'image').map((a) => a.name) })
+      : null;
     turn = createAskTurn({
       threadId: id, assistantMessageId: asstMsg.id, userMessageId: userMsg.id,
       reader: turnReader,
       prompt: handoff ? handoff.prompt : prompt, systemPrompt, restoredPrompt,
-      model, effort,
+      model, effort, imageNote,
       resumeSessionId: thread.sessionId || null,
       firstTurn: helpers.firstTurn, // P3: an event never titles the thread (D13 guard kept)
       firstText: text,
@@ -10101,27 +10185,33 @@ const BUGS_SLUG = repoSlugFromBugsUrl(APP_INFO.bugsUrl);
  * @param {Array<{name?:string, dataBase64?:string}>} list
  * @returns {Promise<string[]>}
  */
-async function writeExtras(runId, list, dirOverride = null) {
+async function writeExtras(runId, list, dirOverride = null, reserved = []) {
   if (!Array.isArray(list) || list.length === 0) return [];
   const dir = dirOverride || path.join(os.tmpdir(), `orchestrator-extras-${runId}`);
   await fsp.mkdir(dir, { recursive: true });
-  const out = [];
-  let i = 0;
-  for (const item of list) {
-    i += 1;
-    if (!item || typeof item !== 'object') continue;
-    const data = typeof item.dataBase64 === 'string' ? item.dataBase64 : '';
-    if (!data) continue;
+  // An item with a string dataBase64 ('' included) is a file; anything else is ignored and claims no name.
+  const usable = [];
+  list.forEach((item, idx) => {
+    if (!item || typeof item !== 'object' || typeof item.dataBase64 !== 'string') return;
     // Sanitize to a bare filename; fall back to a generated name.
-    let name = path.basename(String(item.name || '').trim());
-    if (!name || name === '.' || name === '..') name = `extra-${i}`;
-    const dest = path.join(dir, name);
-    try {
-      await fsp.writeFile(dest, Buffer.from(data, 'base64'));
+    usable.push({ name: extrasUploadName(item.name, idx), data: item.dataBase64 });
+  });
+  const finals = uniqueExtrasNames(usable.map((u) => u.name), reserved);
+  const out = [];
+  try {
+    for (let k = 0; k < usable.length; k += 1) {
+      const dest = path.join(dir, finals[k]);
+      try {
+        await fsp.writeFile(dest, Buffer.from(usable[k].data, 'base64'), { flag: 'wx' });
+      } catch (e) {
+        throw new Error(`Could not save the attached file "${finals[k]}" (${e && (e.code || e.message)}).`);
+      }
       out.push(dest);
-    } catch {
-      /* skip a file we cannot decode/write */
     }
+  } catch (e) {
+    for (const f of out) await fsp.rm(f, { force: true }).catch(() => {});
+    await fsp.rmdir(dir).catch(() => {});
+    throw e;
   }
   return out;
 }

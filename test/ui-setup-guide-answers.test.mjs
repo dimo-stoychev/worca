@@ -9,7 +9,7 @@ import {
   normalizeGheHost, copilotHostOf, copilotHostMove, GHE_HOST_LINE, COPILOT_MOVE_LINE,
   claudeMissing, runHarness, stepDiffers, resetStep, harnessCards, signInCommand, builtInModels, featuredModels, harnessModels, harnessModelCount,
   HARNESS_NAMES, harnessName, INSTALL_HINTS, installHint, welcomeFindings, picturesBody, TYPE_MODEL_ID, readyState, onlyRoleTestsFailed,
-  syncImports, pendingCopilotModels, teamSwitch, modelsTab, namedImports,
+  syncImports, pendingCopilotModels, teamSwitch, modelsTab, namedImports, smartNamesOn, smartNamingLock,
 } from '../ui/public/setup-assistant/answers.mjs';
 import { normalizeGheHost as coreNormalizeGheHost, copilotBlockHost } from '../src/core/ghe-host.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -740,7 +740,7 @@ test('diffRows: the five values and lines', () => {
   assert.equal(by.roles.value, 'Chosen for each job');
   assert.equal(by.roles.line, 'Deep thinking Opus 5.5, Everyday tasks Let Claude Code decide, Quick jobs GPT-6 Sol (Copilot) · Chat same as Everyday tasks, Pictures on');
   assert.equal(by.prefs.value, 'Simple interface, $5 per run');
-  assert.equal(by.prefs.line, 'Agents run in Local, PR descriptions on, run names on');
+  assert.equal(by.prefs.line, 'Agents run in Local, PR descriptions on, run names off');
 
   a.network = { ...a.network, mode: 'proxy', host: 'proxy.acme.example', port: '' };
   a.harness.picked = ['claude', 'codex']; a.work.runEngine = 'codex';
@@ -816,4 +816,41 @@ test('readyState: the four titles and subtitles', () => {
   assert.equal(onlyRoleTestsFailed(job(['settings', 'failed'], ['role-test.claude.deep', 'failed']).results), false);
   assert.equal(onlyRoleTestsFailed(job(['settings', 'ok']).results), false, 'nothing failed');
   assert.equal(onlyRoleTestsFailed(null), false);
+});
+
+test('Smart run names: flag answer, one rule for switch and summary, body, reset, field routing, lock', () => {
+  const on = saved({ settings: { ...SETTINGS, flags: { smartRunNaming: true } } });
+  const off = saved();
+  assert.deepEqual(initialAnswers({ saved: off, entry: 'rerun' }).flags, { smartRunNaming: false });
+  assert.deepEqual(initialAnswers({ saved: on, entry: 'rerun' }).flags, { smartRunNaming: true });
+  // smartNamesOn: the flag and both suggestions.
+  const both = { suggestTitle: true, suggestBranch: true };
+  assert.equal(smartNamesOn({ flags: { smartRunNaming: false }, work: { smartNaming: both } }), false);
+  assert.equal(smartNamesOn({ flags: { smartRunNaming: true }, work: { smartNaming: both } }), true);
+  assert.equal(smartNamesOn({ flags: { smartRunNaming: true }, work: { smartNaming: { suggestTitle: true, suggestBranch: false } } }), false);
+  // The body: untouched sends nothing; a flipped flag answer sends the flag.
+  const a = initialAnswers({ saved: off, entry: 'rerun' });
+  assert.deepEqual(buildApplyBody(off, a), {});
+  a.flags.smartRunNaming = true;
+  assert.deepEqual(buildApplyBody(off, a), { flags: { smartRunNaming: true } });
+  // The Review line and its changed mark follow the same rule.
+  const row = (s, x) => diffRows(s, x, {}).find((r) => r.step === 'prefs');
+  assert.match(row(off, a).line, /run names on$/);
+  assert.equal(row(off, a).changed, true);
+  const b = initialAnswers({ saved: off, entry: 'rerun' });
+  assert.match(row(off, b).line, /run names off$/);
+  assert.equal(row(off, b).changed, false);
+  // A team value that turns one suggestion off, or a team record with the flag off, reads off in both places.
+  const c = initialAnswers({ saved: on, entry: 'rerun' }); c.work.smartNaming = { suggestTitle: false };
+  assert.equal(smartNamesOn(c), false);
+  assert.match(row(on, c).line, /run names off$/);
+  const d = initialAnswers({ saved: off, entry: 'rerun' }); d.work.smartNaming = both;
+  assert.equal(smartNamesOn(d), false);
+  // Reset on Preferences restores the flag answer.
+  resetStep('prefs', a, initialAnswers({ saved: off, entry: 'rerun' }));
+  assert.equal(a.flags.smartRunNaming, false);
+  assert.equal(stepOfField('flags.smartRunNaming'), 'prefs');
+  assert.equal(smartNamingLock({ flags: [{ key: 'smartRunNaming', locked: true }] }), 'Locked by WORCA_FLAGS');
+  assert.equal(smartNamingLock({ flags: [{ key: 'smartRunNaming', locked: false }] }), null);
+  assert.equal(smartNamingLock({}), null);
 });

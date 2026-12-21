@@ -8,7 +8,7 @@ import { markTile, modelMark } from '../models/brand-marks.mjs';
 import { LEVEL_INFO } from '../ui-level.mjs';
 import { connectionOf, PROVIDER_LABELS } from '../../../src/shared/connections.mjs';
 import { ROLE_LABELS, MODEL_ROLES, isCliDecides, decidesLabel } from '../../../src/shared/model-roles.mjs';
-import { diffRows, harnessModelCount, harnessName, runHarness, pendingCopilotModels, EFFORT_LABELS } from './answers.mjs';
+import { diffRows, smartNamesOn, harnessModelCount, harnessName, runHarness, pendingCopilotModels, EFFORT_LABELS } from './answers.mjs';
 import { EXEC_ENV_CHOICES } from './step-preferences.mjs';
 import { el as make, button as makeButton, badge, resultRow } from './ui.mjs';
 import { icon } from '../icons.mjs';
@@ -139,7 +139,7 @@ export function paintReady(ctx) {
   const place = EXEC_ENV_CHOICES.find((c) => c.name === (w.execEnv || 'local'))?.label || w.execEnv;
   const summary = el('ul', 'sg-ready-summary');
   for (const t of [`Internet: ${S.answers.network.mode === 'proxy' ? 'proxy' : 'direct'}`, `Interface: ${LEVEL_INFO[level]?.label || level}`,
-    `Agents run: ${place}`, `Spending: ${spendingWords(w)}`]) summary.append(el('li', 'sg-ready-item', t));
+    `Agents run: ${place}`, `Spending: ${spendingWords(w)}`, ...(smartNamesOn(S.answers) ? ['Smart run names: on'] : [])]) summary.append(el('li', 'sg-ready-item', t));
   card.append(summary);
   out.append(card);
   return out;

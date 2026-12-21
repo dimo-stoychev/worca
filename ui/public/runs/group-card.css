@@ -7,7 +7,7 @@
 .gcard-hl{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;}
 .gcard-title{margin:0;font:600 var(--fs-display)/var(--lh-title) var(--sans);letter-spacing:-.025em;color:var(--ink);overflow-wrap:anywhere;}
 .gcard-sub{font-size:var(--fs-subpage);color:var(--ink-2);font-variant-numeric:tabular-nums;}
-.gcard-sub[hidden],.gcard-help[hidden],.gcard-stats[hidden],.gcard-stat[hidden],.gcard-act[hidden],.gcard-line[hidden],.gcard-act-help[hidden]{display:none;}
+.gcard-sub[hidden],.gcard-help[hidden],.gcard-stats[hidden],.gcard-stat[hidden],.gcard-act[hidden],.gcard-line[hidden],.gcard-act-help[hidden],.gcard-act-why[hidden]{display:none;}
 .gcard-help{margin:6px 0 0;max-width:64ch;font-size:var(--fs-body);line-height:var(--lh-body);color:var(--ink-2);overflow-wrap:anywhere;}
 .gcard-stats{display:flex;gap:28px;}
 .gcard-stat{display:flex;flex-direction:column;align-items:flex-end;}
@@ -20,6 +20,7 @@
 .gcard-act-info{min-width:0;}
 .gcard-act-title{font-size:var(--fs-body);font-weight:500;line-height:22px;color:var(--ink);overflow-wrap:anywhere;}
 .gcard-act-help{font-size:var(--fs-body);line-height:20px;color:var(--ink-2);overflow-wrap:anywhere;}
+.gcard-act-why{font-size:var(--fs-meta);line-height:20px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .gcard-act-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
 .gcard-act-model,.gcard-act-head{display:contents;}
 .gcard-act-head[hidden]{display:none;}

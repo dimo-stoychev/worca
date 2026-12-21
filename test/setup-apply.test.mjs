@@ -1056,3 +1056,109 @@ test('the vault turned off: detection offers nothing and the move step says wher
   assert.deepEqual(await moveIntoVault({ env: {} }), { ok: false, line: 'The secret vault is off. Turn it on in Settings › General › Secret vault. Nothing was moved.' });
   seed({});
 });
+
+// ── flags group: the setup guide's "Smart run names" switch ──
+const flagsMod = await import('../src/core/flags.mjs');
+async function withFlagsEnv(value, fn) {
+  const prev = process.env.WORCA_FLAGS;
+  if (value === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = value;
+  try { return await fn(); } finally { if (prev === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = prev; }
+}
+const flagRefusal = (body, deps) => planSetupApply(body, deps).then(() => null, (e) => e);
+
+test('flags: on sets the flag through the flag service and both suggestions on', async () => {
+  seed({ smartNaming: { suggestTitle: false } });
+  const { deps } = fakeDeps();
+  const { plan } = await applyAll({ flags: { smartRunNaming: true }, work: { smartNaming: { suggestTitle: true, suggestBranch: true } } }, deps);
+  assert.deepEqual(plan.flags, { smartRunNaming: true });
+  assert.ok(plan.written.includes('flags'));
+  assert.deepEqual(plan.values.flags, { smartRunNaming: true });
+  assert.deepEqual(read().flags, { smartRunNaming: true });
+  assert.notEqual(read().smartNaming?.suggestTitle, false);
+});
+
+test('flags: off clears the stored flag and leaves the suggestions alone', async () => {
+  seed({ flags: { smartRunNaming: true }, smartNaming: { suggestTitle: false } });
+  const { deps } = fakeDeps();
+  await applyAll({ flags: { smartRunNaming: false } }, deps);
+  assert.ok(!('smartRunNaming' in (read().flags || {})));
+  assert.deepEqual(read().smartNaming, { suggestTitle: false });
+});
+
+test('flags: the resolved value again plans and writes nothing', async () => {
+  for (const [stored, v] of [[{ flags: { smartRunNaming: true } }, true], [{ theme: 'dark' }, false]]) {
+    seed(stored);
+    const bytes = readFileSync(settingsPath(), 'utf8');
+    const { deps } = fakeDeps();
+    const { plan } = await applyAll({ flags: { smartRunNaming: v } }, deps);
+    assert.equal(plan.flags, null);
+    assert.deepEqual(plan.written, []);
+    assert.equal(readFileSync(settingsPath(), 'utf8'), bytes);
+  }
+});
+
+test('flags: a flag locked by WORCA_FLAGS refuses a change and writes nothing', async () => {
+  seed({ theme: 'dark' });
+  const bytes = readFileSync(settingsPath(), 'utf8');
+  await withFlagsEnv('-smartRunNaming', async () => {
+    const { deps } = fakeDeps();
+    const err = await flagRefusal({ flags: { smartRunNaming: true } }, deps);
+    assert.ok(err instanceof SetupFieldError);
+    assert.equal(err.field, 'flags.smartRunNaming');
+    assert.equal(err.code, 'FLAG_LOCKED');
+    const same = await applyAll({ flags: { smartRunNaming: false } }, deps);
+    assert.deepEqual(same.plan.written, []);
+  });
+  assert.equal(readFileSync(settingsPath(), 'utf8'), bytes);
+});
+
+test('flags: a non-boolean and an unknown field are refused', async () => {
+  seed({});
+  const { deps } = fakeDeps();
+  const bad = await flagRefusal({ flags: { smartRunNaming: 'yes' } }, deps);
+  assert.equal(bad.field, 'flags.smartRunNaming');
+  assert.match(bad.message, /must be true or false/);
+  const other = await flagRefusal({ flags: { other: true } }, deps);
+  assert.match(other.message, /Worca has no setup field “flags\.other”/);
+});
+
+test('flags: a flags change on disk between plan and commit is a conflict and sets nothing', async () => {
+  seed({});
+  const { deps } = fakeDeps();
+  const plan = await planSetupApply({ flags: { smartRunNaming: true } }, deps);
+  seed({ flags: { smartRunNaming: false } });
+  await assert.rejects(commitSetupPlan(plan, deps), SetupConflictError);
+  assert.ok(!read().flags?.smartRunNaming);
+});
+
+test('flags: the flag is stored by the one settings write, so a failing write leaves nothing stored', async () => {
+  seed({ smartNaming: { suggestTitle: false } });
+  const bytes = readFileSync(settingsPath(), 'utf8');
+  const { deps } = fakeDeps();
+  const plan = await planSetupApply({ flags: { smartRunNaming: true }, work: { smartNaming: { suggestTitle: true } } }, deps);
+  const calls = [];
+  await assert.rejects(commitSetupPlan(plan, { ...deps, writeSettingsKeys: async (v) => { calls.push(v); throw new Error('disk'); }, emitFlags: () => calls.push('emit') }), /disk/);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].flags, { smartRunNaming: true });
+  assert.equal(readFileSync(settingsPath(), 'utf8'), bytes);
+});
+
+test('POST /api/setup/apply: the flag change reaches the flag events; a locked flag is a 400', async () => {
+  seed({});
+  const seen = [];
+  const on = (m) => seen.push(m);
+  flagsMod.flagEvents.on('changed', on);
+  try {
+    const res = await post({ flags: { smartRunNaming: true } });
+    assert.equal(res.status, 202);
+    await settled((await res.json()).id);
+    assert.equal(seen.at(-1)?.smartRunNaming, true);
+  } finally { flagsMod.flagEvents.off('changed', on); }
+  await withFlagsEnv('smartRunNaming', async () => {
+    const res = await post({ flags: { smartRunNaming: false } });
+    assert.equal(res.status, 400);
+    const j = await res.json();
+    assert.equal(j.field, 'flags.smartRunNaming');
+    assert.equal(j.code, 'FLAG_LOCKED');
+  });
+});

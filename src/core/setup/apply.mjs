@@ -8,6 +8,7 @@ import {
   nextModelRoles, nextAskModels, nextNetworkProxy, nextProviders,
   nextSyncSettings, nextNetworkWait, assertHideBuiltinModelsInput, DEFAULT_HIDE_BUILTIN_MODELS, assertExecEnvInput, sealSecrets,
 } from '../settings.mjs';
+import { listFlags, planFlags, allFlags, flagEvents } from '../flags.mjs';
 import { copilotBlockHost } from '../ghe-host.mjs';
 import { settingsErrorReply, userLine, INTERNAL_KEY } from '../settings-errors.mjs';
 import { assertProxyLoginInput, savedLoginRefusal, saveProxyLogin, ProxyLoginError } from '../proxy-credentials.mjs';
@@ -24,6 +25,7 @@ export const SETUP_GROUPS = Object.freeze({
   models: Object.freeze(['modelRoles', 'askModels', 'testRoles']),
   work: Object.freeze(['uiLevel', 'pipelineCostLimitUsd', 'totalCostLimitUsd', 'costLimitResetPeriod', 'autoGeneratePrDescription', 'smartNaming', 'runEngine',
     'hideBuiltinModels', 'sync', 'networkWait', 'execEnv']),
+  flags: Object.freeze(['smartRunNaming']),
 });
 const PROVIDER_FIELDS = Object.freeze({
   copilot: ['accountType', 'enterpriseHost', 'signIn', 'importModels'],
@@ -134,11 +136,11 @@ async function sealProviderKey(name, patch, current) {
  * secret vault on, a provider key is sealed into the vault here (an entry stays orphaned when a later field
  * fails or the commit conflicts). `rechecks` carries each seal's plain-fallback recheck for commitSetupPlan.
  * @throws {SetupFieldError} the first invalid field, as { field, message, code? }
- * @returns {Promise<{values:Record<string,any>, written:string[], before:Record<string,any>, steps:object[], refused:object[], fromStep:string|null, rechecks:{name:string, recheck:(settings:object)=>void}[]}>}
+ * @returns {Promise<{values:Record<string,any>, written:string[], before:Record<string,any>, steps:object[], refused:object[], fromStep:string|null, rechecks:{name:string, recheck:(settings:object)=>void}[], flags:Record<string,boolean>|null}>}
  */
 export async function planSetupApply(body, deps = {}) {
   // checkProxy has no default on purpose: a caller that forgets it must not skip the UNTESTED gate (fail closed).
-  const d = { readSettings, brokerRefusal, checkProxy: null, checkModelRoles: async (p) => p, checkAskModels: async (p) => p,
+  const d = { readSettings, listFlags, brokerRefusal, checkProxy: null, checkModelRoles: async (p) => p, checkAskModels: async (p) => p,
     endpointModels: (o) => endpointModelsForImport(o),
     fixedPortNow: () => null, ...deps };
   if (!isObj(body)) throw new SetupFieldError(null, 'Send the setup as one JSON object.');
@@ -291,6 +293,22 @@ export async function planSetupApply(body, deps = {}) {
   const written = Object.keys(next).filter((k) => !sameValue(next[k], current[k]));
   const values = Object.fromEntries(written.map((k) => [k, next[k]]));
   const before = Object.fromEntries(written.map((k) => [k, current[k]]));
+  // ── flags ── (through the flag service, never as a raw settings value; an unchanged value plans nothing)
+  let flags = null;
+  if (own(body, 'flags') && own(body.flags, 'smartRunNaming')) {
+    const v = body.flags.smartRunNaming;
+    if (typeof v !== 'boolean') throw new SetupFieldError('flags.smartRunNaming', '“Smart run names” must be true or false.');
+    const row = d.listFlags().find((f) => f.key === 'smartRunNaming');
+    if (row && row.on !== v) {
+      if (row.locked) throw new SetupFieldError('flags.smartRunNaming', 'Smart run names is locked by WORCA_FLAGS.', 'FLAG_LOCKED');
+      flags = { smartRunNaming: v };
+      // The stored map rides in the one settings write (an empty map removes the key), so a failure cannot half-apply.
+      values.flags = planFlags(flags);
+      if (!Object.keys(values.flags).length) values.flags = undefined;
+      written.push('flags');
+      before.flags = current.flags;
+    }
+  }
   // A failed swap is retried with the same body: networkProxy is then already stored (not written), so the
   // step is also planned when the retry names it (architect-1-1).
   if (own(network, 'networkProxy') && (written.includes('networkProxy') || fromStep === 'proxy-swap')) {
@@ -320,7 +338,7 @@ export async function planSetupApply(body, deps = {}) {
     }
   }
   if (fromStep !== null && !steps.some((s) => s.id === fromStep)) throw new SetupFieldError('fromStep', 'That step is not part of this setup, so there is nothing to retry there.');
-  return { values, written, before, steps, refused, fromStep, rechecks };
+  return { values, written, before, steps, refused, fromStep, rechecks, flags };
 }
 
 /**
@@ -340,7 +358,9 @@ export async function commitSetupPlan(plan, deps = {}) {
       throw err;
     }
   }
-  return (deps.writeSettingsKeys || writeSettingsKeys)(plan.values);
+  const keys = Object.keys(plan.values).length ? await (deps.writeSettingsKeys || writeSettingsKeys)(plan.values) : [];
+  if (plan.flags) (deps.emitFlags || (() => flagEvents.emit('changed', allFlags())))();
+  return keys;
 }
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;

@@ -63,6 +63,12 @@ export function chatAttachRefusal({ engine, kind, pdf = false }) {
   return null;
 }
 
+/** The notice for an image sent to a model stored without vision: the same wording as the engine-switch confirm. */
+export function modelImageNotice({ label, names }) {
+  if (!Array.isArray(names) || !names.length) return null;
+  return `${label} cannot view ${names.join(', ')}: it gets only the name${names.length > 1 ? 's' : ''}.`;
+}
+
 /** The chat engines that take every `what` ('images', 'pdfs'), as words: 'Claude, Copilot, Gemini CLI, OpenCode or Qwen Code'. */
 export function chatEnginesTaking(...what) {
   const names = CHAT_ENGINE_NAMES.filter((e) => what.every((w) => ENGINES[e].chat[w] === true)).map((e) => ENGINES[e].label);

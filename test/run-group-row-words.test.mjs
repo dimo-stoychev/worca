@@ -127,3 +127,9 @@ test('groupPrNumber and the PR counts skip closed and in-base PRs, and open ones
   assert.deepEqual(groupRowLine(base(pr(7, { inBase: true }), pr(8)), opts).rest, ['PR #8 in review']);
   assert.deepEqual(groupRowLine(base(pr(7, { id: 'closed' }), pr(8)), opts).rest, ['PR #8 in review']);
 });
+
+test('a sequence that will still open its own PR reads Opening on its row, with no current run', () => {
+  const done = (n) => ({ position: n, title: `Run ${n}`, pipelineId: `p${n}`, kind: 'hist', run: { status: 'done' } });
+  const item = groupRow({ id: 'seq_1', groupKind: 'sequence', title: 'T', opens: { mode: 'one', opensItself: true }, members: [done(1), done(2)] }, { now: NOW });
+  assert.deepEqual(groupRowLine(item, opts).lead, 'Opening its pull request');
+});

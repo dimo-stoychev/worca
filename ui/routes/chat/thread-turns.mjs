@@ -316,6 +316,7 @@ app.post('/api/ask/threads/:id/messages', async (req, res) => {
         maxFiles: ASK_LIMITS.attachment.maxFiles, maxBytesPerFile: ASK_LIMITS.attachment.maxBytesPerFile,
         maxBytesPerBinaryFile: ASK_LIMITS.attachment.maxBytesPerBinaryFile, maxBytesTotal: ASK_LIMITS.attachment.maxBytesPerMessage,
         hash: false,
+        allowEmpty: true,
         refuse: (cls, name) => {
           // Runs for a LISTED extension only (an unlisted one needs no viewing capability).
           // D16: what the chat's engine cannot take (a Codex chat no PDF; Copilot, Gemini CLI and Qwen Code no image or

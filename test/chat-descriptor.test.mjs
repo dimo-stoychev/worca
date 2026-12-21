@@ -7,7 +7,7 @@ import { CHAT_ENGINES, chatDescriptor, chatDescriptors, chatCostCapRefusal, chat
 import { makeChatDescriptor } from '../src/core/engines/chat-descriptor.mjs';
 import { listEngines } from '../src/core/engines/index.mjs';
 import { ASK_ENGINES, lockedChatEngine } from '../src/core/model-env.mjs';
-import { ENGINES, CHAT_ENGINE_NAMES, chatAttachRefusal } from '../src/shared/engine-switch.mjs';
+import { ENGINES, CHAT_ENGINE_NAMES, chatAttachRefusal, modelImageNotice } from '../src/shared/engine-switch.mjs';
 
 test('the engines with a chat descriptor are the Ask engines, in engine order', () => {
   assert.deepEqual(CHAT_ENGINES, ASK_ENGINES);
@@ -97,4 +97,11 @@ test('chatEngineGate: the turn gate\'s checks, in its order, without a turn (#94
   assert.deepEqual(await chatEngineGate(old, { model: 'gpt-5.5' }), { message: 'codex is too old', code: 'codex-not-ready', notReady: true });
   const seam = await chatEngineGate(d, { model: 'gpt-5.5', seams: { preflight: async () => ({}) } });
   assert.equal(seam, null, 'a seam replaces the adapter call, as the turn\'s deps do');
+});
+
+test('modelImageNotice names the model and the images, singular and plural; no images gives null', () => {
+  assert.equal(modelImageNotice({ label: 'M', names: ['a.png'] }), 'M cannot view a.png: it gets only the name.');
+  assert.equal(modelImageNotice({ label: 'M', names: ['a.png', 'b.png'] }), 'M cannot view a.png, b.png: it gets only the names.');
+  assert.equal(modelImageNotice({ label: 'M', names: [] }), null);
+  assert.equal(modelImageNotice({ label: 'M', names: null }), null);
 });

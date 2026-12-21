@@ -638,6 +638,25 @@ test('the ready screen: a first start with a provider: Worca is ready, Open Sett
   } finally { h.close(); }
 });
 
+test('the ready screen: Smart run names turned on adds the chip Smart run names: on, last; turned off again, no chip', async () => {
+  const chips = (h) => h.$$('.sg-ready-summary .sg-ready-item').map((n) => n.textContent);
+  const on = await open({ entry: 'first', deps: readyDeps(READY), routes: APPLY });
+  try {
+    await on.nav('prefs');
+    await on.toggle('.sg-body input.sg-smart-naming');
+    await applyToReady(on);
+    assert.deepEqual(chips(on), ['Internet: direct', 'Interface: Simple', 'Agents run: Local', 'Spending: $7 per run', 'Smart run names: on']);
+  } finally { on.close(); }
+  const off = await open({ entry: 'first', deps: readyDeps(READY), routes: APPLY });
+  try {
+    await off.nav('prefs');
+    await off.toggle('.sg-body input.sg-smart-naming');
+    await off.toggle('.sg-body input.sg-smart-naming');
+    await applyToReady(off);
+    assert.equal(chips(off).some((t) => t.startsWith('Smart run names')), false);
+  } finally { off.close(); }
+});
+
 // :2690
 test('the ready screen: a re-run: Finish with Share after an Apply, no next', async () => {
   const h = await open({ entry: 'rerun', proxy: PROXY_ON, deps: readyDeps(READY), routes: APPLY });

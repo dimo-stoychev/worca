@@ -3,7 +3,7 @@
 import { flagEnabled } from './flags.mjs';
 import { smartNaming } from './settings.mjs';
 import { auxTextCall, sanitizeTitle, isRefusalTitle, capTitleWords } from './title.mjs';
-import { sanitizeBranchName, suggestBranchName, deriveBranchSlug, listLocalBranches } from './worktree.mjs';
+import { sanitizeBranchName, suggestBranchName, deriveBranchSlug, listLocalBranches, branchWithSuffix } from './worktree.mjs';
 import { renderBranch, normalizeType } from '../shared/naming/pattern.mjs';
 import { modelFacts } from './model-tiers.mjs';
 import { modelForJob } from './model-roles.mjs';
@@ -23,7 +23,7 @@ export function deriveBranchName({ prompt, title, pipelineId, ticket = '', proje
 /** An existing local branch is never silently reused for a name WE derived: append -shortId. */
 export async function uniqueBranch(projectDir, name, pipelineId, list = listLocalBranches) {
   const have = new Set(await list(projectDir));
-  return have.has(name) ? sanitizeBranchName(`${name}-${shortOf(pipelineId)}`) : name;
+  return have.has(name) ? branchWithSuffix(name, shortOf(pipelineId)) : name;
 }
 
 /** The Run naming job's pick over the project-less catalog: what a suggestion runs on when the caller passes none. */

@@ -91,7 +91,7 @@ test('POST import: the entry is free, keyless, ready, and carries the served win
   assert.deepEqual(entry.cost, { free: true });
   assert.equal(entry.upstream.baseUrl, endpointUrl);
   assert.equal(entry.upstream.apiKey, undefined, 'a local endpoint needs no key');
-  assert.deepEqual(entry.upstream.capabilities, { toolCalls: true, maxPromptTokens: 65536 });
+  assert.deepEqual(entry.upstream.capabilities, { toolCalls: true, vision: false, maxPromptTokens: 65536 });
   assert.equal(entry.bridged, 'openai');
   assert.equal(entry.needsSignIn, false, 'ready without a key: the base URL is local');
   assert.deepEqual(entry.efforts, ['medium']);

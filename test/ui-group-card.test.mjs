@@ -2,6 +2,7 @@
 // the action row, for every board-4 state (jsdom, fixtures of test/fixtures/group-card-states.mjs).
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { buildGroupCard, paintGroupCard } from '../ui/public/group-card.mjs';
@@ -14,17 +15,18 @@ const trackDom = useDomRelease(afterEach);
 const at = (iso) => new Date(iso).toISOString().slice(11, 16);
 const S = (key) => GROUP_CARD_STATES.find((s) => s.key === key);
 
-function mount(key, { cost = '$14.90' } = {}) {
+function mount(key, { cost = '$14.90', facts = null } = {}) {
   const doc = trackDom(new JSDOM('<!doctype html><body></body>')).window.document;
   const card = buildGroupCard(doc);
   doc.body.append(card);
-  const s = S(key);
+  const s = { ...S(key) };
+  if (facts) s.facts = { ...s.facts, ...facts };
   const calls = { model: [], head: [] };
   const paint = () => {
     const gc = groupCard(s.row, { now: s.now, clock: groupClock, at, facts: s.facts });
     const labels = gc.action ? gc.action.labels : {};
     const stop = s.row.stop;
-    const head = groupHead({ state: s.row.model.state, prs: groupPrList(s.row), stop: stop || null, owned: s.row.groupKind === 'sequence',
+    const head = groupHead({ state: s.row.model.state, prs: groupPrList(s.row), stop: stop || null,
       words: gc.action ? { cancel: labels['seq-cancel'], skip: labels['seq-skip'], retry: labels['seq-retry'], ...(stop && stop.waiting === 0 ? { endHere: labels['seq-skip'] } : {}) } : null });
     paintGroupCard(card, gc, { cost, onAction: (v) => calls.model.push(v), head,
       paintHead: (acts, slot, h) => {
@@ -113,14 +115,48 @@ test('the buttons call the existing handlers with the existing verbs', () => {
   assert.deepEqual(m.calls.head, ['open-pr']);
 });
 
-test('kinds: a chain failed draws no seq-* button; a ready sequence draws no Create PR; the Create PR button keeps the ship slot', () => {
+test('kinds: a chain failed draws no seq-* button; a ready sequence draws Create PR once; the Create PR button keeps the ship slot', () => {
   const chain = mount('failed-chain');
   assert.ok(!chain.card.querySelector('[data-head^="seq-"]'));
   assert.deepEqual(buttons(chain.card).filter(Boolean), ['Retry run 3']);
   assert.equal(chain.card.querySelector('.gcard-act-model .btn').disabled, true, 'a chain\'s retry stays drawn disabled');
   const seq = mount('ready-sequence');
-  assert.deepEqual(buttons(seq.card).filter(Boolean), []);
+  assert.deepEqual(buttons(seq.card).filter(Boolean), ['Create PR']);
   assert.equal(seq.card.querySelector('.gcard-act-title').textContent, 'No pull request yet');
+});
+
+test('a ready sequence whose PR was not opened shows the reason on one line, as text, with the full text in the tooltip', () => {
+  const long = `${'the host refused the push '.repeat(10)}<b>x</b><img src=x onerror=alert(1)>`;
+  const { card, doc } = mount('ready-sequence', { facts: { pr: { notOpened: long } } });
+  const why = card.querySelector('.gcard-act-why');
+  assert.ok(long.length > 200);
+  assert.equal(why.hidden, false);
+  assert.equal(why.textContent, `Pull request not opened: ${long}`);
+  assert.equal(why.title, why.textContent);
+  assert.equal(why.children.length, 0, 'text only');
+  assert.equal(card.querySelector('.gcard-act-title').textContent, 'No pull request yet');
+  assert.equal(card.querySelector('.gcard-act-help').textContent, 'No run kept a branch to ship.', 'the help stays');
+  assert.deepEqual(buttons(card).filter(Boolean), ['Create PR']);
+  assert.ok(why.previousElementSibling.classList.contains('gcard-act-help'));
+  assert.equal(doc.querySelectorAll('img').length, 0);
+});
+
+test('without a stored reason the line is hidden, and a repaint without it hides it again', () => {
+  const plain = mount('ready-sequence');
+  assert.equal(plain.card.querySelector('.gcard-act-why').hidden, true);
+  const m = mount('ready-sequence', { facts: { pr: { notOpened: 'refused' } } });
+  assert.equal(m.card.querySelector('.gcard-act-why').hidden, false);
+  const gc = groupCard(S('ready-sequence').row, { now: S('ready-sequence').now, clock: groupClock, at });
+  paintGroupCard(m.card, gc, { cost: '$1', onAction: () => {} });
+  const why = m.card.querySelector('.gcard-act-why');
+  assert.deepEqual([why.hidden, why.title, why.textContent], [true, '', '']);
+});
+
+test('the reason line is one ellipsised line, hidden when empty', () => {
+  const css = readFileSync(new URL('../ui/public/runs/group-card.css', import.meta.url), 'utf8');
+  const rule = css.split('\n').find((l) => l.startsWith('.gcard-act-why{'));
+  for (const d of ['white-space:nowrap', 'text-overflow:ellipsis', 'overflow:hidden']) assert.ok(rule.includes(d), d);
+  assert.match(css, /\.gcard-act-why\[hidden\]/);
 });
 
 test('a sequence landed by its last run\'s PR: Merged, the PR and its branch on the action row, View PR', () => {
@@ -129,7 +165,7 @@ test('a sequence landed by its last run\'s PR: Merged, the PR and its branch on 
   assert.equal(card.querySelector('.gcard-sub').textContent, '2 runs done');
   assert.equal(card.dataset.tone, 'merged');
   assert.equal(card.querySelector('.gcard-act-title').textContent, 'PR #1899 merged into feat/chat-flow');
-  assert.equal(card.querySelector('.gcard-act-help').textContent, 'It held the work of all two runs.');
+  assert.equal(card.querySelector('.gcard-act-help').textContent, 'It held the work of both runs.');
   assert.ok(card.querySelector('.gcard-act-icon .status-dot.is-violet'));
   assert.deepEqual(buttons(card).filter(Boolean), ['View PR']);
   assert.equal(card.querySelector('.gcard-line .rl-runs').dataset.tone, 'merged');

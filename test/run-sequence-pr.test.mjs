@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { useSandboxHome } from './helpers/source-branch-current.mjs';
 import { seedPipelineRow } from './helpers/db-seed.mjs';
-import { sequencePrBody } from '../src/core/run-sequence-pr.mjs';
+import { sequencePrBody, sequencePrHead, keptForPr, lastReviewSummary, runSummary } from '../src/core/run-sequence-pr.mjs';
 
 useTempHome(after, 'worca-run-sequence-pr-');
 useSandboxHome(after);
@@ -172,6 +172,29 @@ test('openSequencePr: one PR from the last finished member whose branch is kept,
   assert.deepEqual(w.watched.map((o) => [o.prUrl, o.pipelineId, o.enabled, o.enabledBy]), [['https://github.com/o/r/pull/9', 'b3', true, 'ana']]);
 });
 
+test('sequencePrHead: the last done, non-planning member whose branch is kept', () => {
+  const m = (position, state, run, over = {}) => ({ position, state, run, ...over });
+  const br = { a: { feature: 'a' }, b: { feature: 'b' }, c: { feature: 'c', branchKept: false }, d: { feature: 'd' }, p: { feature: 'p' } };
+  const of = (r) => br[r];
+  assert.equal(sequencePrHead([m(3, 'done', 'c'), m(1, 'done', 'a'), m(2, 'done', 'b')], of).run, 'b', 'order by position, unkept skipped');
+  assert.equal(sequencePrHead([m(1, 'done', 'a'), m(2, 'skipped', 'b')], of).run, 'a', 'skipped is never the head');
+  assert.equal(sequencePrHead([m(1, 'done', 'a'), m(2, 'done', 'p', { plans: true })], of).run, 'a', 'planning run is never the head');
+  assert.equal(sequencePrHead([m(1, 'done', 'zz')], of), null, 'a missing branch');
+  assert.equal(keptForPr(null), false);
+  assert.equal(keptForPr({ feature: 'x', branchKept: false }), false);
+  assert.equal(keptForPr({ feature: 'x' }), true);
+});
+
+test('openSequencePr: title, description and watch overrides', async () => {
+  const view = { id: 'seq_0123456789ab', title: 'T', sourceBranch: 'main', members: [{ position: 1, title: 'a', state: 'done', run: 'b1' }] };
+  const w = fakes({ states: { b1: kept('b1') } });
+  await seqPr.openSequencePr(view, { actor: 'ana', title: 'My title', description: 'My body', watch: false }, w.deps);
+  assert.deepEqual([w.created[0].title, w.created[0].description, w.watched.length], ['My title', 'My body', 0]);
+  const d = fakes({ states: { b1: kept('b1') } });
+  await seqPr.openSequencePr(view, { actor: 'ana', title: '', description: '' }, d.deps);
+  assert.deepEqual([d.created[0].title, d.watched.length], ['T', 1], 'empty strings fall back');
+});
+
 test('openSequencePr of a growing sequence: the planning run is never the head and gets no record', async () => {
   const view = { id: 'seq_0123456789ab', title: 'Team accounts', sourceBranch: 'main', members: [
     { position: 1, title: 'Plan: Team accounts', state: 'done', run: 'p1', plans: true },
@@ -211,4 +234,50 @@ test('the route module: the ended event and Cancel the rest reach the PR finishe
     assert.deepEqual(calls, ['seq_0123456789ab', id]);
   } finally { finish.setPrAutoFinisher(was); }
   assert.equal(typeof routes.noteSequenceStatesNow, 'function');
+});
+
+test('lastReviewSummary: the highest impl cycle with a summary; plan reviews and empty summaries are skipped', () => {
+  const reviews = [{ kind: 'impl', cycle: 1, summary: 'first' }, { kind: 'impl', cycle: 2, summary: 'second' }, { kind: 'impl', cycle: 3, summary: '' }, { kind: 'plan', cycle: 4, summary: 'no' }];
+  assert.equal(lastReviewSummary(() => ({ reviews }), 'p'), 'second');
+});
+
+test('lastReviewSummary: a reader that throws or returns nothing reads as none', () => {
+  assert.equal(lastReviewSummary(() => { throw new Error('db'); }, 'p'), '');
+  assert.equal(lastReviewSummary(() => null, 'p'), '');
+});
+
+test('runSummary: trimmed and cut to 600 characters; whitespace only is none', () => {
+  assert.equal(runSummary(() => ({ reviews: [{ kind: 'impl', cycle: 1, summary: `  ${'x'.repeat(650)}` }] }), 'p'), 'x'.repeat(600));
+  assert.equal(runSummary(() => ({ reviews: [{ kind: 'impl', cycle: 1, summary: '   ' }] }), 'p'), '');
+});
+
+const summaryOfText = (summary) => runSummary(() => ({ reviews: [{ kind: 'impl', cycle: 1, summary }] }), 'p');
+
+test('runSummary: a code fence the cut leaves open goes, whole fences stay', () => {
+  const whole = 'Done.\n\n```js\na();\n```\n\nMore.';
+  assert.equal(summaryOfText(whole), whole);
+  assert.equal(summaryOfText(`${whole}\n\n\`\`\`js\n${'x'.repeat(700)}\n\`\`\``), whole, 'cut inside the second fence');
+  assert.equal(summaryOfText(`Done.\n\n~~~\n\`\`\`\n${'x'.repeat(700)}\n~~~`), 'Done.', 'another mark does not close it');
+  assert.equal(summaryOfText(`Done.\n\n- \`\`\`\n  a\n  \`\`\`\n\nMore.`), 'Done.\n\n- ```\n  a\n  ```\n\nMore.', 'a fence in a list item');
+  assert.equal(summaryOfText(`\`\`\`\n${'x'.repeat(700)}\n\`\`\``), '', 'nothing but a cut fence is no summary');
+});
+
+test('runSummary: the cut never splits a surrogate pair', () => {
+  assert.equal(summaryOfText(`${'x'.repeat(599)}\u{1F600}y`), 'x'.repeat(599));
+  assert.equal(summaryOfText(`${'x'.repeat(598)}\u{1F600}y`), `${'x'.repeat(598)}\u{1F600}`);
+});
+
+test('sequencePrBody: a fence cut open in one run\'s section does not swallow the next section', () => {
+  const view = { title: 'T', members: [{ position: 1, title: 'A', state: 'done', run: 'b1' }, { position: 2, title: 'B', state: 'done', run: 'b2' }] };
+  const body = sequencePrBody(view, { 1: `One.\n\n\`\`\`\n${'x'.repeat(700)}\n\`\`\``, 2: 'Two.' });
+  assert.ok(!body.includes('```'));
+  assert.match(body, /\nOne\.\n\n## 2\. B\n\nTwo\.$/);
+});
+
+test('openSequencePr: the body takes each run\'s last impl summary, uncut by the reader', async () => {
+  const view = { id: 'seq_0123456789ab', title: 'T', sourceBranch: 'main', members: [{ position: 1, title: 'A', state: 'done', run: 'b1' }] };
+  const w = fakes({ states: { b1: kept('b1') }, reviews: { b1: [{ kind: 'impl', cycle: 1, summary: 'y'.repeat(650) }] } });
+  await seqPr.openSequencePr(view, {}, w.deps);
+  assert.ok(w.created[0].description.endsWith('y'.repeat(600)));
+  assert.ok(!w.created[0].description.includes('y'.repeat(601)));
 });

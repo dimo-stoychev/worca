@@ -345,3 +345,17 @@ test("with requirements attached, a plan keeps the requirements' text in the req
   assert.match(String(opts.prompt), /alpha criterion/, "the requirements' text stays the request");
   assert.equal(opts.planRef.from, 'text');
 });
+
+test("an upload named like one of the plan's attached files is renamed, not replaced by it (start and schedule)", async () => {
+  const src = await planningRun();
+  const up = [{ name: 'notes.md', dataBase64: Buffer.from('mine').toString('base64') }];
+  const r = await send({ plan: artifactPlan(src, { files: ['notes.md'] }), extras: up });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const p = await pipelineOf(r.runId);
+  assert.equal(await readFile(join(p.dir, 'extras', 'notes.md'), 'utf8'), '# notes\n', "the plan's file keeps its name");
+  assert.equal(await readFile(join(p.dir, 'extras', 'notes-2.md'), 'utf8'), 'mine', 'the upload is kept under a distinct name');
+  const s = await send({ plan: artifactPlan(src, { files: ['notes.md'] }), extras: up, scheduledFor: new Date(Date.now() + 3600_000).toISOString() });
+  assert.equal(s.status, 202, JSON.stringify(s.body));
+  const paths = getTicket(s.body.runId, { withRequest: true }).request.internal.extrasPaths.map((x) => x.split('/').slice(-2).join('/'));
+  assert.deepEqual(paths, ['extras/notes-2.md', 'plan/notes.md']);
+});

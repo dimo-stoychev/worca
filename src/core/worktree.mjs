@@ -141,8 +141,22 @@ export function sanitizeBranchName(raw) {
     .toLowerCase()
     .replace(/[^a-z0-9/_-]+/g, '-')
     .replace(/-{2,}/g, '-')
+    .replace(/\/{2,}/g, '/')
     .replace(/^[-/_.]+|[-/_.]+$/g, '');
-  return s.slice(0, MAX_BRANCH_LEN);
+  return s.slice(0, MAX_BRANCH_LEN).replace(/[-/_.]+$/, '');
+}
+
+/**
+ * Join a distinguishing suffix (series stamp, run id, collision id) onto a branch name. The base is cut to
+ * make room, the suffix never, so two names that differ only by suffix stay distinct under MAX_BRANCH_LEN.
+ */
+export function branchWithSuffix(base, suffix) {
+  const s = sanitizeBranchName(suffix);
+  const b = sanitizeBranchName(base);
+  if (!s) return b;
+  if (!b) return s;
+  const head = b.slice(0, Math.max(MAX_BRANCH_LEN - s.length - 1, 0)).replace(/[-/_]+$/, '');
+  return head ? `${head}-${s}` : s;
 }
 
 /**
@@ -179,7 +193,7 @@ export function deriveBranchSlug({ prompt, title } = {}) {
 export function suggestBranchName({ prompt, title, pipelineId } = {}) {
   const shortId = String(pipelineId || '').slice(0, 8) || 'run';
   const core = deriveBranchSlug({ prompt, title }) || 'feature';
-  return sanitizeBranchName(`${BRANCH_PREFIX}${core}-${shortId}`);
+  return branchWithSuffix(`${BRANCH_PREFIX}${core}`, shortId);
 }
 
 /** All local branch names (no remotes). Empty array on a non-repo. */

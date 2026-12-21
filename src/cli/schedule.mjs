@@ -8,6 +8,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { join, basename } from 'node:path';
 import { mkdir, copyFile, readFile, rm } from 'node:fs/promises';
+import { constants as fsConstants, statSync, openSync, closeSync } from 'node:fs';
 import { selectRunEngine } from '../core/engines/index.mjs';
 import { selectExecEnv } from '../core/exec-env/index.mjs';
 import process from 'node:process';
@@ -25,6 +26,7 @@ import { SEQUENCE_TICKET_REFUSAL, sequenceOfTicket } from '../core/run-sequences
 import { planForTicket } from '../core/run-plan-start.mjs';
 import { projectKey } from '../core/store.mjs';
 import { RUN_PLAN_ERRORS, planTitle } from '../shared/plan-input.mjs';
+import { uniqueExtrasNames } from '../shared/extras-names.mjs';
 import { planFromFlags } from './run-plan-flags.mjs';
 import { listNotifications, markAllRead, unreadCount, addNotification } from '../core/notifications.mjs';
 import { scheduleDefaults } from '../core/settings.mjs';
@@ -204,15 +206,43 @@ export function readScheduleFlags(flags, { fail, now = Date.now(), projectDir = 
   return out;
 }
 
-/** Copy `--extras` files into the durable staging dir; returns the staged paths. */
-async function stageExtras(stageId, extras) {
+/** The one refusal line for an attached file that cannot be copied or read. */
+export function attachedFileRefusal(src, err) {
+  return `Could not copy the attached file "${src}" (${err && (err.code || err.message)}).`;
+}
+
+/** Refuse (through `fail`) the first `--extras` path that is missing, is not a file or cannot be opened for reading. */
+export function assertExtrasReadable(extras, fail) {
+  for (const src of extras) {
+    let fd;
+    try {
+      if (!statSync(src).isFile()) throw Object.assign(new Error('not a file'), { code: 'EISDIR' });
+      fd = openSync(src, 'r');
+    } catch (e) {
+      fail(attachedFileRefusal(src, e));
+      return;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+}
+
+/** Copy `--extras` files into the durable staging dir under distinct names (same-name files from two folders each keep
+ *  their own copy); returns the staged paths. A copy that fails removes the stage folder and refuses with `fail`. */
+async function stageExtras(stageId, extras, fail) {
   if (!extras.length) return [];
   const dir = join(scheduleStageDir(stageId), 'extras');
   await mkdir(dir, { recursive: true });
+  const names = uniqueExtrasNames(extras.map((src) => basename(src)));
   const out = [];
-  for (const src of extras) {
-    const dest = join(dir, basename(src));
-    await copyFile(src, dest);
+  for (const [i, src] of extras.entries()) {
+    const dest = join(dir, names[i]);
+    try {
+      await copyFile(src, dest, fsConstants.COPYFILE_EXCL);
+    } catch (e) {
+      await rm(scheduleStageDir(stageId), { recursive: true, force: true });
+      fail(attachedFileRefusal(src, e));
+    }
     out.push(dest);
   }
   return out;
@@ -251,7 +281,7 @@ async function requestFromFlags(flags, { projectDir, extras, promptText, stageId
   if (flags.file) request.promptMarkdown = promptText;
   else request.prompt = flags.prompt;
   request.internal = {
-    extrasPaths: await stageExtras(stageId, extras),
+    extrasPaths: await stageExtras(stageId, extras, fail),
     ...(flags.model ? { model: flags.model } : {}),
     ...(flags.permissionMode ? { permissionMode: flags.permissionMode } : {}),
     ...(flags.auto ? { auto: true } : {}),

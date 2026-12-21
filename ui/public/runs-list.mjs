@@ -584,8 +584,8 @@ export function costTitle(r) {
   return r.cost == null ? 'Cost unknown' : `Cost ${fmtUsd(r.cost)}`;
 }
 
-/** The group model's kind: a run sequence keeps its own (it offers no chain Create PR, plan 04 C11); a user group and a
- *  Run-after chain read as a chain. */
+/** The group model's kind: a run sequence keeps its own (no Start now or Cancel from the list, plan 04 D17, and its
+ *  Opening state while it will still open its own PR); a user group and a Run-after chain read as a chain. */
 const modelKind = (k) => (k === 'sequence' ? k : 'chain');
 
 /** A server group's groupModel, as its list row reads it (groupRow), and the runs it was built from (`runs`, in order). */
@@ -593,9 +593,10 @@ function groupModelOf(g, { now = Date.now() } = {}) {
   // The badge reads GET /api/run-groups' groups as sent: their members carry a top-level status, no `run`.
   const runOf = (mb) => mb.run || (mb.status ? { status: mb.status } : {});
   // Chat flow C15: a growing sequence's planning member (`plans`) and its `grow` reach groupModel, which counts build runs only.
-  const runs = (g.members || []).map((mb) => ({ ...runOf(mb), memo: mb.memo || null, ...(mb.plans ? { plans: true } : {}) }));
+  const runs = (g.members || []).map((mb) => ({ ...runOf(mb), memo: mb.memo || null, ...(mb.plans ? { plans: true } : {}),
+    ...(mb.skipped ? { skipped: true } : {}), ...(mb.canPr === false ? { canPr: false } : {}) }));
   // `source` (a stack's start branch, set by app.js runsGroupItem for a run sequence and an unforked chain): groupModel's `landed`.
-  const model = groupModel({ kind: modelKind(g.groupKind), title: g.title, members: runs, pr: g.pr || null, memo: g.memo || null, grow: g.grow || null,
+  const model = groupModel({ kind: modelKind(g.groupKind), title: g.title, members: runs, pr: g.pr || g.opens || null, memo: g.memo || null, grow: g.grow || null,
     source: g.source || null }, { now });
   return { model, runs };
 }
@@ -621,6 +622,7 @@ export function groupRow(g, { now = Date.now() } = {}) {
     // Plan 04 C10: a stopped run sequence takes the failed icon when no member says more.
     needsIcon: NEEDS_ICON.find((ic) => members.some((mb) => mb.needs && NEEDS_ICON_OF[mb.model.state] === ic)) || (g.stop ? NEEDS_ICON_OF.failed : ''),
     model, count: model.count.text, members,
+    ...(g.source ? { source: g.source } : {}),
     ring: groupRing(model, runs),   // its runs' average, in the form of the group's state
     costUsd: groupCostUsd(g, g.liveCost || {}, g.costMemo || null),
     memberKeys: new Set(members.flatMap((mb) => [mb.pipelineId && `p:${mb.pipelineId}`, mb.ticketId && `t:${mb.ticketId}`, mb.runId && `r:${mb.runId}`]).filter(Boolean)),
